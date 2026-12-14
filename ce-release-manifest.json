@@ -1,16 +1,16 @@
 {
-  "tag": "v2.15.1-ce-modfix.1",
-  "title": "PCL CE 2.15.1 · Mod 管理修复预览",
-  "assetName": "PCL-CE-2.15.1-modfix.1.exe",
-  "size": 28633012,
-  "sha256": "63a08119b0acc551e39f6a916588debdcba665eda5e3db0edf72c004f07782cb",
-  "sourceCommit": "dc3ed2a4949378c15b6fc095b1f2faf57477b20a",
+  "tag": "v2.15.1-ce-modfix.2",
+  "title": "PCL CE · Mod 列表提速与主题恢复",
+  "assetName": "PCL-CE-2.15.1-modfix.2.exe",
+  "size": 31825210,
+  "sha256": "afdaed9926f336bee4f3c2d22a315d7e21f7fb7a60bae4e1fa597dcd1f42a963",
+  "sourceCommit": "524bdb9ec3472c1ec512fa9669f8a3d0b7ca9ad6",
   "prerelease": true,
   "parts": [
     {
       "offset": 0,
       "size": 1048576,
-      "sha": "f927f8e775422125afbe5624d3660b1c7b03ce63"
+      "sha": "8635ef51a73cc90bbf35e0fc135bdcd026f4a2a8"
     },
     {
       "offset": 1048576,
@@ -120,33 +120,48 @@
     {
       "offset": 23068672,
       "size": 1048576,
-      "sha": "b5ba7be16707ae6bcd43748a593a7a8faad7c31e"
+      "sha": "bd15d2308f133def4b91839509d0a5219ac181d8"
     },
     {
       "offset": 24117248,
       "size": 1048576,
-      "sha": "ae80591dacc8267364fdf8872ec0df2c1b78de23"
+      "sha": "4e2b4bfa88554a4f13ce4377a7746a1e9f1cddf1"
     },
     {
       "offset": 25165824,
       "size": 1048576,
-      "sha": "3b776b632c857b88e8d9c64e299b4c7b2237c172"
+      "sha": "b4b085f66c4188221e11cc9ccbbc0085ea669815"
     },
     {
       "offset": 26214400,
       "size": 1048576,
-      "sha": "995239afdaef9ef088057722ddd11727881f307b"
+      "sha": "13f43d791de5f3559ccee7971d0b07977d17c2c6"
     },
     {
       "offset": 27262976,
       "size": 1048576,
-      "sha": "98ddc505692f474b69ec122145bbba9e4d3e8963"
+      "sha": "7384b32c939c04dd7d07abfd059edc81d53af81e"
     },
     {
       "offset": 28311552,
-      "size": 321460,
-      "sha": "1a20b3200352a10a6e5a761385be6b9a5d2fbb47"
+      "size": 1048576,
+      "sha": "9c8f4776c372a3144df7a5a791c9b95993faee43"
+    },
+    {
+      "offset": 29360128,
+      "size": 1048576,
+      "sha": "bb92ee13f4561849fe59eb304b36bcacf3c727d9"
+    },
+    {
+      "offset": 30408704,
+      "size": 1048576,
+      "sha": "c0e17c7c233ce0f2aa78d072da43d322b759c938"
+    },
+    {
+      "offset": 31457280,
+      "size": 367930,
+      "sha": "f98af5f01f8afbf8cb44bd548cba1160a227b033"
     }
   ],
-  "notes": "独立的 PCL CE 2.15.1 x64 修复预览，不替换本仓库的正式版主题移植产品。\n\n修复方式：停用有问题的 Jar-in-Jar 内嵌关系分析、级联启停/删除提示和入口，取消解析失败被误报为“文件被占用”的前置阻断。普通 Mod 元数据、列表、搜索、启停、删除、更新代码保留；真正的文件锁和权限检查保留。Minecraft 加载器读取内嵌 Mod 不受影响，未修改任何游戏 JAR。\n\n验证：107 项隔离后台检查通过；其余 7768 个方法及 92 个包内文件保持不变。合成的损坏内嵌 JAR 不阻断普通元数据读取；真实 Windows 文件锁仍阻止改名。另以仅包含单个 EXE 的目录、中文改名及启动 hook 验证包内加载成功，在程序界面启动前退出。\n\n限制：内嵌关系分析不可用；未实测大型整合包完整界面流畅度和游戏启动，因此作为预览发布。与原 CE 一样需要 .NET 10 Desktop Runtime x64；修改构建不沿用原版签名信任。CE 原有上游更新保留，安装上游新版本可能覆盖本修复。\n\n使用：先关闭旧 CE，再把本 EXE 放到原启动器同目录运行，即可沿用 CE 设置和实例路径。保留旧 EXE 可随时切回。原正式版主题版保持不变。\n\n源码与原理：`ce-repair/README.md`，补丁工具、构建入口、测试源码均在 `ce-repair/`。基准 PCL-Community/PCL-CE v2.15.1，保留原作者署名和许可。\n\nSHA-256: `63a08119b0acc551e39f6a916588debdcba665eda5e3db0edf72c004f07782cb`"
+  "notes": "修正上一版没有合并主题、且只验证解析阻断的问题。\n\n- Mod 列表按每页 30 项绘制；合并重复刷新，不可见条目延后文字和图标更新。搜索、筛选、排序仍针对全量项目，全选作用于当前页，翻页清空选择。\n- 停用有问题的内嵌关系分析及连带操作，保留真正的文件锁、权限和冲突检查。\n- 恢复铁杆粉、极客蓝、自定义、星空蓝等 CE 适配配色；旧 Setup.ini 主题 42 一次性迁移为星空蓝。自定义色相可保存。CE 为 LCH 配色适配；动态彩色和原版标题纹理尚未移植。\n- 隐藏蓝色主题推广、反馈和赞助按钮；更新页查询本仓库 CE 修复版，停用原 CE 的自动覆盖入口。\n\n验证：105 项后台检查通过；另以用户实例的 80 个 Mod 只读测试真实 WPF 列表控件，确认分页、选择、排序、配色、迁移、配置落盘。一次隔离对比，原版元数据读取与条目创建约 5.58 秒，新版约 0.31 秒；这不代表完整交互帧率保证。独立单 EXE 改名及包内加载检查通过。未实测游戏启动或长期真实窗口滚动。\n\n使用：务必先关闭旧 CE，再启动这个 EXE。同目录可沿用设置与实例。需要 .NET 10 Desktop Runtime x64。旧正式版主题构建仍保留，不会被当成 CE 更新。\n\n源码、构建与已知限制见 ce-repair/README.md；保留原作者署名和许可。\n\nSHA-256: `afdaed9926f336bee4f3c2d22a315d7e21f7fb7a60bae4e1fa597dcd1f42a963`"
 }
