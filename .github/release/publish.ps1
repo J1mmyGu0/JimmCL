@@ -9,6 +9,18 @@ $headers = @{
 $repo = (Invoke-RestMethod "https://api.github.com/repositories/$env:GITHUB_REPOSITORY_ID" -Headers $headers).full_name
 $api = "https://api.github.com/repos/$repo"
 $manifest = Get-Content -LiteralPath $ManifestPath -Raw | ConvertFrom-Json
+if ($manifest.withdrawTags) {
+    foreach ($tag in $manifest.withdrawTags) {
+        if ($tag -notmatch '^v2\.15\.1-ce-modfix\.[12]$') { throw 'Unexpected withdrawal tag' }
+        $withdraw = Invoke-RestMethod "$api/releases/tags/$tag" -Headers $headers
+        if (-not $withdraw.draft) {
+            $withdraw = Invoke-RestMethod "$api/releases/$($withdraw.id)" -Method Patch -Headers $headers -ContentType 'application/json' -Body (@{draft=$true; make_latest='false'} | ConvertTo-Json)
+        }
+        if (-not $withdraw.draft) { throw "Release withdrawal failed: $tag" }
+        Write-Output "Withdrawn to private draft: $tag"
+    }
+    exit 0
+}
 $isPrerelease = $manifest.prerelease -eq $true
 if ($manifest.assetName -notmatch '^[A-Za-z0-9._-]+\.exe$' -or $manifest.sha256 -notmatch '^[a-fA-F0-9]{64}$') { throw 'Invalid release manifest.' }
 $release = $null
