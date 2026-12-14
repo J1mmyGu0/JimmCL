@@ -1,15 +1,15 @@
 {
-  "tag": "v2.99.1.1-theme.2",
-  "title": "PCL2 主题修复 · 精简入口与 GitHub 更新",
-  "assetName": "PCL2-ThemeRepair-2.99.1.1-theme.2.exe",
-  "size": 6034944,
-  "sha256": "3d4718bdbd6c48a11000a3fe73dad1e3af6ab317b5fd29f1e2f61672423e4c48",
-  "sourceCommit": "d63bf5a9a2b927a4293805e736371b66ecbe164a",
+  "tag": "v2.99.1.1-theme.3",
+  "title": "PCL2 主题修复 · 星空蓝",
+  "assetName": "PCL2-ThemeRepair-2.99.1.1-theme.3.exe",
+  "size": 6035968,
+  "sha256": "a2afc2fab41e2ad0eff80fe805bfa51c00cf3b11a94946a3b24d8895a4bf8be7",
+  "sourceCommit": "fe9c8d180e72202012494fe3fd28a7736409e278",
   "parts": [
     {
       "offset": 0,
       "size": 524288,
-      "sha": "c08758ecca2d0742a2d6e4e9fce26dfb3fc68b76"
+      "sha": "a5bd87f29b9d103edc5372fb258841282cddf575"
     },
     {
       "offset": 524288,
@@ -54,18 +54,18 @@
     {
       "offset": 4718592,
       "size": 524288,
-      "sha": "362c2465bf68e2db143e4c99337d6a9615be30f4"
+      "sha": "79fb60e4e6198662d8afe0e4f7cd7e934efc8462"
     },
     {
       "offset": 5242880,
       "size": 524288,
-      "sha": "960200334eb1be71326b8578c4ab2b1792de1d12"
+      "sha": "992750160ee29f55f8168fa2eae89e9640bfc3ef"
     },
     {
       "offset": 5767168,
-      "size": 267776,
-      "sha": "a4473fb40118a822b987be1733e859c8c30934b4"
+      "size": 268800,
+      "sha": "b78ebe31052ead77d30abea9bc2469b052f32dcd"
     }
   ],
-  "notes": "- 移除新功能投票、反馈和赞助者列表入口，保留原作者署名。\n- 检查更新改用本仓库的固定 GitHub ID，支持仓库改名；发现新版后提供 Release 下载入口，避免降级。\n- 保持单文件 EXE、15 个主题、自定义与动态配色、微软登录、CurseForge 和版本下载。\n\n回归：单独复制、改名、旧 DLL 残留各 31 项检查；页面 20 项、服务与下载 26 项检查通过。未进行用户账号完整登录或游戏启动测试。\n\nSHA-256：`3d4718bdbd6c48a11000a3fe73dad1e3af6ab317b5fd29f1e2f61672423e4c48`\n\n第三方基于 [Meloong-Git/PCL](https://github.com/Meloong-Git/PCL) 修改，原作者：龙腾猫跃，许可见 LICENCE。"
+  "notes": "- 新增第 16 个主题选项「星空蓝」（编号 42），无需手改 Setup.ini。\n- 沿用原有选择、保存和启动恢复机制，重复刷新不会生成重复选项。\n- 保持单文件 EXE、其他主题、登录和下载功能；保留上一版精简界面与本仓库更新检查。\n- 更新版本标识为 theme.3，避免将当前版本误判为新版本。\n\n单文件与主题检查 36 项通过，跨进程保存恢复检查通过。\n\nSHA-256：`a2afc2fab41e2ad0eff80fe805bfa51c00cf3b11a94946a3b24d8895a4bf8be7`\n\n第三方基于 [Meloong-Git/PCL](https://github.com/Meloong-Git/PCL) 修改，原作者：龙腾猫跃。许可见 LICENCE。"
 }
