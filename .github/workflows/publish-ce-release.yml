@@ -1,0 +1,41 @@
+name: Publish CE mod repair preview
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - ce-release-manifest.json
+      - .github/workflows/publish-ce-release.yml
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: publish-ce-preview
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Verify and publish the requested EXE
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REQUEST_COMMIT: ${{ github.sha }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $headers = @{
+            Authorization = "Bearer $env:GH_TOKEN"
+            Accept = 'application/vnd.github+json'
+            'X-GitHub-Api-Version' = '2026-03-10'
+          }
+          $repo = (Invoke-RestMethod "https://api.github.com/repositories/$env:GITHUB_REPOSITORY_ID" -Headers $headers).full_name
+          foreach ($path in @('ce-release-manifest.json', '.github/release/publish.ps1')) {
+            $response = Invoke-RestMethod "https://api.github.com/repos/$repo/contents/${path}?ref=$env:REQUEST_COMMIT" -Headers $headers
+            $target = Join-Path $env:RUNNER_TEMP ([IO.Path]::GetFileName($path))
+            [IO.File]::WriteAllBytes($target, [Convert]::FromBase64String($response.content))
+          }
+          & (Join-Path $env:RUNNER_TEMP 'publish.ps1') -ManifestPath (Join-Path $env:RUNNER_TEMP 'ce-release-manifest.json')

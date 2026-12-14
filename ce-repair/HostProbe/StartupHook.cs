@@ -1,0 +1,18 @@
+using System.Reflection;
+
+public class StartupHook
+{
+    public static void Initialize()
+    {
+        string result = Environment.GetEnvironmentVariable("PCL_CE_PROBE");
+        if (string.IsNullOrEmpty(result)) throw new InvalidOperationException("Test output path required");
+        var app = Assembly.Load("Plain Craft Launcher 2");
+        var type = app.GetType("PCL.ModJarInJar", true);
+        var resolve = type.GetMethod("ResolveCached", BindingFlags.NonPublic | BindingFlags.Static);
+        object[] args = ["nonexistent-probe.jar", null, false, false, null, null, null, null];
+        var list = (System.Collections.IList)resolve.Invoke(null, args);
+        bool ok = (bool)args[2] && list.Count == 0 && app.Location == "";
+        File.WriteAllText(result, System.Text.Json.JsonSerializer.Serialize(new { ok, app.FullName, loadedFromBundle = app.Location == "", pending = !(bool)args[2] }));
+        Environment.Exit(ok ? 0 : 1);
+    }
+}

@@ -9,6 +9,7 @@ $headers = @{
 $repo = (Invoke-RestMethod "https://api.github.com/repositories/$env:GITHUB_REPOSITORY_ID" -Headers $headers).full_name
 $api = "https://api.github.com/repos/$repo"
 $manifest = Get-Content -LiteralPath $ManifestPath -Raw | ConvertFrom-Json
+$isPrerelease = $manifest.prerelease -eq $true
 if ($manifest.assetName -notmatch '^[A-Za-z0-9._-]+\.exe$' -or $manifest.sha256 -notmatch '^[a-fA-F0-9]{64}$') { throw 'Invalid release manifest.' }
 $release = $null
 try {
@@ -49,7 +50,7 @@ if (-not $release) {
         name = $manifest.title
         body = $manifest.notes
         draft = $true
-        prerelease = $false
+        prerelease = $isPrerelease
     } | ConvertTo-Json -Depth 6
     $release = Invoke-RestMethod "$api/releases" -Method Post -Headers $headers -ContentType 'application/json' -Body $body
 }
@@ -67,7 +68,7 @@ foreach ($file in @($exe, $checksum)) {
         throw "Release attachment verification failed: $name"
     }
 }
-$publish = @{ draft=$false; prerelease=$false; make_latest='true' } | ConvertTo-Json
+$publish = @{ draft=$false; prerelease=$isPrerelease; make_latest=$(if ($isPrerelease) { 'false' } else { 'true' }) } | ConvertTo-Json
 $release = Invoke-RestMethod "$api/releases/$($release.id)" -Method Patch -Headers $headers -ContentType 'application/json' -Body $publish
 if ($release.draft) { throw 'The release is still a draft.' }
 Write-Output "Published: $($release.html_url)"
