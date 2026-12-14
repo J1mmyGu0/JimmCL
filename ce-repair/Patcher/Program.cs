@@ -52,7 +52,14 @@ if (mode == "extract")
 }
 var app = entries.Single(e => e.Path == "Plain Craft Launcher 2.dll");
 using var original = new MemoryStream(Read(app));
-using var module = ModuleDefinition.ReadModule(original);
+var dependencyDirectory=Path.Combine(Path.GetTempPath(),"PclCeRepairBuild",Convert.ToHexString(SHA256.HashData(bytes)));
+Directory.CreateDirectory(dependencyDirectory);
+foreach(var e in entries.Where(e=>e.Path.EndsWith(".dll")&&!e.Path.Contains('/')))
+    File.WriteAllBytes(Path.Combine(dependencyDirectory,e.Path),Read(e));
+using var assemblyResolver=new DefaultAssemblyResolver();
+assemblyResolver.AddSearchDirectory(dependencyDirectory);
+assemblyResolver.AddSearchDirectory(System.Runtime.InteropServices.RuntimeEnvironment.GetRuntimeDirectory());
+using var module = ModuleDefinition.ReadModule(original,new ReaderParameters{AssemblyResolver=assemblyResolver});
 TypeDefinition Type(string name) => module.GetType("PCL." + name) ?? throw new InvalidDataException(name);
 MethodDefinition Method(string type, string name) => Type(type).Methods.Single(m => m.Name == name);
 if (mode == "inspect")
@@ -87,6 +94,38 @@ Replace(Method("PageInstanceCompResource", "_JijFindAffected"), Instruction.Crea
 // Existing archives/caches can contain pending bits. No synchronous parse guard should block a real file operation.
 var file = Type("ModLocalComp").NestedTypes.Single(t => t.Name == "LocalCompFile");
 Replace(file.Methods.Single(m => m.Name == "get_JijPending"), Instruction.Create(OpCodes.Ldc_I4_0), Instruction.Create(OpCodes.Ret));
+var runtimePath = Path.GetFullPath(args[3]);
+using var runtime = ModuleDefinition.ReadModule(runtimePath);
+var helper = runtime.GetType("CeRepair.Repair");
+MethodReference Helper(string name, ModuleDefinition? target=null) => (target ?? module).ImportReference(helper.Methods.Single(m=>m.Name==name));
+Replace(Method("PageInstanceCompResource", "RefreshUI"), Instruction.Create(OpCodes.Ldarg_0), Instruction.Create(OpCodes.Call,Helper("RefreshPage")),Instruction.Create(OpCodes.Ret));
+Replace(Method("PageInstanceCompResource", "DoSort"), Instruction.Create(OpCodes.Ldarg_0), Instruction.Create(OpCodes.Call,Helper("RefreshPage")),Instruction.Create(OpCodes.Ret));
+var itemRefresh=Method("MyLocalCompItem","Refresh");
+var preserved = new MethodDefinition("RepairRefreshNow", itemRefresh.Attributes, itemRefresh.ReturnType) { Body=itemRefresh.Body };
+Type("MyLocalCompItem").Methods.Add(preserved);
+Replace(itemRefresh,Instruction.Create(OpCodes.Ldarg_0),Instruction.Create(OpCodes.Call,Helper("RefreshItem")),Instruction.Create(OpCodes.Ret));
+Replace(Method("PageSetupUI","get_ThemeColors"),Instruction.Create(OpCodes.Call,Helper("GetColors")),Instruction.Create(OpCodes.Ret));
+void HookConstructor(string type,string method){
+    foreach(var c in Type(type).Methods.Where(m=>m.IsConstructor&&!m.IsStatic)) {
+      var proc=c.Body.GetILProcessor();
+      foreach(var ret in c.Body.Instructions.Where(i=>i.OpCode==OpCodes.Ret).ToArray()){
+        var first=Instruction.Create(OpCodes.Ldarg_0);
+        foreach(var branch in c.Body.Instructions.Where(i=>ReferenceEquals(i.Operand,ret)))branch.Operand=first;
+        proc.InsertBefore(ret,first);proc.InsertBefore(ret,Instruction.Create(OpCodes.Call,Helper(method)));
+      }
+    }
+}
+HookConstructor("PageSetupUI","Setup");
+HookConstructor("PageSetupLeft","CleanNavigation");
+HookConstructor("PageSetupAbout","CleanAbout");
+Replace(Method("PageSetupUpdate","Init"),Instruction.Create(OpCodes.Ldarg_0),Instruction.Create(OpCodes.Call,Helper("OwnUpdates")),Instruction.Create(OpCodes.Ret));
+Replace(Method("UpdateManager","ScheduleBasedOnConfig"),Instruction.Create(OpCodes.Ret));
+Replace(Method("UpdateManager","UpdateRestart"),Instruction.Create(OpCodes.Ret));
+var coreEntry=entries.Single(e=>e.Path=="PCL.Core.dll");
+using var coreInput=new MemoryStream(Read(coreEntry));
+using var core=ModuleDefinition.ReadModule(coreInput,new ReaderParameters{AssemblyResolver=assemblyResolver});
+Replace(core.GetType("PCL.Core.UI.Theme.ThemeService").Methods.Single(m=>m.Name=="GetCurrentThemeArgs"),Instruction.Create(OpCodes.Call,Helper("ThemeArgs",core)),Instruction.Create(OpCodes.Ret));
+using var coreOutput=new MemoryStream();core.Write(coreOutput);
 // Make the disabled analysis unavailable rather than showing an incomplete, misleading graph.
 var ctor = Type("PageInstanceCompResource").Methods.Single(m => m.IsConstructor && !m.IsStatic && m.Parameters.Count == 1);
 var button = Type("PageInstanceCompResource").Fields.Single(f => f.Name == "BtnManageJarInJar");
@@ -106,7 +145,7 @@ foreach (var constructor in Type("PageInstanceCompResource").Methods.Where(m => 
 }
 var metadata = module.Resources.OfType<EmbeddedResource>().Single(r => r.Name == "PCL.metadata.json");
 var json = JsonNode.Parse(metadata.GetResourceData())!;
-json["version"]!["suffix"] = "modfix.1";
+json["version"]!["suffix"] = "modfix.2";
 module.Resources[module.Resources.IndexOf(metadata)] = new EmbeddedResource(metadata.Name, metadata.Attributes,
     System.Text.Encoding.UTF8.GetBytes(json.ToJsonString()));
 using var patched = new MemoryStream(); module.Write(patched);
@@ -114,18 +153,37 @@ var output = Path.GetFullPath(args[2]);
 Directory.CreateDirectory(Path.GetDirectoryName(output)!);
 using var targetStream = File.Create(output);
 targetStream.Write(bytes);
-long newDllOffset = targetStream.Position;
-patched.Position = 0; patched.CopyTo(targetStream);
+var replacement=new Dictionary<string,byte[]> { [app.Path]=patched.ToArray(),[coreEntry.Path]=coreOutput.ToArray(),["PCL.CeRepair.Runtime.dll"]=File.ReadAllBytes(runtimePath) };
+var depsEntry=entries.Single(e=>e.Path.EndsWith(".deps.json"));
+var deps=JsonNode.Parse(Read(depsEntry))!;
+foreach(var target in deps["targets"]!.AsObject()){
+    var targetObj=target.Value!.AsObject();
+    if(targetObj.Count==0)continue;
+    targetObj["PCL.CeRepair.Runtime/1.0.0"]=new JsonObject{["runtime"]=new JsonObject{["PCL.CeRepair.Runtime.dll"]=new JsonObject()}};
+    var main=targetObj.First(p=>p.Value?["runtime"]?[app.Path] is not null);
+    main.Value!["dependencies"]!["PCL.CeRepair.Runtime"]="1.0.0";
+}
+deps["libraries"]!["PCL.CeRepair.Runtime/1.0.0"]=new JsonObject{["type"]="project",["serviceable"]=false,["sha512"]=""};
+replacement[depsEntry.Path]=System.Text.Encoding.UTF8.GetBytes(deps.ToJsonString());
+var rewritten=new List<Entry>();
+foreach(var e in entries){
+    if(!replacement.TryGetValue(e.Path,out var data)){rewritten.Add(e);continue;}
+    rewritten.Add(new Entry(targetStream.Position,data.Length,0,e.Kind,e.Path));targetStream.Write(data);
+}
+var runtimeBytes=replacement["PCL.CeRepair.Runtime.dll"];
+rewritten.Add(new Entry(targetStream.Position,runtimeBytes.Length,0,1,"PCL.CeRepair.Runtime.dll"));targetStream.Write(runtimeBytes);
+var updatedDeps=rewritten.Single(e=>e.Path==depsEntry.Path);
+BitConverter.GetBytes(updatedDeps.Offset).CopyTo(locations,0);BitConverter.GetBytes(updatedDeps.Size).CopyTo(locations,8);
 long newHeaderOffset = targetStream.Position;
 using var writer = new BinaryWriter(targetStream);
-writer.Write(major); writer.Write(minor); writer.Write(count); writer.Write(bundleId); writer.Write(locations);
-foreach (var e in entries)
+writer.Write(major); writer.Write(minor); writer.Write(rewritten.Count); writer.Write(bundleId); writer.Write(locations);
+foreach (var e in rewritten)
 {
-    writer.Write(e == app ? newDllOffset : e.Offset);
-    writer.Write(e == app ? patched.Length : e.Size);
-    writer.Write(e == app ? 0L : e.Compressed);
+    writer.Write(e.Offset);
+    writer.Write(e.Size);
+    writer.Write(e.Compressed);
     writer.Write(e.Kind); writer.Write(e.Path);
 }
 targetStream.Position = sig - 8; writer.Write(newHeaderOffset);
-Console.WriteLine($"Patched {app.Path}; {count - 1} other bundle members unchanged; output {output}");
+Console.WriteLine($"Patched app/core/deps; embedded runtime; {count - 3} other bundle members unchanged; output {output}");
 record Entry(long Offset, long Size, long Compressed, byte Kind, string Path);

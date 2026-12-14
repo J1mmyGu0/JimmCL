@@ -16,7 +16,8 @@ string Hash(string p) => Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(p
 foreach (var p in Directory.GetFiles(originalFolder, "*", SearchOption.AllDirectories))
 {
     string rel = Path.GetRelativePath(originalFolder, p);
-    if (rel == "Plain Craft Launcher 2.dll") continue;
+    if (rel.StartsWith("test-fixtures") || rel.StartsWith("ui-test-isolation")) continue;
+    if (rel is "Plain Craft Launcher 2.dll" or "PCL.Core.dll" or "Plain Craft Launcher 2.deps.json") continue;
     Check(Hash(p) == Hash(Path.Combine(folder, rel)), "unchanged bundle member: " + rel);
 }
 AssemblyLoadContext.Default.Resolving += (_, name) =>
@@ -28,7 +29,7 @@ var assembly = AssemblyLoadContext.Default.LoadFromAssemblyPath(Path.Combine(fol
 using (var metadata = assembly.GetManifestResourceStream("PCL.metadata.json")!)
 {
     var json = System.Text.Json.Nodes.JsonNode.Parse(metadata)!;
-    Check((string?)json["version"]?["suffix"] == "modfix.1", "embedded repair version matches release");
+    Check((string?)json["version"]?["suffix"] == "modfix.2", "embedded repair version matches release");
 }
 var flags = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static | BindingFlags.Instance;
 var resolverType = assembly.GetType("PCL.ModJarInJar", true)!;
@@ -97,6 +98,9 @@ var allowedChanges = new HashSet<string>(StringComparer.Ordinal)
     "PCL.ModJarInJar::ResolveCached", "PCL.PageInstanceCompResource::_ConfirmCascadeReady",
     "PCL.PageInstanceCompResource::_JijFindAffected", "PCL.ModLocalComp/LocalCompFile::get_JijPending",
     "PCL.PageInstanceCompResource::.ctor"
+    ,"PCL.PageInstanceCompResource::RefreshUI", "PCL.PageInstanceCompResource::DoSort", "PCL.MyLocalCompItem::Refresh", "PCL.MyLocalCompItem::RepairRefreshNow", "PCL.PageSetupUI::get_ThemeColors", "PCL.PageSetupUI::.ctor"
+    ,"PCL.PageSetupLeft::.ctor", "PCL.PageSetupUpdate::Init", "PCL.UpdateManager::ScheduleBasedOnConfig", "PCL.UpdateManager::UpdateRestart"
+    ,"PCL.PageSetupAbout::.ctor"
 };
 var oldMethods = AllTypes(before.Types).SelectMany(t => t.Methods).ToDictionary(m => m.FullName);
 int unchangedMethods = 0;
