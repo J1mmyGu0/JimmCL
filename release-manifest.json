@@ -1,71 +1,42 @@
 {
-  "tag": "v2.99.1.1-theme.3",
-  "title": "PCL2 主题修复 · 星空蓝",
-  "assetName": "PCL2-ThemeRepair-2.99.1.1-theme.3.exe",
-  "size": 6035968,
-  "sha256": "a2afc2fab41e2ad0eff80fe805bfa51c00cf3b11a94946a3b24d8895a4bf8be7",
-  "sourceCommit": "fe9c8d180e72202012494fe3fd28a7736409e278",
+  "tag": "v2.99.1.1-theme.4",
+  "title": "PCL 原版源码扩展 · 联机、语言、字体与资源",
+  "assetName": "PCL2-OriginalSource-2.99.1.1-theme.4.exe",
+  "size": 5998080,
+  "sha256": "829a5360adab77c58f82b29e330fdca5cc6c3775835763295cfa17fd26822973",
+  "sourceCommit": "1d5f0395bd943b2c83ddd3f771857fd58867ed18",
+  "prerelease": false,
   "parts": [
     {
       "offset": 0,
-      "size": 524288,
-      "sha": "a5bd87f29b9d103edc5372fb258841282cddf575"
-    },
-    {
-      "offset": 524288,
-      "size": 524288,
-      "sha": "804af8248f80883f8f6cc1c7b3f1b1024e489836"
+      "size": 1048576,
+      "sha": "0431db000cc0f49384f4a1978f174dd08799c489"
     },
     {
       "offset": 1048576,
-      "size": 524288,
-      "sha": "bea749f0ac7df98388eac769702094d22b085287"
-    },
-    {
-      "offset": 1572864,
-      "size": 524288,
-      "sha": "70864b488ad821ba181df614d189eeccd5a25dd9"
+      "size": 1048576,
+      "sha": "f62deb3a4f0090f37144d09a98f4a98c6caa1322"
     },
     {
       "offset": 2097152,
-      "size": 524288,
-      "sha": "56573d23e09c4b29c4be2cb0aec083a447f7bc4f"
-    },
-    {
-      "offset": 2621440,
-      "size": 524288,
-      "sha": "87908ba815356a746dcfb1b6aa2cf43b2b3dba04"
+      "size": 1048576,
+      "sha": "53a9184d52c2742b44b2d357a73c43f0798c7e58"
     },
     {
       "offset": 3145728,
-      "size": 524288,
-      "sha": "d554087869c2a0615756c6decdacd0095f564304"
-    },
-    {
-      "offset": 3670016,
-      "size": 524288,
-      "sha": "82b9590dd5ad50d53aa8198f61c923cc0f4ab48e"
+      "size": 1048576,
+      "sha": "e9d7f54767fbc12df2b64609d3dff00f8a545fb0"
     },
     {
       "offset": 4194304,
-      "size": 524288,
-      "sha": "f3e3c3ea3b92f19db67623a90688d01b202a698e"
-    },
-    {
-      "offset": 4718592,
-      "size": 524288,
-      "sha": "79fb60e4e6198662d8afe0e4f7cd7e934efc8462"
+      "size": 1048576,
+      "sha": "3085eca9741b192fb30d809abcf01a4a9cdb6793"
     },
     {
       "offset": 5242880,
-      "size": 524288,
-      "sha": "992750160ee29f55f8168fa2eae89e9640bfc3ef"
-    },
-    {
-      "offset": 5767168,
-      "size": 268800,
-      "sha": "b78ebe31052ead77d30abea9bc2469b052f32dcd"
+      "size": 755200,
+      "sha": "b8d7a5f5bb8730c07031ac0f46f72f7c23503edd"
     }
   ],
-  "notes": "- 新增第 16 个主题选项「星空蓝」（编号 42），无需手改 Setup.ini。\n- 沿用原有选择、保存和启动恢复机制，重复刷新不会生成重复选项。\n- 保持单文件 EXE、其他主题、登录和下载功能；保留上一版精简界面与本仓库更新检查。\n- 更新版本标识为 theme.3，避免将当前版本误判为新版本。\n\n单文件与主题检查 36 项通过，跨进程保存恢复检查通过。\n\nSHA-256：`a2afc2fab41e2ad0eff80fe805bfa51c00cf3b11a94946a3b24d8895a4bf8be7`\n\n第三方基于 [Meloong-Git/PCL](https://github.com/Meloong-Git/PCL) 修改，原作者：龙腾猫跃。许可见 LICENCE。"
+  "notes": "以原版 PCL 公开 VB 源码为基础编译，保留原版界面、Mod 管理器、已有主题和星空蓝。没有加载或打包 PCL CE 的启动器、核心库或 Mod 管理器。两版 CE 修复预览已撤回为私有草稿。\n\n新增：\n- 原版联机流程补齐独立 EasyTier 配置、引擎下载/解压、CLI 调用和数据转发；可选生成、加入 CE 旧版邀请码。引擎采用公开 EasyTier 2.6.4，并校验下载包 SHA-256。\n- 个性化里的简体/繁体/英文主界面切换与区域格式；英文部分长提示仍保留中文回退。\n- 全局字体与独立 MOTD 字体，可恢复默认，并可读取 Java 服务器的实际 MOTD。\n- 原版下载框架新增世界（CurseForge）和服务端插件（CurseForge/Modrinth），包含搜索、详情、版本与保存。\n\n验证：41 项新功能检查通过，包含真实搜索/文件版本、WPF 资源页、字体恢复、语言往返、绑定/用户输入保留、实际 MOTD 协议、100 次旧邀请码往返，以及两个 EasyTier 进程间的真实 TCP 转发。原有 26 项集成检查通过，含微软设备授权、CF 鉴权、Minecraft 版本列表和实际客户端下载/哈希。干净目录、中文改名、旧 DLL 残留场景各通过 36 项单 EXE 检查。\n\n范围：联机兼容的是 CE 旧邀请码，不包含新 U/ 协议、CE 账号/实名平台。尚未实测两台机器公网联机、与另一台 CE 设备互通或完整游戏启动；引擎验证为 Windows x64。世界 ZIP 与插件 JAR 使用原版保存对话框，不自动覆盖存档。\n\n使用：先关闭所有旧 PCL，再打开本 EXE；同目录沿用原版设置与实例。程序使用 .NET Framework 4.8，无旁置主题 DLL。源码、构建及详细限制见 official-port/FEATURES.md。\n\n原版服务配置仅在本地构建时从已有原始正式版保留到产物，未打印或上传为源码。保留原作者和依赖许可。\n\nSHA-256: `829a5360adab77c58f82b29e330fdca5cc6c3775835763295cfa17fd26822973`"
 }
