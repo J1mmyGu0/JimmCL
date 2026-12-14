@@ -1,0 +1,71 @@
+{
+  "tag": "v2.99.1.1-singlefile",
+  "title": "PCL2 主题破解 + 下载修复 · 单文件版",
+  "assetName": "PCL2-Theme-2.99.1.1-singlefile.exe",
+  "size": 6032384,
+  "sha256": "2ee93983fd0d7bc783ef247465f97277f2c67a404fd4a222df9f4a29ae775b55",
+  "sourceCommit": "e624b3e2b84aa3f1157367e57fe04835fb208879",
+  "parts": [
+    {
+      "offset": 0,
+      "size": 524288,
+      "sha": "97b08a04329a8a7243e7e4141d2a84ca8291bc05"
+    },
+    {
+      "offset": 524288,
+      "size": 524288,
+      "sha": "92442440009c948ab5e80f1bccc82791c561f557"
+    },
+    {
+      "offset": 1048576,
+      "size": 524288,
+      "sha": "5fd90b2df094f267e19a491a34b8822c3f89eeed"
+    },
+    {
+      "offset": 1572864,
+      "size": 524288,
+      "sha": "04a64e519a4592aae4314fe3a160b602f63e0e74"
+    },
+    {
+      "offset": 2097152,
+      "size": 524288,
+      "sha": "7b9ddc91b30bf025c2c594751a6a2034dd2e62fc"
+    },
+    {
+      "offset": 2621440,
+      "size": 524288,
+      "sha": "43b37f13c97dc0ddd822b437e1021408a88d95ac"
+    },
+    {
+      "offset": 3145728,
+      "size": 524288,
+      "sha": "ca9e84802c73c86b5751d6378aeb273e1bef8d00"
+    },
+    {
+      "offset": 3670016,
+      "size": 524288,
+      "sha": "7ed75b7da3ff3a171748b2806f50bd9e0687055e"
+    },
+    {
+      "offset": 4194304,
+      "size": 524288,
+      "sha": "7c4d1cf3240b7710bc4744be2c4a564ea272912a"
+    },
+    {
+      "offset": 4718592,
+      "size": 524288,
+      "sha": "6c15e5c5df2c074d198482df0492e1dba696fe92"
+    },
+    {
+      "offset": 5242880,
+      "size": 524288,
+      "sha": "646beafbd57878d168594b1f06bd1ff7edceb10f"
+    },
+    {
+      "offset": 5767168,
+      "size": 265216,
+      "sha": "053d3eb5de3cae104acfe6baac7e27230a1bae24"
+    }
+  ],
+  "notes": "基于 PCL 正式版 2.99.1.1 的第三方修改版。\n\n- 单文件 EXE，主题模块已内嵌，无需外部 DLL；支持单独复制和改名。\n- 15 个主题、自定义配色和动态变色。\n- 恢复版本下载入口，保留微软登录与 CurseForge 配置。\n- 无自制版说明弹窗。\n\n已验证：单文件、改名和旧 DLL 残留三种场景各 24 项检查；页面检查 20 项与综合检查 26 项通过。未替用户完成账号登录或启动游戏。\n\nSHA-256：`2ee93983fd0d7bc783ef247465f97277f2c67a404fd4a222df9f4a29ae775b55`\n\n原作者：龙腾猫跃 · [原项目](https://github.com/Meloong-Git/PCL) · [支持原作者](https://meloong.com/afd/a/LTCat)。许可见仓库 LICENCE。"
+}
