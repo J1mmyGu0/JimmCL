@@ -27,6 +27,14 @@ class Program
             var secret=assembly.GetType("PCL.ModSecret",true);
             var flags=BindingFlags.Static|BindingFlags.Public|BindingFlags.NonPublic;
             var refresh=secret.GetMethod("ThemeRefresh",flags);
+            var settings=assembly.GetType("PCL.Settings",true);
+            var getSetting=settings.GetMethods(flags).Single(m=>m.Name=="Get"&&m.IsGenericMethodDefinition&&m.GetParameters().Length==2).MakeGenericMethod(typeof(int));
+            if(args.Length==2 && args[1]=="--star-persisted"){
+                Check((int)getSetting.Invoke(null,new object[]{"UiLauncherTheme",null})==42,"star theme survives a new process");
+                refresh.Invoke(null,new object[]{42});
+                Check((int)secret.GetField("ColorHue",flags).GetValue(null)==225,"saved star theme applies original palette");
+                Console.WriteLine("TOTAL PERSISTENCE PASS: "+checks);app.Shutdown();Environment.Exit(0);return 0;
+            }
             int[,] palettes={{0,210},{1,180},{2,130},{3,75},{4,35},{5,225},{6,345},{7,285},{8,50},{9,25},{10,5},{11,230},{13,290},{42,225}};
             for(int i=0;i<palettes.GetLength(0);i++){
                 refresh.Invoke(null,new object[]{palettes[i,0]});
@@ -53,6 +61,15 @@ class Program
             string releaseUrl="https://github.com/J1mmyGu0/PCL2-ThemeCracked/releases/tag/v2.99.1.1-theme.3";
             Check((string)evaluate.Invoke(null,new object[]{"{\"tag_name\":\"v2.99.1.1-theme.3\",\"html_url\":\""+releaseUrl+"\"}"})==releaseUrl,"new repository release detected");
             Check(evaluate.Invoke(null,new object[]{"{\"tag_name\":\"v2.99.1.1-theme.1\",\"html_url\":\""+releaseUrl+"\"}"})==null,"older release is not offered as update");
+            var star=page.FindName("RadioLauncherTheme42") as FrameworkElement;
+            Check(star!=null && (string)star.GetType().GetProperty("Text").GetValue(star,null)=="星空蓝","star blue is listed");
+            var grid=(System.Windows.Controls.Grid)page.FindName("PanLauncherTheme");
+            Check(grid.Height>=120&&grid.RowDefinitions.Count==4,"star theme has a visible fourth row");
+            runtime.GetType("ThemePort.Themes").GetMethod("ApplyUi").Invoke(null,new object[]{page});
+            Check(grid.Children.OfType<FrameworkElement>().Count(c=>c.Name=="RadioLauncherTheme42")==1,"theme list refresh does not duplicate star blue");
+            star.GetType().GetMethod("SetChecked").Invoke(star,new object[]{true,true});
+            Check((int)getSetting.Invoke(null,new object[]{"UiLauncherTheme",null})==42,"selecting star blue saves theme ID 42");
+            Check((int)secret.GetField("ThemeNow",flags).GetValue(null)==42,"star blue selection refreshes theme");
             Console.WriteLine("TOTAL STANDALONE PASS: "+checks);
             app.Shutdown();Environment.Exit(0);return 0;
         }

@@ -51,3 +51,7 @@ dotnet build .\official-port\Tests\Tests.csproj -c Release
 单文件回归测试见 `Standalone.Tests/README.md`。干净目录、改名 EXE、残留旧 DLL 三个场景各通过 24 项检查。
 
 源码保存在上述 GitHub 仓库，本次没有发布发行版二进制，保留上游 LICENCE。API 未来仍可能因原服务端或原应用配置变更而不可用。
+
+## 星空蓝
+
+主题列表新增第 16 个选项：星空蓝（ID 42）。沿用原始配色和标题纹理，使用原有 SettingService 保存与恢复，无需手改 Setup.ini。主题表增加独立一行，重复刷新不会添加重复选项。

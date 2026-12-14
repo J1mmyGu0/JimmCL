@@ -104,6 +104,17 @@ namespace ThemePort
         public static void ApplyUi(FrameworkElement page)
         {
             if(page==null)return;
+            var grid=page.FindName("PanLauncherTheme") as Grid;
+            if(grid!=null && page.FindName("RadioLauncherTheme42")==null){
+                var star=new MyRadioBox{Name="RadioLauncherTheme42",Text="星空蓝"};
+                SettingService.SetKey(star,"UiLauncherTheme");
+                SettingService.SetValue(star,"42");
+                while(grid.RowDefinitions.Count<4)grid.RowDefinitions.Add(new RowDefinition());
+                grid.Height=120;
+                Grid.SetRow(star,3);Grid.SetColumn(star,1);
+                page.RegisterName(star.Name,star);
+                grid.Children.Add(star);
+            }
             for(int i=0;i<=14;i++){
                 var radio=page.FindName("RadioLauncherTheme"+i) as FrameworkElement;
                 if(radio!=null){radio.IsEnabled=true;radio.Opacity=1;radio.ToolTip=null;}
