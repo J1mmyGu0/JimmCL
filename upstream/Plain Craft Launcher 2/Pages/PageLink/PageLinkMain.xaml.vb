@@ -5,6 +5,13 @@ Imports System.Reflection
 Imports PCL
 
 Public Class PageLinkMain
+    Private LinkConfig As JObject
+    Private CompatInvite As String = Nothing
+    Private ReadOnly Property RoomHostIp As String
+        Get
+            Return If(CompatInvite Is Nothing, "10.114.114.114", "10.114.51.41")
+        End Get
+    End Property
     Private Const INVITE_CODE_VERSION As Integer = 2
 
     '===============================
@@ -111,6 +118,11 @@ Public Class PageLinkMain
         End Function
         NetworkName = $"P{ServerPort.ConvertRadix(16).PadLeft(4, "0"c)}-{GenerateRandomCode()}"
         NetworkSecret = GenerateRandomCode()
+        CompatInvite = Nothing
+        If CheckLegacyCE.Checked Then
+            Dim room = LinkCompatibility.CreateLegacyCE(ServerPort)
+            CompatInvite = room.Code : NetworkName = room.NetworkName : NetworkSecret = room.NetworkSecret
+        End If
         DiscoverNodeID = -1
         Logger.Info($"尝试创建房间，网络名 {NetworkName}，网络密码 {NetworkSecret}，端口 {ServerPort}")
         '启动
@@ -131,6 +143,15 @@ Public Class PageLinkMain
     End Sub
     Public Sub JoinInternal(Code As String)
         If Code Is Nothing Then Return
+        Dim compat = LinkCompatibility.ParseLegacyCE(Code)
+        If compat IsNot Nothing Then
+            IsServerSide = False : ServerPort = compat.Port
+            NetworkName = compat.NetworkName : NetworkSecret = compat.NetworkSecret : CompatInvite = compat.Code
+            DiscoverNodeID = 0 : LastCode = Code
+            ChangeState(LinkStates.Loading)
+            Return
+        End If
+        CompatInvite = Nothing
         '基础格式校验
         Dim ValidateResult = ValidateCodeFormat(Code)
         If ValidateResult IsNot Nothing Then
@@ -156,6 +177,7 @@ Public Class PageLinkMain
     End Sub
     Public Shared Function ValidateCodeFormat(Code As String) As String
         If Code Is Nothing Then Return "邀请码为空！"
+        If LinkCompatibility.ParseLegacyCE(Code) IsNot Nothing Then Return Nothing
         Code = FixCodeFormat(Code)
         '判断类型
         If Not (Code.Length >= 14 AndAlso Code(0) = "P"c AndAlso Code(5) = "-"c AndAlso Code(11) = "-"c) Then
@@ -363,6 +385,7 @@ Public Class PageLinkMain
         Hint("已复制邀请码！", HintType.Green)
     End Sub
     Private Function GetInviteCode() As String
+        If CompatInvite IsNot Nothing Then Return CompatInvite
         Return $"{NetworkName}-{NetworkSecret}-{INVITE_CODE_VERSION.ToString.PadLeft(2, "0"c)}{ _
             If(DiscoverNodeID = -1, 0, DiscoverNodeID).ConvertRadix(16).PadLeft(3, "0"c)}"
     End Function
@@ -382,7 +405,7 @@ Public Class PageLinkMain
     ''' <summary>
     ''' EasyTier 所在的文件夹路径，以 \ 结尾。
     ''' </summary>
-    Private PathEasyTier As String = Paths.AppDataThenName & "EasyTier\"
+    Private PathEasyTier As String = Paths.AppDataThenName & "EasyTierSource4\"
     ''' <summary>
     ''' 当前是服务端还是客户端。
     ''' </summary>
@@ -425,19 +448,9 @@ Public Class PageLinkMain
 
     '1. 获取服务器配置
     Private Sub InitConfig(Task As LoaderTask(Of Integer, Integer))
-        UpdateLoadingPage("正在联网获取配置……", "联网获取配置")
-        If VersionBranchMain <> "Official" Then
-            Throw New Exception($"$开源版无法联网获取配置。{vbCrLf}你可以在 PCL 官方版的缓存文件夹下查看 ServerConfig 的当前内容， 并在代码中进行相应修改。")
-        End If
-        ServerLoader.WaitForExit(LoaderToSyncProgress:=Task)
-        If ServerConfig Is Nothing Then Throw New Exception("无法从服务器获取配置")
-        '检查是否已禁用联机功能
-        Dim DisableReason = ServerConfig("Link")?("DisableReason2")?.ToString
-        If Not String.IsNullOrEmpty(DisableReason) Then Throw New Exception("$" & DisableReason) 'TODO: 可能不会显示错误原因？
-        If CType(ServerConfig("Link"), JObject).ContainsKey("MinVersionCode") AndAlso
-           VersionCode < ServerConfig("Link")("MinVersionCode").ToObject(Of Integer) Then
-            Throw New Exception("$你的 PCL 版本太老了，请在更新 PCL 之后再联机！")
-        End If
+        UpdateLoadingPage("正在加载联机配置……", "加载联机配置")
+        LinkConfig = LinkCompatibility.BuildConfiguration()
+        System.IO.Directory.CreateDirectory(PathEasyTier)
     End Sub
 
     '2. 获取需要下载的文件
@@ -466,14 +479,14 @@ Public Class PageLinkMain
             Settings.Set("LinkEasyTierVersion", -1)
         End If
         Dim LocalVersion As Integer = Settings.Get(Of Integer)("LinkEasyTierVersion")
-        ServerVersion = ServerConfig("Link")("EasyTierVersion")
+        ServerVersion = LinkConfig("EasyTierVersion")
         Dim RequiredFiles As New List(Of NetFile)
         Logger.Info($"EasyTier 本地版本：{LocalVersion}，需求版本：{ServerVersion}")
         If LocalVersion < ServerVersion Then
             RequiredFiles.Add(New NetFile(
-                ServerConfig("Link")("Downloads").Select(Function(UrlEntry) UrlEntry.ToString.Replace("{arch}", Architecture)),
+                LinkConfig("Downloads").Select(Function(UrlEntry) UrlEntry.ToString.Replace("{arch}", Architecture)),
                 PathEasyTier & "EasyTier.zip",
-                New FileChecker With {.MinSize = 1024 * 1024 * 2}))
+                New FileChecker With {.MinSize = 1024 * 1024 * 2, .Hash = If(Architecture = "x86_64", CStr(LinkConfig("ZipSha256")), Nothing)}))
         End If
         '开始下载
         UpdateLoadingPage("正在下载联机模块……", "下载联机模块")
@@ -487,8 +500,7 @@ Public Class PageLinkMain
         If FileUtils.Exists(PathEasyTier & "EasyTier.zip") Then
             '解压
             Dim ExtractPath As String = RequestTaskTempFolder()
-            'FileUtils.ExtractToDirectory(PathEasyTier & "EasyTier.zip", ExtractPath,
-            '    progressHandler:=Sub(Percentage) Task.Progress = Percentage * 0.05)
+            System.IO.Compression.ZipFile.ExtractToDirectory(PathEasyTier & "EasyTier.zip", ExtractPath)
             DirectoryUtils.Copy(DirectoryUtils.EnumerateDirectories(ExtractPath, True).First, PathEasyTier)
             '重命名
             FileUtils.Move(PathEasyTier & "easytier-core.exe", PathEasyTier & "联机模块.exe")
@@ -521,19 +533,20 @@ Public Class PageLinkMain
         RPCPort = FreePorts(1)
         Dim ListenersPort As Integer = FreePorts(2) '它会占用【当前、当前 +1、当前 +2】共三个端口
         '获取启动参数
-        Dim Arguments As String = ServerConfig("Link")("Argument")
+        Dim Arguments As String = LinkConfig("Argument")
         Arguments += $" --network-name={NetworkName} --network-secret={NetworkSecret} --listeners {ListenersPort} --rpc-portal {RPCPort} --private-mode true"
         Dim HostName = If(IsServerSide, "Server-", "Client-") & Identify.GetStableHashCode().ConvertRadix(36).TrimStart("-"c).EnsureLength("0", 6)
+        If CompatInvite IsNot Nothing Then HostName = If(IsServerSide, "H|PCL-", "J|PCL-") & Identify.GetStableHashCode().ConvertRadix(36).TrimStart("-"c)
         If IsServerSide Then
-            Arguments += $" -i 10.114.114.114 --hostname={HostName} --tcp-whitelist={ServerPort} --udp-whitelist={ServerPort}"
+            Arguments += $" -i {RoomHostIp} --hostname={HostName} --tcp-whitelist={ServerPort} --udp-whitelist={ServerPort}"
         Else
             Arguments += $" -d --hostname={HostName} --tcp-whitelist=0 --udp-whitelist=0"
             '端口转发
             ClientAddress = $"localhost:{ClientPort}"
-            Arguments += $" --port-forward tcp://[{IPAddress.IPv6Loopback}]:{ClientPort}/10.114.114.114:{ServerPort}"
-            Arguments += $" --port-forward udp://[{IPAddress.IPv6Loopback}]:{ClientPort}/10.114.114.114:{ServerPort}"
-            Arguments += $" --port-forward tcp://{IPAddress.Loopback}:{ClientPort}/10.114.114.114:{ServerPort}"
-            Arguments += $" --port-forward udp://{IPAddress.Loopback}:{ClientPort}/10.114.114.114:{ServerPort}"
+            Arguments += $" --port-forward tcp://[{IPAddress.IPv6Loopback}]:{ClientPort}/{RoomHostIp}:{ServerPort}"
+            Arguments += $" --port-forward udp://[{IPAddress.IPv6Loopback}]:{ClientPort}/{RoomHostIp}:{ServerPort}"
+            Arguments += $" --port-forward tcp://{IPAddress.Loopback}:{ClientPort}/{RoomHostIp}:{ServerPort}"
+            Arguments += $" --port-forward udp://{IPAddress.Loopback}:{ClientPort}/{RoomHostIp}:{ServerPort}"
         End If
         For Each Peer As String In RawPeers
             Arguments += $" -p=""{Peer}"""
@@ -606,8 +619,8 @@ Public Class PageLinkMain
     ''' </summary>
     Private Function GetTargetPeers() As List(Of String)
         Dim FinalPeers As New List(Of String), FinalDiscoverID As Integer = -1
-        Dim FallbackDiscoverID = ServerConfig("Link")("DiscoverPeerId").ToObject(Of Integer)
-        Dim FallbackDiscoverAddress As String = ServerConfig("Link")("DiscoverPeer").ToString()
+        Dim FallbackDiscoverID = LinkConfig("DiscoverPeerId").ToObject(Of Integer)
+        Dim FallbackDiscoverAddress As String = LinkConfig("DiscoverPeer").ToString()
         Try
             '从 API 获取节点列表
             Dim RawNodes As JObject
@@ -621,7 +634,7 @@ Public Class PageLinkMain
             End Try
             '分析节点列表
             Dim Nodes As New List(Of JObject) '负载会添加在 load 字段上
-            Dim BlackList As List(Of String) = ServerConfig("Link")("PeersBlackList").Select(Function(p) p.ToString).ToList()
+            Dim BlackList As List(Of String) = LinkConfig("PeersBlackList").Select(Function(p) p.ToString).ToList()
             For Each Node As JObject In RawNodes("data")("items")
                 '状态检查
                 Dim ID = Node("id").ToObject(Of Integer)
@@ -667,7 +680,7 @@ ForcedPass:
             Logger.Info($"发现节点：{SelectedDiscoverNode("address")} (ID: {FinalDiscoverID})")
             '选取中继节点
             If ModeDebug OrElse Not IsServerSide Then '房主只连接发现节点，不连接中继节点
-                Dim RelayCount As Integer = ServerConfig("Link")("RandomPeer").ToObject(Of Integer)
+                Dim RelayCount As Integer = LinkConfig("RandomPeer").ToObject(Of Integer)
                 Dim RelayNodes = Nodes.Where(Function(n) n("allow_relay").ToObject(Of Boolean)).ToList()
                 If RelayNodes.Count < RelayCount Then Throw New Exception($"可用的中继节点数量不足，需要 {RelayCount} 个，实际 {RelayNodes.Count} 个")
                 FinalPeers.AddRange(RelayNodes.Take(RelayCount).Select(Function(n) n("address").ToString()))
@@ -675,19 +688,19 @@ ForcedPass:
         Catch ex As Exception
             ex.ThrowIfCanceled()
             Logger.Error(ex, "获取节点列表失败，联机质量可能受到影响", LogBehavior.Toast)
-            FinalPeers.AddRange(ServerConfig("Link")("Peers").Select(Function(p) p.ToString))
+            FinalPeers.AddRange(LinkConfig("Peers").Select(Function(p) p.ToString))
             If FinalDiscoverID <= 0 Then
                 FinalPeers.Add(FallbackDiscoverAddress)
                 FinalDiscoverID = FallbackDiscoverID
             End If
         End Try
         '版本 1 兼容
-        If CType(ServerConfig("Link"), JObject).ContainsKey("EnableForcedPeer") Then
+        If CType(LinkConfig, JObject).ContainsKey("EnableForcedPeer") Then
             FinalPeers.Add("tcp://mc1.easytier.cn:55558")
             If FinalDiscoverID <= 0 Then FinalDiscoverID = 94
         End If
         '强制添加的节点
-        FinalPeers.AddRange(ServerConfig("Link")("MandatoryPeers").Select(Function(p) p.ToString))
+        FinalPeers.AddRange(LinkConfig("MandatoryPeers").Select(Function(p) p.ToString))
         '结束
         DiscoverNodeID = FinalDiscoverID
         Return FinalPeers.Distinct.ToList
@@ -709,18 +722,6 @@ ForcedPass:
     ''' </summary>
     Public Shared Sub ProcessStop()
         Try
-            '关闭未捕获的进程
-            For Each ProcessObject In Process.GetProcesses
-                If ProcessObject.Id = ProcessCore?.Id Then Continue For
-                If ProcessObject.ProcessName <> "联机模块" AndAlso ProcessObject.ProcessName <> "联机模块 CLI" Then Continue For
-                Try
-                    Logger.Info($"停止残留的联机模块，PID：{ProcessObject.Id}，进程名：{ProcessObject.ProcessName}")
-                    ProcessObject.Kill()
-                    ProcessObject.Close()
-                Catch exx As Exception
-                    Logger.Warn(exx, $"结束进程失败（{ProcessObject.ProcessName}，PID {ProcessObject.Id}）")
-                End Try
-            Next
             '关闭由自身启动的进程
             If ProcessCore IsNot Nothing AndAlso Not ProcessCore.HasExited Then
                 Logger.Info($"停止所启动的联机模块，PID：{ProcessCore.Id}")
@@ -761,6 +762,7 @@ ForcedPass:
         Dim Info = New ProcessStartInfo With {
             .FileName = PathEasyTier & "联机模块.exe",
             .Arguments = Arguments,
+            .WorkingDirectory = PathEasyTier,
             .UseShellExecute = False,
             .CreateNoWindow = True,
             .RedirectStandardError = True,
@@ -768,7 +770,7 @@ ForcedPass:
             .StandardOutputEncoding = Encoding.UTF8,
             .StandardErrorEncoding = Encoding.UTF8
         }
-        Logger.Info($"正在启动 EasyTier：{Arguments}")
+        Logger.Info("正在启动独立 EasyTier 联机模块")
         ProcessCore = New Process With {.StartInfo = Info}
         Dim LogLineHandler =
         Sub(sender As Object, e As DataReceivedEventArgs, Handle As AutoResetEvent)
@@ -860,9 +862,9 @@ ForcedPass:
             Dim PeerName = Info("hostname").ToString
             If Info("cost").ToString = "Local" Then
                 Type = Types.Self
-            ElseIf PeerName.StartsWithF("Client") Then
+            ElseIf PeerName.StartsWithF("Client") OrElse PeerName.StartsWithF("J|") Then
                 Type = Types.Client
-            ElseIf Info("ipv4") = "10.114.114.114" Then '只允许这个 IP 作为房主，避免网络被多个房主搞炸的情况
+            ElseIf Info("ipv4") = "10.114.114.114" OrElse Info("ipv4") = "10.114.51.41" Then
                 Type = Types.Server
             Else
                 Type = Types.Misc
@@ -911,9 +913,23 @@ ForcedPass:
     ''' 若在加载完成后连续获取失败 3 次，则会强制断开连接。
     ''' </summary>
     Private RefreshPeerLoader As New LoaderTask(Of Integer, List(Of Peer))("EasyTier CLI", AddressOf RefreshPeer)
+    Private Function ReadPeerCli() As String
+        Dim info As New ProcessStartInfo With {.FileName = PathEasyTier & "联机模块 CLI.exe", .Arguments = $"-o json -p 127.0.0.1:{RPCPort} peer", .WorkingDirectory = PathEasyTier,
+            .UseShellExecute = False, .CreateNoWindow = True, .RedirectStandardOutput = True, .RedirectStandardError = True, .StandardOutputEncoding = Encoding.UTF8, .StandardErrorEncoding = Encoding.UTF8}
+        Using childProcess = Process.Start(info)
+            Dim output = childProcess.StandardOutput.ReadToEndAsync()
+            Dim errors = childProcess.StandardError.ReadToEndAsync()
+            If Not childProcess.WaitForExit(5000) Then
+                childProcess.Kill()
+                Throw New TimeoutException("EasyTier CLI timed out")
+            End If
+            If childProcess.ExitCode <> 0 Then Throw New Exception("EasyTier CLI: " & errors.GetAwaiter().GetResult())
+            Return output.GetAwaiter().GetResult()
+        End Using
+    End Function
     Private Sub RefreshPeer()
         Try
-            Dim CliResult = "" 'StartProcessAndGetOutput(PathEasyTier & "联机模块 CLI.exe", $"-o json -p 127.0.0.1:{RPCPort} peer", 2000, Encoding:=Encoding.UTF8, PrintLog:=False)
+            Dim CliResult = ReadPeerCli()
             '解析
             If Not CliResult.Contains("lat_ms") Then Throw New Exception("CLI 调用失败：" & vbCrLf & CliResult)
             If GetUuid() Mod If(ModeDebug, 23, 103) = 0 Then Logger.Info($"CLI 输出抽样：{vbCrLf}{CliResult}")

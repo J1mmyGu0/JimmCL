@@ -173,6 +173,10 @@ Public Class ResourceProject
                     Types = ResourceTypes.ResourcePack
                 ElseIf Website.Contains("/shaders/") Then
                     Types = ResourceTypes.Shader
+                ElseIf Website.Contains("/worlds/") Then
+                    Types = ResourceTypes.Map
+                ElseIf Website.Contains("/bukkit-plugins/") Then
+                    Types = ResourceTypes.Plugin
                 Else
                     Types = ResourceTypes.DataPack
                 End If
@@ -300,6 +304,7 @@ Public Class ResourceProject
                 Tags = New List(Of String)
                 ModLoaders = ModLoaders.None
                 For Each Category In If(Data("loaders")?.Select(Function(t) t.ToString), {}).Concat(Data("categories").Select(Function(t) t.ToString))
+                    If {"bukkit", "paper", "spigot", "purpur", "folia"}.Contains(Category) Then Types = Types Or ResourceTypes.Plugin
                     For Each Loader In EnumUtils.GetAllFlags(Of ModLoaders)()
                         If Category = Loader.ToString.Lower Then
                             ModLoaders = ModLoaders Or Loader
@@ -308,6 +313,7 @@ Public Class ResourceProject
                     Next
                 Next
                 For Each Category In Data("categories").Select(Function(t) t.ToString)
+                    If {"bukkit", "paper", "spigot", "purpur", "folia"}.Contains(Category) Then Types = Types Or ResourceTypes.Plugin
                     Select Case Category
                         Case "datapack" : Types = ResourceTypes.DataPack
                             '共用

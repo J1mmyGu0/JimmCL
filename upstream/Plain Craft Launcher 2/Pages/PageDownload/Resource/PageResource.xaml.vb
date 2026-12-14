@@ -56,6 +56,11 @@ Public Class PageResource
             If _Type = Value Then Return
             _Type = Value
             BtnSearchInstallModPack.Visibility = If(Value = ResourceTypes.ModPack, Visibility.Visible, Visibility.Collapsed)
+            If Value = ResourceTypes.Map Then
+                ComboSearchSource.SelectedIndex = 1
+                ComboSearchSource.IsEnabled = False
+                ComboSearchSource.ToolTip = "世界使用 CurseForge 下载源"
+            End If
         End Set
     End Property
     Private _Type As ResourceTypes = -1
@@ -128,6 +133,7 @@ Public Class PageResource
             .Tag = ComboSearchTag.SelectedItem.Tag
             .ModLoaders = If(PageType = ResourceTypes.Mod, Val(ComboSearchLoader.SelectedItem.Tag), ModLoaders.None)
             .Sources = CType(Val(ComboSearchSource.SelectedItem.Tag), ResourcePlatforms)
+            If PageType = ResourceTypes.Map Then .Sources = ResourcePlatforms.CurseForge
         End With
         Return Request
     End Function

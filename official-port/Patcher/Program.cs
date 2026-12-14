@@ -2,9 +2,10 @@ using Mono.Cecil;
 using Mono.Cecil.Cil;
 using System.Security.Cryptography;
 
-if(args.Length!=4)throw new ArgumentException("usage: Patcher official.exe ThemePort.Runtime.dll ThemePort.Bootstrap.dll output.exe");
+bool sourceBuild=args.Length==5&&args[4]=="--source";
+if(args.Length!=4&&!sourceBuild)throw new ArgumentException("usage: Patcher base.exe ThemePort.Runtime.dll ThemePort.Bootstrap.dll output.exe [--source]");
 var expected="DC4590213F4F63D9A02B7DE64B1919B66C04BF4A402398FB5E005F3897C1CC5C";
-if(Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(args[0])))!=expected)throw new Exception("Unexpected official input; refusing to patch");
+if(!sourceBuild&&Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(args[0])))!=expected)throw new Exception("Unexpected official input; refusing to patch");
 var resolver=new DefaultAssemblyResolver();
 foreach(var dir in new[]{Path.Combine(Environment.CurrentDirectory,"upstream/PCLCS/bin"),Path.Combine(Environment.CurrentDirectory,"upstream/Plain Craft Launcher 2/Resources"),Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),".nuget/packages/microsoft.netframework.referenceassemblies.net48/1.0.3/build/.NETFramework/v4.8")})
     resolver.AddSearchDirectory(dir);
@@ -118,7 +119,7 @@ foreach(var instruction in method.Body.Instructions)
     if((instruction.OpCode==OpCodes.Ldsfld && instruction.Operand is FieldReference field && field.Name=="HasDeveloperKey") ||
        (instruction.OpCode==OpCodes.Call && instruction.Operand is MethodReference called && called.Name=="get_HasDeveloperKey" && called.DeclaringType.FullName=="PCL.ModSecret"))
     {instruction.OpCode=OpCodes.Ldc_I4_1;instruction.Operand=null;patchedDownload++;Console.WriteLine("Restored download branch: "+type.Name+"."+method.Name);}
-if(patchedDownload<1)throw new Exception("Download initializer did not match expected version");
+if(patchedDownload<1&&!sourceBuild)throw new Exception("Download initializer did not match expected version");
 
 int renamed=0,safeGuidance=0;
 IEnumerable<TypeDefinition> AllTypes(IEnumerable<TypeDefinition> types){foreach(var type in types){yield return type;foreach(var nested in AllTypes(type.NestedTypes))yield return nested;}}
@@ -126,16 +127,17 @@ foreach(var type in AllTypes(module.Types))foreach(var method in type.Methods.Wh
 {
     if(instruction.OpCode!=OpCodes.Ldstr || instruction.Operand is not string value)continue;
     var updated=value.Replace("PCL_SingletonMutex","PCLThemePortV2_SingletonMutex")
-        .Replace("HKEY_CURRENT_USER\\Software\\PCL","HKEY_CURRENT_USER\\Software\\PCLThemePortV2")
         .Replace("Plain Craft Launcher　","Plain Craft Launcher (PCL) 主题移植版 v2　");
-    if(value=="PCL" && instruction.Previous?.Operand is string format && format.StartsWith("HKEY_CURRENT_USER\\Software\\",StringComparison.OrdinalIgnoreCase))updated="PCLThemePortV2";
+    if(!sourceBuild)updated=updated.Replace("HKEY_CURRENT_USER\\Software\\PCL","HKEY_CURRENT_USER\\Software\\PCLThemePortV2");
+    if(!sourceBuild && value=="PCL" && instruction.Previous?.Operand is string format && format.StartsWith("HKEY_CURRENT_USER\\Software\\",StringComparison.OrdinalIgnoreCase))updated="PCLThemePortV2";
     if(updated.Contains("至少改为 18 岁以上") || updated.Contains("你需要先修改出生日期")){
         updated="此账号需要完成 Xbox 家庭组授权或年龄验证。请使用真实账号信息，并由家长或监护人按微软官方流程协助处理。";safeGuidance++;
     }
     if(updated!=value){instruction.Operand=updated;renamed++;}
 }
 Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(args[3]))!);
+if(sourceBuild)module.Resources.Add(new EmbeddedResource("PCL.SourceBase.json",ManifestResourceAttributes.Private,System.Text.Encoding.UTF8.GetBytes("{\"base\":\"Meloong-Git/PCL\",\"commit\":\"827f9a387edb6b54df53ed1edc0c1e07504c7b93\",\"compiledFromSource\":true,\"ceRuntime\":false}")));
 assembly.Write(args[3]);
 Console.WriteLine($"Patched 4 theme methods, theme UI and {patchedDownload} download gate; updated {renamed} labels/settings literals.");
 Console.WriteLine("Embedded theme module and early assembly resolver; output EXE needs no adjacent theme DLL.");
-Console.WriteLine("OAuth, CurseForge, purchase and server authentication implementations retained in the original application.");
+Console.WriteLine(sourceBuild?"Original PCL source compiled; original service configuration retained without adding it to source.":"OAuth, CurseForge, purchase and server authentication implementations retained in the original application.");

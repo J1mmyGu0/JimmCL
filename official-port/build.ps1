@@ -10,6 +10,14 @@ try {
     }
     & $Dotnet build 'upstream\PCLCS\PCLCS.csproj' -c Release -v:minimal
     if($LASTEXITCODE -ne 0){throw 'Dependency build failed'}
+    & $Dotnet build 'upstream\Plain Craft Launcher 2\PCL.ThemePort.vbproj' -c Release -v:minimal
+    if($LASTEXITCODE -ne 0){throw 'Original PCL source build failed'}
+    & $Dotnet build 'official-port\ServiceComposer\ServiceComposer.csproj' -c Release -v:minimal
+    if($LASTEXITCODE -ne 0){throw 'Service configuration composer build failed'}
+    $sourceInput=Join-Path $root 'upstream\Plain Craft Launcher 2\bin\ThemePort\net48\Plain Craft Launcher 2.exe'
+    $sourceConfigured=Join-Path $root 'official-port\ServiceComposer\bin\Release\net48\SourceWithServices.exe'
+    & 'official-port\ServiceComposer\bin\Release\net48\ServiceComposer.exe' (Join-Path $base 'Plain Craft Launcher 2.exe') $sourceInput $sourceConfigured
+    if($LASTEXITCODE -ne 0){throw 'Retaining original service configuration failed'}
     & $Dotnet build 'official-port\Runtime\ThemePort.Runtime.csproj' -c Release -v:minimal
     if($LASTEXITCODE -ne 0){throw 'Theme helper build failed'}
     & $Dotnet build 'official-port\Bootstrap\ThemePort.Bootstrap.csproj' -c Release -v:minimal
@@ -18,7 +26,7 @@ try {
     if($LASTEXITCODE -ne 0){throw 'Patcher build failed'}
     $delivery=Join-Path $root '成品\PCL主题移植版-单文件'
     New-Item -ItemType Directory -Force $delivery | Out-Null
-    & $Dotnet 'official-port\Patcher\bin\Release\net10.0\Patcher.dll' (Join-Path $base 'Plain Craft Launcher 2.exe') 'official-port\Runtime\bin\Release\net48\ThemePort.Runtime.dll' 'official-port\Bootstrap\bin\Release\net48\ThemePort.Bootstrap.dll' (Join-Path $delivery 'Plain Craft Launcher 2.exe')
+    & $Dotnet 'official-port\Patcher\bin\Release\net10.0\Patcher.dll' $sourceConfigured 'official-port\Runtime\bin\Release\net48\ThemePort.Runtime.dll' 'official-port\Bootstrap\bin\Release\net48\ThemePort.Bootstrap.dll' (Join-Path $delivery 'Plain Craft Launcher 2.exe') '--source'
     if($LASTEXITCODE -ne 0){throw 'Official binary patch failed'}
     Copy-Item -LiteralPath 'upstream\LICENCE' -Destination $delivery -Force
 } finally {Pop-Location}

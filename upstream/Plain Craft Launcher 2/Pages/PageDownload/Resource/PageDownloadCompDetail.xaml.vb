@@ -387,6 +387,8 @@ GroupDone:
                     Case ResourceTypes.ResourcePack : Desc = "资源包"
                     Case ResourceTypes.Shader : Desc = "光影包"
                     Case ResourceTypes.DataPack : Desc = "数据包"
+                    Case ResourceTypes.Map : Desc = "世界"
+                    Case ResourceTypes.Plugin : Desc = "服务端插件"
                 End Select
                 '确认默认保存位置
                 Dim DefaultFolder As String = Nothing
@@ -397,6 +399,8 @@ GroupDone:
                         Case ResourceTypes.ResourcePack : SubFolder = "resourcepacks\"
                         Case ResourceTypes.Shader : SubFolder = "shaderpacks\"
                         Case ResourceTypes.DataPack : SubFolder = "" '导航到版本根目录
+                        Case ResourceTypes.Map : SubFolder = "saves\"
+                        Case ResourceTypes.Plugin : SubFolder = "plugins\"
                     End Select
                     Dim IsInstanceSuitable As Func(Of McInstance, Boolean) = Nothing
                     '获取资源所需的加载器
@@ -509,7 +513,7 @@ GroupDone:
                 Sub()
                     '弹窗要求选择保存位置
                     Dim Target As String
-                    Dim Ext As String = If(File.ResourceType = ResourceTypes.Mod,
+                    Dim Ext As String = If(File.ResourceType = ResourceTypes.Mod OrElse File.ResourceType = ResourceTypes.Plugin,
                         If(PathUtils.GetExtension(File.FileName) = "litemod", "litemod", "jar"),
                         If(PathUtils.GetExtension(File.FileName) = "mrpack", "mrpack", "zip"))
                     Target = Dialogs.SaveFile("选择保存位置", FileName, DefaultFolder, {(Ext, Desc & "文件")})

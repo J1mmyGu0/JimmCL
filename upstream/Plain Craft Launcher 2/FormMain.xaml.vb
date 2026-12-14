@@ -475,6 +475,7 @@ Public Class FormMain
             Telemetry("启动")
         End Sub, "初始化", ThreadPriority.Lowest)
 
+        LauncherPresentation.Initialize(Me)
         Logger.Info($"第三阶段加载用时：{GetTimeMs() - ApplicationStartTick} ms")
     End Sub
     '根据打开次数触发的事件
@@ -1256,6 +1257,8 @@ Public Class FormMain
         DownloadDataPack = 4
         DownloadResourcePack = 5
         DownloadShader = 6
+        DownloadWorld = 7
+        DownloadPlugin = 8
         SetupLaunch = 0
         SetupLink = 1
         SetupUI = 2

@@ -104,6 +104,12 @@ Public Class MyResourceItem
                 Case FormMain.PageSubType.DownloadShader
                     TargetType = ResourceTypes.Shader
                     TargetInstance = FrmDownloadShader.Content.Loader.Input.GameVersion
+                Case FormMain.PageSubType.DownloadWorld
+                    TargetType = ResourceTypes.Map
+                    TargetInstance = DirectCast(FrmMain.PageRight, PageDownloadWorld).Content.Loader.Input.GameVersion
+                Case FormMain.PageSubType.DownloadPlugin
+                    TargetType = ResourceTypes.Plugin
+                    TargetInstance = DirectCast(FrmMain.PageRight, PageDownloadPlugin).Content.Loader.Input.GameVersion
             End Select
         Else
             '从详情页进入（查看前置）

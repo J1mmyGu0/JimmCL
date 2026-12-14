@@ -81,6 +81,10 @@ Public Class ResourceSearcher
                     Address += "&classId=6552"
                 Case ResourceTypes.ResourcePack
                     Address += "&classId=12"
+                Case ResourceTypes.Map
+                    Address += "&classId=17"
+                Case ResourceTypes.Plugin
+                    Address += "&classId=5"
             End Select
             If Tag <> "" Then Address += "&categoryId=" & Tag.BeforeFirst("/")
             If ModLoaders <> ModLoaders.None AndAlso Not IgnoreModLoaderFilter Then Address += "&modLoaderType=" & Resource.ToCurseForgeModLoaderType(ModLoaders.Flags.First)
@@ -100,7 +104,8 @@ Public Class ResourceSearcher
             If Storage.ModrinthOffset > 0 Then Address += "&offset=" & Storage.ModrinthOffset
             'facets=[["categories:'game-mechanics'"],["categories:forge","categories:fabric"],["versions:1.19.3"],["project_type:mod"]]
             Dim Facets As New List(Of String)
-            Facets.Add($"[""project_type:{Type.ToString.Lower}""]")
+            Facets.Add($"[""project_type:{If(Type = ResourceTypes.Plugin, "mod", Type.ToString.Lower)}""]")
+            If Type = ResourceTypes.Plugin Then Facets.Add("[""categories:paper"",""categories:spigot"",""categories:bukkit"",""categories:purpur"",""categories:folia""]")
             If Not String.IsNullOrEmpty(Tag) Then Facets.Add($"[""categories:'{Tag.AfterLast("/")}'""]")
             If ModLoaders <> ModLoaders.None AndAlso Not IgnoreModLoaderFilter Then
                 Facets.Add($"[""categories:{ModLoaders.Flags.Select(Function(f) f.ToString.Lower).Join(""",""categories:")}""]")

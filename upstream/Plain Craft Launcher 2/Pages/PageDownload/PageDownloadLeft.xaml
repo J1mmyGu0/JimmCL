@@ -54,6 +54,8 @@
                     </x:Array>
                 </local:MyListItem.Buttons>
             </local:MyListItem>
+            <local:MyListItem x:Name="ItemWorld" Type="RadioBox" IsScaleAnimationEnabled="False" Tag="7" MinPaddingRight="35" Height="36" Title="世界" />
+            <local:MyListItem x:Name="ItemPlugin" Type="RadioBox" IsScaleAnimationEnabled="False" Tag="8" MinPaddingRight="35" Height="36" Title="服务端插件" />
         </StackPanel>
     </local:MyScrollViewer>
 </local:MyPageLeft>
