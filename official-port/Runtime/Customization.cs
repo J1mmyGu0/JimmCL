@@ -11,7 +11,7 @@ namespace ThemePort
 {
     public static class Customization
     {
-        public const string CurrentTag="v2.99.1.1-theme.2";
+        public const string CurrentTag="v2.99.1.1-theme.3";
         public const string LatestApi="https://api.github.com/repositories/1495679693/releases/latest";
         public static void CleanUi(FrameworkElement page)
         {
@@ -34,8 +34,9 @@ namespace ThemePort
             if(!Uri.TryCreate(url,UriKind.Absolute,out var uri)||uri.Scheme!="https"||uri.Host!="github.com")throw new InvalidOperationException("更新地址不是 GitHub。");
             var next=System.Text.RegularExpressions.Regex.Match(tag,@"^v(\d+\.\d+\.\d+\.\d+)-theme\.(\d+)$");
             if(!next.Success)return null;
-            int comparison=new Version(next.Groups[1].Value).CompareTo(new Version("2.99.1.1"));
-            if(comparison<0 || (comparison==0 && int.Parse(next.Groups[2].Value)<=2))return null;
+            var current=System.Text.RegularExpressions.Regex.Match(CurrentTag,@"^v(\d+\.\d+\.\d+\.\d+)-theme\.(\d+)$");
+            int comparison=new Version(next.Groups[1].Value).CompareTo(new Version(current.Groups[1].Value));
+            if(comparison<0 || (comparison==0 && int.Parse(next.Groups[2].Value)<=int.Parse(current.Groups[2].Value)))return null;
             return url;
         }
         public static async void CheckUpdate()
