@@ -19,9 +19,15 @@ v1 是公开源码编译版，缺少官方服务配置。v2 改为以仓库自�
 原始正式版 EXE SHA-256：`DC4590213F4F63D9A02B7DE64B1919B66C04BF4A402398FB5E005F3897C1CC5C`。
 补丁器严格校验此值，不会尝试修改未知版本。
 
+## 单文件打包修复
+
+主题模块现在作为资源内嵌进 EXE，并由模块初始化器提前注册的解析器从内存加载，不需要旁边放 DLL，也不会先解压主题 DLL 到磁盘。
+解析器将内存模块对启动器的引用绑定回当前 EXE，支持单独复制和改名。
+内嵌模块使用独立程序集标识，旧版 `ThemePort.Runtime.dll` 残留在旁边也不会覆盖它。
+
 ## 运行与配置
 
-同目录必须同时保留 `Plain Craft Launcher 2.exe` 与 `ThemePort.Runtime.dll`。
+只需运行 `成品/PCL主题移植版-单文件/Plain Craft Launcher 2.exe`，可以单独复制或改名，无需 `ThemePort.Runtime.dll`。
 Client ID 和 CurseForge API 配置保留在原正式版实现中，用户无需再配置环境变量。
 登录自己的微软账号仍需要用户正常完成微软网页授权；本次没有替用户完成账号登录。
 
@@ -42,4 +48,6 @@ dotnet build .\official-port\Tests\Tests.csproj -c Release
 测试宿主不会启动 PCL 主窗口。主题模块和补丁器均为 0 警告、0 错误构建。
 下载测试验证引擎与文件校验，不等同于完成全部版本依赖安装或启动游戏。
 
-此仓库用于私有源码备份，保留上游 LICENCE；没有公开发布发行版。API 未来仍可能因原服务端或原应用配置变更而不可用。
+单文件回归测试见 `Standalone.Tests/README.md`。干净目录、改名 EXE、残留旧 DLL 三个场景各通过 24 项检查。
+
+源码保存在上述 GitHub 仓库，本次没有发布发行版二进制，保留上游 LICENCE。API 未来仍可能因原服务端或原应用配置变更而不可用。

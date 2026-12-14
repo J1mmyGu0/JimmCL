@@ -2,7 +2,7 @@ using Mono.Cecil;
 using Mono.Cecil.Cil;
 using System.Security.Cryptography;
 
-if(args.Length!=3)throw new ArgumentException("usage: Patcher official.exe ThemePort.Runtime.dll output.exe");
+if(args.Length!=4)throw new ArgumentException("usage: Patcher official.exe ThemePort.Runtime.dll ThemePort.Bootstrap.dll output.exe");
 var expected="DC4590213F4F63D9A02B7DE64B1919B66C04BF4A402398FB5E005F3897C1CC5C";
 if(Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(args[0])))!=expected)throw new Exception("Unexpected official input; refusing to patch");
 var resolver=new DefaultAssemblyResolver();
@@ -10,7 +10,62 @@ foreach(var dir in new[]{Path.Combine(Environment.CurrentDirectory,"upstream/PCL
     resolver.AddSearchDirectory(dir);
 using var assembly=AssemblyDefinition.ReadAssembly(args[0],new ReaderParameters{AssemblyResolver=resolver});
 using var helper=AssemblyDefinition.ReadAssembly(args[1],new ReaderParameters{AssemblyResolver=resolver});
+using var bootstrap=AssemblyDefinition.ReadAssembly(args[2],new ReaderParameters{AssemblyResolver=resolver});
+// Use a distinct assembly identity so an old sidecar DLL cannot shadow the
+// module embedded in this EXE when users replace an earlier two-file build.
+helper.Name.Name="PCL.ThemePort.Embedded.Runtime";
+helper.MainModule.Name="PCL.ThemePort.Embedded.Runtime.dll";
 var module=assembly.MainModule;
+// Inject the dependency-free resolver into the EXE, then run it in the module
+// initializer so it is registered before the CLR binds any theme hook.
+var sourceLoader=bootstrap.MainModule.Types.Single(t=>t.FullName=="ThemePort.EmbeddedThemeLoader");
+if(sourceLoader.HasNestedTypes)throw new Exception("The embedded resolver must not depend on compiler-generated helper types.");
+var loader=new TypeDefinition(sourceLoader.Namespace,sourceLoader.Name,sourceLoader.Attributes,module.ImportReference(sourceLoader.BaseType));
+module.Types.Add(loader);
+var fieldMap=new Dictionary<FieldDefinition,FieldDefinition>();
+var methodMap=new Dictionary<MethodDefinition,MethodDefinition>();
+foreach(var field in sourceLoader.Fields){var copy=new FieldDefinition(field.Name,field.Attributes,module.ImportReference(field.FieldType));loader.Fields.Add(copy);fieldMap[field]=copy;}
+foreach(var method in sourceLoader.Methods){
+    var copy=new MethodDefinition(method.Name,method.Attributes,module.ImportReference(method.ReturnType)){ImplAttributes=method.ImplAttributes};
+    foreach(var parameter in method.Parameters)copy.Parameters.Add(new ParameterDefinition(parameter.Name,parameter.Attributes,module.ImportReference(parameter.ParameterType)));
+    loader.Methods.Add(copy);methodMap[method]=copy;
+}
+foreach(var method in sourceLoader.Methods.Where(m=>m.HasBody)){
+    var copy=methodMap[method];copy.Body=new MethodBody(copy){InitLocals=method.Body.InitLocals,MaxStackSize=method.Body.MaxStackSize};
+    var variables=new Dictionary<VariableDefinition,VariableDefinition>();
+    foreach(var variable in method.Body.Variables){var local=new VariableDefinition(module.ImportReference(variable.VariableType));copy.Body.Variables.Add(local);variables[variable]=local;}
+    var instructions=method.Body.Instructions.ToDictionary(i=>i,i=>Instruction.Create(OpCodes.Nop));
+    foreach(var instruction in method.Body.Instructions){
+        var result=instructions[instruction];result.OpCode=instruction.OpCode;
+        result.Operand=instruction.Operand switch{
+            Instruction target=>instructions[target],
+            Instruction[] targets=>targets.Select(t=>instructions[t]).ToArray(),
+            VariableDefinition variable=>variables[variable],
+            ParameterDefinition parameter=>copy.Parameters[parameter.Index],
+            MethodReference called when called.DeclaringType.FullName==sourceLoader.FullName=>methodMap[sourceLoader.Methods.Single(m=>m.FullName==called.FullName)],
+            MethodReference called=>module.ImportReference(called),
+            FieldReference field when field.DeclaringType.FullName==sourceLoader.FullName=>fieldMap[sourceLoader.Fields.Single(f=>f.FullName==field.FullName)],
+            FieldReference field=>module.ImportReference(field),
+            TypeReference type when type.FullName==sourceLoader.FullName=>loader,
+            TypeReference type=>module.ImportReference(type),
+            var operand=>operand
+        };
+        copy.Body.Instructions.Add(result);
+    }
+    foreach(var handler in method.Body.ExceptionHandlers)copy.Body.ExceptionHandlers.Add(new ExceptionHandler(handler.HandlerType){
+        TryStart=instructions[handler.TryStart],TryEnd=handler.TryEnd==null?null:instructions[handler.TryEnd],
+        HandlerStart=instructions[handler.HandlerStart],HandlerEnd=handler.HandlerEnd==null?null:instructions[handler.HandlerEnd],
+        FilterStart=handler.FilterStart==null?null:instructions[handler.FilterStart],CatchType=handler.CatchType==null?null:module.ImportReference(handler.CatchType)
+    });
+}
+var moduleType=module.Types.Single(t=>t.Name=="<Module>");
+var initializer=moduleType.Methods.SingleOrDefault(m=>m.Name==".cctor");
+if(initializer==null){initializer=new MethodDefinition(".cctor",MethodAttributes.Private|MethodAttributes.Static|MethodAttributes.SpecialName|MethodAttributes.RTSpecialName,module.TypeSystem.Void);moduleType.Methods.Add(initializer);initializer.Body.Instructions.Add(Instruction.Create(OpCodes.Ret));}
+initializer.Body.GetILProcessor().InsertBefore(initializer.Body.Instructions[0],Instruction.Create(OpCodes.Call,methodMap[sourceLoader.Methods.Single(m=>m.Name=="Register")]));
+using(var embedded=new MemoryStream()){
+    helper.Write(embedded);
+    module.Resources.Add(new EmbeddedResource("PCL.ThemePort.Runtime.dll",ManifestResourceAttributes.Private,embedded.ToArray()));
+}
 var hooks=helper.MainModule.Types.Single(t=>t.FullName=="ThemePort.Themes");
 MethodReference Hook(string name)=>module.ImportReference(hooks.Methods.Single(m=>m.Name==name));
 TypeDefinition Type(string name)=>module.Types.Single(t=>t.FullName=="PCL."+name);
@@ -58,7 +113,8 @@ foreach(var type in AllTypes(module.Types))foreach(var method in type.Methods.Wh
     }
     if(updated!=value){instruction.Operand=updated;renamed++;}
 }
-Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(args[2]))!);
-assembly.Write(args[2]);
+Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(args[3]))!);
+assembly.Write(args[3]);
 Console.WriteLine($"Patched 4 theme methods, theme UI and {patchedDownload} download gate; updated {renamed} labels/settings literals.");
+Console.WriteLine("Embedded theme module and early assembly resolver; output EXE needs no adjacent theme DLL.");
 Console.WriteLine("OAuth, CurseForge, purchase and server authentication implementations retained in the original application.");
