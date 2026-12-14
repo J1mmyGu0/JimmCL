@@ -1,0 +1,10 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup><TargetFramework>net48</TargetFramework><UseWPF>true</UseWPF><LangVersion>latest</LangVersion><GenerateAssemblyInfo>true</GenerateAssemblyInfo></PropertyGroup>
+  <ItemGroup>
+    <Reference Include="Plain Craft Launcher 2"><HintPath>..\..\official-base\Plain Craft Launcher 2.exe</HintPath><Private>false</Private></Reference>
+    <Reference Include="MeloongCore"><HintPath>..\..\upstream\PCLCS\bin\MeloongCore.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="MeloongCore.Wpf"><HintPath>..\..\upstream\PCLCS\bin\MeloongCore.Wpf.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="PCLCS"><HintPath>..\..\upstream\PCLCS\bin\PCLCS.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="Newtonsoft.Json"><HintPath>..\..\upstream\Plain Craft Launcher 2\Resources\Newtonsoft.Json.dll</HintPath><Private>false</Private></Reference>
+  </ItemGroup>
+</Project>

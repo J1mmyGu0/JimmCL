@@ -1,0 +1,25 @@
+# Local build outputs and runtime data
+**/bin/
+**/obj/
+.vs/
+official-base/
+成品/
+evidence/
+tools/
+verification*/
+*.zip
+*.exe
+*.pdb
+*.user
+*.suo
+*.pfx
+*.snk
+.env
+.env.*
+**/PCL/Setup.ini
+**/Log*.txt
+
+# Third-party libraries and jar resources under upstream are build inputs.
+
+# Historical upstream binary update patches are not part of this source snapshot.
+/upstream/patches/

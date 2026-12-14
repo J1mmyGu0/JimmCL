@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup><TargetFramework>net48</TargetFramework><UseWPF>true</UseWPF><OutputType>Exe</OutputType><LangVersion>latest</LangVersion><AutoGenerateBindingRedirects>true</AutoGenerateBindingRedirects><GenerateBindingRedirectsOutputType>true</GenerateBindingRedirectsOutputType></PropertyGroup>
+  <ItemGroup>
+    <Reference Include="Plain Craft Launcher 2"><HintPath>..\..\成品\PCL主题移植版-v2\Plain Craft Launcher 2.exe</HintPath></Reference>
+    <Reference Include="ThemePort.Runtime"><HintPath>..\Runtime\bin\Release\net48\ThemePort.Runtime.dll</HintPath></Reference>
+    <Reference Include="MeloongCore"><HintPath>..\..\upstream\PCLCS\bin\MeloongCore.dll</HintPath></Reference>
+    <Reference Include="MeloongCore.Wpf"><HintPath>..\..\upstream\PCLCS\bin\MeloongCore.Wpf.dll</HintPath></Reference>
+    <Reference Include="PCLCS"><HintPath>..\..\upstream\PCLCS\bin\PCLCS.dll</HintPath></Reference>
+    <Reference Include="Newtonsoft.Json"><HintPath>..\..\upstream\Plain Craft Launcher 2\Resources\Newtonsoft.Json.dll</HintPath></Reference>
+    <Reference Include="ThrottleDebounce"><HintPath>..\..\upstream\Plain Craft Launcher 2\Resources\ThrottleDebounce.dll</HintPath></Reference>
+    <Reference Include="Microsoft.VisualBasic" />
+    <Reference Include="System.Net.Http" />
+  </ItemGroup>
+</Project>
