@@ -1,4 +1,4 @@
-# Plain Craft Launcher 主题破解+下载修复
+# Plain Craft Launcher 主题修复+下载修复
 
 用于保存主题移植源码的仓库。第三方基于 PCL 独立修改，原作者为龙腾猫跃。
 
