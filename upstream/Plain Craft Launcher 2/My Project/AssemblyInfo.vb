@@ -8,11 +8,12 @@ Imports System.Runtime.InteropServices
 
 '查看程序集特性的值
 
-<Assembly: AssemblyTitle("Plain Craft Launcher (PCL) 主题移植版")>
-<Assembly: AssemblyDescription("Minecraft 启动器")>
-<Assembly: AssemblyCompany("")>
-<Assembly: AssemblyProduct("Plain Craft Launcher (PCL) 主题移植版")>
+<Assembly: AssemblyTitle("Jimm Craft Launcher")>
+<Assembly: AssemblyDescription("Jimm Craft Launcher (JimmCL) — 基于 PCL 的多功能 Minecraft 启动器")>
+<Assembly: AssemblyCompany("叶满径")>
+<Assembly: AssemblyProduct("Jimm Craft Launcher")>
 <Assembly: AssemblyCopyright("Copyright © 成都瓜皮龙科技有限公司")>
+<Assembly: AssemblyInformationalVersion("1.0.0")>
 <Assembly: AssemblyConfiguration("PCL2 Config Mark")>
 <Assembly: ComVisible(False)>
 
@@ -52,5 +53,6 @@ Imports System.Runtime.InteropServices
 ' 方法是按如下所示使用“*”
 
 <Assembly: AssemblyVersion("2.99.1.1")>
-<Assembly: AssemblyFileVersion("2.99.1.1")>
+<Assembly: AssemblyFileVersion("1.0.0.0")>
 <Assembly: NeutralResourcesLanguage("")>
+

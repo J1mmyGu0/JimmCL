@@ -108,7 +108,7 @@ RetryCacheCheck:
             End If
             '设置初始窗口
             If Settings.Get(Of Boolean)("UiLauncherLogo") Then
-                FrmStart = New SplashScreen("Images\icon.ico")
+                FrmStart = New SplashScreen("Images\Branding\JimmCL.png")
                 FrmStart.Show(False, True)
             End If
             '基础信息
@@ -164,7 +164,7 @@ RetryCacheCheck:
                 End Try
             End If
             '将已有的 PCL 窗口拖出来
-            Dim WindowHwnd As IntPtr = FindWindow(Nothing, "Plain Craft Launcher (PCL) 主题移植版　")
+            Dim WindowHwnd As IntPtr = FindWindow(Nothing, JimmBranding.WindowTitle)
             If WindowHwnd <> IntPtr.Zero Then ShowWindowToTop(WindowHwnd)
             '播放提示音并退出
             Beep()
@@ -286,3 +286,4 @@ RetryCacheCheck:
     End Sub
 
 End Class
+

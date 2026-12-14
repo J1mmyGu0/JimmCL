@@ -1,57 +1,42 @@
-# PCL 主题移植版 v2
+# JimmCL 构建与验证
 
-第三方本地修改版，原作者：龙腾猫跃。原项目：https://github.com/Meloong-Git/PCL
-赞助原作者：https://meloong.com/afd/a/LTCat
+产品为 Jimm Craft Launcher（JimmCL）1.0.0，基础版本 PCL 2.99.1.1。主程序从原版 VB 源码编译，不以 CE 作为产品基础。
 
-v1 是公开源码编译版，缺少官方服务配置。v2 改为以仓库自带的正式版 2.99.1.1 程序为基础，通过小范围 IL 修改连接到主题模块，保留原有登录和 CurseForge 实现及其内置配置。
-没有将其他项目的密钥移入源码或环境变量；没有导出用户登录令牌、自动登录账号或提交开发者申请。
+## 构建
 
-## 已修改
-
-- 保留 v1 的 15 个主题、纹理、动态变色和自定义主题。
-- 以独立主题模块替换正式版被固定为蓝色的主题刷新方法。
-- 恢复版本下载页、版本组件修改、整合包安装相关的本地功能分支。
-- 使用独立注册表 `HKCU\Software\PCLThemePortV2` 及独立单实例锁。
-- 显示第三方名称，不添加自制版启动说明弹窗。
-- 保留微软登录、CurseForge、购买检查、TLS 验证与服务器侧认证；没有绕过账号授权。
-- 旧版本中要求虚报年龄的文字替换为按真实信息完成 Xbox 家庭组授权的提示。
-
-原始正式版 EXE SHA-256：`DC4590213F4F63D9A02B7DE64B1919B66C04BF4A402398FB5E005F3897C1CC5C`。
-补丁器严格校验此值，不会尝试修改未知版本。
-
-## 单文件打包修复
-
-主题模块现在作为资源内嵌进 EXE，并由模块初始化器提前注册的解析器从内存加载，不需要旁边放 DLL，也不会先解压主题 DLL 到磁盘。
-解析器将内存模块对启动器的引用绑定回当前 EXE，支持单独复制和改名。
-内嵌模块使用独立程序集标识，旧版 `ThemePort.Runtime.dll` 残留在旁边也不会覆盖它。
-
-## 运行与配置
-
-只需运行 `成品/PCL主题移植版-单文件/Plain Craft Launcher 2.exe`，可以单独复制或改名，无需 `ThemePort.Runtime.dll`。
-Client ID 和 CurseForge API 配置保留在原正式版实现中，用户无需再配置环境变量。
-登录自己的微软账号仍需要用户正常完成微软网页授权；本次没有替用户完成账号登录。
-
-## 编译与验证
-
-在包含 `upstream` 和 `official-port` 的根目录，用 .NET SDK 10 执行：
+在 Windows 使用 .NET SDK 10：
 
 ```powershell
+.\bootstrap.ps1
+# 或输入已齐备后：
 .\official-port\build.ps1
-dotnet build .\official-port\Tests\Tests.csproj -c Release
-.\official-port\Tests\bin\Release\net48\Tests.exe --ui
-.\official-port\Tests\bin\Release\net48\Tests.exe
 ```
 
-`--ui` 在进程内构造页面，验证主题控件和版本下载入口，不打开窗口。
-默认测试验证主题、微软设备授权请求、带原应用鉴权的 CurseForge 搜索、启动器版本列表加载及其下载引擎获取 1.12.2 客户端文件，并核对 Mojang SHA-1。
-测试不会打开浏览器或登录用户账号；下载文件保存在测试程序自己的 `download-check` 文件夹。
-测试宿主不会启动 PCL 主窗口。主题模块和补丁器均为 0 警告、0 错误构建。
-下载测试验证引擎与文件校验，不等同于完成全部版本依赖安装或启动游戏。
+输出到 `成品/JimmCL/JimmCL.exe`，运行时为 .NET Framework 4.8，可单独复制或改名。
 
-单文件回归测试见 `Standalone.Tests/README.md`。干净目录、改名 EXE、残留旧 DLL 三个场景各通过 24 项检查。
+流程：编译上游依赖和 PCL 源码；ServiceComposer 在本地保留固定原版输入已有的微软 / CurseForge 服务配置；封装所需模块和资源。原始输入 SHA-256 必须为 DC4590213F4F63D9A02B7DE64B1919B66C04BF4A402398FB5E005F3897C1CC5C。配置值不会打印或写入源码。用户运行设置、账号、令牌和日志不进入仓库。
 
-源码保存在上述 GitHub 仓库，本次没有发布发行版二进制，保留上游 LICENCE。API 未来仍可能因原服务端或原应用配置变更而不可用。
+产品身份定义位于 `upstream/Plain Craft Launcher 2/Modules/JimmBranding.vb`，更新版本还需同步文件版本、内嵌更新标签和 Release 清单；回归检查覆盖这些位置是否一致。原版程序集身份、内部项目名称、注册表和加密格式保持兼容。
 
-## 星空蓝
+## 验证
 
-主题列表新增第 16 个选项：星空蓝（ID 42）。沿用原始配色和标题纹理，使用原有 SettingService 保存与恢复，无需手改 Setup.ini。主题表增加独立一行，重复刷新不会添加重复选项。
+```powershell
+dotnet build official-port/Standalone.Tests -c Release
+official-port/Standalone.Tests/bin/Release/net48/Standalone.Tests.exe 成品/JimmCL/JimmCL.exe
+
+dotnet build official-port/Features.Tests -c Release
+official-port/Features.Tests/bin/Release/net48/Features.Tests.exe 成品/JimmCL/JimmCL.exe --network
+
+dotnet build official-port/Tests -c Release
+official-port/Tests/bin/Release/net48/Tests.exe
+```
+
+另行在无 DLL 的改名目录和含旧 DLL 的目录运行 Standalone.Tests（旧 DLL 情形加 `--stale-sidecar`）。Features.Tests 可加 `--engine 引擎目录 --public --install`，检查产品会话类的回环 / 公共节点传输与生产安装流程；`--preview` 在后台渲染关于页，不打开启动器窗口。
+
+测试不登录用户账号，不修改游戏实例和存档。单机双进程传输不等于两台设备跨公网实测。
+
+## 资源与署名
+
+作者头像由叶满径提供，J 图标使用头像的蓝紫配色并参考 PCL 原图标形式。Images/Branding 下保存发布资源；Branding/PrepareAssets.ps1 仅做 PNG / ICO 格式与尺寸转换。
+
+保留原作者龙腾猫跃、PCL、MeloongCore 及依赖的署名与许可。功能说明见 FEATURES.md，项目首页见仓库 README.md。

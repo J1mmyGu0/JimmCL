@@ -1,44 +1,75 @@
-> theme.5：修复英语切换卡死 / 个性化页无法打开，新增设置统一 PCL 原生控件；联机改为独立 EasyTier（U/ 编号与自定义节点），不走 PCL 官方大厅。 [下载新版](https://github.com/J1mmyGu0/PCL2-ThemeRepair/releases/tag/v2.99.1.1-theme.5) · [功能与验证范围](official-port/FEATURES.md)
+<p align="center"><img src="assets/jimmcl-logo.png" width="128" alt="JimmCL"></p>
 
+# Jimm Craft Launcher
 
-#建议下载的最稳定版本：
-https://github.com/J1mmyGu0/PCL2-ThemeRepair/releases/tag/v2.99.1.1-theme.3
+**JimmCL · 让启动器更符合自己的使用习惯。**
 
-# Plain Craft Launcher 下载修复+更多功能
+JimmCL 是由 **叶满径** 开发的个人多功能 Minecraft 启动器，基于 **Plain Craft Launcher（PCL）原版公开源码**持续改进，保留熟悉的 PCL 界面与操作习惯。
 
-用于移植源码的仓库。第三方基于 PCL 独立修改，原作者为龙腾猫跃。
+当前版本：**1.0.0（PCL 2.99.1.1）**。
 
-- 原项目：[Meloong-Git/PCL](https://github.com/Meloong-Git/PCL)
-- 支持原作者：https://meloong.com/afd/a/LTCat
-- 上游基线：`827f9a387edb6b54df53ed1edc0c1e07504c7b93`（正式版 2.99.1.1）
-- MeloongCore：`173423655abc57ca52591fee2f73083eea844e41`，源码已包含在仓库中
+[下载最新版本](https://github.com/J1mmyGu0/JimmCL/releases/latest) · [版本记录](https://github.com/J1mmyGu0/JimmCL/releases) · [功能与验证范围](official-port/FEATURES.md)
 
+## 可以做什么
 
-## 编译
+| 功能 | 说明 |
+| --- | --- |
+| 游戏启动与实例管理 | 保留原版 PCL 的登录、Java 管理、版本隔离与 Mod 管理器 |
+| 游戏与资源下载 | Minecraft、加载器、模组、整合包、数据包、资源包、光影、世界和服务端插件 |
+| 独立联机 | EasyTier 创建与加入大厅，支持 U/ 编号和自定义节点，不依赖 PCL 官方大厅 |
+| 个性化 | 保留 PCL 的外观选项，并提供全局字体、MOTD 字体、背景等设置 |
+| 语言与区域 | 简体中文、繁体中文、English，界面语言与区域格式分别设置 |
+| 项目更新 | 从本仓库检查 JimmCL 的独立版本更新 |
 
-需要 Windows、Git、.NET SDK 10，以及 NuGet 和 GitHub 的网络访问。
+项目以原版 PCL 源码为基础，不使用 PCL CE 的启动器、Core 或 Mod 管理器。新增界面沿用 PCL 原生控件。
+
+## 下载和使用
+
+从 [Releases](https://github.com/J1mmyGu0/JimmCL/releases/latest) 下载 `JimmCL-v1.0.0.exe`，放到希望使用的文件夹即可运行。EXE 可单独复制或改名，无需旁置功能 DLL；每个 Release 都提供 SHA-256 校验文件。
+
+运行环境为 Windows 和 .NET Framework 4.8。独立联机目前验证的引擎平台是 Windows x64，首次联机会在后台下载并校验 EasyTier。
+
+已有配置目录、加密设置格式与实例结构保持兼容；请继续使用自己的 Minecraft 文件夹。程序不会自动搬动或覆盖游戏存档。
+
+### 联机
+
+1. 房主在 Minecraft 中选择“对局域网开放”，将游戏显示的端口填入 JimmCL 并创建大厅。
+2. 将 U/ 大厅编号发送给朋友。
+3. 朋友加入后，在 Minecraft 多人游戏中直接连接 JimmCL 页面显示的 `127.0.0.1:端口`。
+
+双方需使用相同的 EasyTier 节点设置。支持多个社区节点，也可在联机页或设置页填写自己的 TCP/UDP 节点；不需要 Natayark 账号。引擎运行于无 TUN 模式，不改系统网卡、DNS 或防火墙规则。
+
+## 开发和构建
+
+需要 Windows、Git、.NET SDK 10，以及 NuGet / GitHub 网络访问：
 
 ```powershell
 .\bootstrap.ps1
+# 输入已就绪时也可直接构建：
+.\official-port\build.ps1
 ```
 
-脚本从固定上游提交恢复未纳入源码备份的官方 ZIP 构建输入，再调用 `official-port/build.ps1`。
-补丁器会严格核对原始正式版 EXE 的 SHA-256；未知版本会停止处理。
-输出目录为 `成品/PCL主题移植版-单文件/`，EXE 可以单独复制或改名，不再需要外部主题 DLL。
+输出：`成品/JimmCL/JimmCL.exe`。
 
-## 源码目录
+- `upstream/`：原版 PCL、MeloongCore 和必要的源码构建依赖。
+- `official-port/`：构建、内嵌模块、服务配置组合与后台验证工具。
+- `assets/`：项目图标。
+- [构建说明](official-port/README.md)：构建步骤、兼容边界和验证命令。
 
-- `official-port/Runtime/`：内嵌主题模块。
-- `official-port/Bootstrap/`：注入到 EXE 的内存加载器。
-- `official-port/Standalone.Tests/`：无外部 DLL、改名和残留旧 DLL 的单文件回归测试。
-- `official-port/Patcher/`：对固定正式版应用主题和下载修改的补丁器。
-- `official-port/Tests/`：不打开主窗口的页面与服务、下载引擎验证。
-- `upstream/`：包含第一阶段 VB.NET 主题移植改动的完整源码快照，以及 MeloongCore 源码和编译依赖。
-- `upstream/THEME-PORT.md`：公开源码构建方案说明；该方案单独使用时仍需自行配置服务凭据。
+构建 SDK 与运行时不同：生成的程序仍使用 .NET Framework 4.8。仓库不保存用户账号、登录令牌、游戏、日志或运行配置；第三方库中的上游构建依赖保留。部分内部程序集及目录名称为兼容既有资源和设置而保留，不代表产品名称。
 
+## 验证与当前限制
 
-## 单文件与仓库维护
+已覆盖单文件启动、中文改名、旧 DLL 残留、版本检查、页面与资源元数据、语言往返、字体恢复、MOTD、引擎安装和真实 EasyTier 数据转发。具体结果随每次 Release 更新。
 
-干净目录、改名 EXE 和残留旧 DLL 三个场景各通过 24 项检查，内嵌模块均从内存加载，不解压主题 DLL。页面与服务、下载回归仍通过。
+英文仍有部分长提示保留中文。联机已验证同一台电脑的两个独立进程通过回环和外部公共节点通信；尚未完成两台电脑跨网络、真实 CE 客户端互通或完整游戏启动实测。公共节点由第三方维护，可自行更换节点。
 
-仓库地址：https://github.com/J1mmyGu0/PCL2-Theme 。后续更新通过已连接 GitHub 接口完成，无需浏览器或 CLI 登录，约定见 AGENTS.md。
+## 作者和致谢
+
+- **叶满径**：Jimm Craft Launcher 的开发者。
+- **龙腾猫跃**：PCL 原作者。[原项目](https://github.com/Meloong-Git/PCL) · [支持原作者](https://meloong.com/afd/a/LTCat)。
+- **HerobrineXia**：PCL 协力开发者。
+- 感谢 MeloongCore、EasyTier、BMCLAPI、MC 百科及其他上游依赖和贡献者。
+- JimmCL 的 J 图标参考了 Patrick 制作的 PCL 六边形图标形式，并使用开发者头像的蓝紫色重新设计。
+
+JimmCL 是独立维护的 PCL 改版，不是 PCL 官方发行版。保留 PCL 与各依赖的原始署名、版权和许可，详见 [LICENCE](LICENCE) 及各组件说明。

@@ -24,9 +24,10 @@ try {
     if($LASTEXITCODE -ne 0){throw 'Embedded resolver build failed'}
     & $Dotnet build 'official-port\Patcher\Patcher.csproj' -c Release -v:minimal
     if($LASTEXITCODE -ne 0){throw 'Patcher build failed'}
-    $delivery=Join-Path $root '成品\PCL主题移植版-单文件'
+    $delivery=Join-Path $root '成品\JimmCL'
     New-Item -ItemType Directory -Force $delivery | Out-Null
-    & $Dotnet 'official-port\Patcher\bin\Release\net10.0\Patcher.dll' $sourceConfigured 'official-port\Runtime\bin\Release\net48\ThemePort.Runtime.dll' 'official-port\Bootstrap\bin\Release\net48\ThemePort.Bootstrap.dll' (Join-Path $delivery 'Plain Craft Launcher 2.exe') '--source'
+    & $Dotnet 'official-port\Patcher\bin\Release\net10.0\Patcher.dll' $sourceConfigured 'official-port\Runtime\bin\Release\net48\ThemePort.Runtime.dll' 'official-port\Bootstrap\bin\Release\net48\ThemePort.Bootstrap.dll' (Join-Path $delivery 'JimmCL.exe') '--source'
     if($LASTEXITCODE -ne 0){throw 'Official binary patch failed'}
     Copy-Item -LiteralPath 'upstream\LICENCE' -Destination $delivery -Force
 } finally {Pop-Location}
+

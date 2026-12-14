@@ -84,7 +84,7 @@ namespace ThemePort
             var main=ModMain.FrmMain;
             if(main==null || !main.IsLoaded)return;
             if(!main.Dispatcher.CheckAccess()){main.Dispatcher.Invoke(new Action(RefreshMain));return;}
-            main.Title="Plain Craft Launcher (PCL) 主题移植版 v2　";
+            main.Title="Jimm Craft Launcher (JimmCL) 1.0.0 (PCL 2.99.1.1)";
             int now=Get<int>("ThemeNow"),h=Get<int>("ColorHue"),s=Get<int>("ColorSat"),l=Get<int>("ColorLightAdjust");
             var brush=new LinearGradientBrush{StartPoint=new Point(0,0),EndPoint=new Point(1,0)};
             if(now==5){Stop(brush,0,Hsl(h,s,25));Stop(brush,.5,Hsl(h,s,15));Stop(brush,1,Hsl(h,s,25));}
@@ -130,3 +130,4 @@ namespace ThemePort
         }
     }
 }
+

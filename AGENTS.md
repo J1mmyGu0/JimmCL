@@ -1,7 +1,7 @@
-# PCL theme port workspace
+# Jimm Craft Launcher workspace
 
 - Keep the desktop available to the user. Build and validate through files and isolated background test hosts; do not open the launcher or use browser/desktop automation unless a task actually requires it.
-- The source archive is repository `J1mmyGu0/PCL2-Theme` (stable repository ID `1495679693`), default branch `main`. Resolve its current name through that ID if it is renamed; preserve its current visibility.
+- The source archive is repository `J1mmyGu0/JimmCL` (stable repository ID `1495679693`), default branch `main`. Resolve its current name through that ID if it is renamed; preserve its current visibility.
 - Use the connected GitHub plugin for repository reads and requested updates. It already has push permission. Do not start a browser login, GitHub CLI device flow, or request a personal access token while this connector is working.
 - For updates: inspect the current remote state, create a tree from the existing tree with only reviewed source changes, create a commit, then update `main` using `expected_sha` to prevent overwriting concurrent work. Read important files back from `main` to verify completion.
 - If this is the development workspace, `github-source/` is the clean source archive: sync reviewed changes from `official-port/` into it before uploading. In a repository clone, `official-port/` is directly at the root. Preserve upstream attribution and licenses.
@@ -12,3 +12,5 @@
 - New feature checks are `official-port/Features.Tests`; validate resource search/file metadata, language/font restoration, MOTD consumer and loopback EasyTier transport as appropriate, plus existing standalone and integration checks. Do not claim cross-machine multiplayer has been tested when only loopback transport was verified.
 
 - Standing user instruction: after each requested PCL change, validate it, update this GitHub repository, bump the embedded release version, publish a new Release with the verified standalone EXE and SHA-256, and download it back to verify. Do not wait for a separate reminder or approval. Use the connected GitHub API and existing release workflow without browser control. Keep source and artifact versions aligned.
+
+- Product identity is Jimm Craft Launcher (JimmCL), developer 叶满径; retain original PCL author 龙腾猫跃 and identify it as a PCL derivative. Product versions use v1.0.0-style SemVer, with the base PCL version displayed separately. Do not present the project as a theme-unlock tool. Keep existing internal identities/storage compatible. Release output is 成品/JimmCL/JimmCL.exe.

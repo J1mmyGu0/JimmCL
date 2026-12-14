@@ -11,7 +11,7 @@ namespace ThemePort
 {
     public static class Customization
     {
-        public const string CurrentTag="v2.99.1.1-theme.5";
+        public const string CurrentTag="v1.0.0";
         public const string LatestApi="https://api.github.com/repositories/1495679693/releases/latest";
         public static void CleanUi(FrameworkElement page)
         {
@@ -32,11 +32,10 @@ namespace ThemePort
             string tag=(string)release["tag_name"],url=(string)release["html_url"];
             if(string.IsNullOrWhiteSpace(tag)||string.IsNullOrWhiteSpace(url)|| (bool?)release["draft"]==true || (bool?)release["prerelease"]==true)return null;
             if(!Uri.TryCreate(url,UriKind.Absolute,out var uri)||uri.Scheme!="https"||uri.Host!="github.com")throw new InvalidOperationException("更新地址不是 GitHub。");
-            var next=System.Text.RegularExpressions.Regex.Match(tag,@"^v(\d+\.\d+\.\d+\.\d+)-theme\.(\d+)$");
+            var next=System.Text.RegularExpressions.Regex.Match(tag,@"^v(\d+\.\d+\.\d+)$");
             if(!next.Success)return null;
-            var current=System.Text.RegularExpressions.Regex.Match(CurrentTag,@"^v(\d+\.\d+\.\d+\.\d+)-theme\.(\d+)$");
-            int comparison=new Version(next.Groups[1].Value).CompareTo(new Version(current.Groups[1].Value));
-            if(comparison<0 || (comparison==0 && int.Parse(next.Groups[2].Value)<=int.Parse(current.Groups[2].Value)))return null;
+            var current=new Version(CurrentTag.Substring(1));
+            if(new Version(next.Groups[1].Value)<=current)return null;
             return url;
         }
         public static async void CheckUpdate()
@@ -45,7 +44,7 @@ namespace ThemePort
                 string json;
                 using(var client=new HttpClient()){
                     client.Timeout=TimeSpan.FromSeconds(25);
-                    client.DefaultRequestHeaders.UserAgent.ParseAdd("PCL2-Theme-Updater/2");
+                    client.DefaultRequestHeaders.UserAgent.ParseAdd("JimmCL-Updater/1.0.0");
                     json=await client.GetStringAsync(LatestApi);
                 }
                 string url=NewReleaseUrl(json);
@@ -56,4 +55,5 @@ namespace ThemePort
         }
     }
 }
+
 

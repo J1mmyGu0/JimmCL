@@ -18,7 +18,7 @@
     <DefineDebug>false</DefineDebug>
     <DefineTrace>false</DefineTrace>
     <ApplicationManifest>app.manifest</ApplicationManifest>
-    <ApplicationIcon>Images\icon.ico</ApplicationIcon>
+    <ApplicationIcon>Images\Branding\JimmCL.ico</ApplicationIcon>
     <AutoGenerateBindingRedirects>true</AutoGenerateBindingRedirects>
     <GenerateResourceUsePreserializedResources>true</GenerateResourceUsePreserializedResources>
     <OutputPath>bin\ThemePort\</OutputPath>
@@ -91,5 +91,7 @@
  <Compile Include="Pages\PageDownload\Resource\PageDownloadWorld.xaml.vb" />
  <Page Include="Pages\PageDownload\Resource\PageDownloadPlugin.xaml" />
  <Compile Include="Pages\PageDownload\Resource\PageDownloadPlugin.xaml.vb" />
-</ItemGroup><ItemGroup><Compile Include="Modules\LinkCompatibility.vb" /><Compile Include="Modules\IndependentLink.vb" /></ItemGroup><ItemGroup><Compile Include="Modules\LauncherPresentation.vb" /><EmbeddedResource Include="Resources\Presentation.en.json"><WithCulture>false</WithCulture><LogicalName>PCL.Localization.en.json</LogicalName></EmbeddedResource></ItemGroup></Project>
+</ItemGroup><ItemGroup><Compile Include="Modules\LinkCompatibility.vb" /><Compile Include="Modules\IndependentLink.vb" /></ItemGroup><ItemGroup><Compile Include="Modules\LauncherPresentation.vb" /><EmbeddedResource Include="Resources\Presentation.en.json"><WithCulture>false</WithCulture><LogicalName>PCL.Localization.en.json</LogicalName></EmbeddedResource></ItemGroup><ItemGroup><Compile Include="Modules\JimmBranding.vb" /><Resource Include="Images\Branding\JimmCL.png" /><Resource Include="Images\Branding\JimmCL.ico" /><Resource Include="Images\Branding\Developer.jpg" /></ItemGroup></Project>
+
+
 
