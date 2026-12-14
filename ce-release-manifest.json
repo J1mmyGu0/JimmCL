@@ -1,0 +1,152 @@
+{
+  "tag": "v2.15.1-ce-modfix.1",
+  "title": "PCL CE 2.15.1 · Mod 管理修复预览",
+  "assetName": "PCL-CE-2.15.1-modfix.1.exe",
+  "size": 28633012,
+  "sha256": "63a08119b0acc551e39f6a916588debdcba665eda5e3db0edf72c004f07782cb",
+  "sourceCommit": "dc3ed2a4949378c15b6fc095b1f2faf57477b20a",
+  "prerelease": true,
+  "parts": [
+    {
+      "offset": 0,
+      "size": 1048576,
+      "sha": "f927f8e775422125afbe5624d3660b1c7b03ce63"
+    },
+    {
+      "offset": 1048576,
+      "size": 1048576,
+      "sha": "4b5e6defc282340069d3eff6090efa73b75158ee"
+    },
+    {
+      "offset": 2097152,
+      "size": 1048576,
+      "sha": "d0e747431bb983cab9298c64b1bcb2b2dfaeeb3d"
+    },
+    {
+      "offset": 3145728,
+      "size": 1048576,
+      "sha": "2ad735ba5d3e4ddeb069bbb708174edd7953ed02"
+    },
+    {
+      "offset": 4194304,
+      "size": 1048576,
+      "sha": "06097b0cab4f9aee632bef67ccf46a0054b34a59"
+    },
+    {
+      "offset": 5242880,
+      "size": 1048576,
+      "sha": "cf676844e36cba10fbf653cd2ba608da05398b83"
+    },
+    {
+      "offset": 6291456,
+      "size": 1048576,
+      "sha": "afb5f66544e1814b71bb106ca9c837e3fe15a42a"
+    },
+    {
+      "offset": 7340032,
+      "size": 1048576,
+      "sha": "7f9468f9a41ee57b2dc61d43dfcb7c36a8354e88"
+    },
+    {
+      "offset": 8388608,
+      "size": 1048576,
+      "sha": "13cd8d8200fc0da4348b8d9c0f258b767323ec78"
+    },
+    {
+      "offset": 9437184,
+      "size": 1048576,
+      "sha": "6fb32e1a3468b9d6a080049c94d77b5541ff7ebf"
+    },
+    {
+      "offset": 10485760,
+      "size": 1048576,
+      "sha": "8faa7c2deb6b191415c44962d9f3ce2240a9f871"
+    },
+    {
+      "offset": 11534336,
+      "size": 1048576,
+      "sha": "f8cea7f3a55ab7c2675f585cdc858763b3ed7a08"
+    },
+    {
+      "offset": 12582912,
+      "size": 1048576,
+      "sha": "32ff25b4c00de4b351150a56ab5389c6ee7b704a"
+    },
+    {
+      "offset": 13631488,
+      "size": 1048576,
+      "sha": "c9667ee09d761a440137417e0e4a6c484d9e4654"
+    },
+    {
+      "offset": 14680064,
+      "size": 1048576,
+      "sha": "91c14545af45212c211100cbe4240a8aa9143789"
+    },
+    {
+      "offset": 15728640,
+      "size": 1048576,
+      "sha": "726538a309e6e10f4c4501ca6ab175403ef366e1"
+    },
+    {
+      "offset": 16777216,
+      "size": 1048576,
+      "sha": "019d9385f576410eb2386222a926355b7e08d94d"
+    },
+    {
+      "offset": 17825792,
+      "size": 1048576,
+      "sha": "3a9feb13b5a6aaf4ce6bf3218d116af086e015df"
+    },
+    {
+      "offset": 18874368,
+      "size": 1048576,
+      "sha": "87adbfa6ce364fba90c1f2c4812d9cfeadb10540"
+    },
+    {
+      "offset": 19922944,
+      "size": 1048576,
+      "sha": "671dfc8e3c0a257cc93161a3944120585e6287c1"
+    },
+    {
+      "offset": 20971520,
+      "size": 1048576,
+      "sha": "be5aee3715d470c34a4ec51ba0ff45f124d1de55"
+    },
+    {
+      "offset": 22020096,
+      "size": 1048576,
+      "sha": "48c8d6c67e030b6c59a0b071be07d2bed82aafc4"
+    },
+    {
+      "offset": 23068672,
+      "size": 1048576,
+      "sha": "b5ba7be16707ae6bcd43748a593a7a8faad7c31e"
+    },
+    {
+      "offset": 24117248,
+      "size": 1048576,
+      "sha": "ae80591dacc8267364fdf8872ec0df2c1b78de23"
+    },
+    {
+      "offset": 25165824,
+      "size": 1048576,
+      "sha": "3b776b632c857b88e8d9c64e299b4c7b2237c172"
+    },
+    {
+      "offset": 26214400,
+      "size": 1048576,
+      "sha": "995239afdaef9ef088057722ddd11727881f307b"
+    },
+    {
+      "offset": 27262976,
+      "size": 1048576,
+      "sha": "98ddc505692f474b69ec122145bbba9e4d3e8963"
+    },
+    {
+      "offset": 28311552,
+      "size": 321460,
+      "sha": "1a20b3200352a10a6e5a761385be6b9a5d2fbb47"
+    }
+  ],
+  "notes": "独立的 PCL CE 2.15.1 x64 修复预览，不替换本仓库的正式版主题移植产品。\n\n修复方式：停用有问题的 Jar-in-Jar 内嵌关系分析、级联启停/删除提示和入口，取消解析失败被误报为“文件被占用”的前置阻断。普通 Mod 元数据、列表、搜索、启停、删除、更新代码保留；真正的文件锁和权限检查保留。Minecraft 加载器读取内嵌 Mod 不受影响，未修改任何游戏 JAR。\n\n验证：107 项隔离后台检查通过；其余 7768 个方法及 92 个包内文件保持不变。合成的损坏内嵌 JAR 不阻断普通元数据读取；真实 Windows 文件锁仍阻止改名。另以仅包含单个 EXE 的目录、中文改名及启动 hook 验证包内加载成功，在程序界面启动前退出。\n\n限制：内嵌关系分析不可用；未实测大型整合包完整界面流畅度和游戏启动，因此作为预览发布。与原 CE 一样需要 .NET 10 Desktop Runtime x64；修改构建不沿用原版签名信任。CE 原有上游更新保留，安装上游新版本可能覆盖本修复。\n\n使用：先关闭旧 CE，再把本 EXE 放到原启动器同目录运行，即可沿用 CE 设置和实例路径。保留旧 EXE 可随时切回。原正式版主题版保持不变。\n\n源码与原理：`ce-repair/README.md`，补丁工具、构建入口、测试源码均在 `ce-repair/`。基准 PCL-Community/PCL-CE v2.15.1，保留原作者署名和许可。\n\nSHA-256: `63a08119b0acc551e39f6a916588debdcba665eda5e3db0edf72c004f07782cb`"
+}
