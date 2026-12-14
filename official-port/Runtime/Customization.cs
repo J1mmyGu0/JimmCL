@@ -11,7 +11,7 @@ namespace ThemePort
 {
     public static class Customization
     {
-        public const string CurrentTag="v2.99.1.1-theme.4";
+        public const string CurrentTag="v2.99.1.1-theme.5";
         public const string LatestApi="https://api.github.com/repositories/1495679693/releases/latest";
         public static void CleanUi(FrameworkElement page)
         {
@@ -56,3 +56,4 @@ namespace ThemePort
         }
     }
 }
+

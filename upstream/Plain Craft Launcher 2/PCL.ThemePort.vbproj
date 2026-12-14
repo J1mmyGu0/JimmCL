@@ -91,4 +91,5 @@
  <Compile Include="Pages\PageDownload\Resource\PageDownloadWorld.xaml.vb" />
  <Page Include="Pages\PageDownload\Resource\PageDownloadPlugin.xaml" />
  <Compile Include="Pages\PageDownload\Resource\PageDownloadPlugin.xaml.vb" />
-</ItemGroup><ItemGroup><Compile Include="Modules\LinkCompatibility.vb" /></ItemGroup><ItemGroup><Compile Include="Modules\LauncherPresentation.vb" /><EmbeddedResource Include="Resources\Presentation.en.json"><WithCulture>false</WithCulture><LogicalName>PCL.Localization.en.json</LogicalName></EmbeddedResource></ItemGroup></Project>
+</ItemGroup><ItemGroup><Compile Include="Modules\LinkCompatibility.vb" /><Compile Include="Modules\IndependentLink.vb" /></ItemGroup><ItemGroup><Compile Include="Modules\LauncherPresentation.vb" /><EmbeddedResource Include="Resources\Presentation.en.json"><WithCulture>false</WithCulture><LogicalName>PCL.Localization.en.json</LogicalName></EmbeddedResource></ItemGroup></Project>
+

@@ -5,7 +5,7 @@ Imports System.Security.Cryptography
 ' No CE assembly, launcher services, accounts or UI implementation is loaded.
 Public Module LinkCompatibility
     Public Function BuildConfiguration() As JObject
-        Return JObject.Parse("{""EasyTierVersion"":20604,""Downloads"":[""https://github.com/EasyTier/EasyTier/releases/download/v2.6.4/easytier-windows-{arch}-v2.6.4.zip""],""ZipSha256"":""27af91e270e554709b048bd32327fefd2dfce5062ae1e8701af7550c6f525f84"",""Argument"":""--no-tun --multi-thread --bind-device false"",""DiscoverPeerId"":94,""DiscoverPeer"":""tcp://mc1.easytier.cn:55558"",""PeersBlackList"":[],""RandomPeer"":2,""Peers"":[""tcp://public.easytier.cn:11010""],""MandatoryPeers"":[""tcp://mc1.easytier.cn:55558""],""EnableForcedPeer"":true}")
+        Return JObject.Parse("{""EasyTierVersion"":20604,""Downloads"":[""https://github.com/EasyTier/EasyTier/releases/download/v2.6.4/easytier-windows-{arch}-v2.6.4.zip""],""ZipSha256"":""27af91e270e554709b048bd32327fefd2dfce5062ae1e8701af7550c6f525f84"",""Argument"":""--no-tun --multi-thread --bind-device false""}")
     End Function
     Private Const Alphabet As String = "23456789ABCDEFGHJKLMNPQRSTUVWXYZ"
     Public Class Room

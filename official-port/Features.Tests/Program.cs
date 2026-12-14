@@ -32,6 +32,27 @@ class Program
         var panel=new StackPanel();presentation.GetMethod("InstallSettings").Invoke(null,new object[]{panel});
         Check(panel.Children.Count==2,"language and font cards installed");
         presentation.GetMethod("InstallSettings").Invoke(null,new object[]{panel});Check(panel.Children.Count==2,"settings cards not duplicated");
+        var root=new Window {Content=panel};
+        presentation.GetMethod("Initialize").Invoke(null,new object[]{root});
+        var language=Descendants(panel).OfType<ComboBox>().Single(c=>c.Name=="PresentationLanguage");
+        var region=Descendants(panel).OfType<ComboBox>().Single(c=>c.Name=="PresentationRegion");
+        Check(language.GetType().Name=="MyComboBox"&&region.GetType().Name=="MyComboBox"&&language.Items.Cast<object>().All(i=>i.GetType().Name=="MyComboBoxItem"),"new selectors use native PCL controls and stable item objects");
+        for(int cycle=0;cycle<3;cycle++){
+          foreach(int index in new[]{2,1,0,2}){
+            language.SelectedIndex=index;
+            Check(language.SelectedIndex==index&&region.SelectedIndex>=0,"actual language SelectionChanged preserves selections");
+          }
+        }
+        region.SelectedIndex=-1;language.SelectedIndex=-1;
+        region.SelectedIndex=3;language.SelectedIndex=2;
+        Check((string)get.Invoke(null,new object[]{"UiPresentationLanguage",null})=="en-US","transient missing selection safely ignored");
+        var setup=(FrameworkElement)Activator.CreateInstance(asm.GetType("PCL.PageSetupUI"));
+        var setupPanel=(StackPanel)setup.FindName("PanMain");presentation.GetMethod("InstallSettings").Invoke(null,new object[]{setupPanel});
+        presentation.GetMethod("ApplyTree").Invoke(null,new object[]{setup});
+        Check(Descendants(setup).OfType<ComboBox>().Single(c=>c.Name=="PresentationLanguage").SelectedIndex==2,"personalization page reopens with saved English");
+        var setupAgain=(FrameworkElement)Activator.CreateInstance(asm.GetType("PCL.PageSetupUI"));presentation.GetMethod("InstallSettings").Invoke(null,new object[]{setupAgain.FindName("PanMain")});
+        Check(Descendants(setupAgain).OfType<ComboBox>().Single(c=>c.Name=="PresentationRegion").SelectedIndex==3,"personalization rebuild restores region without exceptions");
+        Check(Descendants(panel).Where(x=>x is Button||x is TextBox||x is ComboBox).All(x=>x.GetType().Name.StartsWith("My")),"new settings have no stock Windows buttons or selectors");
         var label=new TextBlock{Text="下载"};Set("UiPresentationLanguage","en-US");Set("UiGlobalFont","Consolas");presentation.GetMethod("ApplyTree").Invoke(null,new object[]{label});
         Check(label.Text=="Download"&&label.FontFamily.Source=="Consolas","live English and global font apply");
         var input=new TextBox{Text="下载"};presentation.GetMethod("ApplyTree").Invoke(null,new object[]{input});Check(input.Text=="下载","language switching does not translate user input");
@@ -55,8 +76,30 @@ class Program
             if(parsed==null||(int)parsed.GetType().GetField("Port").GetValue(parsed)!=25565+i)throw new Exception("Invite round trip failed");
         }Check(true,"100 legacy CE invite round trips preserve ports");
         foreach(var bad in new[]{"", "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA", "../../file", "I000000000", "P1234-HELLO-WORLD-02000"})Check(link.GetMethod("ParseLegacyCE").Invoke(null,new object[]{bad})==null,"invalid/non-CE code rejected");
-        var validate=asm.GetType("PCL.PageLinkMain").GetMethod("ValidateCodeFormat",F);
-        Check(validate.Invoke(null,new object[]{"P63DD-ABCDE-FGHIJ-02001"})==null,"original PCL invitation format retained");
+        var independent=asm.GetType("PCL.IndependentLink");
+        for(int i=0;i<100;i++){
+          var room=independent.GetMethod("CreateRoom").Invoke(null,null);string code=(string)room.GetType().GetField("Code").GetValue(room);
+          var parsed=independent.GetMethod("ParseRoom").Invoke(null,new object[]{code});
+          if(parsed==null||code.Length!=21||!((string)parsed.GetType().GetField("NetworkName").GetValue(parsed)).StartsWith("scaffolding-mc-"))throw new Exception("U/ invite round trip");
+        }Check(true,"100 modern U/ invites preserve Scaffolding credentials and checksum");
+        Check(independent.GetMethod("ParseRoom").Invoke(null,new object[]{"U/0000-0000-0000-0001"})==null,"modern invite bad checksum rejected");
+        var originalRoom=independent.GetMethod("ParseRoom").Invoke(null,new object[]{"P63DD-ABCDE-FGH1J-02001"});
+        Check(originalRoom!=null&&(int)originalRoom.GetType().GetField("Port").GetValue(originalRoom)==25565,"original PCL invite credentials and game port retained without official discovery");
+        Check(!configuration.ToString().Contains("DiscoverPeer")&&!configuration.ToString().Contains("meloong"),"official PCL discovery and mandatory peer settings removed");
+        foreach(var bad in new[]{"tcp://host:123; --arg", "http://host:3", "tcp://host:123/path", "tcp://user:pass@host:123"}){
+          bool rejected=false;try{independent.GetMethod("ParseNodes").Invoke(null,new object[]{bad});}catch(TargetInvocationException ex){rejected=ex.InnerException is ArgumentException;}Check(rejected,"invalid or injectable node address rejected");
+        }
+        var linkPage=(FrameworkElement)Activator.CreateInstance(asm.GetType("PCL.PageLinkMain"));
+        Check(linkPage.FindName("TextNodes")!=null&&linkPage.FindName("BtnCreate").GetType().Name=="MyButton"&&linkPage.FindName("TextInvite").GetType().Name=="MyTextBox","independent multiplayer page uses native PCL controls");
+        language.ApplyTemplate();
+        Check(language.Template!=null,"native PCL selector template is available without Windows chrome");
+        if(args.Contains("--install")){
+          var install=(System.Threading.Tasks.Task<string>)independent.GetMethod("EnsureEngineAsync").Invoke(null,new object[]{System.Threading.CancellationToken.None});
+          var engineDirectory=install.GetAwaiter().GetResult();
+          Check(File.Exists(Path.Combine(engineDirectory,"verified.json"))&&File.Exists(Path.Combine(engineDirectory,"easytier-cli.exe")),"production engine installer downloads pinned ZIP and verifies cache");
+          var repeat=(System.Threading.Tasks.Task<string>)independent.GetMethod("EnsureEngineAsync").Invoke(null,new object[]{System.Threading.CancellationToken.None});
+          Check(repeat.GetAwaiter().GetResult()==engineDirectory,"verified engine cache reopens without downloading again");
+        }
         var core=AppDomain.CurrentDomain.GetAssemblies().Single(a=>a.GetName().Name=="PCLCS");var types=core.GetType("PCLCS.ResourceTypes");
         var search=asm.GetType("PCL.ResourceSearcher+SearchRequest");var storageType=asm.GetType("PCL.ResourceSearcher+SearchResult");
         foreach(var name in new[]{"Map","Plugin"}){
@@ -94,10 +137,13 @@ class Program
             Check((Convert.ToInt32(mrProject.GetType().GetField("Types").GetValue(mrProject))&32)!=0,"Modrinth plugin projects survive source filtering");
         }
         int engineIndex=Array.IndexOf(args,"--engine");if(engineIndex>=0)Transport.Run(asm,args[engineIndex+1],Check);
+        if(engineIndex>=0&&args.Contains("--public"))Transport.RunPublic(asm,args[engineIndex+1],Check);
         Console.WriteLine("FEATURE CHECKS: "+checks);exitStatus=0;return 0;
       }catch(Exception ex){Console.Error.WriteLine(ex);return 1;}
       finally{if(set!=null)foreach(var pair in saved)try{set.Invoke(null,new object[]{pair.Key,pair.Value,null});}catch{}Environment.Exit(exitStatus);}
     }
     static void WriteVar(Stream stream,int value){do{int b=value&127;value>>=7;stream.WriteByte((byte)(b|(value>0?128:0)));}while(value>0);}
     static int ReadVar(Stream stream){int result=0;for(int i=0;i<5;i++){int b=stream.ReadByte();if(b<0)throw new EndOfStreamException();result|=(b&127)<<(i*7);if((b&128)==0)return result;}throw new InvalidDataException();}
+    static IEnumerable<DependencyObject> Descendants(DependencyObject node){yield return node;foreach(var child in LogicalTreeHelper.GetChildren(node).OfType<DependencyObject>())foreach(var value in Descendants(child))yield return value;}
 }
+

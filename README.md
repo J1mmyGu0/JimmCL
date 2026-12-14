@@ -1,3 +1,5 @@
+> theme.5：修复英语切换卡死 / 个性化页无法打开，新增设置统一 PCL 原生控件；联机改为独立 EasyTier（U/ 编号与自定义节点），不走 PCL 官方大厅。 [下载新版](https://github.com/J1mmyGu0/PCL2-ThemeRepair/releases/tag/v2.99.1.1-theme.5) · [功能与验证范围](official-port/FEATURES.md)
+
 
 #建议下载的最稳定版本：
 https://github.com/J1mmyGu0/PCL2-ThemeRepair/releases/tag/v2.99.1.1-theme.3

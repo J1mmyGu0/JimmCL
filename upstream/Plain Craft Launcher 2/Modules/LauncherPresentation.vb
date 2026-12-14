@@ -13,6 +13,7 @@ Public Module LauncherPresentation
     End Function
     Private Installed As Boolean
     Private RootWindow As Window
+    Private Applying As Integer
     Private ReadOnly SystemCulture As CultureInfo = CultureInfo.CurrentCulture
     Private ReadOnly Originals As New ConditionalWeakTable(Of DependencyObject, Dictionary(Of String, String))
     Private ReadOnly English As Dictionary(Of String, String) = LoadEnglish()
@@ -56,6 +57,9 @@ Public Module LauncherPresentation
         Dim original = Originals.GetOrCreateValue(element)
         Dim isMotd = String.Equals(TryCast(element.Tag, String), "PCL.MOTD", StringComparison.Ordinal) OrElse element.Name.IndexOf("motd", StringComparison.OrdinalIgnoreCase) >= 0
         For Each name In {"Text", "Title", "Header", "Content", "ToolTip", "HintText"}
+            ' Selector.Text is state, not a caption. Changing it clears selection and
+            ' raises SelectionChanged synchronously (including SelectedIndex = -1).
+            If TypeOf element Is ComboBox AndAlso (name = "Text" OrElse name = "Content") Then Continue For
             If (TypeOf element Is TextBox AndAlso name = "Text") OrElse (isMotd AndAlso name = "Text") Then Continue For
             Dim prop = element.GetType().GetProperty(name, BindingFlags.Public Or BindingFlags.Instance)
             If prop Is Nothing OrElse Not prop.CanRead OrElse Not prop.CanWrite OrElse prop.GetIndexParameters().Length <> 0 Then Continue For
@@ -101,10 +105,15 @@ Public Module LauncherPresentation
     End Sub
     Public Sub ApplyTree(node As DependencyObject)
         If node Is Nothing Then Return
-        ApplyElement(TryCast(node, FrameworkElement))
-        For Each child In LogicalTreeHelper.GetChildren(node).OfType(Of DependencyObject).ToArray()
-            ApplyTree(child)
-        Next
+        Applying += 1
+        Try
+            ApplyElement(TryCast(node, FrameworkElement))
+            For Each child In LogicalTreeHelper.GetChildren(node).OfType(Of DependencyObject).ToArray()
+                ApplyTree(child)
+            Next
+        Finally
+            Applying -= 1
+        End Try
     End Sub
     Public Sub ApplyAll()
         Dim language = Settings.Get(Of String)("UiPresentationLanguage")
@@ -119,17 +128,18 @@ Public Module LauncherPresentation
             ApplyTree(RootWindow)
         End If
     End Sub
-    Private Function MakeCombo(values As IEnumerable(Of String), key As String, Optional defaultLabel As String = "默认") As ComboBox
-        Dim combo As New ComboBox With {.MinWidth = 240, .Margin = New Thickness(12, 4, 0, 4)}
-        combo.Items.Add(defaultLabel)
+    Private Function MakeCombo(values As IEnumerable(Of String), key As String, Optional defaultLabel As String = "默认") As MyComboBox
+        Dim combo As New MyComboBox With {.Name = key, .MinWidth = 240, .Height = 28, .Margin = New Thickness(12, 4, 0, 4)}
+        combo.Items.Add(New MyComboBoxItem With {.Content = defaultLabel, .Tag = ""})
         For Each value In values
-            combo.Items.Add(value)
+            combo.Items.Add(New MyComboBoxItem With {.Content = value, .Tag = value})
         Next
         Dim saved = Settings.Get(Of String)(key)
-        combo.SelectedItem = If(saved = "", defaultLabel, saved)
+        combo.SelectedItem = combo.Items.OfType(Of MyComboBoxItem).FirstOrDefault(Function(item) CStr(item.Tag) = saved)
         If combo.SelectedIndex < 0 Then combo.SelectedIndex = 0
         AddHandler combo.SelectionChanged, Sub()
-                                              Settings.Set(key, If(combo.SelectedIndex = 0, "", CStr(combo.SelectedItem)))
+                                              If Applying > 0 OrElse combo.SelectedIndex < 0 Then Return
+                                              Settings.Set(key, CStr(CType(combo.SelectedItem, MyComboBoxItem).Tag))
                                               ApplyAll()
                                               ApplyTree(combo.Parent)
                                           End Sub
@@ -144,22 +154,24 @@ Public Module LauncherPresentation
         If panel.Children.OfType(Of FrameworkElement).Any(Function(e) e.Name = "PresentationSettings") Then Return
         Dim languageCard As New MyCard With {.Title = "语言", .Name = "PresentationSettings", .Margin = New Thickness(0, 0, 0, 15)}
         Dim languagePanel As New StackPanel With {.Margin = New Thickness(25, 40, 25, 18)}
-        Dim language As New ComboBox With {.MinWidth = 240, .Margin = New Thickness(12, 4, 0, 4)}
+        Dim language As New MyComboBox With {.Name = "PresentationLanguage", .MinWidth = 240, .Height = 28, .Margin = New Thickness(12, 4, 0, 4)}
         Dim languages = {"zh-CN", "zh-TW", "en-US"}
-        For Each caption As String In {"简体中文", "繁體中文", "English"} : language.Items.Add(caption) : Next
+        For Each caption As String In {"简体中文", "繁體中文", "English"} : language.Items.Add(New MyComboBoxItem With {.Content = caption}) : Next
         language.SelectedIndex = Array.IndexOf(languages, Settings.Get(Of String)("UiPresentationLanguage"))
         If language.SelectedIndex < 0 Then language.SelectedIndex = 0
         AddHandler language.SelectionChanged, Sub()
+                                                 If Applying > 0 OrElse language.SelectedIndex < 0 OrElse language.SelectedIndex >= languages.Length Then Return
                                                  Settings.Set("UiPresentationLanguage", languages(language.SelectedIndex))
                                                  ApplyAll() : ApplyTree(panel)
                                              End Sub
         Row(languagePanel, "界面语言", language)
-        Dim region As New ComboBox With {.MinWidth = 240, .Margin = New Thickness(12, 4, 0, 4)}
+        Dim region As New MyComboBox With {.Name = "PresentationRegion", .MinWidth = 240, .Height = 28, .Margin = New Thickness(12, 4, 0, 4)}
         Dim regions = {"system", "zh-CN", "zh-TW", "en-US", "en-GB"}
-        For Each caption As String In {"跟随系统区域格式", "中国大陆", "台灣", "United States", "United Kingdom"} : region.Items.Add(caption) : Next
+        For Each caption As String In {"跟随系统区域格式", "中国大陆", "台灣", "United States", "United Kingdom"} : region.Items.Add(New MyComboBoxItem With {.Content = caption}) : Next
         region.SelectedIndex = Array.IndexOf(regions, Settings.Get(Of String)("UiPresentationRegion"))
         If region.SelectedIndex < 0 Then region.SelectedIndex = 0
         AddHandler region.SelectionChanged, Sub()
+                                              If Applying > 0 OrElse region.SelectedIndex < 0 OrElse region.SelectedIndex >= regions.Length Then Return
                                               Settings.Set("UiPresentationRegion", regions(region.SelectedIndex))
                                               ApplyAll() : ApplyTree(panel)
                                           End Sub
@@ -172,8 +184,8 @@ Public Module LauncherPresentation
         Row(fontsPanel, "MOTD 字体", MakeCombo(fonts, "UiMotdFont"))
         Dim motdPreview As New TextBlock With {.Text = "MOTD preview: A Minecraft Server · 欢迎加入", .Tag = "PCL.MOTD", .Margin = New Thickness(0, 12, 0, 0), .TextWrapping = TextWrapping.Wrap}
         fontsPanel.Children.Add(motdPreview)
-        Dim address As New TextBox With {.Text = "localhost:25565", .MinWidth = 200, .Margin = New Thickness(0, 12, 0, 4)}
-        Dim query As New Button With {.Content = "读取服务器 MOTD", .Padding = New Thickness(12, 5, 12, 5)}
+        Dim address As New MyTextBox With {.Text = "localhost:25565", .MinWidth = 200, .Height = 28, .Margin = New Thickness(0, 12, 0, 8)}
+        Dim query As New MyButton With {.Text = "读取服务器 MOTD", .Height = 35, .Width = 190, .HorizontalAlignment = HorizontalAlignment.Left}
         AddHandler query.Click, Async Sub()
                                    Dim endpoint = address.Text
                                    query.IsEnabled = False

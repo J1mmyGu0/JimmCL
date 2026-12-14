@@ -58,8 +58,8 @@ class Program
             var customization=runtime.GetType("ThemePort.Customization");
             Check((string)customization.GetField("LatestApi").GetRawConstantValue()=="https://api.github.com/repositories/1495679693/releases/latest","update checks target owned repository ID");
             var evaluate=customization.GetMethod("NewReleaseUrl");
-            string releaseUrl="https://github.com/J1mmyGu0/PCL2-ThemeRepair/releases/tag/v2.99.1.1-theme.5";
-            Check((string)evaluate.Invoke(null,new object[]{"{\"tag_name\":\"v2.99.1.1-theme.5\",\"html_url\":\""+releaseUrl+"\"}"})==releaseUrl,"new repository release detected");
+            string releaseUrl="https://github.com/J1mmyGu0/PCL2-ThemeRepair/releases/tag/v2.99.1.1-theme.6";
+            Check((string)evaluate.Invoke(null,new object[]{"{\"tag_name\":\"v2.99.1.1-theme.6\",\"html_url\":\""+releaseUrl+"\"}"})==releaseUrl,"new repository release detected");
             Check(evaluate.Invoke(null,new object[]{"{\"tag_name\":\"v2.99.1.1-theme.1\",\"html_url\":\""+releaseUrl+"\"}"})==null,"older release is not offered as update");
             var star=page.FindName("RadioLauncherTheme42") as FrameworkElement;
             Check(star!=null && (string)star.GetType().GetProperty("Text").GetValue(star,null)=="星空蓝","star blue is listed");
@@ -81,3 +81,4 @@ class Program
         return LogicalTreeHelper.GetChildren(node).OfType<FrameworkElement>().Any(ContainsSponsor);
     }
 }
+
