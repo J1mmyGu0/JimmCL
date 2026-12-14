@@ -68,6 +68,15 @@ using(var embedded=new MemoryStream()){
 }
 var hooks=helper.MainModule.Types.Single(t=>t.FullName=="ThemePort.Themes");
 MethodReference Hook(string name)=>module.ImportReference(hooks.Methods.Single(m=>m.Name==name));
+var custom=helper.MainModule.Types.Single(t=>t.FullName=="ThemePort.Customization");
+MethodReference CustomHook(string name)=>module.ImportReference(custom.Methods.Single(m=>m.Name==name));
+void OnReturn(MethodDefinition method,MethodReference hook,bool instance){
+    var processor=method.Body.GetILProcessor();
+    foreach(var ret in method.Body.Instructions.Where(i=>i.OpCode==OpCodes.Ret).ToArray()){
+        ret.OpCode=instance?OpCodes.Ldarg_0:OpCodes.Nop;ret.Operand=null;
+        var call=processor.Create(OpCodes.Call,hook);processor.InsertAfter(ret,call);processor.InsertAfter(call,processor.Create(OpCodes.Ret));
+    }
+}
 TypeDefinition Type(string name)=>module.Types.Single(t=>t.FullName=="PCL."+name);
 void Redirect(string type,string method,string hook,bool argument)
 {
@@ -81,6 +90,18 @@ Redirect("ModSecret","ThemeRefresh","Refresh",true);
 Redirect("ModSecret","ThemeRefreshMain","RefreshMain",false);
 Redirect("ModSecret","ThemeCheckOne","IsValid",true);
 Redirect("ModSecret","ThemeCheckAll","CheckAll",true);
+foreach(var pageName in new[]{"PageOtherLeft","PageOtherAbout","PageSetupUI"}){
+    foreach(var ctor in Type(pageName).Methods.Where(m=>m.Name==".ctor"&&m.HasBody))OnReturn(ctor,CustomHook("CleanUi"),true);
+}
+foreach(var method in Type("PageOtherLeft").Methods.Where(m=>m.Name=="TryFeedback"||m.Name=="TryVote")){
+    method.Body=new MethodBody(method);method.Body.Instructions.Add(Instruction.Create(OpCodes.Ret));
+}
+var updateCheck=Type("ModSecret").Methods.Single(m=>m.Name=="UpdateCheckByButton");
+updateCheck.Body=new MethodBody(updateCheck);updateCheck.Body.Instructions.Add(Instruction.Create(OpCodes.Call,CustomHook("CheckUpdate")));updateCheck.Body.Instructions.Add(Instruction.Create(OpCodes.Ret));
+foreach(var method in Type("ModSecret").Methods.Where(m=>m.Name=="UpdateRestart")){
+    method.Body=new MethodBody(method);method.Body.Instructions.Add(Instruction.Create(OpCodes.Ret));
+}
+foreach(var ctor in Type("FormMain").Methods.Where(m=>m.Name==".ctor"&&m.HasBody))OnReturn(ctor,CustomHook("ConfigureUpdates"),false);
 var loaded=Type("PageSetupUI").Methods.Single(m=>m.Name=="PageSetupUI_Loaded");
 var ilp=loaded.Body.GetILProcessor();
 // Rewrite each ret itself so branches to that ret also execute the hook.

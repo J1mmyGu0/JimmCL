@@ -41,9 +41,26 @@ class Program
             Check(((FrameworkElement)page.FindName("RadioLauncherTheme14")).IsEnabled,"standalone custom theme available");
             Check(app.Resources["ColorBrush3"] is SolidColorBrush,"WPF theme resources updated");
             Check(app.Windows.Count==0,"validation did not open a launcher window");
+            var other=(FrameworkElement)Activator.CreateInstance(assembly.GetType("PCL.PageOtherLeft",true));
+            Check(((FrameworkElement)other.FindName("ItemVote")).Visibility==Visibility.Collapsed,"voting entry removed");
+            Check(((FrameworkElement)other.FindName("ItemFeedback")).Visibility==Visibility.Collapsed,"feedback entry removed");
+            var about=(FrameworkElement)Activator.CreateInstance(assembly.GetType("PCL.PageOtherAbout",true));
+            Check(!ContainsSponsor(about),"sponsor card removed from live logical tree");
+            Check(about.FindName("BtnAboutUpdate")!=null,"update button retained");
+            var customization=runtime.GetType("ThemePort.Customization");
+            Check((string)customization.GetField("LatestApi").GetRawConstantValue()=="https://api.github.com/repositories/1495679693/releases/latest","update checks target owned repository ID");
+            var evaluate=customization.GetMethod("NewReleaseUrl");
+            string releaseUrl="https://github.com/J1mmyGu0/PCL2-ThemeCracked/releases/tag/v2.99.1.1-theme.3";
+            Check((string)evaluate.Invoke(null,new object[]{"{\"tag_name\":\"v2.99.1.1-theme.3\",\"html_url\":\""+releaseUrl+"\"}"})==releaseUrl,"new repository release detected");
+            Check(evaluate.Invoke(null,new object[]{"{\"tag_name\":\"v2.99.1.1-theme.1\",\"html_url\":\""+releaseUrl+"\"}"})==null,"older release is not offered as update");
             Console.WriteLine("TOTAL STANDALONE PASS: "+checks);
             app.Shutdown();Environment.Exit(0);return 0;
         }
         catch(Exception ex){Console.Error.WriteLine(ex.ToString());Environment.Exit(1);return 1;}
+    }
+    static bool ContainsSponsor(FrameworkElement node)
+    {
+        if((node.GetType().GetProperty("Title")?.GetValue(node,null) as string)=="赞助者")return true;
+        return LogicalTreeHelper.GetChildren(node).OfType<FrameworkElement>().Any(ContainsSponsor);
     }
 }

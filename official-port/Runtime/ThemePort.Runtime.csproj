@@ -1,6 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup><TargetFramework>net48</TargetFramework><UseWPF>true</UseWPF><LangVersion>latest</LangVersion><GenerateAssemblyInfo>true</GenerateAssemblyInfo></PropertyGroup>
   <ItemGroup>
+    <Reference Include="System.Net.Http" />
     <Reference Include="Plain Craft Launcher 2"><HintPath>..\..\official-base\Plain Craft Launcher 2.exe</HintPath><Private>false</Private></Reference>
     <Reference Include="MeloongCore"><HintPath>..\..\upstream\PCLCS\bin\MeloongCore.dll</HintPath><Private>false</Private></Reference>
     <Reference Include="MeloongCore.Wpf"><HintPath>..\..\upstream\PCLCS\bin\MeloongCore.Wpf.dll</HintPath><Private>false</Private></Reference>
