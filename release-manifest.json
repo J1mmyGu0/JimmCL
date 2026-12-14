@@ -1,42 +1,42 @@
 {
-  "tag": "v2.99.1.1-theme.5",
-  "title": "PCL 原版源码 · 修复英语切换、原生控件与独立 EasyTier",
-  "assetName": "PCL2-OriginalSource-2.99.1.1-theme.5.exe",
-  "size": 5982208,
-  "sha256": "aa88da49ec3df4a52227d836c3529704f6a2591ced8de265bb64da8374ddfeca",
-  "sourceCommit": "a9e87049c79ed916f43c2d416781736143572b30",
+  "tag": "v1.0.0",
+  "title": "Jimm Craft Launcher 1.0.0",
+  "assetName": "JimmCL-v1.0.0.exe",
+  "size": 6218752,
+  "sha256": "f20ac4edbec22627dd89d89525e15adcd216a66f5bbfcfd2d58079a29548720a",
+  "sourceCommit": "37a90c57ccfa110712c85aa82203184803ebd75f",
   "prerelease": false,
   "parts": [
     {
       "offset": 0,
       "size": 1048576,
-      "sha": "e453c4c9c37c2fc18b2a6f2087b32e7a7397d934"
+      "sha": "db1336bccb22ef6722d4352217ffbc4343f6827d"
     },
     {
       "offset": 1048576,
       "size": 1048576,
-      "sha": "c0c05e2a3685874bc344f5c43a775b169f7ab5a6"
+      "sha": "77bf0c9e4399ce4f44f5ffb27bf1d27a0131cbc2"
     },
     {
       "offset": 2097152,
       "size": 1048576,
-      "sha": "fafd8ad070d734b457a2da17fd01a793c351670a"
+      "sha": "f696f5d007c9047baf255cdaf6f6490d791799ab"
     },
     {
       "offset": 3145728,
       "size": 1048576,
-      "sha": "f9d0eca68b127447dbaec1ee7df3168903f35153"
+      "sha": "6b0a4e5e1454a543a07daa98293e14916e067c07"
     },
     {
       "offset": 4194304,
       "size": 1048576,
-      "sha": "013a64b6e3584379931c11689a6da59409612605"
+      "sha": "fde5b94f3a0fe56ebcef9e6418d38ac1ccbefa8e"
     },
     {
       "offset": 5242880,
-      "size": 739328,
-      "sha": "ff6a41b54491a12e01605d4c5f12854b095f0c63"
+      "size": 975872,
+      "sha": "ceb02bf35de0374cdfe5bbe814e0916dd0b00532"
     }
   ],
-  "notes": "基于原版 PCL 公开 VB 源码，保留原版 Mod 管理器、主题（含星空蓝 42）、微软登录与下载功能，无 CE Core 依赖。\n\n- 修复切换英语时选项被翻译清空、数组越界与个性化页面打不开。\n- 语言、区域、字体、MOTD 和联机页面统一使用 PCL 原生控件。\n- 联机使用独立 EasyTier 2.6.4，无 PCL 官方大厅或 Natayark 账号依赖；支持 U/ 编号、CE 旧码与原版邀请码凭据。删除官方发现节点/强制节点，默认使用已实测的社区节点，也可填自己的节点。\n- 后台下载并校验引擎，等待虚拟地址就绪后再查询大厅端口；支持超时、取消和断开，只清理本会话进程。\n\n使用：房主在 Minecraft 对局域网开放，输入端口创建大厅并发送 U/ 编号；朋友加入后在 Minecraft 直接连接页面显示的 127.0.0.1:端口。双方节点配置应相同，首次联机需要联网下载引擎。\n\n验证：71 项新功能检查、26 项原有集成检查、3 种单文件场景各 36 项通过；真实引擎完成回环及外部公共节点发现、Scaffolding 端口查询和 TCP 数据往返。网络验证是同一电脑的两个进程，未完成两台机器跨网络、真实 CE 客户端互通或完整游戏启动实测。英语部分长提示仍保留原文。\n\n成品为独立 EXE，无需旁置主题 DLL；联机引擎按需校验缓存。原作者、依赖署名和许可保留。详情见 official-port/FEATURES.md。"
+  "notes": "Jimm Craft Launcher（JimmCL）1.0.0（PCL 2.99.1.1）\n\nJimmCL 是叶满径基于原版 PCL 源码开发、面向个人使用习惯持续扩展的多功能 Minecraft 启动器。\n\n本次更新：\n- 项目、标题栏、Windows 文件信息、启动图标和关于页统一使用 JimmCL 名称。\n- 独立版本从 1.0.0 开始，PCL 基础版本显示在旁边；更新检查使用自己的仓库和新版本规则。\n- 关于页加入叶满径及提供的头像，简介为“Jimm Craft Launcher的开发者”；明确标注 PCL 改版，保留原作者龙腾猫跃、HerobrineXia 与依赖署名。\n- J 徽标采用开发者头像的蓝紫配色，提供多分辨率 Windows 图标；README 与项目文档重写。\n- 保留原版启动与 Mod 管理、微软登录、游戏和资源下载、独立 EasyTier、语言 / 区域、字体与现有个性化功能。内部存储和程序集保持兼容。\n\n使用：下载 JimmCL-v1.0.0.exe 即可运行，可改名为 JimmCL.exe，无需旁置功能 DLL。Windows + .NET Framework 4.8；独立联机的首次引擎下载需要联网。\n\n验证：80 项功能检查、26 项集成检查、干净目录 / 中文改名 / 旧 DLL 残留三种场景各 39 项检查通过；关于页在后台渲染核对，公共 EasyTier 节点数据往返通过。联机验证仍是同一电脑的两个进程，不代表已完成两台电脑跨网络、真实 CE 客户端互通或完整游戏启动测试。\n\n详见 README 与 official-port/FEATURES.md。原作者和组件许可完整保留；本项目为独立维护的 PCL 改版。"
 }
