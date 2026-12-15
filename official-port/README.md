@@ -1,6 +1,6 @@
 # JimmCL 构建与验证
 
-产品为 Jimm Craft Launcher（JimmCL）1.0.0，基础版本 PCL 2.99.1.1。主程序从原版 VB 源码编译，不以 CE 作为产品基础。
+产品为 Jimm Craft Launcher（JimmCL）1.0.1，基础版本 PCL 2.99.1.1。主程序从原版 VB 源码编译，不以 CE 作为产品基础。
 
 ## 构建
 
@@ -24,6 +24,7 @@
 dotnet build official-port/Standalone.Tests -c Release
 official-port/Standalone.Tests/bin/Release/net48/Standalone.Tests.exe 成品/JimmCL/JimmCL.exe
 
+./official-port/Features.Tests/Prepare-Fixtures.ps1
 dotnet build official-port/Features.Tests -c Release
 official-port/Features.Tests/bin/Release/net48/Features.Tests.exe 成品/JimmCL/JimmCL.exe --network
 
@@ -40,3 +41,5 @@ official-port/Tests/bin/Release/net48/Tests.exe
 作者头像由叶满径提供，J 图标使用头像的蓝紫配色并参考 PCL 原图标形式。Images/Branding 下保存发布资源；Branding/PrepareAssets.ps1 仅做 PNG / ICO 格式与尺寸转换。
 
 保留原作者龙腾猫跃、PCL、MeloongCore 及依赖的署名与许可。功能说明见 FEATURES.md，项目首页见仓库 README.md。
+
+

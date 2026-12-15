@@ -127,7 +127,7 @@ foreach(var type in AllTypes(module.Types))foreach(var method in type.Methods.Wh
 {
     if(instruction.OpCode!=OpCodes.Ldstr || instruction.Operand is not string value)continue;
     var updated=value.Replace("PCL_SingletonMutex","PCLThemePortV2_SingletonMutex")
-        .Replace("Plain Craft Launcher　","Jimm Craft Launcher (JimmCL) 1.0.0 (PCL 2.99.1.1)");
+        .Replace("Plain Craft Launcher　","Jimm Craft Launcher (JimmCL) 1.0.1 (PCL 2.99.1.1)");
     if(!sourceBuild)updated=updated.Replace("HKEY_CURRENT_USER\\Software\\PCL","HKEY_CURRENT_USER\\Software\\PCLThemePortV2");
     if(!sourceBuild && value=="PCL" && instruction.Previous?.Operand is string format && format.StartsWith("HKEY_CURRENT_USER\\Software\\",StringComparison.OrdinalIgnoreCase))updated="PCLThemePortV2";
     if(updated.Contains("至少改为 18 岁以上") || updated.Contains("你需要先修改出生日期")){
@@ -141,4 +141,5 @@ assembly.Write(args[3]);
 Console.WriteLine($"Patched 4 theme methods, theme UI and {patchedDownload} download gate; updated {renamed} labels/settings literals.");
 Console.WriteLine("Embedded theme module and early assembly resolver; output EXE needs no adjacent theme DLL.");
 Console.WriteLine(sourceBuild?"Original PCL source compiled; original service configuration retained without adding it to source.":"OAuth, CurseForge, purchase and server authentication implementations retained in the original application.");
+
 

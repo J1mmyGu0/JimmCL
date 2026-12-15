@@ -78,7 +78,7 @@
   "游戏设置": "Game settings",
   "自动安装": "Automatic installation",
   "手动安装包": "Manual installers",
-  "开始下载": "Download",
+  "开始下载": "Start download",
   "下载文件": "Download file",
   "另存为": "Save as",
   "选择保存位置": "Choose save location",
@@ -279,5 +279,18 @@
   "Jimm Craft Launcher的开发者": "Developer of Jimm Craft Launcher",
   "PCL 原作者": "Original PCL author",
   "当前版本：1.0.0 (PCL 2.99.1.1)": "Current version: 1.0.0 (PCL 2.99.1.1)",
-  "JimmCL 是基于 Plain Craft Launcher（PCL）原版源码开发的多功能改版。JimmCL 开发者：叶满径；PCL 原作者：龙腾猫跃。": "JimmCL is a multifunctional derivative based on the original PCL source. JimmCL developer: 叶满径. Original PCL author: 龙腾猫跃."
+  "JimmCL 是基于 Plain Craft Launcher（PCL）原版源码开发的多功能改版。JimmCL 开发者：叶满径；PCL 原作者：龙腾猫跃。": "JimmCL is a multifunctional derivative based on the original PCL source. JimmCL developer: 叶满径. Original PCL author: 龙腾猫跃.",
+  "当前版本：1.0.1 (PCL 2.99.1.1)": "Current version: 1.0.1 (PCL 2.99.1.1)",
+  "恢复界面": "Restore interface",
+  "千万别点": "Do not click",
+  "今日人品": "Daily fortune",
+  "下载地址": "Download URL",
+  "内存优化": "Memory optimization",
+  "清理游戏垃圾": "Clean game files",
+  "回声洞": "Echo cave",
+  "选择": "Browse",
+  "百宝箱": "Toolbox",
+  "保存到": "Save to",
+  "下载自定义文件": "Download a file",
+  "点击这里查看原版 PCL 作者与网友们的回声洞留言。": "Click here for messages from the original PCL echo cave."
 }

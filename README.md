@@ -6,7 +6,7 @@
 
 JimmCL 是由 **叶满径** 开发的个人多功能 Minecraft 启动器，基于 **Plain Craft Launcher（PCL）原版公开源码**持续改进，保留熟悉的 PCL 界面与操作习惯。
 
-当前版本：**1.0.0（PCL 2.99.1.1）**。
+当前版本：**1.0.1（PCL 2.99.1.1）**。
 
 [下载最新版本](https://github.com/J1mmyGu0/JimmCL/releases/latest) · [版本记录](https://github.com/J1mmyGu0/JimmCL/releases) · [功能与验证范围](official-port/FEATURES.md)
 
@@ -16,6 +16,7 @@ JimmCL 是由 **叶满径** 开发的个人多功能 Minecraft 启动器，基�
 | --- | --- |
 | 游戏启动与实例管理 | 保留原版 PCL 的登录、Java 管理、版本隔离与 Mod 管理器 |
 | 游戏与资源下载 | Minecraft、加载器、模组、整合包、数据包、资源包、光影、世界和服务端插件 |
+| 百宝箱 | 今日人品、内存优化、游戏垃圾清理、界面彩蛋、原版回声洞与自定义文件下载 |
 | 独立联机 | EasyTier 创建与加入大厅，支持 U/ 编号和自定义节点，不依赖 PCL 官方大厅 |
 | 个性化 | 保留 PCL 的外观选项，并提供全局字体、MOTD 字体、背景等设置 |
 | 语言与区域 | 简体中文、繁体中文、English，界面语言与区域格式分别设置 |
@@ -25,7 +26,7 @@ JimmCL 是由 **叶满径** 开发的个人多功能 Minecraft 启动器，基�
 
 ## 下载和使用
 
-从 [Releases](https://github.com/J1mmyGu0/JimmCL/releases/latest) 下载 `JimmCL-v1.0.0.exe`，放到希望使用的文件夹即可运行。EXE 可单独复制或改名，无需旁置功能 DLL；每个 Release 都提供 SHA-256 校验文件。
+从 [Releases](https://github.com/J1mmyGu0/JimmCL/releases/latest) 下载 `JimmCL-v1.0.1.exe`，放到希望使用的文件夹即可运行。EXE 可单独复制或改名，无需旁置功能 DLL；每个 Release 都提供 SHA-256 校验文件。
 
 运行环境为 Windows 和 .NET Framework 4.8。独立联机目前验证的引擎平台是 Windows x64，首次联机会在后台下载并校验 EasyTier。
 
@@ -73,3 +74,5 @@ JimmCL 是由 **叶满径** 开发的个人多功能 Minecraft 启动器，基�
 - JimmCL 的 J 图标参考了 Patrick 制作的 PCL 六边形图标形式，并使用开发者头像的蓝紫色重新设计。
 
 JimmCL 是独立维护的 PCL 改版，不是 PCL 官方发行版。保留 PCL 与各依赖的原始署名、版权和许可，详见 [LICENCE](LICENCE) 及各组件说明。
+
+
