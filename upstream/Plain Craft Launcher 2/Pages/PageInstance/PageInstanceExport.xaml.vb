@@ -23,15 +23,17 @@ Public Class PageInstanceExport
     End Sub
     Private Sub PageInstanceExport_Loaded() Handles Me.Loaded
         AniControlEnabled += 1
-        If Not PathUtils.IsSame(CurrentInstance, PageInstanceLeft.Instance.PathVersion) Then RefreshAll() '切换到了另一个版本，重置页面
-        CustomEventService.SetEventData(BtnAdvancedHelp,
-            If(BuildType = BuildTypes.Release, "指南/整合包制作 - Public.json", "指南/整合包制作 - Snapshot.json"))
-        AniControlEnabled -= 1
+        Try
+            If Not PathUtils.IsSame(CurrentInstance, PageInstanceLeft.Instance.PathVersion) Then RefreshAll() '切换到了另一个版本，重置页面
+            CustomEventService.SetEventData(BtnAdvancedHelp,
+                If(BuildType = BuildTypes.Release, "指南/整合包制作 - Public.json", "指南/整合包制作 - Snapshot.json"))
+        Finally
+            AniControlEnabled -= 1
+        End Try
     End Sub
     Public Sub RefreshAll() Implements IRefreshable.Refresh
         Logger.Info("刷新导出页面")
         HintOptiFine.Visibility = If(PageInstanceLeft.Instance.Version.HasOptiFine AndAlso Not PageInstanceLeft.Instance.Version.OptiFineAsMod, Visibility.Visible, Visibility.Collapsed)
-        CurrentInstance = PageInstanceLeft.Instance.PathVersion
         TextExportName.Text = ""
         TextExportName.HintText = PageInstanceLeft.Instance.Name
         TextExportVersion.Text = ""
@@ -44,6 +46,7 @@ Public Class PageInstanceExport
         RefreshAllOptionsUI()
         RefreshJavaInfo()
         PanBack.ScrollToHome()
+        CurrentInstance = PageInstanceLeft.Instance.PathVersion
     End Sub
 
 #Region "子选项"
@@ -221,17 +224,20 @@ Public Class PageInstanceExport
         End Get
         Set(value As List(Of String))
             _RulesOverrides = value
+            ' This header is intentionally rendered with Runs. The default
+            ' binding to an empty MyCard.Title must not later erase those Runs.
+            System.Windows.Data.BindingOperations.ClearBinding(CardOptions.MainTextBlock, TextBlock.TextProperty)
             If value Is Nothing Then
                 BtnOverrideCancel.Visibility = Visibility.Collapsed
                 PanOptions.Visibility = Visibility.Visible
                 CardOptions.Inlines.Clear()
-                CardOptions.Inlines.Add(New Run("导出内容列表") With {.FontWeight = FontWeights.Bold})
+                CardOptions.Inlines.Add(New Run(LauncherPresentation.Translate("导出内容列表", LauncherPresentation.CurrentLanguage())) With {.FontWeight = FontWeights.Bold})
             Else
                 BtnOverrideCancel.Visibility = Visibility.Visible
                 PanOptions.Visibility = Visibility.Collapsed
                 CardOptions.Inlines.Clear()
-                CardOptions.Inlines.Add(New Run("导出内容列表:    ") With {.FontWeight = FontWeights.Bold})
-                CardOptions.Inlines.Add(New Run("从配置文件中读取") With {.FontWeight = FontWeights.Normal})
+                CardOptions.Inlines.Add(New Run(LauncherPresentation.Translate("导出内容列表:    ", LauncherPresentation.CurrentLanguage())) With {.FontWeight = FontWeights.Bold})
+                CardOptions.Inlines.Add(New Run(LauncherPresentation.Translate("从配置文件中读取", LauncherPresentation.CurrentLanguage())) With {.FontWeight = FontWeights.Normal})
             End If
         End Set
     End Property
@@ -740,7 +746,7 @@ Public Class PageInstanceExport
             CheckOptionsJava.Visibility = Visibility.Visible
             CheckOptionsJava.Inlines.Clear()
             CheckOptionsJava.Inlines.Add(New Run(
-                GetExportOption(CheckOptionsJava).Title))
+                LauncherPresentation.Translate(GetExportOption(CheckOptionsJava).Title, LauncherPresentation.CurrentLanguage())))
             CheckOptionsJava.Inlines.Add(New Run("   " &
                 $"Java {JavaToExport.Version.Major} ({JavaToExport.Version})：{ _
                 PathUtils.AddSlashSuffix(PathUtils.RemoveLastPart(JavaToExport.Folder.Replace(PathUtils.RemoveLastPart(PathUtils.RemoveLastPart(PageInstanceLeft.Instance.PathVersion)), ""))).TrimStart("\")}") With {.Foreground = ColorGray5})

@@ -31,10 +31,10 @@ class Program
         Assembly.Load(coreIdentity).GetType("MeloongCore.Main").GetMethod("Init").Invoke(null,new object[]{"JimmCL"});
 
         var product=asm.GetType("PCL.JimmBranding");
-        Check((string)product.GetField("ProductName").GetRawConstantValue()=="Jimm Craft Launcher"&&(string)product.GetField("ProductVersion").GetRawConstantValue()=="1.0.7","JimmCL product identity and version embedded");
-        Check((string)product.GetField("VersionLabel").GetRawConstantValue()=="1.0.7 (PCL 2.99.1.1)","product version displays upstream version separately");
+        Check((string)product.GetField("ProductName").GetRawConstantValue()=="Jimm Craft Launcher"&&(string)product.GetField("ProductVersion").GetRawConstantValue()=="1.0.8","JimmCL product identity and version embedded");
+        Check((string)product.GetField("VersionLabel").GetRawConstantValue()=="1.0.8 (PCL 2.99.1.1)","product version displays upstream version separately");
         var fileInfo=System.Diagnostics.FileVersionInfo.GetVersionInfo(Path.GetFullPath(args[0]));
-        Check(fileInfo.ProductName=="Jimm Craft Launcher"&&fileInfo.FileVersion=="1.0.7.0"&&fileInfo.ProductVersion=="1.0.7","Windows EXE metadata follows JimmCL 1.0.7");
+        Check(fileInfo.ProductName=="Jimm Craft Launcher"&&fileInfo.FileVersion=="1.0.8.0"&&fileInfo.ProductVersion=="1.0.8","Windows EXE metadata follows JimmCL 1.0.8");
         var about=(FrameworkElement)Activator.CreateInstance(asm.GetType("PCL.PageOtherAbout"));
         about.GetType().GetMethod("PageOtherAbout_Loaded",F).Invoke(about,new object[]{about,new RoutedEventArgs()});
         var author=about.FindName("ItemAboutJimmAuthor");
@@ -42,7 +42,7 @@ class Program
         var ownAvatar=(Image)about.FindName("ImageAboutJimmAuthor");
         Check(((System.Windows.Media.Imaging.BitmapSource)ownAvatar.Source).PixelWidth==1080,"supplied developer avatar loads from embedded resources");
         var appRow=about.FindName("ItemAboutPcl");
-        Check(((string)appRow.GetType().GetProperty("Info").GetValue(appRow)).Contains("1.0.7 (PCL 2.99.1.1)"),"live about page resolves correct product and base versions");
+        Check(((string)appRow.GetType().GetProperty("Info").GetValue(appRow)).Contains("1.0.8 (PCL 2.99.1.1)"),"live about page resolves correct product and base versions");
         Check(Descendants(about).Any(e=>e.GetType().Name=="MyListItem"&&(string)e.GetType().GetProperty("Title").GetValue(e)=="龙腾猫跃"),"original author attribution remains visible");
         using(var icon=Application.GetResourceStream(new Uri("pack://application:,,,/Plain Craft Launcher 2;component/Images/Branding/JimmCL.ico")).Stream){var header=new byte[6];icon.Read(header,0,6);Check(header[2]==1&&header[4]==7,"new J icon embeds seven Windows icon resolutions");}
         if(args.Contains("--preview")){
@@ -63,6 +63,7 @@ class Program
         presentation.GetMethod("InstallSettings").Invoke(null,new object[]{panel});Check(panel.Children.Count==2,"settings cards not duplicated");
         var root=new Window {Content=panel};
         presentation.GetMethod("Initialize").Invoke(null,new object[]{root});
+        if(args.Contains("--export-lifecycle")){Set("UiPresentationLanguage","en-US");presentation.GetMethod("ApplyAll").Invoke(null,null);var sourceIndex=Array.IndexOf(args,"--source-layout");ExportLifecycle.Run(asm,Check,sourceIndex<0?null:args[sourceIndex+1]);exitStatus=0;return 0;}
         var language=Descendants(panel).OfType<ComboBox>().Single(c=>c.Name=="PresentationLanguage");
         var region=Descendants(panel).OfType<ComboBox>().Single(c=>c.Name=="PresentationRegion");
         Check(language.GetType().Name=="MyComboBox"&&region.GetType().Name=="MyComboBox"&&language.Items.Cast<object>().All(i=>i.GetType().Name=="MyComboBoxItem"),"new selectors use native PCL controls and stable item objects");
@@ -168,6 +169,8 @@ class Program
         int engineIndex=Array.IndexOf(args,"--engine");if(engineIndex>=0)Transport.Run(asm,args[engineIndex+1],Check);
         if(engineIndex>=0&&args.Contains("--public"))Transport.RunPublic(asm,args[engineIndex+1],Check);
         EnglishCoverage.Run(asm,Set,Check,args.Contains("--preview"));
+        ModifyMetadataChecks.Run(asm,Check);
+        ExportLifecycle.Run(asm,Check);
         PresentationRegression.Run(asm,Set,Check,args.Contains("--preview"));
         TitleBarLayout.Run(asm,Set,Check,args.Contains("--preview"));
         DistributionChecks.Run(asm,args[0],Set,Check,args.Contains("--preview"));

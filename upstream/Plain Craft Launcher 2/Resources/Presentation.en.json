@@ -280,7 +280,7 @@
   "PCL 原作者": "Original PCL author",
   "当前版本：1.0.0 (PCL 2.99.1.1)": "Current version: 1.0.0 (PCL 2.99.1.1)",
   "JimmCL 是基于 Plain Craft Launcher（PCL）原版源码开发的多功能改版。JimmCL 开发者：叶满径；PCL 原作者：龙腾猫跃。": "JimmCL is a multifunctional derivative based on the original PCL source. JimmCL developer: 叶满径. Original PCL author: 龙腾猫跃.",
-  "当前版本：1.0.7 (PCL 2.99.1.1)": "Current version: 1.0.7 (PCL 2.99.1.1)",
+  "当前版本：1.0.8 (PCL 2.99.1.1)": "Current version: 1.0.8 (PCL 2.99.1.1)",
   "恢复界面": "Restore interface",
   "千万别点": "Do not click",
   "今日人品": "Daily fortune",
@@ -1494,5 +1494,9 @@
   "生成土豆码": "Generate supporter code",
   "赞助作者": "Support the original author",
   "以下是近期的高级赞助者们！感谢大家对 PCL 的支持！！！": "Recent supporters of the original PCL project. Thank you!",
-  "[调试模式] ": "[Debug mode] "
+  "[调试模式] ": "[Debug mode] ",
+  "缺少 {0} 版本列表加载器": "The {0} version-list loader is unavailable",
+  "获取 {0} 版本列表失败，请检查网络后重试": "Could not load {0} versions. Check your connection and retry.",
+  "获取 {0} 版本列表已取消，请重试": "Loading {0} versions was canceled. Please retry.",
+  "获取已安装组件的版本信息超时，请检查网络后重试": "Loading metadata for installed components timed out. Check your connection and retry."
 }

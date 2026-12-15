@@ -69,12 +69,11 @@ Public Module LauncherPresentation
         Dim watch As New CaptionWatch With {.Descriptor = System.ComponentModel.DependencyPropertyDescriptor.FromProperty(dp, element.GetType())}
         watch.Handler = Sub(s, args)
                             If Applying > 0 OrElse Not element.IsLoaded Then Return
-                            Applying += 1
-                            Try
-                                ApplyElement(element)
-                            Finally
-                                Applying -= 1
-                            End Try
+                            ' Text can change inside an InlineCollection edit.
+                            ' Rewriting it synchronously reenters WPF's text
+                            ' container and can terminate the process. Coalesce
+                            ' updates after the current text transaction returns.
+                            QueueRefresh(element)
                         End Sub
         Watches.Add(element, watch)
         watch.Descriptor.AddValueChanged(element, watch.Handler)

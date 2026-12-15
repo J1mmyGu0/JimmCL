@@ -19,6 +19,39 @@ Public Class PageDownloadModify
     Private ReadOnly PendingComponents As New Dictionary(Of MyLoading, String)
     Private IsRestoringComponents As Boolean
 
+    Friend Shared Function RequiredMetadata(components As McComponents) As HashSet(Of String)
+        Dim result As New HashSet(Of String)(StringComparer.Ordinal) From {"Minecraft"}
+        For Each loader In components.ModLoaderVersions.Keys
+            result.Add(loader.ToString())
+        Next
+        If components.OptiFineVersion IsNot Nothing Then result.Add("OptiFine")
+        If components.FabricApiVersion IsNot Nothing Then result.Add("Fabric API")
+        If components.OptiFabricVersion IsNot Nothing Then result.Add("OptiFabric")
+        Return result
+    End Function
+
+    Friend Shared Sub WaitForMetadata(task As LoaderTask(Of McInstance, Object), loaders As Dictionary(Of String, LoaderBase), required As HashSet(Of String), Optional optionalWaitMilliseconds As Integer = 1500)
+        Dim elapsed = System.Diagnostics.Stopwatch.StartNew(), requiredReadyAt As Long = -1
+        Do
+            If task.IsCanceled Then Return
+            For Each metadataName As String In required
+                Dim loader As LoaderBase = Nothing
+                If Not loaders.TryGetValue(metadataName, loader) Then Throw New Exception($"缺少 {metadataName} 版本列表加载器")
+                If loader.State = LoadState.Failed Then Throw New Exception($"获取 {metadataName} 版本列表失败，请检查网络后重试", loader.Error)
+                If loader.State = LoadState.Canceled Then Throw New Exception($"获取 {metadataName} 版本列表已取消，请重试")
+            Next
+            If required.All(Function(name) loaders(name).State = LoadState.Finished) Then
+                If requiredReadyAt < 0 Then requiredReadyAt = elapsed.ElapsedMilliseconds
+                If loaders.Values.All(Function(loader) loader.State = LoadState.Finished OrElse loader.State = LoadState.Failed OrElse loader.State = LoadState.Canceled) OrElse
+                   elapsed.ElapsedMilliseconds - requiredReadyAt >= optionalWaitMilliseconds Then Exit Do
+            ElseIf elapsed.ElapsedMilliseconds >= 45000 Then
+                Throw New TimeoutException("获取已安装组件的版本信息超时，请检查网络后重试")
+            End If
+            task.Progress = 0.7 * required.Average(Function(name) loaders(name).Progress)
+            Thread.Sleep(10)
+        Loop
+    End Sub
+
     Public Overrides Sub LoaderInit() '父级 Handles Me.Initialized
         ControlInit()
         InitLoader = New LoaderTask(Of McInstance, Object)("初始化版本修改", AddressOf LoadInstance)
@@ -38,10 +71,13 @@ Public Class PageDownloadModify
     ''' 读取或初始化版本的安装清单。
     ''' </summary>
     Private Sub LoadInstance(Task As LoaderTask(Of McInstance, Object))
+        If Task.IsCanceled Then Return
+        Dim initializingThread = Thread.CurrentThread
 
         '旧状态清理
         RunInUiWait(
         Sub()
+            If Task.IsCanceledWithThread(initializingThread) Then Return
             AniStop("FrmDownloadInstall SelectPageSwitch")
             IsSelectNameEdited = False
             ClearSelected()
@@ -50,6 +86,7 @@ Public Class PageDownloadModify
             IsInSelectPage = False
             PanAllBack.IsHitTestVisible = False
         End Sub)
+        If Task.IsCanceled Then Return
         Task.Input.Config.DiscardCache()
 
         '获取 Components
@@ -88,7 +125,9 @@ Public Class PageDownloadModify
         End If
         Dim MinecraftVersion = Components.MinecraftVersion
         If String.IsNullOrWhiteSpace(MinecraftVersion) Then Throw New Exception("无法确定当前 Minecraft 版本，请检查版本文件")
-        '等待子列表加载器完成获取
+        'Only installed components are prerequisites. Other lists enrich the
+        'picker independently and must not block an unrelated Fabric instance.
+        Dim Required = RequiredMetadata(Components)
         Dim LoaderList As New Dictionary(Of String, LoaderBase) From {
             {"Minecraft", DlClientListLoader}, {"OptiFine", DlOptiFineListLoader}, {"LiteLoader", DlLiteLoaderListLoader},
             {"NeoForge", DlNeoForgeListLoader}, {"Fabric", DlFabricListLoader}, {"Fabric API", DlFabricApiLoader}, {"OptiFabric", DlOptiFabricLoader}}
@@ -97,24 +136,10 @@ Public Class PageDownloadModify
             ForgeLoader = New LoaderTask(Of String, List(Of DlForgeVersionEntry))("DlForgeVersion " & MinecraftVersion, AddressOf DlForgeVersionMain)
             LoaderList.Add("Forge", ForgeLoader)
         End If
-        For Each Loader In LoaderList.Values
-            Loader.Start(If(Loader Is ForgeLoader, MinecraftVersion, Nothing), Task.IsForceRestarting)
+        For Each Pair In LoaderList
+            Pair.Value.Start(If(Pair.Value Is ForgeLoader, MinecraftVersion, Nothing), Task.IsForceRestarting AndAlso Required.Contains(Pair.Key))
         Next
-        Do
-            If Task.IsCanceled Then Return
-            For Each Pair In LoaderList
-                Dim Loader = Pair.Value
-                If Loader.State = LoadState.Failed Then
-                    If Loader Is ForgeLoader AndAlso Loader.Error.Message = "无" Then Continue For 'Forge 无版本时不报错
-                    Throw New Exception($"获取 {Pair.Key} 版本列表失败，请稍后再试，或使用 VPN 改善网络环境", Loader.Error)
-                ElseIf Loader.State = LoadState.Canceled Then
-                    Throw New Exception($"获取 {Pair.Key} 版本列表被中断，请稍后再试，或使用 VPN 改善网络环境")
-                End If
-            Next
-            If LoaderList.Values.All(Function(Loader) Loader.State = LoadState.Finished OrElse Loader.State = LoadState.Failed) Then Exit Do
-            Task.Progress = 0.7 * LoaderList.Values.Average(Function(Loader) Loader.Progress)
-            Thread.Sleep(10)
-        Loop
+        WaitForMetadata(Task, LoaderList, Required)
         If Task.IsCanceled Then Return
         Task.Progress = 0.7
         'Minecraft
@@ -206,7 +231,7 @@ Public Class PageDownloadModify
                 Return Entries
             End Function)
         'Fabric API
-        If SelectedFabric IsNot Nothing AndAlso SelectedFabricApi Is Nothing Then
+        If SelectedFabric IsNot Nothing AndAlso SelectedFabricApi Is Nothing AndAlso DlFabricApiLoader.State = LoadState.Finished Then
             Dim FabricApiList = DlFabricApiLoader.Output.Where(Function(v) IsFabricApiCompatible(v, MinecraftVersion)).ToList()
             Dim Matches As New List(Of (File As FileInfo, Sha1 As String, Version As ResourceVersion))
             For Each Entry In Mods.Value
@@ -222,7 +247,7 @@ Public Class PageDownloadModify
         End If
         If Task.IsCanceled Then Return
         'OptiFabric
-        If SelectedFabric IsNot Nothing AndAlso SelectedOptiFabric Is Nothing Then
+        If SelectedFabric IsNot Nothing AndAlso SelectedOptiFabric Is Nothing AndAlso DlOptiFabricLoader.State = LoadState.Finished Then
             Dim OptiFabricList = DlOptiFabricLoader.Output.Where(Function(v) IsOptiFabricCompatible(v, MinecraftVersion)).ToList()
             Dim HasMd5 = OptiFabricList.Any(Function(v) If(v.Hash, "").Length = 32) 'CurseForge 的 OptiFabric 信息可能提供 SHA1 或 MD5
             Dim Matches As New List(Of (File As FileInfo, Sha1 As String, Version As ResourceVersion))
@@ -244,7 +269,7 @@ Public Class PageDownloadModify
         If Task.IsCanceled Then Return
         'OptiFine
         Dim OptiFineFiles As New List(Of (File As FileInfo, Sha1 As String, OriginalName As String))
-        If SelectedOptiFine Is Nothing AndAlso (SelectedForge IsNot Nothing OrElse SelectedLiteLoader IsNot Nothing OrElse SelectedFabric IsNot Nothing) Then 'OptiFine 只在有 Mod 加载器时才看在不在 mods 文件夹中
+        If SelectedOptiFine Is Nothing AndAlso DlOptiFineListLoader.State = LoadState.Finished AndAlso (SelectedForge IsNot Nothing OrElse SelectedLiteLoader IsNot Nothing OrElse SelectedFabric IsNot Nothing) Then 'OptiFine 只在有 Mod 加载器时才看在不在 mods 文件夹中
             Static OptiFineHashes As JObject = FileUtils.ReadAsJson("Minecraft\OptiFineHashes.json", type:=GetType(Resource)) 'JSON 内容：{"SHA1": "原始文件名", ...}
             OptiFineFiles = Mods.Value.
                     Select(Function(Entry) (Entry.File, Entry.Sha1, OriginalName:=OptiFineHashes(Entry.Sha1)?.ToString())). '用本地文件的 SHA1 匹配下载时的原始文件名，再根据原始文件名取得下载源信息
@@ -271,7 +296,7 @@ Public Class PageDownloadModify
 #End Region
 
         '保存 Manifest
-        If IsVanillaVersionReliable Then
+        If IsVanillaVersionReliable AndAlso DlFabricApiLoader.State = LoadState.Finished AndAlso DlOptiFabricLoader.State = LoadState.Finished AndAlso DlOptiFineListLoader.State = LoadState.Finished Then
             Components = New McComponents(MinecraftVersion, Components.ModLoaderVersions,
                     If(SelectedOptiFine Is Nothing, Nothing, JObject.FromObject(SelectedOptiFine)),
                     If(SelectedFabricApi?.Version, If(SelectedFabricApi?.Id, SelectedFabricApi?.Display)),
