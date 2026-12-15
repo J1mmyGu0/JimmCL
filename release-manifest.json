@@ -1,47 +1,77 @@
 {
-  "tag": "v1.0.7",
-  "title": "JimmCL 1.0.7 · 英文界面与资源图标",
-  "assetName": "JimmCL-v1.0.7.exe",
-  "size": 6428672,
-  "sha256": "de5d27835c79182722a36b1056badc35a9c3fc9cc807bb516c3285d1d7966e7c",
-  "sourceCommit": "a87f25a90dcfe820b318f41b8803417c5658c1a9",
+  "tag": "v1.0.8",
+  "title": "JimmCL 1.0.8 · 修复 Export 与 Modify 加载",
+  "assetName": "JimmCL-v1.0.8.exe",
+  "size": 6430208,
+  "sha256": "1e36037d13e0a79e464e95c876bfacbfcdaa20b4c8756e069741d5a929b02933",
+  "sourceCommit": "9f7c3b60fa0afe988754e824af8fb9a4cd3bbc46",
   "prerelease": false,
   "parts": [
     {
       "offset": 0,
-      "size": 1048576,
-      "sha": "6b9d539d0367de68b1e4c7dbf9e32148d13d4148"
+      "size": 524288,
+      "sha": "5f8aea40b3ad1311f078ab424a42ee9b50f391e1"
+    },
+    {
+      "offset": 524288,
+      "size": 524288,
+      "sha": "9fbf1983fb9ed48b28efdf5a8d0895ae21efb94d"
     },
     {
       "offset": 1048576,
-      "size": 1048576,
-      "sha": "3e46575c5458fe7d377b1abe8434c8cea07f919a"
+      "size": 524288,
+      "sha": "73597ba5e6c42db25fa81b534dd935f016373d95"
+    },
+    {
+      "offset": 1572864,
+      "size": 524288,
+      "sha": "0a53685ac4153deb6026eacb1ad7be7a0111a420"
     },
     {
       "offset": 2097152,
-      "size": 1048576,
-      "sha": "df0a3597c03e173389df090aa5f4f94bd1dc9d14"
+      "size": 524288,
+      "sha": "db94e3eea0427915c24e1130450092cc10099483"
+    },
+    {
+      "offset": 2621440,
+      "size": 524288,
+      "sha": "59181429a8e46a52024ead4ef985f9db6b82c90e"
     },
     {
       "offset": 3145728,
-      "size": 1048576,
-      "sha": "103e151a38a70abdad82fe5b0cceda423286d3da"
+      "size": 524288,
+      "sha": "cbd21b353720ba18f263aa872aba01589f7df668"
+    },
+    {
+      "offset": 3670016,
+      "size": 524288,
+      "sha": "dadfd4f2fe76f2c19ae180572117b4e2962c541d"
     },
     {
       "offset": 4194304,
-      "size": 1048576,
-      "sha": "b8870e210021f86b4a69a45b4d855218ecf42b08"
+      "size": 524288,
+      "sha": "8719926735f57ca294968572ab8780c223eae3d8"
+    },
+    {
+      "offset": 4718592,
+      "size": 524288,
+      "sha": "528d59a0a2ba35003b062ec3f9b1578435aa9f5e"
     },
     {
       "offset": 5242880,
-      "size": 1048576,
-      "sha": "2ef41ebf66c37664cf9b750fb0c253885a8e4a52"
+      "size": 524288,
+      "sha": "c78d86839e7e3f31a23c60bb81e570f354e867b7"
+    },
+    {
+      "offset": 5767168,
+      "size": 524288,
+      "sha": "14e7f58d70d5e508218eb6393c7f946bbb56c160"
     },
     {
       "offset": 6291456,
-      "size": 137216,
-      "sha": "a15574e60bd5d4014d5efb490c5e7e4f753cdc05"
+      "size": 138752,
+      "sha": "d628188d169990028e6433b3d2de127b0fdcb94c"
     }
   ],
-  "notes": "修复英文模式下普通标签、下拉选项和后续刷新仍显示中文的问题；完善实例设置、Mod 筛选计数、导出选项及说明、版本日期、通知与确认弹窗的翻译。\n\n- 修复 WPF Loaded 翻译入口，覆盖模板、未展开的下拉项及滚动时新建的列表行；保留选择状态、绑定和语言恢复，卸载时释放监听。\n- 英文资源使用原名和英文分类；用户的实例名、文件名、路径、资源原文及作者署名保持原样。仅刷新 Mod 显示文字，不重新扫描 JAR，也不引入 CE Mod 管理器。\n- 为 Worlds 和 Server plugins 增加原生主题色矢量图标。\n- 清理本产品残留的 PCL 文案及旧启动次数赞助弹窗；保留上游来源、许可和独立维护说明。修复依赖中文字判断启动、下载与注册链接的逻辑。\n\n验证：530 项检查通过，覆盖编译页面与真实 Loaded、动态通知、用户数据保护、字体/布局/数据迁移、单文件原名/改名/旧 DLL 干扰、全新默认值、实际 Minecraft 下载 SHA-1，以及 EasyTier 本机回环；跨机器联机未在本次验证。\n\n基于原版 PCL 2.99.1.1。首次默认星空蓝与系统语言，已有手动设置保留。下载 EXE 可单独复制或改名，无需旁置功能 DLL；SHA256SUMS.txt 提供附件校验值。"
+  "notes": "修复 Export 页面空白、卡死或直接退出，以及 Modify 容易报错、需要多次刷新的问题。\n\n- Export：修复英文翻译监听重入 WPF 富文本编辑引发的致命错误；实例内 Java 已就绪时也能正常首次进入、刷新和再次进入。导出内容标题保留并正确翻译，初始化失败可重试。\n- Modify：初始化仅等待当前实例已安装组件的必要元数据；无关 LiteLoader 服务返回 HTTP 500 不再导致 Fabric 修改页面整体失败。其他源继续在后台加载，可选等待有界；必要源错误仍明确提示，不覆盖不完整的安装清单。\n- 页面取消和退出时保留共享请求，恢复界面动画状态。\n\n验证：541 项检查通过，包括真实导出页面 Loaded/布局/刷新、旧版本致命错误复现对照、必要/可选源失败与取消、单文件原名/改名/旧 DLL 干扰、默认值与持久化、实际 Minecraft 下载 SHA-1、EasyTier 本机回环。另在原有“26.3特别优化”实例实际进入 Export、Modify 并刷新，确认页面可用；未执行修改游戏或实际导出用户整合包。跨机器联机未在本次验证。\n\n基于原版 PCL 2.99.1.1。保留现有 JimmCL 功能与独立数据目录；EXE 可单独复制或改名，无需旁置功能 DLL。附件提供 SHA256SUMS.txt。"
 }
