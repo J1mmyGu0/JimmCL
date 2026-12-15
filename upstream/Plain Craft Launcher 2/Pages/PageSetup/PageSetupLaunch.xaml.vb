@@ -360,7 +360,7 @@ PreFin:
         If JavaListRefreshWorker.Running Then
             BtnAdvanceJavaSearch.IsEnabled = False
             ComboAdvanceJava.IsEnabled = False
-            LabAdvanceJava.Text = "搜索中 …"
+            LabAdvanceJava.Text = LauncherPresentation.Caption(LabAdvanceJava, "Text", "搜索中 …")
             Return
         End If
         '========================================== 显示结果 ==========================================

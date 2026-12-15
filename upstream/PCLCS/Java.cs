@@ -135,6 +135,7 @@ public static class JavaUtils {
     /// </summary>
     internal static readonly Lazy<List<string>> CandidateFolders = new(() => {
         List<string> folders = [
+            Paths.AppDataThenName + @"runtime\",
             Paths.AppData + @".minecraft\runtime\", // 这也是 PCL 下载 Java 的路径
             Paths.AppData + @".hmcl\java\",
             Paths.AppData + @"ATLauncher\runtimes\minecraft\",

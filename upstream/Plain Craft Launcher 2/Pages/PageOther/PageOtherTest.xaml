@@ -16,8 +16,6 @@
       <local:MyCard x:Name="CardCave" Title="回声洞" Margin="0,0,0,15">
         <TextBlock Name="LabCave" Margin="25,39,25,16" FontSize="13.5" IsHitTestVisible="False" Text="点击这里查看原版 PCL 作者与网友们的回声洞留言。" TextWrapping="Wrap" Foreground="{DynamicResource ColorBrush1}">
         </TextBlock>
-        <local:MyTextButton x:Name="BtnCave" Margin="10,7" Padding="5" Text="复制" VerticalAlignment="Top" HorizontalAlignment="Right">
-        </local:MyTextButton>
       </local:MyCard>
       <local:MyCard Title="下载自定义文件" Margin="0,0,0,15">
         <Grid Margin="25,38,25,21">

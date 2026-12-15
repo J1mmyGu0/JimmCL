@@ -23,3 +23,7 @@ verification*/
 
 # Historical upstream binary update patches are not part of this source snapshot.
 /upstream/patches/
+
+**/JimmCL/Setup.ini
+**/JimmCL/config.json
+**/independent-v1.txt

@@ -282,7 +282,7 @@ Public Class PageSelectLeft
                         '删除配置文件
                         FileUtils.Delete(Target.Location & "PCL.ini")
                         For Each Instance In DirectoryUtils.EnumerateDirectories(Target.Location & "versions\")
-                            DirectoryUtils.Delete(Path.Combine(Instance, "PCL"), True)
+                            DirectoryUtils.Delete(Path.Combine(Instance, "JimmCL"), True)
                         Next
                     Case 2
                         '不删除

@@ -15,7 +15,7 @@ Public Class PageOtherTest
         If Not InitializedOnce Then
             InitializedOnce = True
             Dim folder = Settings.Get(Of String)("CacheDownloadFolder")
-            TextDownloadFolder.Text = If(String.IsNullOrWhiteSpace(folder), Path.Combine(Paths.Base, "PCL", "MyDownload"), folder)
+            TextDownloadFolder.Text = If(String.IsNullOrWhiteSpace(folder), Path.Combine(Paths.Base, "JimmCL", "MyDownload"), folder)
             TextDownloadFolder.Validate() : TextDownloadName.Validate() : TextDownloadUrl.Validate()
         End If
         StartButtonRefresh()
@@ -159,15 +159,12 @@ Public Class PageOtherTest
         If e.Handled Then Return
         LabCave.Text = GetRandomCave()
     End Sub
-    Private Sub CopyCave(sender As Object, e As MouseButtonEventArgs) Handles BtnCave.Click
-        e.Handled = True : ClipboardSet(LabCave.Text)
-    End Sub
     Public Shared Function GetRandomCave() As String
         Return RandomOne(ToolboxServices.GetCaveMessages()).Replace("\n", vbCrLf)
     End Function
     Public Shared Function GetRandomHint() As String
         Try
-            Dim hint = ToolboxServices.GetHintFromFile(Path.Combine(Paths.Base, "PCL", "hints.txt"))
+            Dim hint = ToolboxServices.GetHintFromFile(Path.Combine(Paths.Base, "JimmCL", "hints.txt"))
             If hint IsNot Nothing Then Return hint
         Catch ex As Exception
             Logger.Warn(ex, "读取自定义启动提示失败")

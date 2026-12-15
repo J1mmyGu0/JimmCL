@@ -99,11 +99,11 @@ Public Class PageSelectRight
                 PanEmpty.Visibility = Visibility.Visible
                 PanBack.Visibility = Visibility.Collapsed
                 If ShowHidden Then
-                    LabEmptyTitle.Text = "无隐藏版本"
+                    LabEmptyTitle.Text = LauncherPresentation.Caption(LabEmptyTitle, "Text", "无隐藏版本")
                     LabEmptyContent.Text = "没有版本被隐藏，你可以在版本设置的版本分类选项中隐藏版本。" & vbCrLf & "再次按下 F11 即可退出隐藏版本查看模式。"
                     BtnEmptyDownload.Visibility = Visibility.Collapsed
                 Else
-                    LabEmptyTitle.Text = "无可用版本"
+                    LabEmptyTitle.Text = LauncherPresentation.Caption(LabEmptyTitle, "Text", "无可用版本")
                     LabEmptyContent.Text = "未找到任何版本的游戏，请先下载任意版本的游戏。" & vbCrLf & "若有已存在的游戏，请在左边的列表中选择添加文件夹，选择 .minecraft 文件夹将其导入。"
                     BtnEmptyDownload.Visibility = If(Settings.Get(Of Boolean)("UiHiddenPageDownload") AndAlso Not PageSetupUI.HiddenForceShow, Visibility.Collapsed, Visibility.Visible)
                 End If
@@ -133,7 +133,7 @@ Public Class PageSelectRight
         End If
         AddHandler BtnStar.Click,
         Sub()
-            WriteIni(Instance.PathVersion & "PCL\Setup.ini", "IsStar", Not Instance.IsStar)
+            WriteIni(Instance.PathVersion & "JimmCL\Setup.ini", "IsStar", Not Instance.IsStar)
             McInstanceListForceRefresh = True
             LoaderFolderRun(McInstanceListLoader, McFolderSelected, LoaderFolderRunType.ForceRun, MaxDepth:=1, ExtraPath:="versions\")
         End Sub

@@ -301,8 +301,8 @@ Public Class PageDownloadModify
         '还原原版信息
         OriginalName = Task.Input.Name
         CustomLogo = Nothing
-        If ReadIni(Task.Input.PathVersion & "PCL\Setup.ini", "LogoCustom", False) Then
-            CustomLogo = If(Task.Input.Logo.EndsWithF("PCL\Logo.png"), Task.Input.PathVersion & "PCL\Logo.png", Task.Input.Logo)
+        If ReadIni(Task.Input.PathVersion & "JimmCL\Setup.ini", "LogoCustom", False) Then
+            CustomLogo = If(Task.Input.Logo.EndsWithF("JimmCL\Logo.png"), Task.Input.PathVersion & "JimmCL\Logo.png", Task.Input.Logo)
         End If
         Dim Item = McDownloadListItem(VanillaData, Nothing, False).Init()
         VanillaName = Item.Title

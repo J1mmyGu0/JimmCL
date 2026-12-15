@@ -18,7 +18,7 @@ Public Class MyTextButton
             Return GetValue(TextProperty)
         End Get
         Set(value As String)
-            SetValue(TextProperty, value)
+            SetValue(TextProperty, LauncherPresentation.Caption(Me, "Text", value))
         End Set
     End Property
     Public Shared ReadOnly TextProperty As DependencyProperty =

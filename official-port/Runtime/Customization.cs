@@ -11,14 +11,14 @@ namespace ThemePort
 {
     public static class Customization
     {
-        public const string CurrentTag="v1.0.1";
+        public const string CurrentTag="v1.0.2";
         public const string LatestApi="https://api.github.com/repositories/1495679693/releases/latest";
         public static void CleanUi(FrameworkElement page)
         {
             foreach(var child in LogicalTreeHelper.GetChildren(page).OfType<FrameworkElement>().ToArray())CleanUi(child);
             string title=page.GetType().GetProperty("Title")?.GetValue(page,null) as string;
             string text=page.GetType().GetProperty("Text")?.GetValue(page,null) as string;
-            if(title=="赞助者" || title=="反馈" || title=="新功能投票" || text=="反馈" || text=="新功能投票" || (text!=null && text.StartsWith("赞助 PCL")))
+            if(page.Name=="ItemFeedback" || page.Name=="ItemVote" || title=="赞助者" || title=="Sponsors" || title=="反馈" || title=="Feedback" || title=="新功能投票" || title=="Feature voting" || text=="反馈" || text=="Feedback" || text=="新功能投票" || text=="Feature voting" || (text!=null && (text.StartsWith("赞助 PCL") || text.StartsWith("Sponsor PCL"))))
             {
                 if(page.Parent is Panel parent)parent.Children.Remove(page);
                 page.Visibility=Visibility.Collapsed;
@@ -44,7 +44,7 @@ namespace ThemePort
                 string json;
                 using(var client=new HttpClient()){
                     client.Timeout=TimeSpan.FromSeconds(25);
-                    client.DefaultRequestHeaders.UserAgent.ParseAdd("JimmCL-Updater/1.0.1");
+                    client.DefaultRequestHeaders.UserAgent.ParseAdd("JimmCL-Updater/1.0.2");
                     json=await client.GetStringAsync(LatestApi);
                 }
                 string url=NewReleaseUrl(json);

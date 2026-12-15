@@ -55,6 +55,7 @@ Public Class MyCard
             Return GetValue(TitleProperty)
         End Get
         Set(value As String)
+            value = LauncherPresentation.Caption(Me, "Title", value)
             SetValue(TitleProperty, value)
             If _MainTextBlock IsNot Nothing Then MainTextBlock.Text = value
         End Set

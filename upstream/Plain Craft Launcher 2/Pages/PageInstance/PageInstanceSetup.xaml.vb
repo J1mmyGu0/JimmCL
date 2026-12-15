@@ -468,7 +468,7 @@ PreFin:
         If JavaListRefreshWorker.Running Then
             BtnArgumentJavaSearch.IsEnabled = False
             ComboArgumentJavaSelect.IsEnabled = False
-            LabArgumentJava.Text = "搜索中 …"
+            LabArgumentJava.Text = LauncherPresentation.Caption(LabArgumentJava, "Text", "搜索中 …")
             Return
         End If
         '========================================== 显示结果 ==========================================
@@ -477,9 +477,9 @@ PreFin:
         Dim SelectedJava As Java = Configs.JavaForced.Get(PageInstanceLeft.Instance.Config)
         '更新下拉框文本
         If Not Configs.JavaList.Get().Any() Then
-            LabArgumentJava.Text = "未找到 Java，点击以导入已有的 Java"
+            LabArgumentJava.Text = LauncherPresentation.Caption(LabArgumentJava, "Text", "未找到 Java，点击以导入已有的 Java")
         ElseIf SelectedJava Is Nothing Then
-            LabArgumentJava.Text = "点击选择 Java …"
+            LabArgumentJava.Text = LauncherPresentation.Caption(LabArgumentJava, "Text", "点击选择 Java …")
         Else
             LabArgumentJava.Text = SelectedJava.ToString
         End If

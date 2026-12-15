@@ -563,19 +563,19 @@ Public Class PageInstanceExport
             Next
             Loader.Progress = 0.97
             '复制 PCL 版本设置
-            If DirectoryUtils.Exists(TargetInstance.PathVersion & "PCL\") Then DirectoryUtils.Copy(TargetInstance.PathVersion & "PCL\", OverridesFolder & "PCL\")
-            WriteIni(OverridesFolder & "PCL\Setup.ini", "IsStar", False)
+            If DirectoryUtils.Exists(TargetInstance.PathVersion & "JimmCL\") Then DirectoryUtils.Copy(TargetInstance.PathVersion & "JimmCL\", OverridesFolder & "JimmCL\")
+            WriteIni(OverridesFolder & "JimmCL\Setup.ini", "IsStar", False)
             '复制 PCL 本体（正式版）
             If BuildType = BuildTypes.Release AndAlso IncludePCL Then FileUtils.Copy(PathExe, CacheFolder & "Plain Craft Launcher.exe")
             '复制 PCL 个性化内容
             If IncludePCLCustom Then
-                If DirectoryUtils.Exists(Paths.Base & "PCL\Pictures\") Then DirectoryUtils.Copy(Paths.Base & "PCL\Pictures\", CacheFolder & "PCL\Pictures\")
-                If DirectoryUtils.Exists(Paths.Base & "PCL\Musics\") Then DirectoryUtils.Copy(Paths.Base & "PCL\Musics\", CacheFolder & "PCL\Musics\")
-                If DirectoryUtils.Exists(Paths.Base & "PCL\Help\") Then DirectoryUtils.Copy(Paths.Base & "PCL\Help\", CacheFolder & "PCL\Help\")
-                If FileUtils.Exists(Paths.Base & "PCL\Custom.xaml") Then FileUtils.Copy(Paths.Base & "PCL\Custom.xaml", CacheFolder & "PCL\Custom.xaml")
-                If FileUtils.Exists(Paths.Base & "PCL\Setup.ini") Then FileUtils.Copy(Paths.Base & "PCL\Setup.ini", CacheFolder & "PCL\Setup.ini")
-                If FileUtils.Exists(Paths.Base & "PCL\hints.txt") Then FileUtils.Copy(Paths.Base & "PCL\hints.txt", CacheFolder & "PCL\hints.txt")
-                If FileUtils.Exists(Paths.Base & "PCL\Logo.png") Then FileUtils.Copy(Paths.Base & "PCL\Logo.png", CacheFolder & "PCL\Logo.png")
+                If DirectoryUtils.Exists(Paths.Base & "JimmCL\Pictures\") Then DirectoryUtils.Copy(Paths.Base & "JimmCL\Pictures\", CacheFolder & "JimmCL\Pictures\")
+                If DirectoryUtils.Exists(Paths.Base & "JimmCL\Musics\") Then DirectoryUtils.Copy(Paths.Base & "JimmCL\Musics\", CacheFolder & "JimmCL\Musics\")
+                If DirectoryUtils.Exists(Paths.Base & "JimmCL\Help\") Then DirectoryUtils.Copy(Paths.Base & "JimmCL\Help\", CacheFolder & "JimmCL\Help\")
+                If FileUtils.Exists(Paths.Base & "JimmCL\Custom.xaml") Then FileUtils.Copy(Paths.Base & "JimmCL\Custom.xaml", CacheFolder & "JimmCL\Custom.xaml")
+                If FileUtils.Exists(Paths.Base & "JimmCL\Setup.ini") Then FileUtils.Copy(Paths.Base & "JimmCL\Setup.ini", CacheFolder & "JimmCL\Setup.ini")
+                If FileUtils.Exists(Paths.Base & "JimmCL\hints.txt") Then FileUtils.Copy(Paths.Base & "JimmCL\hints.txt", CacheFolder & "JimmCL\hints.txt")
+                If FileUtils.Exists(Paths.Base & "JimmCL\Logo.png") Then FileUtils.Copy(Paths.Base & "JimmCL\Logo.png", CacheFolder & "JimmCL\Logo.png")
             End If
         End Sub) With {.ProgressWeight = 5})
 

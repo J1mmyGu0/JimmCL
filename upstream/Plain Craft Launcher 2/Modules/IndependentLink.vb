@@ -78,7 +78,7 @@ Public Module IndependentLink
     End Function
     Public Async Function EnsureEngineAsync(ct As CancellationToken) As Task(Of String)
         If Not Environment.Is64BitOperatingSystem Then Throw New PlatformNotSupportedException("独立联机目前支持 Windows x64")
-        Dim folder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "PCLThemePort", "EasyTier", "2.6.4-x64")
+        Dim folder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "JimmCL", "EasyTier", "2.6.4-x64")
         Dim required = {"easytier-core.exe", "easytier-cli.exe", "Packet.dll"}
         Dim manifest = Path.Combine(folder, "verified.json")
         If File.Exists(manifest) Then

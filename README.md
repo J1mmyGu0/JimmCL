@@ -6,7 +6,7 @@
 
 JimmCL 是由 **叶满径** 开发的个人多功能 Minecraft 启动器，基于 **Plain Craft Launcher（PCL）原版公开源码**持续改进，保留熟悉的 PCL 界面与操作习惯。
 
-当前版本：**1.0.1（PCL 2.99.1.1）**。
+当前版本：**1.0.2（PCL 2.99.1.1）**。
 
 [下载最新版本](https://github.com/J1mmyGu0/JimmCL/releases/latest) · [版本记录](https://github.com/J1mmyGu0/JimmCL/releases) · [功能与验证范围](official-port/FEATURES.md)
 
@@ -26,11 +26,13 @@ JimmCL 是由 **叶满径** 开发的个人多功能 Minecraft 启动器，基�
 
 ## 下载和使用
 
-从 [Releases](https://github.com/J1mmyGu0/JimmCL/releases/latest) 下载 `JimmCL-v1.0.1.exe`，放到希望使用的文件夹即可运行。EXE 可单独复制或改名，无需旁置功能 DLL；每个 Release 都提供 SHA-256 校验文件。
+从 [Releases](https://github.com/J1mmyGu0/JimmCL/releases/latest) 下载 `JimmCL-v1.0.2.exe`，放到希望使用的文件夹即可运行。EXE 可单独复制或改名，无需旁置功能 DLL；每个 Release 都提供 SHA-256 校验文件。
 
 运行环境为 Windows 和 .NET Framework 4.8。独立联机目前验证的引擎平台是 Windows x64，首次联机会在后台下载并校验 EasyTier。
 
-已有配置目录、加密设置格式与实例结构保持兼容；请继续使用自己的 Minecraft 文件夹。程序不会自动搬动或覆盖游戏存档。
+JimmCL 使用 EXE 旁的 `JimmCL/`、`%AppData%/JimmCL`、`%LocalAppData%/JimmCL`、临时目录 `JimmCL/` 和独立注册表 `HKCU/Software/JimmCL`。实例管理配置放在各实例的 `JimmCL/` 中。默认新游戏目录为 `JimmCL/Minecraft/`，不与原 PCL 共用账号缓存或互斥锁。自定义缓存路径也会增加 JimmCL 子目录。
+
+在“更多 → 数据迁移”选择原来的 `PCL` 文件夹，可以预览并复制外观设置、背景、音乐、自定义主页和标题图片；已有设置与文件优先，原数据保留。旧 JimmCL 的外观配置可在首次启动时迁移。账号、登录令牌、密码和启动命令不迁移，升级后需要在 JimmCL 重新登录一次。已有游戏请在“版本选择”中添加其文件夹；主动选择同一游戏目录时，游戏本身的 Mod、存档和 options.txt 仍由 Minecraft 共用，启动器自身配置独立。首次读取旧实例时会将非凭据的实例管理设置复制到其 `JimmCL/` 子目录，之后两边独立保存。
 
 ### 联机
 
@@ -57,13 +59,13 @@ JimmCL 是由 **叶满径** 开发的个人多功能 Minecraft 启动器，基�
 - `assets/`：项目图标。
 - [构建说明](official-port/README.md)：构建步骤、兼容边界和验证命令。
 
-构建 SDK 与运行时不同：生成的程序仍使用 .NET Framework 4.8。仓库不保存用户账号、登录令牌、游戏、日志或运行配置；第三方库中的上游构建依赖保留。部分内部程序集及目录名称为兼容既有资源和设置而保留，不代表产品名称。
+构建 SDK 与运行时不同：生成的程序仍使用 .NET Framework 4.8。仓库不保存用户账号、登录令牌、游戏、日志或运行配置；第三方库中的上游构建依赖保留。内部程序集身份为兼容资源引用而保留，不代表产品名称。
 
 ## 验证与当前限制
 
 已覆盖单文件启动、中文改名、旧 DLL 残留、版本检查、页面与资源元数据、语言往返、字体恢复、MOTD、引擎安装和真实 EasyTier 数据转发。具体结果随每次 Release 更新。
 
-英文仍有部分长提示保留中文。联机已验证同一台电脑的两个独立进程通过回环和外部公共节点通信；尚未完成两台电脑跨网络、真实 CE 客户端互通或完整游戏启动实测。公共节点由第三方维护，可自行更换节点。
+英文扩充了页面、筛选、提示与动态状态翻译，主题选项按三列排列；实例名、玩家名、原作者署名及第三方主页、帮助文档和日志保留原文。联机已验证同一台电脑的两个独立进程通过回环和外部公共节点通信；尚未完成两台电脑跨网络、真实 CE 客户端互通或完整游戏启动实测。公共节点由第三方维护，可自行更换节点。
 
 ## 作者和致谢
 

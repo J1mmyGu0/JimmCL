@@ -125,17 +125,17 @@ Public Class PageLaunchLeft
         '修改登陆方式
         Select Case Settings.Get(Of McLoginType)("LoginType")
             Case McLoginType.Legacy
-                LabLaunchingMethod.Text = "离线登录"
+                LabLaunchingMethod.Text = LauncherPresentation.Caption(LabLaunchingMethod, "Text", "离线登录")
             Case McLoginType.Ms
-                LabLaunchingMethod.Text = "正版登录"
+                LabLaunchingMethod.Text = LauncherPresentation.Caption(LabLaunchingMethod, "Text", "正版登录")
             Case McLoginType.Nide
-                LabLaunchingMethod.Text = "统一通行证"
+                LabLaunchingMethod.Text = LauncherPresentation.Caption(LabLaunchingMethod, "Text", "统一通行证")
             Case McLoginType.Auth
                 LabLaunchingMethod.Text = "Authlib-Injector"
         End Select
         '初始化页面
         LabLaunchingName.Text = McInstanceSelected.Name
-        LabLaunchingStage.Text = "初始化"
+        LabLaunchingStage.Text = LauncherPresentation.Caption(LabLaunchingStage, "Text", "初始化")
         LabLaunchingTitle.Text = If(CurrentLaunchOptions?.SaveBatch Is Nothing, "正在启动游戏", "正在导出启动脚本")
         LabLaunchingProgress.Text = "0.00 %"
         LabLaunchingProgress.Opacity = 1
@@ -328,7 +328,7 @@ UnknownType:
                 PanType.Visibility = Visibility.Collapsed
                 PanTypeOne.Visibility = Visibility.Visible
                 PathTypeOne.Data = (New GeometryConverter).ConvertFromString(Logo.IconButtonShield)
-                LabTypeOne.Text = "正版登录"
+                LabTypeOne.Text = LauncherPresentation.Caption(LabTypeOne, "Text", "正版登录")
                 RadioLoginType5.Visibility = Visibility.Visible
                 RadioLoginType0.Visibility = Visibility.Collapsed
             Case 2 '仅离线
@@ -337,7 +337,7 @@ UnknownType:
                 PanType.Visibility = Visibility.Collapsed
                 PanTypeOne.Visibility = Visibility.Visible
                 PathTypeOne.Data = (New GeometryConverter).ConvertFromString(Logo.IconButtonOffline)
-                LabTypeOne.Text = "离线登录"
+                LabTypeOne.Text = LauncherPresentation.Caption(LabTypeOne, "Text", "离线登录")
             Case 3 '统一通行证
                 If Settings.Get(Of String)("CacheNideAccess") = "" Then
                     Type = PageType.Nide
@@ -348,7 +348,7 @@ UnknownType:
                 PanType.Visibility = Visibility.Collapsed
                 PanTypeOne.Visibility = Visibility.Visible
                 PathTypeOne.Data = (New GeometryConverter).ConvertFromString(Logo.IconButtonCard)
-                LabTypeOne.Text = "统一通行证登录"
+                LabTypeOne.Text = LauncherPresentation.Caption(LabTypeOne, "Text", "统一通行证登录")
             Case 4 'Authlib-Injector
                 If Settings.Get(Of String)("CacheAuthAccess") = "" Then
                     Type = PageType.Auth
@@ -360,7 +360,7 @@ UnknownType:
                 PanTypeOne.Visibility = Visibility.Visible
                 PathTypeOne.Data = (New GeometryConverter).ConvertFromString(Logo.IconButtonCard)
                 LabTypeOne.Text = If(McInstanceSelected Is Nothing, Settings.Get(Of String)("CacheAuthServerName"), Settings.Get(Of String)("VersionServerAuthName", Instance:=McInstanceSelected))
-                If LabTypeOne.Text = "" Then LabTypeOne.Text = "第三方登录"
+                If LabTypeOne.Text = "" Then LabTypeOne.Text = LauncherPresentation.Caption(LabTypeOne, "Text", "第三方登录")
             Case Else
                 Logger.Error($"未知的登录页面：{LoginPageType}", LogBehavior.Toast)
                 GoTo UnknownType
@@ -659,21 +659,24 @@ Finish:
                 Logger.Info("启动按钮：正在加载 Minecraft 版本")
                 FrmLaunchLeft.BtnLaunch.Text = "正在加载"
                 FrmLaunchLeft.BtnLaunch.IsEnabled = False
-                FrmLaunchLeft.LabVersion.Text = "正在加载中，请稍候"
+                FrmLaunchLeft.LabVersion.Tag = Nothing
+                FrmLaunchLeft.LabVersion.Text = LauncherPresentation.Caption(FrmLaunchLeft.LabVersion, "Text", "正在加载中，请稍候")
                 FrmLaunchLeft.BtnVersion.IsEnabled = False
                 FrmLaunchLeft.BtnMore.Visibility = Visibility.Collapsed
             Case 1
                 Logger.Info("启动按钮：无 Minecraft 版本，下载已禁用")
                 FrmLaunchLeft.BtnLaunch.Text = "启动游戏"
                 FrmLaunchLeft.BtnLaunch.IsEnabled = False
-                FrmLaunchLeft.LabVersion.Text = "未找到可用的游戏版本"
+                FrmLaunchLeft.LabVersion.Tag = Nothing
+                FrmLaunchLeft.LabVersion.Text = LauncherPresentation.Caption(FrmLaunchLeft.LabVersion, "Text", "未找到可用的游戏版本")
                 FrmLaunchLeft.BtnVersion.IsEnabled = True
                 FrmLaunchLeft.BtnMore.Visibility = Visibility.Collapsed
             Case 2
                 Logger.Info("启动按钮：无 Minecraft 版本，要求下载")
                 FrmLaunchLeft.BtnLaunch.Text = "下载游戏"
                 FrmLaunchLeft.BtnLaunch.IsEnabled = True
-                FrmLaunchLeft.LabVersion.Text = "未找到可用的游戏版本"
+                FrmLaunchLeft.LabVersion.Tag = Nothing
+                FrmLaunchLeft.LabVersion.Text = LauncherPresentation.Caption(FrmLaunchLeft.LabVersion, "Text", "未找到可用的游戏版本")
                 FrmLaunchLeft.BtnVersion.IsEnabled = True
                 FrmLaunchLeft.BtnMore.Visibility = Visibility.Collapsed
             Case 3
@@ -681,6 +684,7 @@ Finish:
                 FrmLaunchLeft.BtnLaunch.Text = "启动游戏"
                 FrmLaunchLeft.BtnVersion.IsEnabled = True
                 FrmLaunchLeft.BtnLaunch.IsEnabled = True
+                FrmLaunchLeft.LabVersion.Tag = "JimmCL.UserData"
                 FrmLaunchLeft.LabVersion.Text = McInstanceSelected.Name
                 'FrmLaunchLeft.BtnMore.Visibility = Visibility.Visible '由功能隐藏设置修改
         End Select
@@ -734,7 +738,7 @@ ExitRefresh:
                         Exit Try
                     End If
                 Next
-                LabLaunchingStage.Text = "已完成"
+                LabLaunchingStage.Text = LauncherPresentation.Caption(LabLaunchingStage, "Text", "已完成")
             Catch ex As Exception
                 Logger.Warn(ex, "获取是否启动完成失败，可能是由于启动状态改变导致集合已修改")
                 Return

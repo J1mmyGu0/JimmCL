@@ -119,7 +119,7 @@ Public Class MyCheckBox
             Return GetValue(TextProperty)
         End Get
         Set(value As String)
-            SetValue(TextProperty, value)
+            SetValue(TextProperty, LauncherPresentation.Caption(Me, "Text", value))
         End Set
     End Property '内容
     Public Shared ReadOnly TextProperty As DependencyProperty = DependencyProperty.Register("Text", GetType(String), GetType(MyCheckBox), New PropertyMetadata(New PropertyChangedCallback(

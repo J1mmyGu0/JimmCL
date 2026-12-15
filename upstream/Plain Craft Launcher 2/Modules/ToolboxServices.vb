@@ -62,7 +62,7 @@ Public Module ToolboxServices
     Private Function IsProtected(root As String, file As String) As Boolean
         Dim relative = Path.GetFullPath(file).Substring(Path.GetFullPath(root).TrimEnd("\"c).Length).TrimStart("\"c)
         Dim parts = relative.Split("\"c)
-        Return parts.Any(Function(part) {"saves", "mods", "config", "screenshots", "resourcepacks", "shaderpacks", "PCL", "Setup.ini", "accounts.json", "launcher_accounts.json"}.Contains(part, StringComparer.OrdinalIgnoreCase))
+        Return parts.Any(Function(part) {"saves", "mods", "config", "screenshots", "resourcepacks", "shaderpacks", "PCL", "JimmCL", "Setup.ini", "accounts.json", "launcher_accounts.json"}.Contains(part, StringComparer.OrdinalIgnoreCase))
     End Function
     Public Function IsSafeChild(root As String, child As String) As Boolean
         Try

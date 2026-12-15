@@ -58,10 +58,10 @@ class Program
             var customization=runtime.GetType("ThemePort.Customization");
             Check((string)customization.GetField("LatestApi").GetRawConstantValue()=="https://api.github.com/repositories/1495679693/releases/latest","update checks target owned repository ID");
             var evaluate=customization.GetMethod("NewReleaseUrl");
-            string releaseUrl="https://github.com/J1mmyGu0/JimmCL/releases/tag/v1.0.2";
-            Check((string)evaluate.Invoke(null,new object[]{"{\"tag_name\":\"v1.0.2\",\"html_url\":\""+releaseUrl+"\"}"})==releaseUrl,"new repository release detected");
+            string releaseUrl="https://github.com/J1mmyGu0/JimmCL/releases/tag/v1.0.3";
+            Check((string)evaluate.Invoke(null,new object[]{"{\"tag_name\":\"v1.0.3\",\"html_url\":\""+releaseUrl+"\"}"})==releaseUrl,"new repository release detected");
             Check(evaluate.Invoke(null,new object[]{"{\"tag_name\":\"v2.99.1.1-theme.1\",\"html_url\":\""+releaseUrl+"\"}"})==null,"older release is not offered as update");
-            Check(evaluate.Invoke(null,new object[]{"{\"tag_name\":\"v1.0.1\",\"html_url\":\""+releaseUrl+"\"}"})==null,"current JimmCL version is not an update");
+            Check(evaluate.Invoke(null,new object[]{"{\"tag_name\":\"v1.0.2\",\"html_url\":\""+releaseUrl+"\"}"})==null,"current JimmCL version is not an update");
             Check(evaluate.Invoke(null,new object[]{"{\"tag_name\":\"v0.9.9\",\"html_url\":\""+releaseUrl+"\"}"})==null,"older JimmCL SemVer is not an update");
             Check(evaluate.Invoke(null,new object[]{"{\"tag_name\":\"v1.1.0\",\"prerelease\":true,\"html_url\":\""+releaseUrl+"\"}"})==null,"preview JimmCL release is not a stable update");
             var star=page.FindName("RadioLauncherTheme42") as FrameworkElement;
