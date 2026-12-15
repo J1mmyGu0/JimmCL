@@ -1,42 +1,42 @@
 {
-  "tag": "v1.0.0",
-  "title": "Jimm Craft Launcher 1.0.0",
-  "assetName": "JimmCL-v1.0.0.exe",
-  "size": 6218752,
-  "sha256": "f20ac4edbec22627dd89d89525e15adcd216a66f5bbfcfd2d58079a29548720a",
-  "sourceCommit": "37a90c57ccfa110712c85aa82203184803ebd75f",
+  "tag": "v1.0.1",
+  "title": "JimmCL 1.0.1 · 恢复百宝箱",
+  "assetName": "JimmCL-v1.0.1.exe",
+  "size": 6279680,
+  "sha256": "e673ae6cf73b64c2b019c1caa58cec32ab1de05678bd664c19a91063f65efc88",
+  "sourceCommit": "d4625a20b37271a49b2822a73fbb0cb35efba213",
   "prerelease": false,
   "parts": [
     {
       "offset": 0,
       "size": 1048576,
-      "sha": "db1336bccb22ef6722d4352217ffbc4343f6827d"
+      "sha": "69d549785159b29917837cfacd50842d2a52cfd4"
     },
     {
       "offset": 1048576,
       "size": 1048576,
-      "sha": "77bf0c9e4399ce4f44f5ffb27bf1d27a0131cbc2"
+      "sha": "2ed4cc670e26426445029440698d6c1392c0739e"
     },
     {
       "offset": 2097152,
       "size": 1048576,
-      "sha": "f696f5d007c9047baf255cdaf6f6490d791799ab"
+      "sha": "4d8018711748bca745361427c8e87b141a47c373"
     },
     {
       "offset": 3145728,
       "size": 1048576,
-      "sha": "6b0a4e5e1454a543a07daa98293e14916e067c07"
+      "sha": "8ae99351ecbef3659b8f16ebb071d82b4ba4e5b0"
     },
     {
       "offset": 4194304,
       "size": 1048576,
-      "sha": "fde5b94f3a0fe56ebcef9e6418d38ac1ccbefa8e"
+      "sha": "e4652030d1d582a0429f772913d8c55ef57d28e1"
     },
     {
       "offset": 5242880,
-      "size": 975872,
-      "sha": "ceb02bf35de0374cdfe5bbe814e0916dd0b00532"
+      "size": 1036800,
+      "sha": "4f67249b70b2df4034cecc85fc022d1188ad43a0"
     }
   ],
-  "notes": "Jimm Craft Launcher（JimmCL）1.0.0（PCL 2.99.1.1）\n\nJimmCL 是叶满径基于原版 PCL 源码开发、面向个人使用习惯持续扩展的多功能 Minecraft 启动器。\n\n本次更新：\n- 项目、标题栏、Windows 文件信息、启动图标和关于页统一使用 JimmCL 名称。\n- 独立版本从 1.0.0 开始，PCL 基础版本显示在旁边；更新检查使用自己的仓库和新版本规则。\n- 关于页加入叶满径及提供的头像，简介为“Jimm Craft Launcher的开发者”；明确标注 PCL 改版，保留原作者龙腾猫跃、HerobrineXia 与依赖署名。\n- J 徽标采用开发者头像的蓝紫配色，提供多分辨率 Windows 图标；README 与项目文档重写。\n- 保留原版启动与 Mod 管理、微软登录、游戏和资源下载、独立 EasyTier、语言 / 区域、字体与现有个性化功能。内部存储和程序集保持兼容。\n\n使用：下载 JimmCL-v1.0.0.exe 即可运行，可改名为 JimmCL.exe，无需旁置功能 DLL。Windows + .NET Framework 4.8；独立联机的首次引擎下载需要联网。\n\n验证：80 项功能检查、26 项集成检查、干净目录 / 中文改名 / 旧 DLL 残留三种场景各 39 项检查通过；关于页在后台渲染核对，公共 EasyTier 节点数据往返通过。联机验证仍是同一电脑的两个进程，不代表已完成两台电脑跨网络、真实 CE 客户端互通或完整游戏启动测试。\n\n详见 README 与 official-port/FEATURES.md。原作者和组件许可完整保留；本项目为独立维护的 PCL 改版。"
+  "notes": "JimmCL 1.0.1（PCL 2.99.1.1）\n\n恢复原版百宝箱的页面与功能，沿用 PCL 原生控件：\n- 今日人品、管理员内存优化、清理游戏垃圾、“千万别点”界面彩蛋。\n- 回声洞恢复 735 条原版留言，点击切换、按钮复制；不向原作者账号自动投稿。\n- 自定义文件下载：HTTP/HTTPS 链接、文件名识别、选目录、任务进度与取消，使用原版多线程下载引擎。\n- 恢复启动时默认“你知道吗”与 PCL/hints.txt 自定义提示。\n- 按用户要求移除关于页“法律信息”卡片，原作者署名及单独的许可与版权声明保留。\n\n适配：垃圾清理会先预览，再将日志、崩溃报告和超过 24 小时的可识别临时下载缓存移到回收站；跳过存档、Mod、配置、截图、账号、链接、占用及已变化的文件。彩蛋 4 秒自动恢复，也可再次点击、Esc 或切页恢复。自定义下载不覆盖同名文件。\n\n验证：117 项功能检查、26 项集成检查，三种单文件场景各 39 项，以及 6 项持久化检查通过；包含真实 HTTP 下载字节、隔离清理与文件锁/Junction、彩蛋恢复、内存权限事务、公共 EasyTier 节点传输。未在用户系统实际执行管理员内存清理，也未清理用户游戏目录；回收测试使用隔离目录替代。联网测试仍为同一电脑两个进程，不代表两台设备跨网络实测。\n\n直接运行 EXE，无需旁置功能 DLL。内存优化按原版要求申请管理员权限，效果取决于系统状态。源码和详细说明见本仓库 README / official-port/FEATURES.md。原作者：龙腾猫跃；JimmCL 开发者：叶满径。"
 }
