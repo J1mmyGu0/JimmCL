@@ -11,7 +11,7 @@ $api = "https://api.github.com/repos/$repo"
 $manifest = Get-Content -LiteralPath $ManifestPath -Raw | ConvertFrom-Json
 if ($manifest.withdrawTags) {
     foreach ($tag in $manifest.withdrawTags) {
-        if ($tag -notmatch '^v2\.15\.1-ce-modfix\.[12]$') { throw 'Unexpected withdrawal tag' }
+        if ($tag -notmatch '^v(2\.15\.1-ce-modfix\.[12]|1\.0\.4)$') { throw 'Unexpected withdrawal tag' }
         $withdraw = Invoke-RestMethod "$api/releases/tags/$tag" -Headers $headers
         if (-not $withdraw.draft) {
             $withdraw = Invoke-RestMethod "$api/releases/$($withdraw.id)" -Method Patch -Headers $headers -ContentType 'application/json' -Body (@{draft=$true; make_latest='false'} | ConvertTo-Json)
