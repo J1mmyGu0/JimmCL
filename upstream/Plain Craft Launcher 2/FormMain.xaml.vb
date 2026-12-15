@@ -809,7 +809,11 @@ Public Class FormMain
         '标题栏文本
         LabTitleLogo.Text = Settings.Get(Of String)("UiLogoText")
         '标题栏文本是否居左
-        PanTitleMain.ColumnDefinitions(0).Width = New GridLength(If(Settings.Get(Of Boolean)("UiLogoLeft") AndAlso Settings.Get(Of Integer)("UiLogoType") = 0, 0, 1), GridUnitType.Star)
+        ' Keep the logo's measured width after every settings refresh. The old
+        ' star column consumed half the title bar and clipped the navigation.
+        PanTitleMain.ColumnDefinitions(0).Width = GridLength.Auto
+        PanTitleNavigation.HorizontalAlignment = If(Settings.Get(Of Boolean)("UiLogoLeft") AndAlso Settings.Get(Of Integer)("UiLogoType") = 0,
+            System.Windows.HorizontalAlignment.Left, System.Windows.HorizontalAlignment.Center)
     End Sub
 
 #End Region

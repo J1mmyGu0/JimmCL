@@ -7,7 +7,7 @@ if(args.Length!=4&&!sourceBuild)throw new ArgumentException("usage: Patcher base
 var expected="DC4590213F4F63D9A02B7DE64B1919B66C04BF4A402398FB5E005F3897C1CC5C";
 if(!sourceBuild&&Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(args[0])))!=expected)throw new Exception("Unexpected official input; refusing to patch");
 var resolver=new DefaultAssemblyResolver();
-foreach(var dir in new[]{Path.Combine(Environment.CurrentDirectory,"upstream/PCLCS/bin"),Path.Combine(Environment.CurrentDirectory,"upstream/Plain Craft Launcher 2/Resources"),Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),".nuget/packages/microsoft.netframework.referenceassemblies.net48/1.0.4/build/.NETFramework/v4.8")})
+foreach(var dir in new[]{Path.Combine(Environment.CurrentDirectory,"upstream/PCLCS/bin"),Path.Combine(Environment.CurrentDirectory,"upstream/Plain Craft Launcher 2/Resources"),Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),".nuget/packages/microsoft.netframework.referenceassemblies.net48/1.0.5/build/.NETFramework/v4.8")})
     resolver.AddSearchDirectory(dir);
 using var assembly=AssemblyDefinition.ReadAssembly(args[0],new ReaderParameters{AssemblyResolver=resolver});
 using var helper=AssemblyDefinition.ReadAssembly(args[1],new ReaderParameters{AssemblyResolver=resolver});
@@ -127,7 +127,7 @@ foreach(var type in AllTypes(module.Types))foreach(var method in type.Methods.Wh
 {
     if(instruction.OpCode!=OpCodes.Ldstr || instruction.Operand is not string value)continue;
     var updated=value.Replace("PCL_SingletonMutex","PCLThemePortV2_SingletonMutex")
-        .Replace("Plain Craft Launcher　","Jimm Craft Launcher (JimmCL) 1.0.4 (PCL 2.99.1.1)");
+        .Replace("Plain Craft Launcher　","Jimm Craft Launcher (JimmCL) 1.0.5 (PCL 2.99.1.1)");
     if(!sourceBuild)updated=updated.Replace("HKEY_CURRENT_USER\\Software\\PCL","HKEY_CURRENT_USER\\Software\\PCLThemePortV2");
     if(!sourceBuild && value=="PCL" && instruction.Previous?.Operand is string format && format.StartsWith("HKEY_CURRENT_USER\\Software\\",StringComparison.OrdinalIgnoreCase))updated="PCLThemePortV2";
     if(updated.Contains("至少改为 18 岁以上") || updated.Contains("你需要先修改出生日期")){

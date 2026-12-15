@@ -11,7 +11,7 @@ namespace ThemePort
 {
     public static class Customization
     {
-        public const string CurrentTag="v1.0.4";
+        public const string CurrentTag="v1.0.5";
         public const string LatestApi="https://api.github.com/repositories/1495679693/releases/latest";
         public static void CleanUi(FrameworkElement page)
         {
@@ -44,7 +44,7 @@ namespace ThemePort
                 string json;
                 using(var client=new HttpClient()){
                     client.Timeout=TimeSpan.FromSeconds(25);
-                    client.DefaultRequestHeaders.UserAgent.ParseAdd("JimmCL-Updater/1.0.4");
+                    client.DefaultRequestHeaders.UserAgent.ParseAdd("JimmCL-Updater/1.0.5");
                     json=await client.GetStringAsync(LatestApi);
                 }
                 string url=NewReleaseUrl(json);
