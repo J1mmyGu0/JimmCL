@@ -11,7 +11,7 @@ namespace ThemePort
 {
     public static class Customization
     {
-        public const string CurrentTag="v1.0.8";
+        public const string CurrentTag="v1.0.9";
         public const string LatestApi="https://api.github.com/repositories/1495679693/releases/latest";
         public static void CleanUi(FrameworkElement page)
         {
@@ -25,7 +25,7 @@ namespace ThemePort
                 page.IsEnabled=false;
             }
         }
-        public static void ConfigureUpdates(){Settings.Set("SystemSystemUpdate",3);}
+        public static void ConfigureUpdates(){Settings.Set("SystemSystemUpdate",3);if(ModMain.FrmMain!=null)AutoUpdater.Attach(ModMain.FrmMain);}
         public static string NewReleaseUrl(string json)
         {
             var release=JObject.Parse(json);
@@ -40,18 +40,7 @@ namespace ThemePort
         }
         public static async void CheckUpdate()
         {
-            try{
-                string json;
-                using(var client=new HttpClient()){
-                    client.Timeout=TimeSpan.FromSeconds(25);
-                    client.DefaultRequestHeaders.UserAgent.ParseAdd("JimmCL-Updater/1.0.8");
-                    json=await client.GetStringAsync(LatestApi);
-                }
-                string url=NewReleaseUrl(json);
-                if(url==null){ModMain.MyMsgBox("当前已是本仓库的最新发布版本。", "检查更新");return;}
-                if(ModMain.MyMsgBox("发现本仓库的新版本，是否打开 GitHub Release 下载？", "检查更新", "下载", "取消")==1)
-                    System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(url){UseShellExecute=true});
-            }catch(Exception ex){ModMain.MyMsgBox("检查 GitHub 更新失败："+ex.Message,"检查更新");}
+            await AutoUpdater.Check(true);
         }
     }
 }

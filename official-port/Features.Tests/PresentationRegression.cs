@@ -55,12 +55,12 @@ static class PresentationRegression
         var setup=(FrameworkElement)Activator.CreateInstance(asm.GetType("PCL.PageSetupUI"));
         AppDomain.CurrentDomain.GetAssemblies().Single(a=>a.GetName().Name=="PCL.ThemePort.Embedded.Runtime").GetType("ThemePort.Themes").GetMethod("ApplyUi").Invoke(null,new object[]{setup});apply(setup);
         var theme=(Grid)setup.FindName("PanLauncherTheme");
-        check(theme.ColumnDefinitions.Count==4&&theme.RowDefinitions.Count==6,"English themes use three readable option columns");
+        check(theme.ColumnDefinitions.Count==3&&theme.RowDefinitions.Count==1,"English themes show two readable blue options");
         setup.Measure(new Size(600,650));setup.Arrange(new Rect(0,0,600,650));setup.UpdateLayout();
         foreach(var radio in theme.Children.OfType<FrameworkElement>().Where(r=>r.GetType().Name=="MyRadioBox"&&r.Visibility==Visibility.Visible)){
             var label=(TextBlock)radio.FindName("LabText");check(label.ActualWidth<=radio.ActualWidth-24&&label.ActualHeight<=38,"English theme text fits: "+radio.Name);
         }
-        set("UiPresentationLanguage","zh-CN");apply(setup);check(theme.ColumnDefinitions.Count==6&&theme.RowDefinitions.Count==4,"Chinese theme layout restores after English");set("UiPresentationLanguage","en-US");
+        set("UiPresentationLanguage","zh-CN");apply(setup);check(theme.ColumnDefinitions.Count==3&&theme.RowDefinitions.Count==1,"Chinese theme layout retains two blue options after language switch");set("UiPresentationLanguage","en-US");
         using(var stream=asm.GetManifestResourceStream("PCL.Localization.en.json"))using(var reader=new StreamReader(stream)){
             var catalog=JObject.Parse(reader.ReadToEnd());check(catalog.Properties().Count()>=880,"expanded English catalog embedded");
             foreach(var key in new[]{"更多","正版","离线","文件夹列表","添加或导入","当前文件夹","背景图片"})check((string)presentation.GetMethod("Translate").Invoke(null,new object[]{key,"en-US"})!=key,"English core caption: "+key);

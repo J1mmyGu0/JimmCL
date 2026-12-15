@@ -499,6 +499,24 @@ EndHint:
         ''' <summary>
         ''' 从文件初始化 HelpEntry 对象，失败会抛出异常。
         ''' </summary>
+        Public Sub New(title As String, content As String)
+            Me.Title = title : Me.XamlContent = content : Me.Types = New List(Of String)
+        End Sub
+        Public ReadOnly Property IsBuiltIn As Boolean
+            Get
+                Return RawPath IsNot Nothing AndAlso Path.GetFullPath(RawPath).StartsWith(Path.GetFullPath(PathTemp & "Help\"), StringComparison.OrdinalIgnoreCase)
+            End Get
+        End Property
+        Public ReadOnly Property SearchTitle As String
+            Get
+                Return LauncherPresentation.Translate(Title, LauncherPresentation.CurrentLanguage())
+            End Get
+        End Property
+        Public ReadOnly Property SearchDescription As String
+            Get
+                Return LauncherPresentation.Translate(Desc, LauncherPresentation.CurrentLanguage())
+            End Get
+        End Property
         Public Sub New(FilePath As String)
             RawPath = FilePath
             If Not FileUtils.Exists(FilePath) Then Throw New FileNotFoundException("未找到帮助文件：" & FilePath, FilePath)
@@ -524,6 +542,11 @@ EndHint:
                 EventType = JsonData("EventType").ToObject(Of CustomEvent.EventType)
                 EventData = If(JsonData("EventData"), "")
                 IsEvent = True
+                If IsBuiltIn AndAlso Path.GetFileName(FilePath).StartsWith("解锁主题", StringComparison.Ordinal) Then
+                    Title = "主题选择"
+                    Desc = "仅提供原版蓝和星空蓝，更多主题请使用 PCL 官方快照版"
+                    EventData = "主题选择|JimmCL 仅提供原版蓝和星空蓝。更多主题请使用 PCL 官方快照版。"
+                End If
             Else
                 Dim XamlAddress As String = Path.ChangeExtension(FilePath, ".xaml")
                 If FileUtils.Exists(XamlAddress) Then
@@ -656,10 +679,12 @@ NextFile:
     ''' 尝试解压内置帮助文件。
     ''' </summary>
     Public Sub HelpTryExtract()
-        If Settings.Get(Of Integer)("SystemHelpVersion") <> VersionCode OrElse Not FileUtils.Exists(PathTemp & "Help\启动器\备份设置.xaml") Then
+        If Settings.Get(Of Integer)("SystemHelpVersion") <> VersionCode OrElse Not FileUtils.Exists(PathTemp & "Help\启动器\备份设置.xaml") OrElse
+           (Not FileUtils.Exists(PathTemp & "Help\.jimmcl-revision") OrElse FileUtils.ReadAsString(PathTemp & "Help\.jimmcl-revision") <> HelpLocalization.Revision) Then
             DirectoryUtils.Delete(PathTemp & "Help")
             ExtractResources(PathTemp & "Cache\Help.zip", "Help")
             FileUtils.ExtractToDirectory(PathTemp & "Cache\Help.zip", PathTemp & "Help")
+            System.IO.File.WriteAllText(PathTemp & "Help\.jimmcl-revision", HelpLocalization.Revision)
             Settings.Set("SystemHelpVersion", VersionCode)
             Logger.Info($"已解压内置帮助文件，目前状态：{FileUtils.Exists(PathTemp + "Help\启动器\备份设置.xaml")}")
         End If

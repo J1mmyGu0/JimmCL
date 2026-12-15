@@ -1,0 +1,142 @@
+using System;
+using System.IO;
+using System.Linq;
+using System.Net.Http;
+using System.Security.Cryptography;
+using System.Diagnostics;
+using System.Threading;
+using System.Threading.Tasks;
+using System.Windows;
+using System.Windows.Threading;
+using Newtonsoft.Json.Linq;
+using PCL;
+
+namespace ThemePort
+{
+    public static class AutoUpdater
+    {
+        public sealed class Candidate { public string Version,Url,Sha256; public long Size; }
+        static int checking;
+        static string preparedTag;
+        static DispatcherTimer timer;
+        public static Candidate ParseCandidate(string json)
+        {
+            if(Customization.NewReleaseUrl(json)==null)return null;
+            var release=JObject.Parse(json);string tag=(string)release["tag_name"];
+            var page=new Uri((string)release["html_url"]);
+            var segments=page.AbsolutePath.Split('/');
+            if(segments.Length!=6||segments[3]!="releases"||segments[4]!="tag"||segments[5]!=tag||page.UserInfo!=""||page.Query!="")throw new InvalidDataException("Invalid release identity");
+            var asset=release["assets"]?.SingleOrDefault(a=>(string)a["name"]=="JimmCL-"+tag+".exe");
+            if(asset==null)throw new InvalidDataException("The release has no standalone JimmCL EXE");
+            string digest=(string)asset["digest"],url=(string)asset["browser_download_url"];
+            if(digest==null||!System.Text.RegularExpressions.Regex.IsMatch(digest,@"^sha256:[a-fA-F0-9]{64}$"))throw new InvalidDataException("The release has no SHA-256 digest");
+            var uri=new Uri(url);string expected="/"+segments[1]+"/"+segments[2]+"/releases/download/"+tag+"/JimmCL-"+tag+".exe";
+            long size=(long?)asset["size"]??0;
+            if(uri.Scheme!="https"||uri.Host!="github.com"||uri.UserInfo!=""||uri.Query!=""||uri.Fragment!=""||uri.AbsolutePath!=expected||size<1024*1024||size>100*1024*1024)throw new InvalidDataException("Invalid release attachment");
+            return new Candidate{Version=tag,Url=url,Sha256=digest.Substring(7).ToLowerInvariant(),Size=size};
+        }
+        public static string HashFile(string path){using(var stream=File.OpenRead(path))using(var sha=SHA256.Create())return BitConverter.ToString(sha.ComputeHash(stream)).Replace("-","").ToLowerInvariant();}
+        public static async Task Download(Candidate candidate,HttpClient client,string destination)
+        {
+            bool created=false;
+            try{
+                using(var timeout=new CancellationTokenSource(TimeSpan.FromSeconds(120)))
+                using(var response=await client.GetAsync(candidate.Url,HttpCompletionOption.ResponseHeadersRead,timeout.Token).ConfigureAwait(false)){
+                    response.EnsureSuccessStatusCode();
+                    if(response.Content.Headers.ContentLength.HasValue&&response.Content.Headers.ContentLength.Value!=candidate.Size)throw new InvalidDataException("Update size mismatch");
+                    using(var input=await response.Content.ReadAsStreamAsync().ConfigureAwait(false))
+                    using(var output=new FileStream(destination,FileMode.CreateNew,FileAccess.Write,FileShare.None)){
+                        created=true;
+                        var buffer=new byte[65536];long total=0;int count;
+                        while((count=await input.ReadAsync(buffer,0,buffer.Length,timeout.Token).ConfigureAwait(false))>0){total+=count;if(total>candidate.Size)throw new InvalidDataException("Update is larger than advertised");await output.WriteAsync(buffer,0,count,timeout.Token).ConfigureAwait(false);}
+                        if(total!=candidate.Size)throw new InvalidDataException("Update is incomplete");
+                    }
+                }
+                if(HashFile(destination)!=candidate.Sha256)throw new InvalidDataException("Update SHA-256 mismatch");
+                using(var file=File.OpenRead(destination)){if(file.ReadByte()!=77||file.ReadByte()!=90)throw new InvalidDataException("Update is not a Windows executable");}
+            }catch{if(created&&File.Exists(destination))File.Delete(destination);throw;}
+        }
+        public static string InstallerScript(string staged,string target,string backup,string oldHash,string newHash,int ownerPid,long ownerStartTicks)
+        {
+            Func<string,string> quote=s=>"'"+s.Replace("'","''")+"'";
+            return "$staged="+quote(staged)+"\n$target="+quote(target)+"\n$backup="+quote(backup)+"\n$oldHash="+quote(oldHash)+"\n$newHash="+quote(newHash)+"\n$ownerId="+ownerPid+"\n$ownerTicks="+ownerStartTicks+"\n"+@"
+$ErrorActionPreference='Stop'
+function Digest([string]$file) {
+    $stream=[IO.File]::OpenRead($file)
+    $sha=[Security.Cryptography.SHA256]::Create()
+    try { return [BitConverter]::ToString($sha.ComputeHash($stream)).Replace('-','').ToLowerInvariant() }
+    finally { $sha.Dispose();$stream.Dispose() }
+}
+$replacement=$target+'.jimmcl-update-'+[Guid]::NewGuid().ToString('N')
+try {
+    $owner=Get-Process -Id $ownerId -ErrorAction SilentlyContinue
+    if($owner -and $owner.StartTime.ToUniversalTime().Ticks -eq $ownerTicks){$owner.WaitForExit()}
+    if((Digest $staged) -ne $newHash){throw 'Staged update hash changed'}
+    if((Digest $target) -ne $oldHash){throw 'Launcher changed while waiting; refusing replacement'}
+    [IO.File]::Copy($staged,$replacement,$false)
+    if((Digest $replacement) -ne $newHash){throw 'Replacement copy hash mismatch'}
+    $installed=$false
+    for($attempt=0;$attempt -lt 30;$attempt++){
+        try{
+            if((Digest $target) -ne $oldHash){throw 'Launcher changed'}
+            [IO.File]::Replace($replacement,$target,$backup,$true)
+            $installed=$true
+            break
+        }catch{if($attempt -eq 29){throw};Start-Sleep -Seconds 2}
+    }
+    if(-not $installed -or (Digest $target) -ne $newHash){throw 'Installed update verification failed'}
+    Remove-Item -LiteralPath $staged
+    Remove-Item -LiteralPath $PSCommandPath
+} catch {
+    $_.Exception.Message | Out-File -LiteralPath ($PSCommandPath+'.error.txt') -Encoding utf8
+    exit 1
+} finally {
+    if(Test-Path -LiteralPath $replacement){Remove-Item -LiteralPath $replacement -ErrorAction SilentlyContinue}
+}
+";
+        }
+        public static void InstallAfterExit(Candidate candidate,string staged,string target)
+        {
+            var current=Process.GetCurrentProcess();string folder=Path.GetDirectoryName(staged);
+            string helper=Path.Combine(folder,"install-after-exit.ps1"),backup=Path.Combine(folder,"previous-"+Path.GetFileName(target));
+            File.WriteAllText(helper,InstallerScript(staged,target,backup,HashFile(target),candidate.Sha256,current.Id,current.StartTime.ToUniversalTime().Ticks),new System.Text.UTF8Encoding(true));
+            string powershell=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.System),@"WindowsPowerShell\v1.0\powershell.exe");
+            Process.Start(new ProcessStartInfo(powershell,"-NoProfile -NonInteractive -WindowStyle Hidden -ExecutionPolicy Bypass -File \""+helper+"\""){UseShellExecute=false,CreateNoWindow=true,WindowStyle=ProcessWindowStyle.Hidden,WorkingDirectory=folder});
+        }
+        static void Message(string text,bool dialog=false)
+        {
+            System.Windows.Application.Current.Dispatcher.BeginInvoke(new Action(()=>{if(dialog)ModMain.MyMsgBox(text,"检查更新");else ModMain.Hint(text,ModMain.HintType.Blue,false);}));
+        }
+        public static async Task Check(bool manual)
+        {
+            if(Interlocked.Exchange(ref checking,1)!=0){if(manual)Message("正在检查或下载更新，请稍候。",true);return;}
+            try{
+                int mode=Settings.Get<int>("SystemJimmUpdateMode");
+                if(!manual&&(mode==2||Settings.Get<int>("SystemJimmTermsVersion")<1))return;
+                using(var client=new HttpClient()){
+                    client.Timeout=TimeSpan.FromSeconds(120);client.DefaultRequestHeaders.UserAgent.ParseAdd("JimmCL-Updater/"+Customization.CurrentTag.Substring(1));
+                    var candidate=ParseCandidate(await client.GetStringAsync(Customization.LatestApi).ConfigureAwait(false));
+                    if(candidate==null){if(manual)Message("当前已是本仓库的最新发布版本。",true);return;}
+                    if(preparedTag==candidate.Version){if(manual)Message("新版已下载并校验，将在退出后自动更新。",true);return;}
+                    if(!manual&&mode==1){Message("发现 JimmCL 新版本，请点击检查更新以自动下载安装。");return;}
+                    string target=ModBase.PathExe;
+                    string folder=Path.Combine(Path.GetDirectoryName(target),"JimmCL","Updates",Guid.NewGuid().ToString("N"));Directory.CreateDirectory(folder);
+                    string staged=Path.Combine(folder,"JimmCL-"+candidate.Version+".exe");
+                    await Download(candidate,client,staged).ConfigureAwait(false);
+                    // Do not stage silent installation after the user turns it off.
+                    if(!manual&&Settings.Get<int>("SystemJimmUpdateMode")!=0){File.Delete(staged);return;}
+                    InstallAfterExit(candidate,staged,target);preparedTag=candidate.Version;
+                    Message("新版已下载并校验，将在退出后自动更新。",manual);
+                }
+            }catch(Exception ex){if(manual)Message("检查 GitHub 更新失败："+ex.Message,true);/* Background failures never block startup. */}
+            finally{Volatile.Write(ref checking,0);}
+        }
+        public static void Attach(FormMain main)
+        {
+            main.Loaded+=async (s,e)=>{if(timer!=null)return;await Task.Delay(10000);if(!main.IsLoaded)return;
+                timer=new DispatcherTimer{Interval=TimeSpan.FromHours(4)};timer.Tick+=async (sender,args)=>await Check(false);timer.Start();await Check(false);
+            };
+            main.Closed+=(s,e)=>timer?.Stop();
+        }
+    }
+}

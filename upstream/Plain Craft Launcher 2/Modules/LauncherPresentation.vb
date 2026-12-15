@@ -1,4 +1,4 @@
-Imports System.Globalization
+﻿Imports System.Globalization
 Imports System.Reflection
 Imports System.Runtime.CompilerServices
 Imports System.Runtime.InteropServices
@@ -114,26 +114,34 @@ Public Module LauncherPresentation
     End Class
     Private ReadOnly ThemeLayouts As New ConditionalWeakTable(Of Grid, ThemeLayout)
     Private Sub LayoutThemes(grid As Grid, language As String)
-        Dim layout = ThemeLayouts.GetValue(grid, Function(g) New ThemeLayout(g))
+        grid.Height = 34
         grid.ColumnDefinitions.Clear() : grid.RowDefinitions.Clear()
-        If language = "en-US" Then
-            grid.ColumnDefinitions.Add(New ColumnDefinition With {.Width = GridLength.Auto})
-            For i = 1 To 3 : grid.ColumnDefinitions.Add(New ColumnDefinition()) : Next
-            For i = 1 To 6 : grid.RowDefinitions.Add(New RowDefinition With {.Height = New GridLength(38)}) : Next
-            grid.Height = 228
-            Dim radios = grid.Children.OfType(Of MyRadioBox).Where(Function(r) Regex.IsMatch(r.Name, "^RadioLauncherTheme[0-9]+$")).OrderBy(Function(r) If(r.Name = "RadioLauncherTheme42", 42, Integer.Parse(r.Name.Substring("RadioLauncherTheme".Length)))).ToArray()
-            For i = 0 To radios.Length - 1 : Grid.SetRow(radios(i), i \ 3) : Grid.SetColumn(radios(i), i Mod 3 + 1) : Next
-        Else
-            For Each column In layout.Columns : grid.ColumnDefinitions.Add(column) : Next
-            For Each definition As RowDefinition In layout.Rows : grid.RowDefinitions.Add(definition) : Next
-            For Each pair In layout.Positions : Grid.SetRow(pair.Key, pair.Value(0)) : Grid.SetColumn(pair.Key, pair.Value(1)) : Next
-            grid.Height = layout.Height
-        End If
+        grid.ColumnDefinitions.Add(New ColumnDefinition With {.Width = GridLength.Auto})
+        grid.ColumnDefinitions.Add(New ColumnDefinition()) : grid.ColumnDefinitions.Add(New ColumnDefinition())
+        grid.RowDefinitions.Add(New RowDefinition())
+        For Each radio In grid.Children.OfType(Of MyRadioBox)()
+            Dim allowed = radio.Name = "RadioLauncherTheme0" OrElse radio.Name = "RadioLauncherTheme42"
+            radio.IsEnabled = allowed : radio.Visibility = If(allowed, Visibility.Visible, Visibility.Collapsed)
+            If allowed Then
+                Grid.SetRow(radio, 0) : Grid.SetColumn(radio, If(radio.Name = "RadioLauncherTheme0", 1, 2))
+            End If
+        Next
+        For Each label In grid.Children.OfType(Of TextBlock)()
+            If Grid.GetRow(label) > 0 Then label.Visibility = Visibility.Collapsed
+        Next
     End Sub
     Private Function LoadEnglish() As Dictionary(Of String, String)
         Using stream = GetType(LauncherPresentation).Assembly.GetManifestResourceStream("PCL.Localization.en.json")
             Using reader As New System.IO.StreamReader(stream)
-                Return JObject.Parse(reader.ReadToEnd()).Properties().ToDictionary(Function(p) Normalize(p.Name), Function(p) CStr(p.Value), StringComparer.Ordinal)
+                Dim result = JObject.Parse(reader.ReadToEnd()).Properties().ToDictionary(Function(p) Normalize(p.Name), Function(p) CStr(p.Value), StringComparer.Ordinal)
+                Using helpStream = GetType(LauncherPresentation).Assembly.GetManifestResourceStream("JimmCL.Help.en.json")
+                    Using helpReader As New System.IO.StreamReader(helpStream)
+                        For Each caption As JProperty In JObject.Parse(helpReader.ReadToEnd()).Properties()
+                            result(Normalize(caption.Name)) = CStr(caption.Value)
+                        Next
+                    End Using
+                End Using
+                Return result
             End Using
         End Using
     End Function
@@ -170,7 +178,7 @@ Public Module LauncherPresentation
     End Sub
     Public Function Translate(text As String, language As String) As String
         language = ResolveLanguage(language)
-        If text Is Nothing OrElse text.StartsWith("{") Then Return text
+        If text Is Nothing Then Return text
         If language = "zh-TW" Then
             If text.Length = 0 Then Return text
             Dim target As New System.Text.StringBuilder(text.Length + 1)
@@ -181,6 +189,7 @@ Public Module LauncherPresentation
         Dim result As String = Nothing
         If English.TryGetValue(Normalize(text), result) Then Return result
         If English.TryGetValue(Normalize(text.Trim()), result) Then Return result
+        If text.StartsWith("{") Then Return text
         For Each template In Templates
             Dim match = template.Pattern.Match(Normalize(text))
             If Not match.Success Then Continue For

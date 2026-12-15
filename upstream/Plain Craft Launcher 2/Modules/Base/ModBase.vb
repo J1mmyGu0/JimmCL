@@ -993,6 +993,8 @@ Public Module ModBase
     ''' 打开网页。
     ''' </summary>
     Public Sub OpenWebsite(Url As String)
+        If HelpLocalization.TryOpenReference(Url) Then Return
+        Url = HelpLocalization.ResolveUrl(Url, LauncherPresentation.CurrentLanguage())
         Url = JimmDistribution.RedirectFeedbackUrl(Url)
         Try
             If Not Url.StartsWithF("http", True) AndAlso Not Url.StartsWithF("minecraft://", True) AndAlso Not Url.StartsWithF("minecraft-preview://", True) Then

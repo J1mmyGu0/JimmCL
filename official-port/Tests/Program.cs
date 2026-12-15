@@ -35,20 +35,20 @@ class Program
             app.Startup-=(StartupEventHandler)Delegate.CreateDelegate(typeof(StartupEventHandler),app,startup);
             var secret=typeof(FormMain).Assembly.GetType("PCL.ModSecret",true);
             var refresh=secret.GetMethod("ThemeRefresh",Flags);
-            int[,] palettes={{0,210},{1,180},{2,130},{3,75},{4,35},{5,225},{6,345},{7,285},{8,50},{9,25},{10,5},{11,230},{13,290},{42,225}};
+            int[,] palettes={{0,210},{1,225},{2,225},{3,225},{4,225},{5,225},{6,225},{7,225},{8,225},{9,225},{10,225},{11,225},{13,225},{42,225}};
             for(int i=0;i<palettes.GetLength(0);i++){
                 refresh.Invoke(null,new object[]{palettes[i,0]});
                 Check((int)secret.GetField("ColorHue",Flags).GetValue(null)==palettes[i,1],"palette "+palettes[i,0]);
             }
             Settings.Set("UiLauncherHue",317);Settings.Set("UiLauncherSat",63);Settings.Set("UiLauncherLight",27);Settings.Set("UiLauncherDelta",155);
             refresh.Invoke(null,new object[]{14});
-            Check((int)secret.GetField("ColorHue",Flags).GetValue(null)==317,"custom palette");
+            Check((int)secret.GetField("ThemeNow",Flags).GetValue(null)==42,"custom palette falls back to star blue");
             refresh.Invoke(null,new object[]{12});int hue=(int)secret.GetField("ColorHue",Flags).GetValue(null);
             refresh.Invoke(null,new object[]{-1});
-            Check((int)secret.GetField("ColorHue",Flags).GetValue(null)!=hue,"animated palette");
+            Check((int)secret.GetField("ColorHue",Flags).GetValue(null)==225,"animated palette cannot bypass blue-only policy");
             var page=new PageSetupUI();ThemePort.Themes.ApplyUi(page);
             Check(((UIElement)page.FindName("PanLauncherHide")).Visibility==Visibility.Collapsed,"theme overlay hidden");
-            Check(((FrameworkElement)page.FindName("RadioLauncherTheme14")).IsEnabled,"custom theme enabled");
+            Check(!((FrameworkElement)page.FindName("RadioLauncherTheme14")).IsEnabled,"custom theme disabled");
             var left=new PageDownloadLeft();
             var install=left.FindName("ItemInstall") as FrameworkElement;
             Check(install!=null && install.Visibility==Visibility.Visible,"original game download navigation visible");

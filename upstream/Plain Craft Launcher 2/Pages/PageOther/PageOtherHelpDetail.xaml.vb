@@ -1,9 +1,9 @@
-Public Class PageOtherHelpDetail
+﻿Public Class PageOtherHelpDetail
     Implements IRefreshable
     Public Entry As HelpEntry
 
     Public Sub Refresh() Implements IRefreshable.Refresh
-        Init(New HelpEntry(Entry.RawPath))
+        Init(If(Entry.RawPath Is Nothing, Entry, New HelpEntry(Entry.RawPath)))
     End Sub
 
     Private Sub PageOtherHelpDetail_Loaded(sender As Object, e As RoutedEventArgs) Handles Me.Loaded
@@ -18,6 +18,7 @@ Public Class PageOtherHelpDetail
         If Content = "" Then Throw New Exception("帮助 xaml 文件为空")
         Try
             '修改时应同时修改 PageLaunchRight.LoadContent
+            Content = HelpLocalization.PrepareXaml(Content, LauncherPresentation.CurrentLanguage(), Entry.IsBuiltIn)
             Content = ArgumentReplace(Content, AddressOf StringUtils.XmlEscape)
             Do While Content.Contains("xmlns")
                 Content = Content.RegexReplace("xmlns[^""']*(""|')[^""']*(""|')", "").Replace("xmlns", "") '禁止声明命名空间
@@ -26,6 +27,7 @@ Public Class PageOtherHelpDetail
             Me.Entry = Entry
             PanCustom.Children.Clear()
             PanCustom.Children.Add(GetObjectFromXML(Content))
+            LauncherPresentation.ApplyTree(PanCustom)
             Return True
         Catch ex As Exception
             Logger.Info($"自定义信息内容：{vbCrLf}{Content}")

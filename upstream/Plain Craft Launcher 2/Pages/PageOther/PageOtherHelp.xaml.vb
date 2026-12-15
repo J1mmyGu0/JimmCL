@@ -1,4 +1,4 @@
-Public Class PageOtherHelp
+﻿Public Class PageOtherHelp
     Implements IRefreshable
 
 #Region "初始化"
@@ -137,9 +137,9 @@ Public Class PageOtherHelp
                 QueryList.Add(New SearchEntry(Of HelpEntry) With {
                     .Item = Entry,
                     .SearchSource = New List(Of SearchSource) From {
-                        New SearchSource(Entry.Title, 1),
-                        New SearchSource(Entry.Desc, 0.5),
-                        New SearchSource(Entry.Search, 1.5)
+                        New SearchSource(Entry.SearchTitle, 1),
+                        New SearchSource(Entry.SearchDescription, 0.5),
+                        New SearchSource(LauncherPresentation.Translate(Entry.Search, LauncherPresentation.CurrentLanguage()), 1.5)
                     }
                 })
                 'New SearchSource(If(Entry.IsEvent, If(Entry.EventData, ""), Entry.XamlContent), 0.2)

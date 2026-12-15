@@ -1,4 +1,4 @@
-'由于包含加解密等安全信息，本文件中的部分代码已被删除
+﻿'由于包含加解密等安全信息，本文件中的部分代码已被删除
 
 Friend Module ModSecret
 
@@ -70,69 +70,22 @@ Friend Module ModSecret
 
     Public Sub ThemeRefresh(Optional NewTheme As Integer = -1)
         Try
-            If ThemeNow = NewTheme AndAlso NewTheme >= 0 Then Return
-            If NewTheme >= 0 AndAlso Not ThemeCheckOne(NewTheme) Then NewTheme = 0
+            If NewTheme >= 0 AndAlso Not ThemeCheckOne(NewTheme) Then
+                NewTheme = 42
+                Settings.Set("UiLauncherTheme", 42)
+            End If
+            If Not ThemeCheckOne(ThemeNow) Then ThemeNow = 42
+            ThemeDontClick = 0
             If NewTheme >= 0 Then ThemeNow = NewTheme
 
-            '配色和标题栏参数移植自用户提供的 2.99.0.1 Beta。
-            '每次重置渐变，避免由自定义/欧皇彩切到其他主题时残留。
+            'Only the original blue and star blue palettes are supported.
             ColorHueTopbarDelta = 0
-            Select Case ThemeNow
-                Case 0
-                    ColorHue = 210 : ColorSat = 85 : ColorLightAdjust = 0
-                Case 1
-                    ColorHue = 180 : ColorSat = 50 : ColorLightAdjust = 0
-                Case 2
-                    ColorHue = 130 : ColorSat = 40 : ColorLightAdjust = 0
-                    ColorHueTopbarDelta = New Integer() {5, -5, 5}
-                Case 3
-                    ColorHue = 75 : ColorSat = 50 : ColorLightAdjust = 0
-                Case 4
-                    ColorHue = 35 : ColorSat = 30 : ColorLightAdjust = 0
-                Case 5
-                    ColorHue = 225 : ColorSat = 10 : ColorLightAdjust = -20
-                Case 6
-                    ColorHue = 345 : ColorSat = 70 : ColorLightAdjust = 15
-                Case 7
-                    ColorHue = 285 : ColorSat = 50 : ColorLightAdjust = 0
-                Case 8
-                    ColorHue = 50 : ColorSat = 65 : ColorLightAdjust = 10
-                Case 9
-                    ColorHue = 25 : ColorSat = 75 : ColorLightAdjust = 5
-                Case 10
-                    ColorHue = 5 : ColorSat = 70 : ColorLightAdjust = -5
-                Case 11
-                    ColorHue = 230 : ColorSat = 60 : ColorLightAdjust = -5
-                Case 12
-                    If Not IsThemeColorfulLoaded Then
-                        IsThemeColorfulLoaded = True
-                        ColorHue = RandomInteger(0, 359)
-                        ColorHueDelta = (RandomInteger(0, 1) * 2 - 1) * 4
-                    End If
-                    ColorHue = ((ColorHue + ColorHueDelta) Mod 360 + 360) Mod 360
-                    ColorSat = 45 : ColorLightAdjust = 0
-                Case 13
-                    ColorHue = 290 : ColorSat = 50 : ColorLightAdjust = 0
-                    ColorHueTopbarDelta = New Integer() {-30, 10, 50}
-                Case 14
-                    ColorHue = Settings.Get(Of Integer)("UiLauncherHue").Clamp(0, 360)
-                    ColorSat = Settings.Get(Of Integer)("UiLauncherSat").Clamp(0, 100)
-                    ColorLightAdjust = Settings.Get(Of Integer)("UiLauncherLight").Clamp(0, 40) - 20
-                    ColorHueTopbarDelta = Settings.Get(Of Integer)("UiLauncherDelta").Clamp(0, 180) - 90
-                Case 42
-                    ColorHue = 225 : ColorSat = 60 : ColorLightAdjust = -15
-                Case Else
-                    ThemeNow = 0
-                    ColorHue = 210 : ColorSat = 85 : ColorLightAdjust = 0
-            End Select
-            Select Case ThemeDontClick
-                Case 1
-                    ColorLightAdjust = 999
-                Case 2
-                    ColorHue = RandomInteger(0, 359)
-                    ColorSat = RandomInteger(40, 70)
-                    ColorLightAdjust = RandomInteger(-20, 20)
-            End Select
+            If ThemeNow = 42 Then
+                ColorHue = 225 : ColorSat = 60 : ColorLightAdjust = -15
+            Else
+                ColorHue = 210 : ColorSat = 85 : ColorLightAdjust = 0
+            End If
+
 
             Color1 = New MyColor().FromHSL2(ColorHue, ColorSat * 0.2, 25 + ColorLightAdjust * 0.3)
             Color2 = New MyColor().FromHSL2(ColorHue, ColorSat, 45 + ColorLightAdjust)
@@ -177,26 +130,14 @@ Friend Module ModSecret
             If FrmMain Is Nothing OrElse Not FrmMain.IsLoaded Then Return
             '顶部条背景
             Dim Brush = New LinearGradientBrush With {.EndPoint = New Point(1, 0), .StartPoint = New Point(0, 0)}
-            If ThemeNow = 5 Then
-                Brush.GradientStops.Add(New GradientStop(New MyColor().FromHSL2(ColorHue, ColorSat, 25), 0))
-                Brush.GradientStops.Add(New GradientStop(New MyColor().FromHSL2(ColorHue, ColorSat, 15), 0.5))
-                Brush.GradientStops.Add(New GradientStop(New MyColor().FromHSL2(ColorHue, ColorSat, 25), 1))
-            ElseIf ThemeNow = 12 OrElse ThemeDontClick = 2 Then
-                Brush.GradientStops.Add(New GradientStop(New MyColor().FromHSL2(ColorHue - 21, ColorSat, 53 + ColorLightAdjust), 0))
-                Brush.GradientStops.Add(New GradientStop(New MyColor().FromHSL2(ColorHue - 7, ColorSat, 47 + ColorLightAdjust), 0.33))
-                Brush.GradientStops.Add(New GradientStop(New MyColor().FromHSL2(ColorHue + 7, ColorSat, 47 + ColorLightAdjust), 0.67))
-                Brush.GradientStops.Add(New GradientStop(New MyColor().FromHSL2(ColorHue + 21, ColorSat, 53 + ColorLightAdjust), 1))
-            Else
-                Dim Deltas = ColorHueTopbarDelta.Switch(Function(d) New Integer() {-d, 0, d}, Function(d) d)
-                Brush.GradientStops.Add(New GradientStop With {.Offset = 0, .Color = New MyColor().FromHSL2(ColorHue + Deltas(0), ColorSat, 48 + ColorLightAdjust)})
-                Brush.GradientStops.Add(New GradientStop With {.Offset = 0.5, .Color = New MyColor().FromHSL2(ColorHue + Deltas(1), ColorSat, 54 + ColorLightAdjust)})
-                Brush.GradientStops.Add(New GradientStop With {.Offset = 1, .Color = New MyColor().FromHSL2(ColorHue + Deltas(2), ColorSat, 48 + ColorLightAdjust)})
-            End If
+            Brush.GradientStops.Add(New GradientStop With {.Offset = 0, .Color = New MyColor().FromHSL2(ColorHue, ColorSat, 48 + ColorLightAdjust)})
+            Brush.GradientStops.Add(New GradientStop With {.Offset = 0.5, .Color = New MyColor().FromHSL2(ColorHue, ColorSat, 54 + ColorLightAdjust)})
+            Brush.GradientStops.Add(New GradientStop With {.Offset = 1, .Color = New MyColor().FromHSL2(ColorHue, ColorSat, 48 + ColorLightAdjust)})
             FrmMain.PanTitle.Background = Brush
             FrmMain.PanTitle.Background.Freeze()
             '隐藏主题的标题栏纹理（包括铁杆粉的星星）。
-            FrmMain.ImgTitle.Source = If(ThemeNow >= 5 AndAlso ThemeNow <> 14, $"{PathImage}Themes/{ThemeNow}.png", Nothing)
-            FrmMain.ImgTitle.Opacity = If(ThemeNow = 13, 0.25, 0.5)
+            FrmMain.ImgTitle.Source = If(ThemeNow = 42, $"{PathImage}Themes/{ThemeNow}.png", Nothing)
+            FrmMain.ImgTitle.Opacity = 0.5
             '主页面背景
             If Settings.Get(Of Boolean)("UiBackgroundColorful") Then
                 Brush = New LinearGradientBrush With {.EndPoint = New Point(0.1, 1), .StartPoint = New Point(0.9, 0)}
@@ -211,24 +152,17 @@ Friend Module ModSecret
         End Sub)
     End Sub
     Friend Sub ThemeCheckAll(EffectSetup As Boolean)
-        If Not ThemeCheckOne(Settings.Get(Of Integer)("UiLauncherTheme")) Then Settings.Set("UiLauncherTheme", 0)
+        If Not ThemeCheckOne(Settings.Get(Of Integer)("UiLauncherTheme")) Then Settings.Set("UiLauncherTheme", 42)
         If Not EffectSetup OrElse FrmSetupUI Is Nothing Then Return
-        '本地主题移植版独立提供配色，不读写官方赞助或解锁记录。
-        For Each Radio In FrmSetupUI.PanLauncherTheme.Children.OfType(Of MyRadioBox)()
-            If Radio.Name = "RadioLauncherTheme5Gray" Then Continue For
-            Radio.IsEnabled = True
-            Radio.Opacity = 1
-            Radio.ToolTip = Nothing
+        For Each radio In FrmSetupUI.PanLauncherTheme.Children.OfType(Of MyRadioBox)()
+            Dim allowed = radio.Name = "RadioLauncherTheme0" OrElse radio.Name = "RadioLauncherTheme42"
+            radio.IsEnabled = allowed
+            radio.Visibility = If(allowed, Visibility.Visible, Visibility.Collapsed)
         Next
-        FrmSetupUI.RadioLauncherTheme5Gray.Visibility = Visibility.Collapsed
-        FrmSetupUI.LabLauncherTheme5Unlock.Visibility = Visibility.Collapsed
-        FrmSetupUI.LabLauncherTheme8Copy.Visibility = Visibility.Collapsed
-        FrmSetupUI.LabLauncherTheme9Copy.Visibility = Visibility.Collapsed
-        FrmSetupUI.LabLauncherTheme11Click.Visibility = Visibility.Collapsed
         FrmSetupUI.PanLauncherHide.Visibility = Visibility.Collapsed
     End Sub
     Friend Function ThemeCheckOne(Id As Integer) As Boolean
-        Return (Id >= 0 AndAlso Id <= 14) OrElse Id = 42
+        Return Id = 0 OrElse Id = 42
     End Function
     Friend Function ThemeUnlock(Id As Integer, Optional ShowDoubleHint As Boolean = True, Optional UnlockHint As String = Nothing) As Boolean
         Return False

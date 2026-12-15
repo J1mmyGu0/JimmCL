@@ -84,7 +84,7 @@ static class DistributionChecks
         }
         check((string)settings.GetMethod("GetDefault").Invoke(null,new object[]{"UiLauncherTheme"})=="42","new configurations default to star blue theme 42");
         var oldTheme=Get("UiLauncherTheme");try{
-            set("UiLauncherTheme",6);promptMethod.Invoke(null,new object[]{Decide(2)});check(Get("UiLauncherTheme")==6,"consent does not overwrite an existing chosen theme");
+            set("UiLauncherTheme",0);promptMethod.Invoke(null,new object[]{Decide(2)});check(Get("UiLauncherTheme")==0,"consent does not overwrite an existing allowed theme");
         }finally{set("UiLauncherTheme",oldTheme);}
     }
     static readonly Dictionary<short,OpCode> Codes=typeof(OpCodes).GetFields(BindingFlags.Public|BindingFlags.Static).Where(f=>f.FieldType==typeof(OpCode)).Select(f=>(OpCode)f.GetValue(null)).ToDictionary(c=>c.Value);

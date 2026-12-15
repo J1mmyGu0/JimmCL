@@ -45,7 +45,7 @@ class Program
                 Check((int)secret.GetField("ColorHue",flags).GetValue(null)==225,"saved star theme applies original palette");
                 Console.WriteLine("TOTAL PERSISTENCE PASS: "+checks);app.Shutdown();Environment.Exit(0);return 0;
             }
-            int[,] palettes={{0,210},{1,180},{2,130},{3,75},{4,35},{5,225},{6,345},{7,285},{8,50},{9,25},{10,5},{11,230},{13,290},{42,225}};
+            int[,] palettes={{0,210},{1,225},{2,225},{3,225},{4,225},{5,225},{6,225},{7,225},{8,225},{9,225},{10,225},{11,225},{13,225},{42,225}};
             for(int i=0;i<palettes.GetLength(0);i++){
                 refresh.Invoke(null,new object[]{palettes[i,0]});
                 Check((int)secret.GetField("ColorHue",flags).GetValue(null)==palettes[i,1],"standalone palette "+palettes[i,0]);
@@ -56,7 +56,7 @@ class Program
             var page=(FrameworkElement)Activator.CreateInstance(assembly.GetType("PCL.PageSetupUI",true));
             runtime.GetType("ThemePort.Themes").GetMethod("ApplyUi").Invoke(null,new object[]{page});
             Check(((UIElement)page.FindName("PanLauncherHide")).Visibility==Visibility.Collapsed,"standalone theme settings available");
-            Check(((FrameworkElement)page.FindName("RadioLauncherTheme14")).IsEnabled,"standalone custom theme available");
+            Check(!((FrameworkElement)page.FindName("RadioLauncherTheme14")).IsEnabled&&((UIElement)page.FindName("RadioLauncherTheme14")).Visibility==Visibility.Collapsed,"unsupported custom theme is disabled and hidden");
             Check(app.Resources["ColorBrush3"] is SolidColorBrush,"WPF theme resources updated");
             Check(app.Windows.Count==0,"validation did not open a launcher window");
             var other=(FrameworkElement)Activator.CreateInstance(assembly.GetType("PCL.PageOtherLeft",true));
@@ -68,16 +68,16 @@ class Program
             var customization=runtime.GetType("ThemePort.Customization");
             Check((string)customization.GetField("LatestApi").GetRawConstantValue()=="https://api.github.com/repositories/1495679693/releases/latest","update checks target owned repository ID");
             var evaluate=customization.GetMethod("NewReleaseUrl");
-            string releaseUrl="https://github.com/J1mmyGu0/JimmCL/releases/tag/v1.0.9";
-            Check((string)evaluate.Invoke(null,new object[]{"{\"tag_name\":\"v1.0.9\",\"html_url\":\""+releaseUrl+"\"}"})==releaseUrl,"new repository release detected");
+            string releaseUrl="https://github.com/J1mmyGu0/JimmCL/releases/tag/v1.0.10";
+            Check((string)evaluate.Invoke(null,new object[]{"{\"tag_name\":\"v1.0.10\",\"html_url\":\""+releaseUrl+"\"}"})==releaseUrl,"new repository release detected");
             Check(evaluate.Invoke(null,new object[]{"{\"tag_name\":\"v2.99.1.1-theme.1\",\"html_url\":\""+releaseUrl+"\"}"})==null,"older release is not offered as update");
-            Check(evaluate.Invoke(null,new object[]{"{\"tag_name\":\"v1.0.8\",\"html_url\":\""+releaseUrl+"\"}"})==null,"current JimmCL version is not an update");
+            Check(evaluate.Invoke(null,new object[]{"{\"tag_name\":\"v1.0.9\",\"html_url\":\""+releaseUrl+"\"}"})==null,"current JimmCL version is not an update");
             Check(evaluate.Invoke(null,new object[]{"{\"tag_name\":\"v0.9.9\",\"html_url\":\""+releaseUrl+"\"}"})==null,"older JimmCL SemVer is not an update");
             Check(evaluate.Invoke(null,new object[]{"{\"tag_name\":\"v1.1.0\",\"prerelease\":true,\"html_url\":\""+releaseUrl+"\"}"})==null,"preview JimmCL release is not a stable update");
             var star=page.FindName("RadioLauncherTheme42") as FrameworkElement;
             Check(star!=null && (string)star.GetType().GetProperty("Text").GetValue(star,null)=="星空蓝","star blue is listed");
             var grid=(System.Windows.Controls.Grid)page.FindName("PanLauncherTheme");
-            Check(grid.Height>=120&&grid.RowDefinitions.Count==4,"star theme has a visible fourth row");
+            Check(grid.Height>=30&&grid.RowDefinitions.Count==1&&System.Windows.Controls.Grid.GetColumn(star)==2,"two blue themes fit one readable row");
             runtime.GetType("ThemePort.Themes").GetMethod("ApplyUi").Invoke(null,new object[]{page});
             Check(grid.Children.OfType<FrameworkElement>().Count(c=>c.Name=="RadioLauncherTheme42")==1,"theme list refresh does not duplicate star blue");
             star.GetType().GetMethod("SetChecked").Invoke(star,new object[]{true,true});

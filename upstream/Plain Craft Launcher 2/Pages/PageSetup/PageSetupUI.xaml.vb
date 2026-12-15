@@ -5,18 +5,7 @@
         '重复加载部分
         PanBack.ScrollToHome()
         ThemeCheckAll(True)
-        If ThemeDontClick <> 0 Then
-            Dim NewText As String = Nothing
-            Select Case ThemeDontClick
-                Case 1
-                    NewText = "眼瞎白"
-                Case 2
-                    NewText = "真·滑稽彩"
-            End Select
-            For Each Control In PanLauncherTheme.Children
-                If (TypeOf Control Is MyRadioBox) AndAlso CType(Control, MyRadioBox).IsEnabled Then CType(Control, MyRadioBox).Text = NewText
-            Next
-        End If
+        ThemeDontClick = 0
 
         AniControlEnabled += 1
         Refresh() '#4826
