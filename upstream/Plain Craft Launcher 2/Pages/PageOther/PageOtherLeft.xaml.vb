@@ -34,6 +34,7 @@ Public Class PageOtherLeft
     ''' 当前页面的编号。从 0 开始计算。
     ''' </summary>
     Public PageID As FormMain.PageSubType
+    Private MigrationPage As PageDataMigration
     Public Sub New()
         InitializeComponent()
         '选择第一个未被禁用的子页面
@@ -67,6 +68,9 @@ Public Class PageOtherLeft
             Case FormMain.PageSubType.OtherTest
                 If FrmOtherTest Is Nothing Then FrmOtherTest = New PageOtherTest
                 Return FrmOtherTest
+            Case FormMain.PageSubType.OtherDataMigration
+                If MigrationPage Is Nothing Then MigrationPage = New PageDataMigration
+                Return MigrationPage
             Case Else
                 Throw New Exception("未知的更多子页面种类：" & ID)
         End Select

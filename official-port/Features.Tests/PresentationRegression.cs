@@ -87,6 +87,35 @@ static class PresentationRegression
         bool overlap=false;try{data.GetMethod("Import").Invoke(null,new object[]{source,Path.Combine(source,"nested"),false});}catch(TargetInvocationException ex){overlap=ex.InnerException is IOException;}check(overlap,"migration rejects overlapping source and destination");
         var migration=(FrameworkElement)Activator.CreateInstance(asm.GetType("PCL.PageDataMigration"));apply(migration);check(migration.GetType().BaseType.Name=="MyPageRight","migration page uses native PCL page framework");
         var left=(FrameworkElement)Activator.CreateInstance(asm.GetType("PCL.PageOtherLeft"));check(left.FindName("ItemMigration")!=null,"More contains data migration entry");
+        var entry=(FrameworkElement)left.FindName("ItemMigration");
+        var routeType=asm.GetType("PCL.FormMain+PageSubType");
+        var route=Enum.ToObject(routeType,Convert.ToInt32(entry.Tag));
+        var pageGet=left.GetType().GetMethod("PageGet");
+        var routed=pageGet.Invoke(left,new[]{route});
+        check(routed.GetType().Name=="PageDataMigration","actual sidebar tag resolves through More PageGet router");
+        var sourceBox=Nodes((DependencyObject)routed).OfType<TextBox>().Single();
+        sourceBox.Text=source;
+        check(ReferenceEquals(routed,pageGet.Invoke(left,new[]{route})),"migration route retains page state when revisited");
+        check(Nodes((DependencyObject)pageGet.Invoke(left,new[]{route})).OfType<TextBox>().Single().Text==source,"migration route retains selected source folder");
+        left.GetType().GetField("PageID").SetValue(left,route);
+        check(ReferenceEquals(routed,pageGet.Invoke(left,new[]{Enum.ToObject(routeType,-1)})),"default More route reopens selected migration page");
+        foreach(var culture in new[]{"zh-CN","en-US"}){
+            set("UiPresentationLanguage",culture);apply(left);
+            check(ReferenceEquals(routed,pageGet.Invoke(left,new[]{Enum.ToObject(routeType,Convert.ToInt32(entry.Tag))})),"localized sidebar keeps migration route: "+culture);
+        }
+        foreach(var pair in new[]{Tuple.Create(0,"PageOtherHelp"),Tuple.Create(1,"PageOtherAbout"),Tuple.Create(2,"PageOtherTest")})
+            check(pageGet.Invoke(left,new[]{Enum.ToObject(routeType,pair.Item1)}).GetType().Name==pair.Item2,"existing More route still resolves: "+pair.Item2);
+        var uiTarget=(string)data.GetProperty("DataDirectory").GetValue(null);
+        if(!uiTarget.StartsWith(AppDomain.CurrentDomain.BaseDirectory,StringComparison.OrdinalIgnoreCase))throw new Exception("UI import test must stay in test-host directory");
+        var mediaName="route-"+Guid.NewGuid().ToString("N")+".png";
+        File.WriteAllText(Path.Combine(source,"Pictures",mediaName),"synthetic-routing-image");
+        var previewButton=Nodes((DependencyObject)routed).OfType<FrameworkElement>().Single(e=>e.GetType().Name=="MyButton"&&(string)e.GetType().GetProperty("Text").GetValue(e)=="Preview import");
+        var importButton=Nodes((DependencyObject)routed).OfType<FrameworkElement>().Single(e=>e.GetType().Name=="MyButton"&&(string)e.GetType().GetProperty("Text").GetValue(e)=="Import");
+        var status=((StackPanel)sourceBox.Parent).Children.OfType<TextBlock>().Last();
+        ClickAndWait(previewButton,importButton);
+        check(status.Text.StartsWith("Preview:")&&!File.Exists(Path.Combine(uiTarget,"Pictures",mediaName)),"routed preview button completes without copying files");
+        ClickAndWait(importButton,importButton);
+        check(status.Text.StartsWith("Imported:")&&File.ReadAllText(Path.Combine(uiTarget,"Pictures",mediaName))=="synthetic-routing-image","routed import button copies permitted data in isolated host");
         if(preview){
             var surface=new StackPanel{Background=Brushes.White,Width=900};
             var logo=new System.Windows.Shapes.Path{Data=Geometry.Parse("M3 5 H18 V21 C18 31 3 31 3 22 M29 12 V28 M29 3 V3.2 M40 28 V12 M40 17 C40 10 51 9 51 17 V28 M51 17 C51 10 62 10 62 17 V28 M73 28 V12 M73 17 C73 10 84 10 84 17 V28 M84 17 C84 10 95 10 95 17 V28 M123 7 C118 0 106 2 104 13 C102 25 114 32 123 25 M134 3 V28 H149"),Stroke=Brushes.White,StrokeThickness=2.4,StrokeStartLineCap=PenLineCap.Round,StrokeEndLineCap=PenLineCap.Round,StrokeLineJoin=PenLineJoin.Round,Stretch=Stretch.Uniform,Width=210,Height=50,Margin=new Thickness(20)};
@@ -97,5 +126,18 @@ static class PresentationRegression
             check(true,"fixed instance title, English controls and vector wordmark rendered offscreen");
         }
         set("UiPresentationLanguage","zh-CN");set("UiGlobalFont","");
+    }
+    static System.Collections.Generic.IEnumerable<DependencyObject> Nodes(DependencyObject root){yield return root;foreach(var child in LogicalTreeHelper.GetChildren(root).OfType<DependencyObject>())foreach(var node in Nodes(child))yield return node;}
+    static void ClickAndWait(FrameworkElement button,FrameworkElement busy){
+        var previous=System.Threading.SynchronizationContext.Current;
+        System.Threading.SynchronizationContext.SetSynchronizationContext(new System.Windows.Threading.DispatcherSynchronizationContext());
+        try{
+            ((Delegate)button.GetType().GetField("ClickEvent",F).GetValue(button)).DynamicInvoke(button,null);
+            var frame=new System.Windows.Threading.DispatcherFrame();var watch=System.Diagnostics.Stopwatch.StartNew();
+            var timer=new System.Windows.Threading.DispatcherTimer{Interval=TimeSpan.FromMilliseconds(10)};
+            timer.Tick+=(sender,args)=>{if(busy.IsEnabled||watch.Elapsed>TimeSpan.FromSeconds(10))frame.Continue=false;};
+            timer.Start();try{System.Windows.Threading.Dispatcher.PushFrame(frame);}finally{timer.Stop();}
+            if(!busy.IsEnabled)throw new Exception("Migration button timed out");
+        }finally{System.Threading.SynchronizationContext.SetSynchronizationContext(previous);}
     }
 }
