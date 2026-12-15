@@ -1,4 +1,4 @@
-Imports System.Windows.Markup
+﻿Imports System.Windows.Markup
 
 <ContentProperty("SearchTags")>
 Public Class PageResource
@@ -125,7 +125,7 @@ Public Class PageResource
     End Sub
     Private Function LoaderInput() As ResourceSearcher.SearchRequest
         Dim Request As New ResourceSearcher.SearchRequest(PageType, Storage, (Page + 1) * PAGE_SIZE)
-        Dim GameVersion As String = If(TextSearchVersion.Text = "全部 (也可自行输入)", Nothing,
+        Dim GameVersion As String = If(TextSearchVersion.SelectedIndex = 0, Nothing,
             If(TextSearchVersion.Text.Contains(".") OrElse TextSearchVersion.Text.Contains("w"), TextSearchVersion.Text, Nothing))
         With Request
             .SearchText = TextSearchName.Text
@@ -239,7 +239,6 @@ Public Class PageResource
     '重置按钮
     Private Sub ResetFilter() Handles BtnSearchReset.Click
         TextSearchName.Text = ""
-        TextSearchVersion.Text = "全部 (也可自行输入)"
         TextSearchVersion.SelectedIndex = 0
         ComboSearchSource.SelectedIndex = 0
         ComboSearchTag.SelectedIndex = 0

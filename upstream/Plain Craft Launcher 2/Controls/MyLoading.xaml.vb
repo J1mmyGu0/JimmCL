@@ -47,6 +47,7 @@ Public Class MyLoading
             Return _Text
         End Get
         Set(value As String)
+            value = LauncherPresentation.Caption(Me, "Text", value)
             _Text = value
             RefreshText()
         End Set

@@ -1,4 +1,4 @@
-<local:MyPageLeft x:Class="PageDownloadLeft"
+﻿<local:MyPageLeft x:Class="PageDownloadLeft"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:local="clr-namespace:PCL" AnimatedControl="PanItem">
@@ -54,8 +54,8 @@
                     </x:Array>
                 </local:MyListItem.Buttons>
             </local:MyListItem>
-            <local:MyListItem x:Name="ItemWorld" Type="RadioBox" IsScaleAnimationEnabled="False" Tag="7" MinPaddingRight="35" Height="36" Title="世界" />
-            <local:MyListItem x:Name="ItemPlugin" Type="RadioBox" IsScaleAnimationEnabled="False" Tag="8" MinPaddingRight="35" Height="36" Title="服务端插件" />
+            <local:MyListItem x:Name="ItemWorld" Type="RadioBox" IsScaleAnimationEnabled="False" Tag="7" MinPaddingRight="35" Height="36" Title="世界" LogoScale="0.95" Logo="M12,1 A11,11 0 1 0 12,23 A11,11 0 1 0 12,1 Z M12,3 A9,9 0 1 1 12,21 A9,9 0 1 1 12,3 Z M11,2 L13,2 13,22 11,22 Z M2,11 L22,11 22,13 2,13 Z M12,2 C5,6 5,18 12,22 L13,20 C8,16 8,8 13,4 Z M12,2 L11,4 C16,8 16,16 11,20 L12,22 C19,18 19,6 12,2 Z" />
+            <local:MyListItem x:Name="ItemPlugin" Type="RadioBox" IsScaleAnimationEnabled="False" Tag="8" MinPaddingRight="35" Height="36" Title="服务端插件" LogoScale="0.95" Logo="M3,2 L21,2 21,9 3,9 Z M5,4 L5,7 19,7 19,4 Z M3,11 L21,11 21,18 16,18 16,22 8,22 8,18 3,18 Z M5,13 L5,16 10,16 10,20 14,20 14,16 19,16 19,13 Z M7,5 L9,5 9,6 7,6 Z M7,14 L9,14 9,15 7,15 Z" />
         </StackPanel>
     </local:MyScrollViewer>
 </local:MyPageLeft>

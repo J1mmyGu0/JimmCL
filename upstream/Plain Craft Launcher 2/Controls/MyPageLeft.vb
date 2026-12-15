@@ -1,5 +1,8 @@
 Public Class MyPageLeft
     Inherits Grid
+    Public Sub New()
+        AddHandler Loaded, Sub() LauncherPresentation.ApplyTree(Me)
+    End Sub
     Private Uuid As Integer = GetUuid()
 
     '执行逐个进入动画的控件
@@ -14,6 +17,7 @@ Public Class MyPageLeft
     Public Shared ReadOnly AnimatedControlProperty As DependencyProperty = DependencyProperty.Register("AnimatedControl", GetType(String), GetType(MyPageLeft), New PropertyMetadata(Nothing))
 
     Public Sub TriggerShowAnimation()
+        LauncherPresentation.ApplyTree(Me)
         If AnimatedControl Is Nothing Then
             '缩放动画
             If TypeOf RenderTransform IsNot ScaleTransform Then

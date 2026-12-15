@@ -12,6 +12,7 @@ Public Class MyVirtualizingElement(Of T As FrameworkElement)
     ''' </summary>
     Public Function Init() As T
         Dim Element As T = Initializer()
+        LauncherPresentation.ApplyTree(Element)
         If Parent IsNot Nothing Then
             If TypeOf Parent IsNot Panel Then Throw New Exception("MyVirtualizingElement 的父级必须是一个 Panel")
             Dim ParentPanel As Panel = Parent
@@ -42,6 +43,7 @@ Public Class MyVirtualizingElement
     ''' </summary>
     Public Function Init() As FrameworkElement
         Dim Element As FrameworkElement = Initializer()
+        LauncherPresentation.ApplyTree(Element)
         If Parent IsNot Nothing Then
             If TypeOf Parent IsNot Panel Then Throw New Exception("MyVirtualizingElement 的父级必须是一个 Panel")
             Dim ParentPanel As Panel = Parent

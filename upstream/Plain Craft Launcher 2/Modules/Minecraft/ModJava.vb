@@ -1,4 +1,4 @@
-Public Module ModJava
+﻿Public Module ModJava
 
     ''' <summary>
     ''' 初始化 Java 列表。
@@ -448,7 +448,7 @@ Public Module ModJava
                                     Description = $"版本低于 {Range.Upper} 的 Java"
                                 End If
                             End If
-                            MyMsgBox($"PCL 没能找到合适的 Java。{vbCrLf}请在网上搜索并手动安装{Description}， 然后在【设置 → 启动 → 高级选项 → Java 列表】中导入它。", "需要手动安装 Java")
+                            MyMsgBox($"JimmCL 没能找到合适的 Java。{vbCrLf}请在网上搜索并手动安装{Description}， 然后在【设置 → 启动 → 高级选项 → Java 列表】中导入它。", "需要手动安装 Java")
                             Return Nothing
                         End If
 

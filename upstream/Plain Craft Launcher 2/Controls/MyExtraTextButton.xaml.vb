@@ -40,6 +40,7 @@ Public Class MyExtraTextButton
             Return GetValue(TextProperty)
         End Get
         Set(value As String)
+            value = LauncherPresentation.Caption(Me, "Text", value)
             SetValue(TextProperty, value)
         End Set
     End Property

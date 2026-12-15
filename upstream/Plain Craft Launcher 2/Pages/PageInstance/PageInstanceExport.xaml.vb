@@ -1,4 +1,5 @@
 Public Class ExportOption
+    Public Property UserContent As Boolean
     Public Property Title As String
     Public Property Description As String
     Public Property Rules As String
@@ -67,7 +68,7 @@ Public Class PageInstanceExport
                 For Each File In TargetFolder.EnumerateFiles("*.zip").Concat(TargetFolder.EnumerateFiles("*.rar"))
                     If SubOptionBlackList.Any(Function(b) File.Name.Contains(b)) Then Continue For
                     Panel.Children.Add(New MyCheckBox With {. _
-                        Tag = New ExportOption With {.Title = File.Name, .DefaultChecked = True, .Rules = StringUtils.LikePatternEscape($"{Folder}/{File.Name}")}})
+                        Tag = New ExportOption With {.Title = File.Name, .UserContent = True, .DefaultChecked = True, .Rules = StringUtils.LikePatternEscape($"{Folder}/{File.Name}")}})
                 Next
             End If
             If AcceptFolder Then
@@ -75,7 +76,7 @@ Public Class PageInstanceExport
                     If SubOptionBlackList.Any(Function(b) SubFolder.Name.Contains(b)) Then Continue For
                     If Not SubFolder.EnumerateFileSystemInfos().Any() Then Continue For
                     Dim NewCheckBox As New MyCheckBox With {. _
-                        Tag = New ExportOption With {.Title = SubFolder.Name, .DefaultChecked = True, .Rules = StringUtils.LikePatternEscape($"{Folder}/{SubFolder.Name}/")}}
+                        Tag = New ExportOption With {.Title = SubFolder.Name, .UserContent = True, .DefaultChecked = True, .Rules = StringUtils.LikePatternEscape($"{Folder}/{SubFolder.Name}/")}}
                     If AcceptCompressedFile Then GetExportOption(NewCheckBox).Description = "文件夹"
                     If Panel Is PanOptionsSaves Then GetExportOption(NewCheckBox).Description = SubFolder.LastWriteTime.ToString("yyyy'/'MM'/'dd HH':'mm")
                     Panel.Children.Add(NewCheckBox)
@@ -158,10 +159,8 @@ Public Class PageInstanceExport
             CheckBox.Inlines.Clear()
             If CheckBox.Visibility <> Visibility.Visible Then Continue For
             Dim OptionTitle = TargetOption.Title, OptionDescription = TargetOption.Description
-            If CheckBox Is CheckOptionsPcl OrElse CheckBox Is CheckOptionsPclCustom Then
-                OptionTitle = LauncherPresentation.Translate(OptionTitle, LauncherPresentation.CurrentLanguage())
-                OptionDescription = LauncherPresentation.Translate(OptionDescription, LauncherPresentation.CurrentLanguage())
-            End If
+            If Not TargetOption.UserContent Then OptionTitle = LauncherPresentation.Translate(OptionTitle, LauncherPresentation.CurrentLanguage())
+            OptionDescription = LauncherPresentation.Translate(OptionDescription, LauncherPresentation.CurrentLanguage())
             CheckBox.Inlines.Add(New Run(OptionTitle))
             If Not String.IsNullOrEmpty(TargetOption.Description) Then
                 CheckBox.Inlines.Add(New Run("   " & OptionDescription) With {.Foreground = ColorGray5})

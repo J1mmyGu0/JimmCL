@@ -1,4 +1,4 @@
-''' <summary>
+﻿''' <summary>
 ''' 社区资源的项目信息。
 ''' </summary>
 Public Class ResourceProject
@@ -534,11 +534,7 @@ Public Class ResourceProject
             ApplyLogoToMyImage(NewItem.PathLogo)
             Dim Titles = GetControlTitle(True)
             NewItem.Title = Titles.Title
-            If Titles.SubTitle = "" Then
-                CType(NewItem.LabTitleRaw.Parent, StackPanel).Children.Remove(NewItem.LabTitleRaw)
-            Else
-                NewItem.SubTitle = Titles.SubTitle
-            End If
+            NewItem.SubTitle = Titles.SubTitle
             NewItem.Tags = Tags
             NewItem.Description = Description.ReplaceLineEndings("")
             '下边栏
@@ -560,10 +556,11 @@ Public Class ResourceProject
                 NewItem.LabVersion.Text = ModLoaderDescriptionFull
             End If
             NewItem.LabSource.Text = Platform.ToString
-            NewItem.LabTime.Text = StringUtils.FormatTimeSpan(LastUpdate - Date.Now, True)
+            NewItem.LabTime.Text = If(LauncherPresentation.CurrentLanguage() = "en-US", LastUpdate.ToString("yyyy-MM-dd", Globalization.CultureInfo.InvariantCulture), StringUtils.FormatTimeSpan(LastUpdate - Date.Now, True))
             NewItem.LabDownload.Text =
+                If(LauncherPresentation.CurrentLanguage() = "en-US", DownloadCount.ToString("N0", Globalization.CultureInfo.GetCultureInfo("en-US")),
                 If(DownloadCount > 100000000, Math.Round(DownloadCount / 100000000, 2) & " 亿",
-                If(DownloadCount > 100000, Math.Floor(DownloadCount / 10000) & " 万", DownloadCount))
+                If(DownloadCount > 100000, Math.Floor(DownloadCount / 10000) & " 万", DownloadCount)))
             Return NewItem
         End Function) With {.Height = 64}
     End Function
@@ -576,6 +573,7 @@ Public Class ResourceProject
         End If
     End Sub
     Public Function GetControlTitle(HasModLoaderDescription As Boolean) As (Title As String, SubTitle As String)
+        If LauncherPresentation.CurrentLanguage() = "en-US" Then Return (RawName, "")
         '检查下列代码时可以参考 #1567 的测试例
         Dim Title As String = RawName
         Dim SubtitleList As List(Of String)

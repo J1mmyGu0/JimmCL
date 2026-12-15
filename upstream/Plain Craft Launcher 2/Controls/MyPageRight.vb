@@ -1,5 +1,8 @@
-Public Class MyPageRight
+﻿Public Class MyPageRight
     Inherits AdornerDecorator
+    Public Sub New()
+        AddHandler Loaded, Sub() LauncherPresentation.ApplyTree(Me)
+    End Sub
     Public PageUuid As Integer = GetUuid()
 
     '“返回顶部” 按钮检测的滚动区域
@@ -78,7 +81,10 @@ Public Class MyPageRight
                 Do While PageState = MyPageRight.PageStates.PageExit OrElse PageState = MyPageRight.PageStates.ContentExit
                     Thread.Sleep(10) '不在退出动画时执行 UI 线程操作，避免退出动画被重置
                 Loop
-                RunInUiWait(Sub() FinishedInvoke(RealLoader))
+                RunInUiWait(Sub()
+                                FinishedInvoke(RealLoader)
+                                LauncherPresentation.ApplyTree(Me)
+                            End Sub)
                 Thread.Sleep(20) '由于大量初始化控件会导致掉帧，延迟触发 State 改变事件
             End Sub
         End If
@@ -93,7 +99,10 @@ Public Class MyPageRight
             PageLoader.Start(RealLoader.StartGetInput(Nothing, PageLoaderInputInvoke))
         End If
         If PageLoader.State = LoadState.Finished AndAlso FinishedInvoke IsNot Nothing Then
-            RunInUiWait(Sub() FinishedInvoke(RealLoader)) '加载器已提前完成，直接触发事件
+            RunInUiWait(Sub()
+                                FinishedInvoke(RealLoader)
+                                LauncherPresentation.ApplyTree(Me)
+                            End Sub) '加载器已提前完成，直接触发事件
         End If
         '设置加载环
         PageLoaderUi.State = RealLoader
@@ -127,7 +136,10 @@ Public Class MyPageRight
                 Do While PageState = MyPageRight.PageStates.PageExit OrElse PageState = MyPageRight.PageStates.ContentExit
                     Thread.Sleep(10) '不在退出动画时执行 UI 线程操作，避免退出动画被重置
                 Loop
-                RunInUiWait(Sub() FinishedInvoke(RealLoader))
+                RunInUiWait(Sub()
+                                FinishedInvoke(RealLoader)
+                                LauncherPresentation.ApplyTree(Me)
+                            End Sub)
                 Thread.Sleep(20) '由于大量初始化控件会导致掉帧，延迟触发 State 改变事件
             End Sub
         End If
@@ -144,7 +156,10 @@ Public Class MyPageRight
             PageLoader.Start(Input)
         End If
         If PageLoader.State = LoadState.Finished AndAlso FinishedInvoke IsNot Nothing Then
-            RunInUiWait(Sub() FinishedInvoke(RealLoader)) '加载器已提前完成，直接触发事件
+            RunInUiWait(Sub()
+                                FinishedInvoke(RealLoader)
+                                LauncherPresentation.ApplyTree(Me)
+                            End Sub) '加载器已提前完成，直接触发事件
         End If
         '设置加载环
         PageLoaderUi.State = RealLoader
@@ -171,6 +186,8 @@ Public Class MyPageRight
     ''' 需要根据加载器状态，从 Empty 切换到 ContentEnter、LoaderWait、LoaderEnter。
     ''' </summary>
     Public Sub PageOnEnter()
+        LauncherPresentation.ApplyTree(Me)
+        LauncherPresentation.QueueRefresh(Me)
         Logger.Trace("已触发 PageOnEnter")
         RaiseEvent PageEnter()
         Select Case PageState

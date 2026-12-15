@@ -1,5 +1,14 @@
 Public Class MyComboBoxItem
     Inherits ComboBoxItem
+    Shared Sub New()
+        ContentProperty.OverrideMetadata(GetType(MyComboBoxItem), New FrameworkPropertyMetadata(Nothing,
+            Sub(sender As DependencyObject, e As DependencyPropertyChangedEventArgs)
+                Dim item = CType(sender, MyComboBoxItem), source = TryCast(e.NewValue, String)
+                If source Is Nothing Then Return
+                Dim translated = LauncherPresentation.Caption(item, "Content", source)
+                If translated <> source Then item.SetCurrentValue(ContentProperty, translated)
+            End Sub))
+    End Sub
 
     '基础
 

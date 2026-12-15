@@ -1,4 +1,4 @@
-Imports System.IO
+﻿Imports System.IO
 Imports System.Threading
 Imports System.Threading.Tasks
 Imports System.Windows.Threading
@@ -157,6 +157,7 @@ Public Class PageOtherTest
     End Sub
     Private Sub CaveClick(sender As Object, e As MouseButtonEventArgs) Handles CardCave.MouseLeftButtonUp
         If e.Handled Then Return
+        LabCave.Tag = "JimmCL.UserData"
         LabCave.Text = GetRandomCave()
     End Sub
     Public Shared Function GetRandomCave() As String
@@ -172,7 +173,7 @@ Public Class PageOtherTest
         Return GetRandomPresetHint()
     End Function
     Public Shared Function GetRandomPresetHint() As String
-        Return RandomOne({"在版本选择页面，右键版本也能进入实例设置。", "拖入 Mod 或整合包文件即可安装。", "在实例设置中可以单独选择 Java 和调整内存。", "世界存档很重要，记得定期备份。", "下载页还可以搜索世界和服务端插件。", "在个性化中可以分别设置全局字体和 MOTD 字体。", "联机页可以填写自己的 EasyTier 节点。", "双方使用相同的节点设置，才能发现彼此的大厅。", "在 PCL 文件夹下新建 hints.txt，可自定义启动时的提示。", "自定义下载支持 HTTP 和 HTTPS 链接。", "百宝箱清理的文件会移到回收站。", "今日人品只是一项娱乐功能。", "JimmCL 的原版 PCL 作者是龙腾猫跃。", "通过关于页可以打开 JimmCL 仓库并检查更新。", "切换界面语言不会改动你的游戏设置。", "内存优化不一定提高游戏帧率，效果取决于当前系统状态。"})
+        Return RandomOne({"在版本选择页面，右键版本也能进入实例设置。", "拖入 Mod 或整合包文件即可安装。", "在实例设置中可以单独选择 Java 和调整内存。", "世界存档很重要，记得定期备份。", "下载页还可以搜索世界和服务端插件。", "在个性化中可以分别设置全局字体和 MOTD 字体。", "联机页可以填写自己的 EasyTier 节点。", "双方使用相同的节点设置，才能发现彼此的大厅。", "在 JimmCL 文件夹下新建 hints.txt，可自定义启动时的提示。", "自定义下载支持 HTTP 和 HTTPS 链接。", "百宝箱清理的文件会移到回收站。", "今日人品只是一项娱乐功能。", "JimmCL 的原版 PCL 作者是龙腾猫跃。", "通过关于页可以打开 JimmCL 仓库并检查更新。", "切换界面语言不会改动你的游戏设置。", "内存优化不一定提高游戏帧率，效果取决于当前系统状态。"})
     End Function
     Private Sub Surprise() Handles BtnClick.Click
         If RestoreEffect IsNot Nothing Then StopSurprise() : Return

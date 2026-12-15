@@ -1,4 +1,4 @@
-Imports System.Reflection
+﻿Imports System.Reflection
 Imports System.Resources
 Imports System.Runtime.InteropServices
 
@@ -13,7 +13,7 @@ Imports System.Runtime.InteropServices
 <Assembly: AssemblyCompany("叶满径")>
 <Assembly: AssemblyProduct("Jimm Craft Launcher")>
 <Assembly: AssemblyCopyright("Copyright © 成都瓜皮龙科技有限公司")>
-<Assembly: AssemblyInformationalVersion("1.0.6")>
+<Assembly: AssemblyInformationalVersion("1.0.7")>
 <Assembly: AssemblyConfiguration("PCL2 Config Mark")>
 <Assembly: ComVisible(False)>
 
@@ -53,7 +53,7 @@ Imports System.Runtime.InteropServices
 ' 方法是按如下所示使用“*”
 
 <Assembly: AssemblyVersion("2.99.1.1")>
-<Assembly: AssemblyFileVersion("1.0.6.0")>
+<Assembly: AssemblyFileVersion("1.0.7.0")>
 <Assembly: NeutralResourcesLanguage("")>
 
 

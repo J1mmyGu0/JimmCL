@@ -1,4 +1,4 @@
-Public Class PageSelectLeft
+﻿Public Class PageSelectLeft
     Implements IRefreshable
 
     Private Sub PageSelectLeft_Initialized(sender As Object, e As EventArgs) Handles Me.Initialized
@@ -176,7 +176,7 @@ Public Class PageSelectLeft
                 '检查文件夹权限
                 If Not CheckPermission(FolderPath) Then
                     If ShowHint Then
-                        Hint("添加文件夹失败：PCL 没有访问该文件夹的权限！", HintType.Red)
+                        Hint("添加文件夹失败：JimmCL 没有访问该文件夹的权限！", HintType.Red)
                         Return
                     Else
                         Throw New Exception("PCL 没有访问文件夹的权限：" & FolderPath)
@@ -277,7 +277,7 @@ Public Class PageSelectLeft
                     Hint("请在其他任务完成后，再移除游戏文件夹！", HintType.Red)
                     Return
                 End If
-                Select Case MyMsgBox("是否需要清理 PCL 在该文件夹中的配置文件？" & vbCrLf & "这包括各个版本的独立设置（如自定义图标、第三方登录配置）等，对游戏本身没有影响。", "配置文件清理", "删除", "保留", "取消")
+                Select Case MyMsgBox("是否需要清理 JimmCL 在该文件夹中的配置文件？" & vbCrLf & "这包括各个版本的独立设置（如自定义图标、第三方登录配置）等，对游戏本身没有影响。", "配置文件清理", "删除", "保留", "取消")
                     Case 1
                         '删除配置文件
                         FileUtils.Delete(Target.Location & "PCL.ini")

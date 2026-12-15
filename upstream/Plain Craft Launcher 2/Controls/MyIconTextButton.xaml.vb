@@ -1,4 +1,4 @@
-Imports System.Windows.Markup
+﻿Imports System.Windows.Markup
 
 <ContentProperty("Inlines")>
 Public Class MyIconTextButton
@@ -40,6 +40,7 @@ Public Class MyIconTextButton
             Return GetValue(TextProperty)
         End Get
         Set(value As String)
+            value = LauncherPresentation.Caption(Me, "Text", value)
             SetValue(TextProperty, value)
         End Set
     End Property '内容

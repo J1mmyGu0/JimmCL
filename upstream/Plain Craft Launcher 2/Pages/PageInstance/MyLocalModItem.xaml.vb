@@ -1,4 +1,4 @@
-Imports System.Windows.Forms
+﻿Imports System.Windows.Forms
 
 Public Class MyLocalModItem
 
@@ -53,7 +53,7 @@ Public Class MyLocalModItem
                     .Background = New MyColor("#0A000000"), .Padding = New Thickness(3, 1, 3, 1), .CornerRadius = New CornerRadius(3),
                     .Margin = New Thickness(0, 0, 3, 0), .SnapsToDevicePixels = True, .UseLayoutRounding = False}
                 Dim LabTag As New TextBlock With {
-                    .Text = TagText, .Foreground = New MyColor("#B0B0B0"), .FontSize = 11}
+                    .Text = LauncherPresentation.Translate(TagText, LauncherPresentation.CurrentLanguage()), .Foreground = New MyColor("#B0B0B0"), .FontSize = 11}
                 BorderTag.Child = LabTag
                 PanTags.Children.Add(BorderTag)
             Next
@@ -325,15 +325,9 @@ Public Class MyLocalModItem
         HasEnteredViewport = True
         Refresh()
     End Sub
-    Public Sub Refresh()
-        If Not HasEnteredViewport Then Return '避免在未显示时因为资源更新而加载内容
-        '更新
-        If Entry.HasUpdate Then
-            BtnUpdate.Visibility = Visibility.Visible
-            BtnUpdate.ToolTip = $"{GetUpdateCompareDescription()}{vbCrLf}点击以更新，右键查看更新日志。"
-        Else
-            BtnUpdate.Visibility = Visibility.Collapsed
-        End If
+    ' Caption-only refresh: never reopen mod jars, rebuild icons or start loaders.
+    Public Sub RefreshLanguage()
+        If Entry Is Nothing OrElse Not HasEnteredViewport Then Return
         '标题与描述
         Dim DescFileName As String = PathUtils.GetFileNameWithoutExtension(Entry.EnabledName)
         Dim NewDescription As String
@@ -371,6 +365,18 @@ Public Class MyLocalModItem
             NewDescription += ": " & Entry.Description.ReplaceLineEndings("")
         End If
         Description = NewDescription
+        If Entry.Project IsNot Nothing Then Tags = Entry.Project.Tags
+    End Sub
+    Public Sub Refresh()
+        If Not HasEnteredViewport Then Return '避免在未显示时因为资源更新而加载内容
+        '更新
+        If Entry.HasUpdate Then
+            BtnUpdate.Visibility = Visibility.Visible
+            BtnUpdate.ToolTip = $"{GetUpdateCompareDescription()}{vbCrLf}点击以更新，右键查看更新日志。"
+        Else
+            BtnUpdate.Visibility = Visibility.Collapsed
+        End If
+        RefreshLanguage()
         If Checked Then
             LabTitle.SetResourceReference(TextBlock.ForegroundProperty, If(Entry.IsEnabled, "ColorBrush2", "ColorBrush5"))
         Else

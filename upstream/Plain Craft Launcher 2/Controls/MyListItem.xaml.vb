@@ -1,4 +1,4 @@
-Imports System.Windows.Markup
+﻿Imports System.Windows.Markup
 
 <ContentProperty("Inlines")>
 Public Class MyListItem
@@ -197,6 +197,7 @@ Public Class MyListItem
             Return _Info
         End Get
         Set(value As String)
+            value = LauncherPresentation.Caption(Me, "Info", value)
             If _Info = value Then Return
             value = value.ReplaceLineEndings("")
             _Info = value

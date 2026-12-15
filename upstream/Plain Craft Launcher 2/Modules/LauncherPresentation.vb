@@ -31,7 +31,78 @@ Public Module LauncherPresentation
         Return ResolveLanguage(Settings.Get(Of String)("UiPresentationLanguage"))
     End Function
     Private ReadOnly Originals As New ConditionalWeakTable(Of DependencyObject, Dictionary(Of String, String))
+    Private ReadOnly PendingRefresh As New HashSet(Of DependencyObject)
+    Private Class CaptionWatch
+        Public Descriptor As System.ComponentModel.DependencyPropertyDescriptor
+        Public Handler As EventHandler
+    End Class
+    Private ReadOnly Watches As New ConditionalWeakTable(Of FrameworkElement, CaptionWatch)
+    Private ReadOnly TrackedElements As New ConditionalWeakTable(Of FrameworkElement, Object)
+    Private Sub OnCaptionLoaded(sender As Object, e As RoutedEventArgs)
+        Dim element = TryCast(sender, FrameworkElement)
+        If element Is Nothing Then Return
+        ApplyElement(element)
+        ' Native Loaded/selection handlers can replace captions after this
+        ' handler. Refresh the owning page once, after that batch has completed.
+        If TypeOf element Is MyPageRight OrElse TypeOf element Is MyPageLeft OrElse TypeOf element Is Window Then
+            QueueRefresh(element)
+        End If
+        WatchCaption(element)
+    End Sub
+    Private Sub TrackElement(element As FrameworkElement)
+        Dim marker As Object = Nothing
+        If Not TrackedElements.TryGetValue(element, marker) Then
+            TrackedElements.Add(element, New Object)
+            ' WPF's Loaded broadcast optimization does not mark an element as
+            ' interested when only a base class handler is registered. Actual
+            ' instance subscriptions are required for ordinary TextBlocks/items.
+            AddHandler element.Loaded, AddressOf OnCaptionLoaded
+            AddHandler element.Unloaded, AddressOf OnCaptionUnloaded
+        End If
+        If element.IsLoaded Then WatchCaption(element)
+    End Sub
+    Private Sub WatchCaption(element As FrameworkElement)
+        If IsInstanceData(element) OrElse TypeOf element Is TextBox Then Return
+        Dim dp = If(TypeOf element Is TextBlock, TextBlock.TextProperty, If(TypeOf element Is ContentControl AndAlso Not TypeOf element Is ComboBox, ContentControl.ContentProperty, Nothing))
+        Dim existing As CaptionWatch = Nothing
+        If dp Is Nothing OrElse Watches.TryGetValue(element, existing) Then Return
+        Dim watch As New CaptionWatch With {.Descriptor = System.ComponentModel.DependencyPropertyDescriptor.FromProperty(dp, element.GetType())}
+        watch.Handler = Sub(s, args)
+                            If Applying > 0 OrElse Not element.IsLoaded Then Return
+                            Applying += 1
+                            Try
+                                ApplyElement(element)
+                            Finally
+                                Applying -= 1
+                            End Try
+                        End Sub
+        Watches.Add(element, watch)
+        watch.Descriptor.AddValueChanged(element, watch.Handler)
+    End Sub
+    Private Sub OnCaptionUnloaded(sender As Object, e As RoutedEventArgs)
+        Dim element = TryCast(sender, FrameworkElement), watch As CaptionWatch = Nothing
+        If element IsNot Nothing AndAlso Watches.TryGetValue(element, watch) Then
+            watch.Descriptor.RemoveValueChanged(element, watch.Handler)
+            Watches.Remove(element)
+        End If
+    End Sub
+    Public Sub QueueRefresh(element As FrameworkElement)
+        If Not Installed OrElse element Is Nothing OrElse Not PendingRefresh.Add(element) Then Return
+        element.Dispatcher.BeginInvoke(Windows.Threading.DispatcherPriority.Loaded, New Action(Sub()
+            PendingRefresh.Remove(element)
+            ApplyTree(element)
+        End Sub))
+    End Sub
     Private ReadOnly English As Dictionary(Of String, String) = LoadEnglish()
+    Private Class CaptionTemplate
+        Public Pattern As Regex
+        Public Format As String
+    End Class
+    Private ReadOnly Templates As CaptionTemplate() = English.Where(Function(p) Regex.IsMatch(p.Key, "\{\d+\}")).OrderByDescending(Function(p) Regex.Replace(p.Key, "\{\d+\}", "").Length).Select(Function(p)
+        Dim pattern = Regex.Escape(p.Key)
+        pattern = Regex.Replace(pattern, "\\\{(\d+)}", Function(m) "(?<arg" & m.Groups(1).Value & ">[\s\S]*?)")
+        Return New CaptionTemplate With {.Pattern = New Regex("\A" & pattern & "\z", RegexOptions.CultureInvariant), .Format = p.Value}
+    End Function).ToArray()
     Private Class ThemeLayout
         Public ReadOnly Columns As ColumnDefinition()
         Public ReadOnly Rows As RowDefinition()
@@ -79,6 +150,7 @@ Public Module LauncherPresentation
         If original.ContainsKey(name & ".last") AndAlso original(name & ".last") = value Then source = original(name)
         Dim result = Translate(source, CurrentLanguage())
         If CurrentLanguage() = "en-US" Then
+            If TypeOf element Is ComboBoxItem AndAlso source = "关闭" Then result = "Disabled"
             If element.Name = "BtnVersion" Then result = "Versions"
             If element.Name = "BtnMore" Then result = "Manage"
         End If
@@ -94,8 +166,6 @@ Public Module LauncherPresentation
         End If
         If Not Installed Then
             Installed = True
-            EventManager.RegisterClassHandler(GetType(FrameworkElement), FrameworkElement.LoadedEvent,
-                New RoutedEventHandler(Sub(sender, e) ApplyElement(TryCast(sender, FrameworkElement))))
         End If
         ApplyAll()
     End Sub
@@ -112,6 +182,18 @@ Public Module LauncherPresentation
         Dim result As String = Nothing
         If English.TryGetValue(Normalize(text), result) Then Return result
         If English.TryGetValue(Normalize(text.Trim()), result) Then Return result
+        For Each template In Templates
+            Dim match = template.Pattern.Match(Normalize(text))
+            If Not match.Success Then Continue For
+            Return Regex.Replace(template.Format, "\{(\d+)\}", Function(m) match.Groups("arg" & m.Groups(1).Value).Value)
+        Next
+        ' Dialogs combine independent sentences and bullet points at runtime.
+        ' Translate only catalogued sentences; captured names/paths stay intact.
+        If text.Contains(vbLf) Then Return String.Join(vbLf, Normalize(text).Split({vbLf}, StringSplitOptions.None).Select(Function(line) Translate(line, language)))
+        Dim bullet = Regex.Match(text, "^(\s*[•·]\s*)(.+)$")
+        If bullet.Success Then Return bullet.Groups(1).Value & Translate(bullet.Groups(2).Value, language)
+        Dim sentences = Regex.Split(text, "(?<=[。！？])(?=.)")
+        If sentences.Length > 1 Then Return String.Concat(sentences.Select(Function(sentence) Translate(sentence, language)))
         Dim selected = Regex.Match(text, "^已选择 (\d+) 个文件$")
         If selected.Success Then Return selected.Groups(1).Value & " files selected"
         For Each prefix In {"正式版 ", "预发布版 ", "快照版 ", "远古版 ", "未知版本", "可安装 Mod", "常规版本", "不常用版本", "愚人节版本", "收藏夹", "版本设置 - ", "当前版本：", "启动游戏", "正在加载", "全部版本 (", "背景图片（", "背景音乐（"}
@@ -124,9 +206,16 @@ Public Module LauncherPresentation
         While current IsNot Nothing
             Dim item = TryCast(current, MyListItem)
             If item IsNot Nothing AndAlso TypeOf item.Tag Is McInstance Then Return True
+            Dim framework = TryCast(current, FrameworkElement)
+            If framework IsNot Nothing AndAlso String.Equals(TryCast(framework.Tag, String), "JimmCL.UserData", StringComparison.Ordinal) Then Return True
+            Dim export = If(framework Is Nothing, Nothing, TryCast(framework.Tag, ExportOption))
+            If export IsNot Nothing AndAlso export.UserContent Then Return True
+            If TypeOf current Is MyResourceItem OrElse TypeOf current Is MyLocalModItem Then
+                If current Is element OrElse {"LabTitle", "LabSubtitle", "LabTitleRaw", "LabInfo"}.Contains(element.Name) Then Return True
+            End If
             current = LogicalTreeHelper.GetParent(current)
         End While
-        Return String.Equals(TryCast(element.Tag, String), "JimmCL.UserData", StringComparison.Ordinal) OrElse element.Name = "LabCave" OrElse element.Name = "LabName"
+        Return String.Equals(TryCast(element.Tag, String), "JimmCL.UserData", StringComparison.Ordinal) OrElse element.Name = "LabName"
     End Function
     Private Sub TranslateRuns(inlines As Documents.InlineCollection, language As String)
         For Each inline As Documents.Inline In inlines
@@ -145,8 +234,22 @@ Public Module LauncherPresentation
     End Sub
     Private Sub ApplyElement(element As FrameworkElement)
         If element Is Nothing Then Return
+        TrackElement(element)
         Dim language = CurrentLanguage()
         Dim original = Originals.GetOrCreateValue(element)
+        If Not original.ContainsKey("resource.locale") OrElse original("resource.locale") <> language Then
+            original("resource.locale") = language
+            If TypeOf element Is MyLocalModItem Then CType(element, MyLocalModItem).RefreshLanguage()
+            If TypeOf element Is MyResourceItem AndAlso TypeOf element.Tag Is ResourceProject Then
+                Dim item = CType(element, MyResourceItem), project = CType(element.Tag, ResourceProject)
+                Dim titles = project.GetControlTitle(True)
+                item.Title = titles.Title : item.SubTitle = titles.SubTitle : item.Tags = project.Tags
+                item.LabTime.Text = If(language = "en-US", project.LastUpdate.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture), StringUtils.FormatTimeSpan(project.LastUpdate - Date.Now, True))
+                item.LabDownload.Text = If(language = "en-US", project.DownloadCount.ToString("N0", CultureInfo.GetCultureInfo("en-US")),
+                    If(project.DownloadCount > 100000000, Math.Round(project.DownloadCount / 100000000, 2) & " 亿",
+                    If(project.DownloadCount > 100000, Math.Floor(project.DownloadCount / 10000) & " 万", project.DownloadCount.ToString())))
+            End If
+        End If
         If element.Name = "PanLauncherTheme" AndAlso TypeOf element Is Grid Then LayoutThemes(CType(element, Grid), language)
         Dim isMotd = String.Equals(TryCast(element.Tag, String), "PCL.MOTD", StringComparison.Ordinal) OrElse element.Name.IndexOf("motd", StringComparison.OrdinalIgnoreCase) >= 0
         If TypeOf element Is TextBlock AndAlso Not isMotd AndAlso Not IsInstanceData(element) AndAlso CType(element, TextBlock).Inlines.Count > 1 Then TranslateRuns(CType(element, TextBlock).Inlines, language)
@@ -188,16 +291,32 @@ Public Module LauncherPresentation
         End If
     End Sub
     Public Sub ApplyTree(node As DependencyObject)
-        If node Is Nothing Then Return
+        If node Is Nothing OrElse Not Installed Then Return
         Applying += 1
         Try
-            ApplyElement(TryCast(node, FrameworkElement))
-            For Each child In LogicalTreeHelper.GetChildren(node).OfType(Of DependencyObject).ToArray()
-                ApplyTree(child)
-            Next
+            ApplyBranch(node, New HashSet(Of DependencyObject))
         Finally
             Applying -= 1
         End Try
+    End Sub
+    Private Sub ApplyBranch(node As DependencyObject, visited As HashSet(Of DependencyObject))
+        If node Is Nothing OrElse Not visited.Add(node) Then Return
+        ApplyElement(TryCast(node, FrameworkElement))
+        For Each child In LogicalTreeHelper.GetChildren(node).OfType(Of DependencyObject).ToArray()
+            ApplyBranch(child, visited)
+        Next
+        ' Selector items in unopened popups and template visuals are not reliably
+        ' part of the logical tree. Never assign ComboBox.Text or SelectedIndex.
+        If TypeOf node Is ItemsControl Then
+            For Each child In CType(node, ItemsControl).Items.OfType(Of DependencyObject).ToArray()
+                ApplyBranch(child, visited)
+            Next
+        End If
+        If TypeOf node Is Visual OrElse TypeOf node Is Media3D.Visual3D Then
+            For i = 0 To VisualTreeHelper.GetChildrenCount(node) - 1
+                ApplyBranch(VisualTreeHelper.GetChild(node, i), visited)
+            Next
+        End If
     End Sub
     Public Sub ApplyAll()
         Dim language = CurrentLanguage()
