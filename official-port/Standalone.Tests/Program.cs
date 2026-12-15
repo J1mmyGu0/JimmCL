@@ -29,6 +29,16 @@ class Program
             var refresh=secret.GetMethod("ThemeRefresh",flags);
             var settings=assembly.GetType("PCL.Settings",true);
             var getSetting=settings.GetMethods(flags).Single(m=>m.Name=="Get"&&m.IsGenericMethodDefinition&&m.GetParameters().Length==2).MakeGenericMethod(typeof(int));
+            if(args.Length==2 && args[1]=="--fresh-default"){
+                Check(!(bool)settings.GetMethod("HasSaved",flags).Invoke(null,new object[]{"UiLauncherTheme",null}),"fresh isolated host has no saved theme choice");
+                Check((int)getSetting.Invoke(null,new object[]{"UiLauncherTheme",null})==42,"first run chooses star blue theme 42");
+                Check((string)settings.GetMethod("GetDefault",flags).Invoke(null,new object[]{"UiPresentationLanguage"})=="system","fresh installation defaults to system display language");
+                var resolved=(string)assembly.GetType("PCL.LauncherPresentation").GetMethod("CurrentLanguage").Invoke(null,null);
+                Check(new[]{"zh-CN","zh-TW","en-US"}.Contains(resolved),"fresh system language resolves to a supported locale");
+                refresh.Invoke(null,new object[]{42});
+                Check((int)secret.GetField("ColorHue",flags).GetValue(null)==225,"fresh star blue default uses its original palette");
+                Console.WriteLine("TOTAL FRESH DEFAULT PASS: "+checks);app.Shutdown();Environment.Exit(0);return 0;
+            }
             if(args.Length==2 && args[1]=="--star-persisted"){
                 Check((int)getSetting.Invoke(null,new object[]{"UiLauncherTheme",null})==42,"star theme survives a new process");
                 refresh.Invoke(null,new object[]{42});
@@ -58,10 +68,10 @@ class Program
             var customization=runtime.GetType("ThemePort.Customization");
             Check((string)customization.GetField("LatestApi").GetRawConstantValue()=="https://api.github.com/repositories/1495679693/releases/latest","update checks target owned repository ID");
             var evaluate=customization.GetMethod("NewReleaseUrl");
-            string releaseUrl="https://github.com/J1mmyGu0/JimmCL/releases/tag/v1.0.6";
-            Check((string)evaluate.Invoke(null,new object[]{"{\"tag_name\":\"v1.0.6\",\"html_url\":\""+releaseUrl+"\"}"})==releaseUrl,"new repository release detected");
+            string releaseUrl="https://github.com/J1mmyGu0/JimmCL/releases/tag/v1.0.7";
+            Check((string)evaluate.Invoke(null,new object[]{"{\"tag_name\":\"v1.0.7\",\"html_url\":\""+releaseUrl+"\"}"})==releaseUrl,"new repository release detected");
             Check(evaluate.Invoke(null,new object[]{"{\"tag_name\":\"v2.99.1.1-theme.1\",\"html_url\":\""+releaseUrl+"\"}"})==null,"older release is not offered as update");
-            Check(evaluate.Invoke(null,new object[]{"{\"tag_name\":\"v1.0.5\",\"html_url\":\""+releaseUrl+"\"}"})==null,"current JimmCL version is not an update");
+            Check(evaluate.Invoke(null,new object[]{"{\"tag_name\":\"v1.0.6\",\"html_url\":\""+releaseUrl+"\"}"})==null,"current JimmCL version is not an update");
             Check(evaluate.Invoke(null,new object[]{"{\"tag_name\":\"v0.9.9\",\"html_url\":\""+releaseUrl+"\"}"})==null,"older JimmCL SemVer is not an update");
             Check(evaluate.Invoke(null,new object[]{"{\"tag_name\":\"v1.1.0\",\"prerelease\":true,\"html_url\":\""+releaseUrl+"\"}"})==null,"preview JimmCL release is not a stable update");
             var star=page.FindName("RadioLauncherTheme42") as FrameworkElement;

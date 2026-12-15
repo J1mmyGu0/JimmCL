@@ -31,10 +31,10 @@ class Program
         Assembly.Load(coreIdentity).GetType("MeloongCore.Main").GetMethod("Init").Invoke(null,new object[]{"JimmCL"});
 
         var product=asm.GetType("PCL.JimmBranding");
-        Check((string)product.GetField("ProductName").GetRawConstantValue()=="Jimm Craft Launcher"&&(string)product.GetField("ProductVersion").GetRawConstantValue()=="1.0.5","JimmCL product identity and version embedded");
-        Check((string)product.GetField("VersionLabel").GetRawConstantValue()=="1.0.5 (PCL 2.99.1.1)","product version displays upstream version separately");
+        Check((string)product.GetField("ProductName").GetRawConstantValue()=="Jimm Craft Launcher"&&(string)product.GetField("ProductVersion").GetRawConstantValue()=="1.0.6","JimmCL product identity and version embedded");
+        Check((string)product.GetField("VersionLabel").GetRawConstantValue()=="1.0.6 (PCL 2.99.1.1)","product version displays upstream version separately");
         var fileInfo=System.Diagnostics.FileVersionInfo.GetVersionInfo(Path.GetFullPath(args[0]));
-        Check(fileInfo.ProductName=="Jimm Craft Launcher"&&fileInfo.FileVersion=="1.0.5.0"&&fileInfo.ProductVersion=="1.0.5","Windows EXE metadata follows JimmCL 1.0.5");
+        Check(fileInfo.ProductName=="Jimm Craft Launcher"&&fileInfo.FileVersion=="1.0.6.0"&&fileInfo.ProductVersion=="1.0.6","Windows EXE metadata follows JimmCL 1.0.6");
         var about=(FrameworkElement)Activator.CreateInstance(asm.GetType("PCL.PageOtherAbout"));
         about.GetType().GetMethod("PageOtherAbout_Loaded",F).Invoke(about,new object[]{about,new RoutedEventArgs()});
         var author=about.FindName("ItemAboutJimmAuthor");
@@ -42,7 +42,7 @@ class Program
         var ownAvatar=(Image)about.FindName("ImageAboutJimmAuthor");
         Check(((System.Windows.Media.Imaging.BitmapSource)ownAvatar.Source).PixelWidth==1080,"supplied developer avatar loads from embedded resources");
         var appRow=about.FindName("ItemAboutPcl");
-        Check(((string)appRow.GetType().GetProperty("Info").GetValue(appRow)).Contains("1.0.5 (PCL 2.99.1.1)"),"live about page resolves correct product and base versions");
+        Check(((string)appRow.GetType().GetProperty("Info").GetValue(appRow)).Contains("1.0.6 (PCL 2.99.1.1)"),"live about page resolves correct product and base versions");
         Check(Descendants(about).Any(e=>e.GetType().Name=="MyListItem"&&(string)e.GetType().GetProperty("Title").GetValue(e)=="龙腾猫跃"),"original author attribution remains visible");
         using(var icon=Application.GetResourceStream(new Uri("pack://application:,,,/Plain Craft Launcher 2;component/Images/Branding/JimmCL.ico")).Stream){var header=new byte[6];icon.Read(header,0,6);Check(header[2]==1&&header[4]==7,"new J icon embeds seven Windows icon resolutions");}
         if(args.Contains("--preview")){
@@ -52,7 +52,7 @@ class Program
           Check(true,"about layout rendered offscreen without opening launcher");
         }
         settings=asm.GetType("PCL.Settings");set=settings.GetMethod("Set",F);get=settings.GetMethods(F).Single(m=>m.Name=="Get"&&m.IsGenericMethodDefinition&&m.GetParameters().Length==2).MakeGenericMethod(typeof(string));
-        foreach(var key in new[]{"UiPresentationLanguage","UiPresentationRegion","UiGlobalFont","UiMotdFont","CacheDownloadFolder","UiLogoType","UiLogoLeft","UiLogoText","SystemLastVersionReg","LaunchArgumentIndieV2"})saved[key]=get.Invoke(null,new object[]{key,null});
+        foreach(var key in new[]{"UiPresentationLanguage","UiPresentationRegion","UiGlobalFont","UiMotdFont","CacheDownloadFolder","UiLogoType","UiLogoLeft","UiLogoText","SystemLastVersionReg","LaunchArgumentIndieV2","SystemJimmTermsVersion","SystemEulaVersion"})saved[key]=get.Invoke(null,new object[]{key,null});
         Action<string,object> Set=(key,value)=>set.Invoke(null,new object[]{key,value,null});
         var presentation=asm.GetType("PCL.LauncherPresentation");
         Check((string)presentation.GetMethod("Translate").Invoke(null,new object[]{"启动","en-US"})=="Launch","English launch caption");
@@ -67,18 +67,18 @@ class Program
         var region=Descendants(panel).OfType<ComboBox>().Single(c=>c.Name=="PresentationRegion");
         Check(language.GetType().Name=="MyComboBox"&&region.GetType().Name=="MyComboBox"&&language.Items.Cast<object>().All(i=>i.GetType().Name=="MyComboBoxItem"),"new selectors use native PCL controls and stable item objects");
         for(int cycle=0;cycle<3;cycle++){
-          foreach(int index in new[]{2,1,0,2}){
+          foreach(int index in new[]{3,2,1,0,3}){
             language.SelectedIndex=index;
             Check(language.SelectedIndex==index&&region.SelectedIndex>=0,"actual language SelectionChanged preserves selections");
           }
         }
         region.SelectedIndex=-1;language.SelectedIndex=-1;
-        region.SelectedIndex=3;language.SelectedIndex=2;
+        region.SelectedIndex=3;language.SelectedIndex=3;
         Check((string)get.Invoke(null,new object[]{"UiPresentationLanguage",null})=="en-US","transient missing selection safely ignored");
         var setup=(FrameworkElement)Activator.CreateInstance(asm.GetType("PCL.PageSetupUI"));
         var setupPanel=(StackPanel)setup.FindName("PanMain");presentation.GetMethod("InstallSettings").Invoke(null,new object[]{setupPanel});
         presentation.GetMethod("ApplyTree").Invoke(null,new object[]{setup});
-        Check(Descendants(setup).OfType<ComboBox>().Single(c=>c.Name=="PresentationLanguage").SelectedIndex==2,"personalization page reopens with saved English");
+        Check(Descendants(setup).OfType<ComboBox>().Single(c=>c.Name=="PresentationLanguage").SelectedIndex==3,"personalization page reopens with saved English");
         var setupAgain=(FrameworkElement)Activator.CreateInstance(asm.GetType("PCL.PageSetupUI"));presentation.GetMethod("InstallSettings").Invoke(null,new object[]{setupAgain.FindName("PanMain")});
         Check(Descendants(setupAgain).OfType<ComboBox>().Single(c=>c.Name=="PresentationRegion").SelectedIndex==3,"personalization rebuild restores region without exceptions");
         Check(Descendants(panel).Where(x=>x is Button||x is TextBox||x is ComboBox).All(x=>x.GetType().Name.StartsWith("My")),"new settings have no stock Windows buttons or selectors");
@@ -169,6 +169,7 @@ class Program
         if(engineIndex>=0&&args.Contains("--public"))Transport.RunPublic(asm,args[engineIndex+1],Check);
         PresentationRegression.Run(asm,Set,Check,args.Contains("--preview"));
         TitleBarLayout.Run(asm,Set,Check,args.Contains("--preview"));
+        DistributionChecks.Run(asm,args[0],Set,Check,args.Contains("--preview"));
         Toolbox.Run(asm,Check,args.Contains("--preview"));
         Console.WriteLine("FEATURE CHECKS: "+checks);exitStatus=0;return 0;
       }catch(Exception ex){Console.Error.WriteLine(ex);return 1;}

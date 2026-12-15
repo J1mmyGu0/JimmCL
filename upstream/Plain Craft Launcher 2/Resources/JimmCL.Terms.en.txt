@@ -1,0 +1,18 @@
+Jimm Craft Launcher (JimmCL) terms of use · Revision 1
+
+1. Identity and support
+JimmCL is a third-party modification of the public Plain Craft Launcher (PCL) source, independently modified, maintained and distributed by 叶满径. It is not an official PCL release. JimmCL's maintainer handles this modification, its packages and support. Original PCL author 龙腾猫跃 did not develop or endorse this modification. Report JimmCL problems at https://github.com/J1mmyGu0/JimmCL/issues, not in the upstream PCL repository.
+
+2. Upstream agreements and third-party components
+Use of included PCL components remains subject to the original PCL user agreement, disclaimer, limited distribution license and applicable third-party licenses. Each original document determines its scope. PCL's agreement is at https://shimo.im/docs/rGrd8pY8xWkt6ryW . The upstream license and guidance are retained in THIRD-PARTY-NOTICES.txt and the source repository. These additional terms do not replace upstream terms, imply upstream authorization or endorsement, or grant rights beyond the original licenses. Check the applicable requirements before redistributing.
+
+3. Lawful use and resource distribution
+Follow applicable law, Minecraft/Microsoft account and service rules, and the licenses of mods, modpacks, resource packs, music and images. Support legitimately acquired games and respect others' rights. Before exporting or sharing a pack, check that its contents permit the intended distribution. The export feature does not grant distribution rights.
+
+4. Networking, data and feedback
+JimmCL uses its own local settings and account cache. Online login, downloads, resource searches and multiplayer send the requests needed for those features to the selected services. Logs can contain local paths, game details and diagnostics: review and remove private information before sharing them. The program does not automatically create GitHub issues or pull requests. Users submit reports themselves, and JimmCL feedback links target this project.
+
+5. Reliability and user rights
+The software is provided as available and can contain errors or compatibility problems. Back up important saves and settings. To the extent permitted by applicable law, continuous availability or error-free operation is not promised. These terms do not exclude rights that cannot lawfully be excluded. You may stop using the software and remove its local program and data.
+
+Choose Accept and continue only if you have read and accept this notice and the original terms applicable to the components, services and resources you use. Otherwise choose Decline and exit. Material changes to these terms require renewed confirmation. Acceptance is stored only on this computer and is not transferred to other users in exported packs.

@@ -280,7 +280,7 @@
   "PCL 原作者": "Original PCL author",
   "当前版本：1.0.0 (PCL 2.99.1.1)": "Current version: 1.0.0 (PCL 2.99.1.1)",
   "JimmCL 是基于 Plain Craft Launcher（PCL）原版源码开发的多功能改版。JimmCL 开发者：叶满径；PCL 原作者：龙腾猫跃。": "JimmCL is a multifunctional derivative based on the original PCL source. JimmCL developer: 叶满径. Original PCL author: 龙腾猫跃.",
-  "当前版本：1.0.5 (PCL 2.99.1.1)": "Current version: 1.0.5 (PCL 2.99.1.1)",
+  "当前版本：1.0.6 (PCL 2.99.1.1)": "Current version: 1.0.6 (PCL 2.99.1.1)",
   "恢复界面": "Restore interface",
   "千万别点": "Do not click",
   "今日人品": "Daily fortune",
@@ -895,5 +895,16 @@
   "今天": "Today",
   "可用": "Available",
   "赞助者": "Sponsors",
-  "将原 PCL 文件夹中的外观设置、背景图片、音乐、自定义主页和标题图片复制到 JimmCL；保留已有设置与文件，不修改原数据。账号和登录令牌不会导入，请在 JimmCL 重新登录。游戏文件不会搬动，如需管理已有游戏，请在版本选择中手动添加其文件夹。": "Copy appearance settings, backgrounds, music, custom homepage and title image from PCL into JimmCL. Existing files and settings are preserved; original data stays unchanged. Accounts and login tokens are excluded: sign in again in JimmCL. Games are not moved. To manage existing games, add their folder in Versions."
+  "将原 PCL 文件夹中的外观设置、背景图片、音乐、自定义主页和标题图片复制到 JimmCL；保留已有设置与文件，不修改原数据。账号和登录令牌不会导入，请在 JimmCL 重新登录。游戏文件不会搬动，如需管理已有游戏，请在版本选择中手动添加其文件夹。": "Copy appearance settings, backgrounds, music, custom homepage and title image from PCL into JimmCL. Existing files and settings are preserved; original data stays unchanged. Accounts and login tokens are excluded: sign in again in JimmCL. Games are not moved. To manage existing games, add their folder in Versions.",
+  "JimmCL 启动器程序": "JimmCL launcher",
+  "打包当前 JimmCL，以便没有启动器的玩家安装整合包": "Bundle the current JimmCL so players can install this modpack",
+  "JimmCL 个性化内容": "JimmCL customization",
+  "若不勾选 “JimmCL 启动器程序”，导出时才能在 “保存类型” 中选择 .mrpack 格式！": "To export .mrpack, uncheck JimmCL launcher and select the format in the Save dialog.",
+  "JimmCL 是叶满径基于 PCL 公开源码独立修改、维护和发布的第三方改版，非 PCL 官方发行版；PCL 原作者龙腾猫跃未参与或背书本改版。JimmCL 的问题请仅向本项目反馈。": "JimmCL is a third-party PCL modification independently maintained and distributed by 叶满径. It is not an official PCL release and is not developed or endorsed by original PCL author 龙腾猫跃. Report JimmCL issues only to this project.",
+  "使用条款与支持": "Terms and support",
+  "查看 JimmCL 条款": "Read JimmCL terms",
+  "反馈 JimmCL 问题": "Report a JimmCL issue",
+  "远程诊断（未配置）": "Remote diagnostics (not configured)",
+  "JimmCL 当前未配置自动远程诊断，错误日志保存在本地 JimmCL 文件夹。主动提交反馈前请检查日志中的个人信息。": "JimmCL has no automatic remote diagnostics endpoint configured. Logs remain in the local JimmCL folder. Review private information before submitting a report.",
+  "跟随系统语言": "System language"
 }

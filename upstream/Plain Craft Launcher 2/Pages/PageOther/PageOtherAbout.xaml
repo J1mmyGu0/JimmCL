@@ -6,7 +6,13 @@
     PanScroll="PanBack" RenderOptions.BitmapScalingMode="LowQuality">
     <local:MyScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" x:Name="PanBack">
         <StackPanel x:Name="PanMain" Margin="25,10" Grid.IsSharedSizeScope="True">
-            <local:MyHint Theme="Blue" Text="JimmCL 是基于 Plain Craft Launcher（PCL）原版源码开发的多功能改版。JimmCL 开发者：叶满径；PCL 原作者：龙腾猫跃。" Margin="0,15,0,0" />
+            <local:MyHint Theme="Blue" Text="JimmCL 是叶满径基于 PCL 公开源码独立修改、维护和发布的第三方改版，非 PCL 官方发行版；PCL 原作者龙腾猫跃未参与或背书本改版。JimmCL 的问题请仅向本项目反馈。" Margin="0,15,0,0" />
+            <local:MyCard Margin="0,15" Title="使用条款与支持">
+                <WrapPanel Margin="25,40,25,15">
+                    <local:MyButton Text="查看 JimmCL 条款" Width="160" Height="35" Margin="0,0,15,8" local:CustomEventService.EventType="打开网页" local:CustomEventService.EventData="https://github.com/J1mmyGu0/JimmCL/blob/main/JIMMCL-TERMS.md" />
+                    <local:MyButton Text="反馈 JimmCL 问题" Width="160" Height="35" Margin="0,0,0,8" local:CustomEventService.EventType="打开网页" local:CustomEventService.EventData="https://github.com/J1mmyGu0/JimmCL/issues" />
+                </WrapPanel>
+            </local:MyCard>
             <local:MyCard Margin="0,15" Title="关于">
                 <Grid Margin="21,40,21,16">
                     <Grid.RowDefinitions>

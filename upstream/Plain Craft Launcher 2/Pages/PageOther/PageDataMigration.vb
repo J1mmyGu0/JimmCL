@@ -21,7 +21,7 @@ Public Class PageDataMigration
                                                         Dim source = input.Text
                                                         Dim result = Await System.Threading.Tasks.Task.Run(Function() LauncherData.Import(source, LauncherData.DataDirectory, isPreview))
                                                         If Not isPreview Then IniClearCache(Path.Combine(LauncherData.DataDirectory, "Setup.ini"))
-                                                        Dim en = Settings.Get(Of String)("UiPresentationLanguage") = "en-US"
+                                                        Dim en = LauncherPresentation.CurrentLanguage() = "en-US"
                                                         status.Text = If(en, If(isPreview, "Preview", "Imported") & ": " & result.Copied & "; preserved: " & result.Preserved & "; skipped: " & result.Rejected & ". Restart JimmCL after importing.", If(isPreview, "可导入", "已导入") & "：" & result.Copied & "；保留已有文件：" & result.Preserved & "；跳过：" & result.Rejected & "。导入后请重启 JimmCL。")
                                                     Catch ex As Exception
                                                         status.Text = ex.Message

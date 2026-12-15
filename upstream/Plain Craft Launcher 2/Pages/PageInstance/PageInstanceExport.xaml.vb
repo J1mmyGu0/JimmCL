@@ -157,9 +157,14 @@ Public Class PageInstanceExport
             '名称与简介
             CheckBox.Inlines.Clear()
             If CheckBox.Visibility <> Visibility.Visible Then Continue For
-            CheckBox.Inlines.Add(New Run(TargetOption.Title))
+            Dim OptionTitle = TargetOption.Title, OptionDescription = TargetOption.Description
+            If CheckBox Is CheckOptionsPcl OrElse CheckBox Is CheckOptionsPclCustom Then
+                OptionTitle = LauncherPresentation.Translate(OptionTitle, LauncherPresentation.CurrentLanguage())
+                OptionDescription = LauncherPresentation.Translate(OptionDescription, LauncherPresentation.CurrentLanguage())
+            End If
+            CheckBox.Inlines.Add(New Run(OptionTitle))
             If Not String.IsNullOrEmpty(TargetOption.Description) Then
-                CheckBox.Inlines.Add(New Run("   " & TargetOption.Description) With {.Foreground = ColorGray5})
+                CheckBox.Inlines.Add(New Run("   " & OptionDescription) With {.Foreground = ColorGray5})
             End If
         Next
     End Sub
@@ -333,10 +338,10 @@ Public Class PageInstanceExport
             ConfigLines.Add($"# 当版本设置中选择了 {vbLQ}使用版本文件夹中的 Java{vbRQ} 时，是否打包版本文件夹中的 Java。")
             ConfigLines.Add("IncludeJava:" & CheckOptionsJava.Checked)
             ConfigLines.Add("")
-            ConfigLines.Add("# 是否打包正式版 PCL，以便没有启动器的玩家安装整合包。")
+            ConfigLines.Add("# 是否打包当前 JimmCL，以便没有启动器的玩家安装整合包。")
             ConfigLines.Add("IncludeLauncher:" & CheckOptionsPcl.Checked)
             ConfigLines.Add("")
-            ConfigLines.Add("# 是否打包 PCL 个性化内容，例如功能隐藏设置、主页、背景音乐和图片等。")
+            ConfigLines.Add("# 是否打包 JimmCL 个性化内容，例如功能隐藏设置、主页、背景音乐和图片等。")
             ConfigLines.Add("IncludeLauncherCustom:" & CheckOptionsPclCustom.Checked)
             ConfigLines.Add("")
             ConfigLines.Add("# 是否将 Mod、资源包、光影包的文件直接放入整合包中，这样在导入时就无需联网下载它们。")
@@ -475,13 +480,7 @@ Public Class PageInstanceExport
 
 #Region "准备 PCL 文件"
 
-        If BuildType <> BuildTypes.Release AndAlso IncludePCL Then
-            Loaders.Add(New LoaderTask(Of Integer, Integer)("下载 PCL 正式版",
-            Sub(Loader As LoaderTask(Of Integer, Integer))
-                Dim LatestPCL = DownloadLatestPCL(BuildTypes.Release, Loader)
-                FileUtils.Copy(LatestPCL, CacheFolder & "Plain Craft Launcher.exe")
-            End Sub) With {.ProgressWeight = 0.5, .Block = False})
-        End If
+        '所有构建均打包当前 JimmCL，不下载或替换为原版 PCL。
 
 #End Region
 
@@ -566,7 +565,7 @@ Public Class PageInstanceExport
             If DirectoryUtils.Exists(TargetInstance.PathVersion & "JimmCL\") Then DirectoryUtils.Copy(TargetInstance.PathVersion & "JimmCL\", OverridesFolder & "JimmCL\")
             WriteIni(OverridesFolder & "JimmCL\Setup.ini", "IsStar", False)
             '复制 PCL 本体（正式版）
-            If BuildType = BuildTypes.Release AndAlso IncludePCL Then FileUtils.Copy(PathExe, CacheFolder & "Plain Craft Launcher.exe")
+            If IncludePCL Then JimmDistribution.CopyLauncherForExport(PathExe, CacheFolder)
             '复制 PCL 个性化内容
             If IncludePCLCustom Then
                 If DirectoryUtils.Exists(Paths.Base & "JimmCL\Pictures\") Then DirectoryUtils.Copy(Paths.Base & "JimmCL\Pictures\", CacheFolder & "JimmCL\Pictures\")

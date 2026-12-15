@@ -6,7 +6,7 @@
 
 JimmCL 是由 **叶满径** 开发的个人多功能 Minecraft 启动器，基于 **Plain Craft Launcher（PCL）原版公开源码**持续改进，保留熟悉的 PCL 界面与操作习惯。
 
-当前版本：**1.0.5（PCL 2.99.1.1）**。修复启动后个性化刷新覆盖标题栏布局的问题，保留小巧且略粗的标志；导航空间不足时等比缩小。v1.0.4 因标题栏裁切已撤回，请升级到此版本。
+当前版本：**1.0.6（PCL 2.99.1.1）**。导出页与打包 EXE 统一为 JimmCL，首次启动确认本项目条款与适用的上游协议，错误反馈仅进入本项目。全新配置默认星空蓝，并跟随系统显示语言。
 
 [下载最新版本](https://github.com/J1mmyGu0/JimmCL/releases/latest) · [版本记录](https://github.com/J1mmyGu0/JimmCL/releases) · [功能与验证范围](official-port/FEATURES.md)
 
@@ -19,20 +19,26 @@ JimmCL 是由 **叶满径** 开发的个人多功能 Minecraft 启动器，基�
 | 百宝箱 | 今日人品、内存优化、游戏垃圾清理、界面彩蛋、原版回声洞与自定义文件下载 |
 | 独立联机 | EasyTier 创建与加入大厅，支持 U/ 编号和自定义节点，不依赖 PCL 官方大厅 |
 | 个性化 | 保留 PCL 的外观选项，并提供全局字体、MOTD 字体、背景等设置 |
-| 语言与区域 | 简体中文、繁体中文、English，界面语言与区域格式分别设置 |
+| 语言与区域 | 默认跟随系统，支持简体中文、繁体中文、English；可手动选择，区域格式独立 |
 | 项目更新 | 从本仓库检查 JimmCL 的独立版本更新 |
 
 项目以原版 PCL 源码为基础，不使用 PCL CE 的启动器、Core 或 Mod 管理器。新增界面沿用 PCL 原生控件。
 
 ## 下载和使用
 
-从 [Releases](https://github.com/J1mmyGu0/JimmCL/releases/latest) 下载 `JimmCL-v1.0.5.exe`，放到希望使用的文件夹即可运行。EXE 可单独复制或改名，无需旁置功能 DLL；每个 Release 都提供 SHA-256 校验文件。
+从 [Releases](https://github.com/J1mmyGu0/JimmCL/releases/latest) 下载 `JimmCL-v1.0.6.exe`，放到希望使用的文件夹即可运行。EXE 可单独复制或改名，无需旁置功能 DLL；每个 Release 都提供 SHA-256 校验文件。
 
 运行环境为 Windows 和 .NET Framework 4.8。独立联机目前验证的引擎平台是 Windows x64，首次联机会在后台下载并校验 EasyTier。
 
 JimmCL 使用 EXE 旁的 `JimmCL/`、`%AppData%/JimmCL`、`%LocalAppData%/JimmCL`、临时目录 `JimmCL/` 和独立注册表 `HKCU/Software/JimmCL`。实例管理配置放在各实例的 `JimmCL/` 中。默认新游戏目录为 `JimmCL/Minecraft/`，不与原 PCL 共用账号缓存或互斥锁。自定义缓存路径也会增加 JimmCL 子目录。
 
 在“更多 → 数据迁移”选择原来的 `PCL` 文件夹，可以预览并复制外观设置、背景、音乐、自定义主页和标题图片；已有设置与文件优先，原数据保留。旧 JimmCL 的外观配置可在首次启动时迁移。账号、登录令牌、密码和启动命令不迁移，升级后需要在 JimmCL 重新登录一次。已有游戏请在“版本选择”中添加其文件夹；主动选择同一游戏目录时，游戏本身的 Mod、存档和 options.txt 仍由 Minecraft 共用，启动器自身配置独立。首次读取旧实例时会将非凭据的实例管理设置复制到其 `JimmCL/` 子目录，之后两边独立保存。
+
+### 首次启动与整合包导出
+
+首次启动显示 JimmCL 使用条款，并提供原 PCL 协议入口；明确由叶满径独立维护、非官方发行版，PCL 原作者不参与本改版支持。同意后继续，拒绝或关闭不保存同意记录；以后不重复提示同一版条款。确认记录只在本机保存，不随导出包分发。可在关于页重新查看[本项目条款](JIMMCL-TERMS.md)。
+
+导出选择“JimmCL 启动器程序”时，所有构建类型都打包当前 EXE，文件名固定为 `JimmCL.exe`，同时附带条款和原有许可，不会另行下载原版 PCL。全新配置默认星空蓝（42）和系统语言；已有手动选择或导入的配置优先。系统简体、繁体对应中文界面，其他语言使用英文。错误反馈和旧上游 Issue/PR 地址统一进入 [JimmCL Issues](https://github.com/J1mmyGu0/JimmCL/issues)，程序不自动创建报告。
 
 ### 联机
 

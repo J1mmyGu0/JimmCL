@@ -17,6 +17,19 @@ Public Module LauncherPresentation
     Private RootWindow As Window
     Private Applying As Integer
     Private ReadOnly SystemCulture As CultureInfo = CultureInfo.CurrentCulture
+    Private ReadOnly SystemUiCulture As CultureInfo = CultureInfo.CurrentUICulture
+    Public Function ResolveLanguage(selection As String, Optional displayCulture As CultureInfo = Nothing) As String
+        If {"zh-CN", "zh-TW", "en-US"}.Contains(selection) Then Return selection
+        Dim name = If(displayCulture, SystemUiCulture).Name
+        If name.StartsWith("zh", StringComparison.OrdinalIgnoreCase) Then
+            If name.IndexOf("Hant", StringComparison.OrdinalIgnoreCase) >= 0 OrElse {"zh-TW", "zh-HK", "zh-MO", "zh-CHT"}.Contains(name, StringComparer.OrdinalIgnoreCase) Then Return "zh-TW"
+            Return "zh-CN"
+        End If
+        Return "en-US"
+    End Function
+    Public Function CurrentLanguage() As String
+        Return ResolveLanguage(Settings.Get(Of String)("UiPresentationLanguage"))
+    End Function
     Private ReadOnly Originals As New ConditionalWeakTable(Of DependencyObject, Dictionary(Of String, String))
     Private ReadOnly English As Dictionary(Of String, String) = LoadEnglish()
     Private Class ThemeLayout
@@ -64,8 +77,8 @@ Public Module LauncherPresentation
         Dim original = Originals.GetOrCreateValue(element)
         Dim source = value
         If original.ContainsKey(name & ".last") AndAlso original(name & ".last") = value Then source = original(name)
-        Dim result = Translate(source, Settings.Get(Of String)("UiPresentationLanguage"))
-        If Settings.Get(Of String)("UiPresentationLanguage") = "en-US" Then
+        Dim result = Translate(source, CurrentLanguage())
+        If CurrentLanguage() = "en-US" Then
             If element.Name = "BtnVersion" Then result = "Versions"
             If element.Name = "BtnMore" Then result = "Manage"
         End If
@@ -87,6 +100,7 @@ Public Module LauncherPresentation
         ApplyAll()
     End Sub
     Public Function Translate(text As String, language As String) As String
+        language = ResolveLanguage(language)
         If text Is Nothing OrElse text.StartsWith("{") Then Return text
         If language = "zh-TW" Then
             If text.Length = 0 Then Return text
@@ -131,7 +145,7 @@ Public Module LauncherPresentation
     End Sub
     Private Sub ApplyElement(element As FrameworkElement)
         If element Is Nothing Then Return
-        Dim language = Settings.Get(Of String)("UiPresentationLanguage")
+        Dim language = CurrentLanguage()
         Dim original = Originals.GetOrCreateValue(element)
         If element.Name = "PanLauncherTheme" AndAlso TypeOf element Is Grid Then LayoutThemes(CType(element, Grid), language)
         Dim isMotd = String.Equals(TryCast(element.Tag, String), "PCL.MOTD", StringComparison.Ordinal) OrElse element.Name.IndexOf("motd", StringComparison.OrdinalIgnoreCase) >= 0
@@ -186,7 +200,7 @@ Public Module LauncherPresentation
         End Try
     End Sub
     Public Sub ApplyAll()
-        Dim language = Settings.Get(Of String)("UiPresentationLanguage")
+        Dim language = CurrentLanguage()
         Dim region = Settings.Get(Of String)("UiPresentationRegion")
         Dim culture = If(region = "system", SystemCulture, CultureInfo.GetCultureInfo(region))
         System.Threading.Thread.CurrentThread.CurrentCulture = culture
@@ -225,8 +239,8 @@ Public Module LauncherPresentation
         Dim languageCard As New MyCard With {.Title = "语言", .Name = "PresentationSettings", .Margin = New Thickness(0, 0, 0, 15)}
         Dim languagePanel As New StackPanel With {.Margin = New Thickness(25, 40, 25, 18)}
         Dim language As New MyComboBox With {.Name = "PresentationLanguage", .MinWidth = 240, .Height = 28, .Margin = New Thickness(12, 4, 0, 4)}
-        Dim languages = {"zh-CN", "zh-TW", "en-US"}
-        For Each caption As String In {"简体中文", "繁體中文", "English"} : language.Items.Add(New MyComboBoxItem With {.Content = caption}) : Next
+        Dim languages = {"system", "zh-CN", "zh-TW", "en-US"}
+        For Each caption As String In {"跟随系统语言", "简体中文", "繁體中文", "English"} : language.Items.Add(New MyComboBoxItem With {.Content = caption}) : Next
         language.SelectedIndex = Array.IndexOf(languages, Settings.Get(Of String)("UiPresentationLanguage"))
         If language.SelectedIndex < 0 Then language.SelectedIndex = 0
         AddHandler language.SelectionChanged, Sub()

@@ -435,20 +435,10 @@ Public Class FormMain
         '加载池
         RunInNewThread(
         Sub()
-            'EULA 提示
-            Const EulaVersion As Integer = 2
-            If Settings.Get(Of Integer)("SystemEulaVersion") < EulaVersion Then
-                Select Case MyMsgBox(
-                    If(Settings.Get(Of Integer)("SystemEulaVersion") = 0,
-                        "在使用 PCL 前，请先阅读用户协议与免责声明。",
-                        $"PCL 的用户协议与免责声明已更新。{vbCrLf}请阅读更新后的用户协议与免责声明。"),
-                        "协议授权", "同意", "拒绝", "查看用户协议与免责声明",
-                        Button3Action:=Sub() OpenWebsite("https://shimo.im/docs/rGrd8pY8xWkt6ryW"))
-                    Case 1
-                        Settings.Set("SystemEulaVersion", EulaVersion)
-                    Case 2
-                        EndProgram(False)
-                End Select
+            'JimmCL 独立的条款确认，不继承旧 PCL 的同意记录。
+            If Not JimmTerms.EnsureAccepted() Then
+                EndProgram(False)
+                Return
             End If
             '启动加载器池
             Try
@@ -642,7 +632,7 @@ Public Class FormMain
         If ReturnCode = ProcessReturnValues.Exception Then
             If Not IsLogShown Then
                 FeedbackInfo()
-                Logger.Info("请在 https://github.com/Meloong-Git/PCL/issues 提交错误报告，以便于作者解决此问题！")
+                Logger.Info("请在 https://github.com/J1mmyGu0/JimmCL/issues 提交 JimmCL 的错误报告；请勿提交至 PCL 上游。")
                 IsLogShown = True
                 StartProcess(Paths.Base & "JimmCL\Log1.txt")
             End If
