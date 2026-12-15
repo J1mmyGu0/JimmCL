@@ -118,7 +118,7 @@ static class PresentationRegression
         check(status.Text.StartsWith("Imported:")&&File.ReadAllText(Path.Combine(uiTarget,"Pictures",mediaName))=="synthetic-routing-image","routed import button copies permitted data in isolated host");
         if(preview){
             var surface=new StackPanel{Background=Brushes.White,Width=900};
-            var logo=new System.Windows.Shapes.Path{Data=Geometry.Parse("M3 5 H18 V21 C18 31 3 31 3 22 M29 12 V28 M29 3 V3.2 M40 28 V12 M40 17 C40 10 51 9 51 17 V28 M51 17 C51 10 62 10 62 17 V28 M73 28 V12 M73 17 C73 10 84 10 84 17 V28 M84 17 C84 10 95 10 95 17 V28 M123 7 C118 0 106 2 104 13 C102 25 114 32 123 25 M134 3 V28 H149"),Stroke=Brushes.White,StrokeThickness=2.4,StrokeStartLineCap=PenLineCap.Round,StrokeEndLineCap=PenLineCap.Round,StrokeLineJoin=PenLineJoin.Round,Stretch=Stretch.Uniform,Width=210,Height=50,Margin=new Thickness(20)};
+            var logo=new System.Windows.Shapes.Path{Data=Geometry.Parse("M3 5 H18 V21 C18 31 3 31 3 22 M29 12 V28 M29 3 V3.2 M40 28 V12 M40 17 C40 10 51 9 51 17 V28 M51 17 C51 10 62 10 62 17 V28 M73 28 V12 M73 17 C73 10 84 10 84 17 V28 M84 17 C84 10 95 10 95 17 V28 M123 7 C118 0 106 2 104 13 C102 25 114 32 123 25 M134 3 V28 H149"),Stroke=Brushes.White,StrokeThickness=2.7,StrokeStartLineCap=PenLineCap.Round,StrokeEndLineCap=PenLineCap.Round,StrokeLineJoin=PenLineJoin.Round,Stretch=Stretch.Uniform,Width=78,Height=20,Margin=new Thickness(20)};
             surface.Children.Add(new Border{Background=new SolidColorBrush(Color.FromRgb(45,65,145)),Child=logo});
             surface.Children.Add(item);surface.Children.Add(launch);surface.Children.Add(migration);
             surface.Measure(new Size(900,1050));surface.Arrange(new Rect(0,0,900,1050));surface.UpdateLayout();
