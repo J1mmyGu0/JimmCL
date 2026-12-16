@@ -1,4 +1,4 @@
-Public Class MyMsgLogin
+﻿Public Class MyMsgLogin
     Private Data As JObject
     Private UserCode As String '需要用户在网页上输入的设备代码
     Private DeviceCode As String '用于轮询的设备代码
@@ -86,7 +86,7 @@ Public Class MyMsgLogin
         '设置 UI
         LabTitle.Text = LauncherPresentation.Caption(LabTitle, "Text", "登录 Minecraft")
         LabCaption.Text =
-            $"登录网页将自动开启，请在网页中输入 {UserCode}（已自动复制）。" & vbCrLf & vbCrLf &
+            $"点击【打开登录网页】，然后在网页中输入 {UserCode}；可点击【复制代码】。" & vbCrLf & vbCrLf &
             $"如果网络环境不佳，网页可能一直加载不出来，届时请使用加速器或 VPN 改善网络环境。" & vbCrLf &
             $"你也可以用其他设备打开 {Website} 并输入上述代码。"
         CustomEventService.SetEventData(Btn1, Website)
@@ -98,8 +98,6 @@ Public Class MyMsgLogin
     Private Sub WorkThread()
         Thread.Sleep(2000)
         If MyConverter.IsExited Then Return
-        OpenWebsite(Website)
-        ClipboardSet(UserCode)
         Thread.Sleep((Data("interval").ToObject(Of Integer) - 1) * 1000)
         '轮询
         Dim UnknownFailureCount As Integer = 0
@@ -126,7 +124,7 @@ Public Class MyMsgLogin
                 If TypeOf ex Is HttpRequestCodeException Then
                     Dim Response = CType(ex, HttpRequestCodeException).Response
                     If Response.Contains("authorization_declined") Then
-                        Finished(New Exception("$你拒绝了 PCL 申请的权限……"))
+                        Finished(New Exception("$你拒绝了 JimmCL 申请的权限……"))
                         Return
                     ElseIf Response.Contains("expired_token") Then
                         Finished(New Exception("$登录用时太长啦，重新试试吧！"))

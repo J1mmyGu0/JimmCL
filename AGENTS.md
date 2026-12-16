@@ -24,3 +24,5 @@
 - JimmCL update settings are independent: SystemJimmUpdateMode 0 downloads stable own-repository releases in the background and installs after exit, 1 notifies only, 2 disables automatic checks. Verify size and SHA-256, preserve a rollback EXE, reject concurrent target changes, and never restore the original PCL update service.
 
 - Since 1.0.10 preview, Microsoft OAuth must use JimmCL's own public Client ID 6c7a72a2-eb07-4179-b567-bff878c9a4cb. ServiceComposer retains only CurseForge configuration and must not copy or fall back to PCL's OAuth identity. Scope login caches to the issuing client. Real testing reached Minecraft Services and received 403 Invalid app registration; do not claim Microsoft game login works or publish this preview as stable until approved and retested. Keep 1.0.9 as the stable release. Do not misrepresent shipped features in an application review.
+
+- Final user direction: v1.1.0 is a prerelease test build, not stable. Keep stable latest at v1.0.9 until Minecraft application authorization and a full login retest succeed.
