@@ -40,6 +40,7 @@ Public Class DragHelper
     End Sub
 
     Public Sub RemoveDragHook()
+        If HwndIntPtrSource Is Nothing OrElse HwndIntPtrSource.IsDisposed Then Return
         HwndIntPtrSource.RemoveHook(AddressOf WndProc)
         DragAcceptFiles(HwndIntPtrSource.Handle, False)
     End Sub
@@ -149,3 +150,4 @@ Public Class DragHelper
     End Function
 
 End Class
+
