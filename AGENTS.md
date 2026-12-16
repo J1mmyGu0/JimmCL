@@ -32,3 +32,5 @@
 
 - English project copy must have no cat persona or meow. Chinese may retain 喵, with no full stop immediately after 喵. This supersedes earlier tone guidance.
 - Do not place a comma before 喵; no full stop after it. Example: 修复了一些 bug 喵.
+
+- Standing user authorization: after each new JimmCL Release is verified, publish a brief Chinese release announcement to the owner's Xiaohongshu and Heybox accounts, using existing browser sessions. Follow SOCIAL-PUBLISHING.md for copy, deduplication, verification and blockers. No backfill or social post for documentation-only changes. Never put credentials/cookies/account data in source, logs, scripts or GitHub secrets.
