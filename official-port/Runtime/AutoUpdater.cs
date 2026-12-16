@@ -127,6 +127,7 @@ try {
         }
         public static async Task Check(bool manual)
         {
+            if(Customization.IsLocalPreview)return;
             if(Interlocked.Exchange(ref checking,1)!=0){if(manual)Message("正在检查或下载更新，请稍候。",true);return;}
             try{
                 int mode=Settings.Get<int>("SystemJimmUpdateMode");

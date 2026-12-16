@@ -1,6 +1,5 @@
 {
-  "tag": "v1.0.11",
+  "tag": "v1.0.12",
   "prerelease": false,
-  "notes": "Improved update routing in mainland China. Fixed untranslated captions.\n\n简体：优化国内更新通道，修复部分语言漏译喵\n\n繁體：最佳化國內更新通道，修復部分語言漏譯喵\n\nRemoved Herobrine. / 移除了 Herobrine"
+  "notes": "Resources adds LittleSkin skin search, previews, PNG downloads, and skin application with a backup.\n\n简体：资源页新增 LittleSkin 皮肤搜索、预览、PNG 下载和换肤备份喵\n\n繁體：資源頁新增 LittleSkin 造型搜尋、預覽、PNG 下載與更換前備份喵\n\nRemoved Herobrine. / 移除了 Herobrine"
 }
-

@@ -97,7 +97,7 @@
 <EmbeddedResource Include="Resources\Help.en.json"><WithCulture>false</WithCulture><LogicalName>JimmCL.Help.en.json</LogicalName></EmbeddedResource>
 <EmbeddedResource Include="Resources\Help.Links.json"><WithCulture>false</WithCulture><LogicalName>JimmCL.Help.Links.json</LogicalName></EmbeddedResource>
 <EmbeddedResource Include="Resources\Help.Pages.en.json"><WithCulture>false</WithCulture><LogicalName>JimmCL.Help.Pages.en.json</LogicalName></EmbeddedResource>
-</ItemGroup></Project>
+</ItemGroup><ItemGroup><Compile Include="Modules\LittleSkinService.vb" /><Compile Include="Pages\PageDownload\PageDownloadSkin.vb" /></ItemGroup></Project>
 
 
 

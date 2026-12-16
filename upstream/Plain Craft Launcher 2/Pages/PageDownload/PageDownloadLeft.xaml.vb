@@ -9,11 +9,12 @@ Public Class PageDownloadLeft
     Public PageID As FormMain.PageSubType = FormMain.PageSubType.DownloadInstall
     Private WorldPage As PageDownloadWorld
     Private PluginPage As PageDownloadPlugin
+    Private SkinPage As PageDownloadSkin
 
     ''' <summary>
     ''' 勾选事件改变页面。
     ''' </summary>
-    Private Sub PageCheck(sender As FrameworkElement, e As RouteEventArgs) Handles ItemInstall.Check, ItemMod.Check, ItemPack.Check, ItemResourcePack.Check, ItemShader.Check, ItemDataPack.Check, ItemWorld.Check, ItemPlugin.Check
+    Private Sub PageCheck(sender As FrameworkElement, e As RouteEventArgs) Handles ItemInstall.Check, ItemMod.Check, ItemPack.Check, ItemResourcePack.Check, ItemShader.Check, ItemDataPack.Check, ItemWorld.Check, ItemPlugin.Check, ItemSkin.Check
         '尚未初始化控件属性时，sender.Tag 为 Nothing，会导致切换到页面 0
         '若使用 IsLoaded，则会导致模拟点击不被执行（模拟点击切换页面时，控件的 IsLoaded 为 False）
         If sender.Tag IsNot Nothing Then PageChange(Val(sender.Tag))
@@ -40,6 +41,9 @@ Public Class PageDownloadLeft
             Case FormMain.PageSubType.DownloadDataPack
                 If FrmDownloadDataPack Is Nothing Then FrmDownloadDataPack = New PageDownloadDataPack
                 Return FrmDownloadDataPack
+            Case FormMain.PageSubType.DownloadSkin
+                If SkinPage Is Nothing Then SkinPage = New PageDownloadSkin
+                Return SkinPage
             Case Else
                 If ID = FormMain.PageSubType.DownloadWorld Then
                     If WorldPage Is Nothing Then WorldPage = New PageDownloadWorld
@@ -102,6 +106,23 @@ Public Class PageDownloadLeft
         ResourceProject.Cache.Clear()
         ResourceVersion.ProjectFilesCache.Clear()
         Select Case SubType
+            Case FormMain.PageSubType.DownloadWorld
+                If WorldPage IsNot Nothing Then
+                    WorldPage.Content.Storage = New ResourceSearcher.SearchResult
+                    WorldPage.Content.Page = 0
+                    WorldPage.PageLoaderRestart()
+                End If
+                ItemWorld.Checked = True
+            Case FormMain.PageSubType.DownloadPlugin
+                If PluginPage IsNot Nothing Then
+                    PluginPage.Content.Storage = New ResourceSearcher.SearchResult
+                    PluginPage.Content.Page = 0
+                    PluginPage.PageLoaderRestart()
+                End If
+                ItemPlugin.Checked = True
+            Case FormMain.PageSubType.DownloadSkin
+                If SkinPage IsNot Nothing AndAlso SkinPage.IsLoaded Then SkinPage.RefreshSkins()
+                ItemSkin.Checked = True
             Case FormMain.PageSubType.DownloadInstall
                 DlClientListLoader.Start(IsForceRestart:=True)
                 DlOptiFineListLoader.Start(IsForceRestart:=True)

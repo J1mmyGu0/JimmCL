@@ -24,6 +24,7 @@ Public Class Settings
         New Setting("HintSnapshot", False, Source:=Sources.Registry),
         New Setting("HintThemePort", False, Source:=Sources.Registry),
         New Setting("SystemEulaVersion", 0, Source:=Sources.Registry),
+        New Setting("SystemJimmResourceTermsVersion", 0),
         New Setting("SystemJimmTermsVersion", 0, Source:=Sources.Registry),
         New Setting("SystemCount", 0, Source:=Sources.Registry, Encrypted:=True),
         New Setting("SystemLaunchCount", 0, Source:=Sources.Registry, Encrypted:=True),

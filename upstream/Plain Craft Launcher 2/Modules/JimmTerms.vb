@@ -1,5 +1,27 @@
 Public Module JimmTerms
     Public Const TermsVersion As Integer = 1
+    Private Const ResourceTermsVersion As Integer = 1
+    Private ReadOnly ResourceTermsLinks As (Label As String, Url As String)() = {
+        ("Mojang · Minecraft EULA", "https://www.minecraft.net/en-us/eula"),
+        ("Mojang · Minecraft 使用指南", "https://www.minecraft.net/en-us/usage-guidelines"),
+        ("Modrinth · 使用条款", "https://modrinth.com/legal/terms/"),
+        ("CurseForge · 网站规则", "https://support.curseforge.com/support/solutions/articles/9000197998--curseforge-website-rules"),
+        ("CurseForge · Overwolf 平台使用条款", "https://legal.overwolf.com/docs/overwolf/platform/platform-terms-of-use/"),
+        ("LittleSkin · 用户服务条款", "https://manual.littleskin.cn/policies/tos")
+    }
+
+    Public Function EnsureResourceTermsAccepted(Optional prompt As Func(Of Integer) = Nothing) As Boolean
+        If Settings.Get(Of Integer)("SystemJimmResourceTermsVersion") >= ResourceTermsVersion Then Return True
+        Dim decision = If(prompt Is Nothing,
+            MyMsgBoxWithLinks("JimmCL 提供资源搜索和下载入口。资源由各来源及其创作者提供，JimmCL 不托管或分发这些资源。" & vbCrLf &
+                     "进入前，请阅读以下来源的条款，并在使用资源时遵守适用条款及作者的许可证。",
+                     "资源使用条款", "已阅读并同意", "不同意", ResourceTermsLinks),
+            prompt())
+        If decision <> 1 Then Return False
+        Settings.Set("SystemJimmResourceTermsVersion", ResourceTermsVersion)
+        Return True
+    End Function
+
     Public Const OriginalTermsUrl As String = "https://shimo.im/docs/rGrd8pY8xWkt6ryW"
     Public Class ConsentPrompt
         Public Text As String

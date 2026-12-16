@@ -11,7 +11,8 @@ namespace ThemePort
 {
     public static class Customization
     {
-        public const string CurrentTag="v1.0.11";
+        public const string CurrentTag="v1.0.12";
+        public static readonly bool IsLocalPreview=CurrentTag.Contains("-skins.");
         public const string LatestApi="https://api.github.com/repositories/1495679693/releases/latest";
         public static void CleanUi(FrameworkElement page)
         {
@@ -25,7 +26,7 @@ namespace ThemePort
                 page.IsEnabled=false;
             }
         }
-        public static void ConfigureUpdates(){Settings.Set("SystemSystemUpdate",3);if(ModMain.FrmMain!=null)AutoUpdater.Attach(ModMain.FrmMain);}
+        public static void ConfigureUpdates(){Settings.Set("SystemSystemUpdate",3);if(IsLocalPreview)return;if(ModMain.FrmMain!=null)AutoUpdater.Attach(ModMain.FrmMain);}
         public static string NewReleaseUrl(string json)
         {
             var release=JObject.Parse(json);
@@ -34,12 +35,13 @@ namespace ThemePort
             if(!Uri.TryCreate(url,UriKind.Absolute,out var uri)||uri.Scheme!="https"||uri.Host!="github.com")throw new InvalidOperationException("更新地址不是 GitHub。");
             var next=System.Text.RegularExpressions.Regex.Match(tag,@"^v(\d+\.\d+\.\d+)$");
             if(!next.Success)return null;
-            var current=new Version(CurrentTag.Substring(1));
+            var current=new Version(CurrentTag.Substring(1).Split('-')[0]);
             if(new Version(next.Groups[1].Value)<=current)return null;
             return url;
         }
         public static async void CheckUpdate()
         {
+            if(IsLocalPreview){ModMain.MyMsgBox("This local skin preview is not published. Automatic updates are paused during testing.","JimmCL");return;}
             await AutoUpdater.Check(true);
         }
     }

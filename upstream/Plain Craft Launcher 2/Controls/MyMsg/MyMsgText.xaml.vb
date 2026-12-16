@@ -1,3 +1,5 @@
+Imports System.Windows.Documents
+
 Public Class MyMsgText
 
     Private ReadOnly MyConverter As MyMsgBoxConverter
@@ -13,6 +15,17 @@ Public Class MyMsgText
             MyConverter = Converter
             LabTitle.Text = Converter.Title
             LabCaption.Text = Converter.Text
+            If Converter.Links IsNot Nothing Then
+                LabCaption.Inlines.Add(New LineBreak)
+                For Each entry In Converter.Links
+                    Dim url = entry.Url
+                    Dim link As New Hyperlink(New Run(LauncherPresentation.Translate(entry.Label, LauncherPresentation.CurrentLanguage())))
+                    link.ToolTip = url
+                    AddHandler link.Click, Sub() OpenWebsite(url)
+                    LabCaption.Inlines.Add(New LineBreak)
+                    LabCaption.Inlines.Add(link)
+                Next
+            End If
             Btn1.Text = Converter.Button1
             If Converter.IsWarn Then
                 Btn1.ColorType = MyButton.ColorState.Red
