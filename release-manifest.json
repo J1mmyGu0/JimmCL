@@ -1,77 +1,77 @@
 {
-  "tag": "v1.0.10",
-  "title": "JimmCL 1.0.10 预览 · 独立微软 Client ID",
-  "assetName": "JimmCL-v1.0.10.exe",
-  "size": 6597120,
-  "sha256": "1376466c0476f81ee3e5009f607d6f1acb8b557f068042b6cd446b2d9a26bc18",
-  "sourceCommit": "2f6602b84a653163293b9383c3a9674b90939486",
+  "tag": "v1.1.0",
+  "title": "JimmCL 1.1.0 测试版 · 独立微软应用",
+  "assetName": "JimmCL-v1.1.0.exe",
+  "size": 6597632,
+  "sha256": "c54363afe77fc2fbd75358622751f37e6cf119e990797feb6240fd13efb276d9",
+  "sourceCommit": "e0f7cab24bd4fd00c3b72c10c4aa2bc9227d23b4",
   "prerelease": true,
   "parts": [
     {
       "offset": 0,
       "size": 524288,
-      "sha": "dfdbab3d40117627ef1fb4ac10fefa94bbe8446c"
+      "sha": "f877d66a64a0fd0d6ae9b275e7c911c3cd5901b1"
     },
     {
       "offset": 524288,
       "size": 524288,
-      "sha": "00dfc502e6c5e86084bd533183a744d36aed6d6f"
+      "sha": "7dd42da099ccff274faa7fa6a9ff42aede381fad"
     },
     {
       "offset": 1048576,
       "size": 524288,
-      "sha": "1ad78835d2d6655d88c69958d932cc252340729e"
+      "sha": "9f8035dad60b91c4c2e62848141e367477cdfa91"
     },
     {
       "offset": 1572864,
       "size": 524288,
-      "sha": "5956edf66a7cf20e73a72ae9f466c10aada1484b"
+      "sha": "c4b0b7bb351403e8b9199da049dbd4a841f002d7"
     },
     {
       "offset": 2097152,
       "size": 524288,
-      "sha": "7c417c1ac75ad4237758273dcb5244f1032b5bae"
+      "sha": "069a5d699980b052c04610007e1e8ee37df6c916"
     },
     {
       "offset": 2621440,
       "size": 524288,
-      "sha": "31c383e2df619b4604ece33df3ad4e3cb2860464"
+      "sha": "fb01a4f9f187813a760b48a5dfd2bc37b440a215"
     },
     {
       "offset": 3145728,
       "size": 524288,
-      "sha": "9363d70858ab9934f7a906128eb7d74f53a6880e"
+      "sha": "5482fb735078347c9e2926a0d38ed77bdba30b56"
     },
     {
       "offset": 3670016,
       "size": 524288,
-      "sha": "19ea6abcb2ed4eb5d36a329cdc838191bb590377"
+      "sha": "d9507f5e3a5c1d133e238c5f824a170b05298b45"
     },
     {
       "offset": 4194304,
       "size": 524288,
-      "sha": "885d2a83473fe29cb9132db6ddedaabeeda57aed"
+      "sha": "d5339616ee6e8dd32c26b95a18288dd05027df92"
     },
     {
       "offset": 4718592,
       "size": 524288,
-      "sha": "b969af0b0e493f24fb0a29264bdf30611d96e364"
+      "sha": "1d92ecc49fe85fe4c2809a13ec856505e9a218e8"
     },
     {
       "offset": 5242880,
       "size": 524288,
-      "sha": "58d53e45a0846a36c0b12d8a47c60d3ee6248a84"
+      "sha": "11db7e58c8d77717817fb8aa1285ec072bfc90d7"
     },
     {
       "offset": 5767168,
       "size": 524288,
-      "sha": "8696204884b01bda6531c8dac2ba5ad293766d07"
+      "sha": "379cdce01c89ddf9cc09a243704691a88987aae7"
     },
     {
       "offset": 6291456,
-      "size": 305664,
-      "sha": "1dd392907107989e19be78f5cbc0741368058a5f"
+      "size": 306176,
+      "sha": "f89aef5c04f9e375982e3e71aff6c7fe3962d146"
     }
   ],
-  "notes": "预览版本：微软登录已接入 JimmCL 自有 Client ID，不再复制或回退到 PCL 的 Client ID。\n\n重要限制：真实测试通过 Microsoft OAuth、Xbox Live 和 XSTS，但 Minecraft Services 返回 403 Invalid app registration。应用尚需获得 Minecraft 服务授权，本版本暂时无法完成正版登录。请勿把本预览当作可用的正版登录修复。\n\n旧登录缓存按客户端绑定检查，避免错误复用其他客户端身份；注册未授权错误提供中英文明确提示。\n\n702 项自动检查通过。独立 EXE SHA-256 随附。稳定版保持 v1.0.9，本预览不会通过自动更新推送。"
+  "notes": "测试版本：接入 JimmCL 自己的 Microsoft Client ID，不再复制或回退到 PCL 的登录身份。\n\n登录网页改为点击“打开登录网页”才打开；后台轮询不再自动弹出浏览器或改写剪贴板。旧登录缓存按客户端绑定检查。\n\n已知限制：真实测试通过 Microsoft OAuth、Xbox Live、XSTS，但 Minecraft Services 返回 403 Invalid app registration。应用尚未获得 Minecraft 服务授权，本版本暂时无法完成正版登录，授权成功页面不代表 Minecraft 登录成功。\n\n697 项检查通过（功能 539、独立程序 117、持久化 6、全新默认值 9、集成 26）。保持稳定版 v1.0.9，不通过自动更新推送本测试版。独立 EXE 与 SHA256SUMS 随附。"
 }
