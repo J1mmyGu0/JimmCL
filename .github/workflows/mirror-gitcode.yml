@@ -1,5 +1,8 @@
 name: Mirror release to GitCode
 on:
+  push:
+    branches: [main]
+    paths: [.github/release/mirror-gitcode.py, .github/workflows/mirror-gitcode.yml]
   workflow_run:
     workflows: [Publish verified standalone EXE, Build and publish JimmCL]
     types: [completed]
