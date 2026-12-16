@@ -4,6 +4,8 @@ After publishing and verifying a new JimmCL Release, also post a short Chinese u
 
 ## Copy
 
+- For Xiaohongshu and Heybox, link the verified GitCode release/download rather than GitHub; verify that the matching EXE exists before posting.
+- Include #我的世界 #MC #PCL, and select the corresponding native platform topics when available. Preserve the logo and exact slogan when editing.
 - Always attach the existing JimmCL logo (`assets/jimmcl-logo.png`), not an unrelated avatar.
 - Include this exact slogan: `把自己想用的小功能塞进 PCL，慢慢改成顺手的样子喵`.
 - Chinese social copy should sound like a personal project update, with light cat phrasing and occasional kaomoji. Never use emoji.
