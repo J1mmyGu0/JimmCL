@@ -28,6 +28,9 @@ jobs:
           if ($LASTEXITCODE) { throw 'Test build failed' }
           dotnet build official-port/Standalone.Tests -c Release -v:q
           if ($LASTEXITCODE) { throw 'Test build failed' }
+          New-Item -ItemType Directory -Force evidence/toolbox-junction/root/versions, evidence/toolbox-junction/outside | Out-Null
+          'keep fixture' | Set-Content evidence/toolbox-junction/outside/private.log
+          New-Item -ItemType Junction -Path evidence/toolbox-junction/root/versions/Junction -Target "$PWD/evidence/toolbox-junction/outside" | Out-Null
           & official-port/Features.Tests/bin/Release/net48/Features.Tests.exe "$PWD/成品/JimmCL/JimmCL.exe"
           if ($LASTEXITCODE) { throw 'Feature validation failed' }
           & official-port/Standalone.Tests/bin/Release/net48/Standalone.Tests.exe "$PWD/成品/JimmCL/JimmCL.exe"

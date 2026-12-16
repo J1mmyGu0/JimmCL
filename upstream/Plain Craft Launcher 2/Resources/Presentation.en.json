@@ -1511,5 +1511,9 @@
   "2023 | 研究表明：玩家喜欢作出选择——越多越好！": "2023 | Research shows players love choices. The more, the better!",
   "2024 | 毒马铃薯一直都被大家忽视和低估，于是我们超级加强了它！": "2024 | The overlooked poisonous potato gets a huge upgrade!",
   "2025 | 你可以合成任何东西——包括合成你的世界！": "2025 | Craft anything, including your own world!",
-  "2026 | 为什么需要物品栏？让方块们跟着你走吧！": "2026 | Who needs an inventory? Let the blocks follow you!"
+  "2026 | 为什么需要物品栏？让方块们跟着你走吧！": "2026 | Who needs an inventory? Let the blocks follow you!",
+  "检查更新失败：{0}": "Could not check for updates: {0}",
+  "正在检查或下载更新，请稍候。": "Checking or downloading an update. Please wait.",
+  "新版已下载并校验，将在退出后自动更新。": "The update has been downloaded and verified. It will be installed after exit.",
+  "发现 JimmCL 新版本，请点击检查更新以自动下载安装。": "A new JimmCL version is available. Click Check for updates to download and install it."
 }
