@@ -10,7 +10,6 @@ concurrency:
   cancel-in-progress: true
 jobs:
   publish:
-    if: false
     runs-on: windows-latest
     timeout-minutes: 20
     steps:
@@ -22,6 +21,8 @@ jobs:
         shell: pwsh
         run: |
           Invoke-WebRequest 'https://raw.githubusercontent.com/Meloong-Git/PCL/2.99.1.1/%E6%9C%80%E6%96%B0%E6%AD%A3%E5%BC%8F%E7%89%88.zip' -OutFile 'upstream/最新正式版.zip'
+          Invoke-WebRequest 'https://raw.githubusercontent.com/Meloong-Git/PCL/2.99.1.1/%E6%9C%80%E6%96%B0%E6%AD%A3%E5%BC%8F%E7%89%88.zip' -OutFile 'upstream/最新正式版.zip'
+          Invoke-WebRequest 'https://raw.githubusercontent.com/Meloong-Git/PCL/2.99.1.1/Plain%20Craft%20Launcher%202/Resources/Help.zip' -OutFile 'upstream/Plain Craft Launcher 2/Resources/Help.zip'
           ./official-port/build.ps1
           dotnet build official-port/Features.Tests -c Release -v:q
           if ($LASTEXITCODE) { throw 'Test build failed' }
@@ -44,7 +45,7 @@ jobs:
           $hash = (Get-FileHash $asset -Algorithm SHA256).Hash.ToLowerInvariant()
           "$hash  $asset" | Set-Content SHA256SUMS.txt -Encoding utf8NoBOM
           $manifest.notes | Set-Content notes.txt -Encoding utf8NoBOM
-          gh release create $tag $asset SHA256SUMS.txt --target $env:GITHUB_SHA --title $tag --notes-file notes.txt --prerelease
+          gh release create $tag $asset SHA256SUMS.txt --target $env:GITHUB_SHA --title $tag --notes-file notes.txt --latest
           if ($LASTEXITCODE) { throw 'Release publish failed' }
           New-Item -ItemType Directory verify | Out-Null
           gh release download $tag --pattern $asset --dir verify

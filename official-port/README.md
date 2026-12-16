@@ -1,6 +1,6 @@
 # JimmCL 构建与验证
 
-产品为 Jimm Craft Launcher（JimmCL）1.1.0，基础版本 PCL 2.99.1.1。主程序从原版 VB 源码编译，不以 CE 作为产品基础。
+产品为 Jimm Craft Launcher（JimmCL）1.0.9，基础版本 PCL 2.99.1.1。主程序从原版 VB 源码编译，不以 CE 作为产品基础。
 
 ## 构建
 
@@ -14,7 +14,7 @@
 
 输出到 `成品/JimmCL/JimmCL.exe`，运行时为 .NET Framework 4.8，可单独复制或改名。
 
-流程：编译上游依赖和 PCL 源码；ServiceComposer 仅在本地保留固定原版输入已有的 CurseForge 服务配置；Microsoft OAuth 固定使用 JimmCL 自己的 Client ID；封装所需模块和资源。原始输入 SHA-256 必须为 DC4590213F4F63D9A02B7DE64B1919B66C04BF4A402398FB5E005F3897C1CC5C。配置值不会打印或写入源码。用户运行设置、账号、令牌和日志不进入仓库。
+流程：编译上游依赖和 PCL 源码；ServiceComposer 在本地保留固定原版输入已有的微软 / CurseForge 服务配置；封装所需模块和资源。原始输入 SHA-256 必须为 DC4590213F4F63D9A02B7DE64B1919B66C04BF4A402398FB5E005F3897C1CC5C。配置值不会打印或写入源码。用户运行设置、账号、令牌和日志不进入仓库。
 
 产品身份定义位于 `upstream/Plain Craft Launcher 2/Modules/JimmBranding.vb`，更新版本还需同步文件版本、内嵌更新标签和 Release 清单；回归检查覆盖这些位置是否一致。保留内部程序集身份和资源 URI；从 1.0.2 起，注册表、加密域、AppData、临时缓存、实例管理目录与互斥锁使用 JimmCL 独立身份。迁移不复制登录令牌。
 
