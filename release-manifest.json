@@ -1,77 +1,77 @@
 {
-  "tag": "v1.0.9",
-  "title": "JimmCL 1.0.9 · 教程英文、两种蓝色主题与自动更新",
-  "assetName": "JimmCL-v1.0.9.exe",
-  "size": 6594560,
-  "sha256": "6aa8509cdce206b6163a95d7041ec3e5c0dca536a4063ae814ba02e1181cd58f",
-  "sourceCommit": "e5508a35eba87a2da42953d14c1fc06b79ef0cff",
-  "prerelease": false,
+  "tag": "v1.0.10",
+  "title": "JimmCL 1.0.10 预览 · 独立微软 Client ID",
+  "assetName": "JimmCL-v1.0.10.exe",
+  "size": 6597120,
+  "sha256": "1376466c0476f81ee3e5009f607d6f1acb8b557f068042b6cd446b2d9a26bc18",
+  "sourceCommit": "2f6602b84a653163293b9383c3a9674b90939486",
+  "prerelease": true,
   "parts": [
     {
       "offset": 0,
       "size": 524288,
-      "sha": "e7ba4ab3f04e194a600b1b11146c3b49cd01df09"
+      "sha": "dfdbab3d40117627ef1fb4ac10fefa94bbe8446c"
     },
     {
       "offset": 524288,
       "size": 524288,
-      "sha": "b2027628020b65c7989c871933fe40b7359f916a"
+      "sha": "00dfc502e6c5e86084bd533183a744d36aed6d6f"
     },
     {
       "offset": 1048576,
       "size": 524288,
-      "sha": "8b7fb857aeb2496409b41f61fd80faab6692863f"
+      "sha": "1ad78835d2d6655d88c69958d932cc252340729e"
     },
     {
       "offset": 1572864,
       "size": 524288,
-      "sha": "dffc04748bb3134165f19cfd54f19ee0a40cb967"
+      "sha": "5956edf66a7cf20e73a72ae9f466c10aada1484b"
     },
     {
       "offset": 2097152,
       "size": 524288,
-      "sha": "75b3e6aacb2057265f9e6a530677f50012c9fa6b"
+      "sha": "7c417c1ac75ad4237758273dcb5244f1032b5bae"
     },
     {
       "offset": 2621440,
       "size": 524288,
-      "sha": "fd430c7abd2c48247fb7c77a7541b904f6c83d31"
+      "sha": "31c383e2df619b4604ece33df3ad4e3cb2860464"
     },
     {
       "offset": 3145728,
       "size": 524288,
-      "sha": "5793e2becc0fe065b85cae240bba5fda664b5636"
+      "sha": "9363d70858ab9934f7a906128eb7d74f53a6880e"
     },
     {
       "offset": 3670016,
       "size": 524288,
-      "sha": "cd883bc1c39e02f1bfe45020a4daa080e7070143"
+      "sha": "19ea6abcb2ed4eb5d36a329cdc838191bb590377"
     },
     {
       "offset": 4194304,
       "size": 524288,
-      "sha": "3ce9773391e0ee0677313ac59bf2dfa8813fc4aa"
+      "sha": "885d2a83473fe29cb9132db6ddedaabeeda57aed"
     },
     {
       "offset": 4718592,
       "size": 524288,
-      "sha": "5cf0f444d7714ccf423aa866462b331f15b803f9"
+      "sha": "b969af0b0e493f24fb0a29264bdf30611d96e364"
     },
     {
       "offset": 5242880,
       "size": 524288,
-      "sha": "32dcce1795ec653732389246470161b890b34f71"
+      "sha": "58d53e45a0846a36c0b12d8a47c60d3ee6248a84"
     },
     {
       "offset": 5767168,
       "size": 524288,
-      "sha": "5ab6eb02edc3a1cba254bd4da86d19eff4ab94bb"
+      "sha": "8696204884b01bda6531c8dac2ba5ad293766d07"
     },
     {
       "offset": 6291456,
-      "size": 303104,
-      "sha": "9db35c964d65252f87fc94ea81c596f84bb54370"
+      "size": 305664,
+      "sha": "1dd392907107989e19be78f5cbc0741368058a5f"
     }
   ],
-  "notes": "本版统一完成内置教程英文、按语言选择外部文档、两种蓝色主题限制与无需浏览器的自动更新。\n\n- 教程：覆盖内置帮助包的标题、描述、分类、正文、按钮、代码示例说明和英文搜索。保留作者名、API 标识符、路径和用户自定义帮助。正文在替换标记展开前翻译，旧帮助缓存自动更新。\n- 外链：Minecraft Wiki、GitHub Desktop、MDN、IntelliJ IDEA、VS Code、正则表达式等使用审核过的英文地址；中文界面保留中文地址。没有验证到英文版的来源提供本地英文说明和明确标注的中文原始来源，英文替代资源不会冒充原网站译版。历史教程截图仍是原中文截图。路由清单见 official-port/HELP-LINKS.md。\n- 主题：只保留原版蓝（0）和星空蓝（42），默认仍为星空蓝。旧设置或手工写入的其他主题会回退星空蓝；不再启用自定义、隐藏或动态配色。新增原生提示与获取 PCL 官方快照版按钮，中英文均可用。\n- 自动更新：默认启动后后台检查自己的 GitHub 稳定版，运行期间每 4 小时检查；自动下载并校验附件大小和 SHA-256，退出后原位更新，下次启动生效。设置 → 其他 → 启动器更新 可选自动下载、仅提醒或关闭，手动检查可直接下载安装，无需打开浏览器。\n- 更新保护：只接受匹配版本和文件名的 HTTPS GitHub 附件；拒绝损坏、断流、缺少校验值和预发布附件。隐藏辅助进程等待本次主进程退出，保留旧 EXE 备份，拒绝覆盖并发修改，网络失败不影响正常启动。不会更新账号或游戏文件。\n- 保留 1.0.8 的 Export 致命错误与 Modify 无关元数据故障修复，以及原版 PCL 的启动、下载和 Mod 管理实现。\n\n验证：695 项检查通过，包括全部内置帮助正文和元数据、真实 XAML 页面解析、英文外链路由、本地英文参考页、两种蓝色布局、实际下载流与损坏拒绝、隐藏更新脚本的等待退出/原子替换/备份/并发拒绝、单文件原名/改名/旧 DLL 干扰、全新默认值与持久化、Minecraft 下载 SHA-1 和 EasyTier 本机回环。跨机器联机未在本次验证。\n\n基于原版 PCL 2.99.1.1，独立维护并保留上游署名许可。下载 EXE 可单独复制或改名，无需旁置功能 DLL；附件提供 SHA256SUMS.txt。"
+  "notes": "预览版本：微软登录已接入 JimmCL 自有 Client ID，不再复制或回退到 PCL 的 Client ID。\n\n重要限制：真实测试通过 Microsoft OAuth、Xbox Live 和 XSTS，但 Minecraft Services 返回 403 Invalid app registration。应用尚需获得 Minecraft 服务授权，本版本暂时无法完成正版登录。请勿把本预览当作可用的正版登录修复。\n\n旧登录缓存按客户端绑定检查，避免错误复用其他客户端身份；注册未授权错误提供中英文明确提示。\n\n702 项自动检查通过。独立 EXE SHA-256 随附。稳定版保持 v1.0.9，本预览不会通过自动更新推送。"
 }
