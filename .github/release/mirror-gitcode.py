@@ -104,7 +104,7 @@ def upload_target(result):
     url = result.get('url', '')
     parsed = urllib.parse.urlsplit(url)
     host = parsed.hostname or ''
-    allowed = host in ('api.gitcode.com', 'api.atomgit.com') or host.endswith('.myhuaweicloud.com')
+    allowed = host in ('api.gitcode.com', 'api.atomgit.com', 'file.gitcode.com') or host.endswith('.myhuaweicloud.com')
     if parsed.scheme != 'https' or not allowed or parsed.username or parsed.password:
         raise MirrorError('Unrecognized attachment upload destination')
     headers = result.get('headers')
@@ -226,3 +226,4 @@ if __name__ == '__main__':
     except Exception:
         print('::error::GitCode mirror failed; no credentials or remote response bodies were logged.')
         sys.exit(1)
+
