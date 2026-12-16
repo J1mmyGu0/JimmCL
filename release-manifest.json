@@ -1,6 +1,6 @@
 {
   "tag": "v1.1.0",
-  "title": "JimmCL 1.1.0 测试版 · 独立微软应用",
+  "title": "v1.1.0",
   "assetName": "JimmCL-v1.1.0.exe",
   "size": 6597632,
   "sha256": "c54363afe77fc2fbd75358622751f37e6cf119e990797feb6240fd13efb276d9",
@@ -73,5 +73,5 @@
       "sha": "f89aef5c04f9e375982e3e71aff6c7fe3962d146"
     }
   ],
-  "notes": "测试版本：接入 JimmCL 自己的 Microsoft Client ID，不再复制或回退到 PCL 的登录身份。\n\n登录网页改为点击“打开登录网页”才打开；后台轮询不再自动弹出浏览器或改写剪贴板。旧登录缓存按客户端绑定检查。\n\n已知限制：真实测试通过 Microsoft OAuth、Xbox Live、XSTS，但 Minecraft Services 返回 403 Invalid app registration。应用尚未获得 Minecraft 服务授权，本版本暂时无法完成正版登录，授权成功页面不代表 Minecraft 登录成功。\n\n697 项检查通过（功能 539、独立程序 117、持久化 6、全新默认值 9、集成 26）。保持稳定版 v1.0.9，不通过自动更新推送本测试版。独立 EXE 与 SHA256SUMS 随附。"
+  "notes": "Own Microsoft app sign-in; the browser now opens only when clicked. Fixed a few bugs, meow.\n\n简体：接入自己的微软应用，登录网页改为手动打开。修复了一些 bug，喵。\n\n繁體：接入自己的微軟應用，登入網頁改為手動開啟。修復了一些 bug，喵。\n\nNote: Microsoft Minecraft sign-in is pending app approval (403). / 微软正版登录待应用审核，暂不可用。 / 微軟正版登入待應用審核，暫不可用。\n\nRemoved Herobrine. / 移除了 Herobrine。 / 移除了 Herobrine。"
 }

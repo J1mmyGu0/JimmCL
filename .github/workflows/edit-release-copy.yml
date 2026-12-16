@@ -1,0 +1,29 @@
+name: Update release copy
+on:
+  push:
+    branches: [main]
+    paths: [.github/release/copy-edits.json]
+permissions:
+  contents: write
+concurrency:
+  group: edit-release-copy
+  cancel-in-progress: false
+jobs:
+  edit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Update reviewed release titles and notes
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REQUEST_COMMIT: ${{ github.sha }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $headers = @{ Authorization="Bearer $env:GH_TOKEN"; Accept='application/vnd.github+json' }
+          $repo = (Invoke-RestMethod "https://api.github.com/repositories/$env:GITHUB_REPOSITORY_ID" -Headers $headers).full_name
+          foreach ($path in @('.github/release/copy-edits.json', '.github/release/edit-copy.ps1')) {
+            $response = Invoke-RestMethod "https://api.github.com/repos/$repo/contents/${path}?ref=$env:REQUEST_COMMIT" -Headers $headers
+            [IO.File]::WriteAllBytes((Join-Path $env:RUNNER_TEMP ([IO.Path]::GetFileName($path))), [Convert]::FromBase64String($response.content))
+          }
+          & (Join-Path $env:RUNNER_TEMP 'edit-copy.ps1') -ManifestPath (Join-Path $env:RUNNER_TEMP 'copy-edits.json')

@@ -1,0 +1,22 @@
+<p align="center"><img src="assets/jimmcl-logo.png" width="112" alt="JimmCL"></p>
+
+# Jimm Craft Launcher
+
+[English](README.md) · [简体中文](README.zh-CN.md) · [繁體中文](README.zh-TW.md)
+
+把自己想用的小功能塞进 PCL，慢慢改成顺手的样子，喵。
+
+## 比原版多了什么
+
+- **联机：**EasyTier 大厅，也能用自己的节点。
+- **资源：**多了世界和服务端插件下载。
+- **语言：**English、简体中文、繁体中文，内置教程也有翻译。
+- **字体：**启动器和服务器 MOTD 可以分别选字体。
+- **独立数据：**和 PCL 分开保存，也能导入原来的偏好设置、背景和音乐。
+- **更新：**后台下载本仓库的新版本，退出后安装。
+
+1.1 测试版接入了自己的微软应用，还在等待 Minecraft 授权，微软正版登录暂时不可用。
+
+开发者：**叶满径**。基于 **龙腾猫跃** 的 [PCL](https://github.com/Meloong-Git/PCL)，感谢协力开发者 **HerobrineXia**。这是独立维护的改版，JimmCL 的问题请留在这里。
+
+感谢 MeloongCore、EasyTier、BMCLAPI、MC 百科和上游贡献者。J 图标参考了 Patrick 的 PCL 六边形图标，原始署名和[许可证](LICENCE)均保留。
