@@ -4,6 +4,12 @@ After publishing and verifying a new JimmCL Release, also post a short Chinese u
 
 ## Copy
 
+- Always attach the existing JimmCL logo (`assets/jimmcl-logo.png`), not an unrelated avatar.
+- Include this exact slogan: `把自己想用的小功能塞进 PCL，慢慢改成顺手的样子喵`.
+- Chinese social copy should sound like a personal project update, with light cat phrasing and occasional kaomoji. Never use emoji.
+- The owner explicitly requested a one-time v1.0.9 introduction on both platforms: explain extras over PCL and this release's changes, rather than only a changelog.
+- Describe comparisons with CE as the owner's personal experience; no measured speedup or general superiority claims without comparative tests.
+
 - Title: `JimmCL <version>`; identify test builds in the body.
 - Give new features one or two short sentences. For maintenance, use `修复了一些 bug 喵`.
 - No comma before 喵 and no full stop after it. English has no cat persona.
