@@ -1,6 +1,14 @@
 # Jimm Craft Launcher 功能说明
 
-JimmCL 1.0.9（PCL 2.99.1.1）以原版 PCL VB 源码为基础，面向个人使用习惯扩展功能。原版 Mod 管理器与既有启动 / 下载功能保留，不使用 CE Core 或 CE Mod 管理器。
+JimmCL 1.0.10（PCL 2.99.1.1）以原版 PCL VB 源码为基础，面向个人使用习惯扩展功能。原版 Mod 管理器与既有启动 / 下载功能保留，不使用 CE Core 或 CE Mod 管理器。
+
+## 独立 Microsoft Client ID（1.0.10 预览）
+
+微软登录固定使用 JimmCL 自己注册的公共客户端 `6c7a72a2-eb07-4179-b567-bff878c9a4cb`，构建器不再从 PCL EXE 复制 OAuth Client ID，保留 CurseForge 配置步骤。设备代码 scope 为 XboxLive.signin offline_access，不创建或嵌入客户端密码。
+
+账号缓存按账户记录发放客户端，未绑定或其他 Client ID 的旧缓存要求重新授权，不删除旧账号记录，不用旧 PCL 缓存冒充自有应用登录成功。仅在完整 Minecraft 所有权和角色检查成功后写入绑定。403 Invalid app registration 给出准确的中英文应用授权提示，其他 403 保留网络诊断。
+
+实测结果：Microsoft OAuth、Xbox Live、XSTS 成功，Minecraft authentication/login_with_xbox 返回 403 Invalid app registration。此版本是明确标注的预览版，不能声称正版登录可用；稳定版仍为 1.0.9。未提交不真实的送审功能声明，未把账户数据或令牌上传。
 
 ## 功能
 

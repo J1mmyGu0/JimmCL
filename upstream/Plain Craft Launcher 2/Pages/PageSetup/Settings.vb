@@ -1,4 +1,4 @@
-Imports System.Security.Cryptography
+﻿Imports System.Security.Cryptography
 
 Public Class Settings
 
@@ -57,6 +57,7 @@ Public Class Settings
         New Setting("CacheMsV2Uuid", "", Source:=Sources.Registry, Encrypted:=True),
         New Setting("CacheMsV2Name", "", Source:=Sources.Registry, Encrypted:=True),
         New Setting("CacheMsV2Expires", 0L, Source:=Sources.Registry, Encrypted:=True),
+        New Setting("LoginMsClientBindings", "{}", Source:=Sources.Registry),
         New Setting("CacheNideAccess", "", Source:=Sources.Registry, Encrypted:=True),
         New Setting("CacheNideClient", "", Source:=Sources.Registry, Encrypted:=True),
         New Setting("CacheNideUuid", "", Source:=Sources.Registry, Encrypted:=True),

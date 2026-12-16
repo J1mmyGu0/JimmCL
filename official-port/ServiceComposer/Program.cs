@@ -38,7 +38,7 @@ class Program
                 var cctor=target.Methods.Single(m=>m.IsConstructor&&m.IsStatic);
                 var il=cctor.Body.GetILProcessor();
                 foreach(var ret in cctor.Body.Instructions.Where(i=>i.OpCode==OpCodes.Ret).ToArray()){
-                    foreach(var name in new[]{"OAuthClientId","CurseForgeAPIKey"}){
+                    foreach(var name in new[]{"CurseForgeAPIKey"}){
                         var first=Instruction.Create(OpCodes.Ldstr,Read(name));
                         foreach(var branch in cctor.Body.Instructions.Where(i=>ReferenceEquals(i.Operand,ret)))branch.Operand=first;
                         il.InsertBefore(ret,first);il.InsertBefore(ret,Instruction.Create(OpCodes.Stsfld,target.Fields.Single(f=>f.Name==name)));
@@ -46,7 +46,7 @@ class Program
                 }
                 module.Write(args[2]);
             }
-            Console.WriteLine("Retained original service configuration in the source-built application; values were not printed or written to source.");return 0;
+            Console.WriteLine("Retained CurseForge configuration only; Microsoft OAuth uses the independently registered JimmCL application.");return 0;
         } catch(Exception ex){Console.Error.WriteLine(ex.GetType().Name+": "+ex.Message);return 1;}
     }
 }

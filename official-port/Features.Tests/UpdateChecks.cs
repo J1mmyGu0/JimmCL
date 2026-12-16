@@ -18,7 +18,7 @@ static class UpdateChecks
         string root=Path.GetFullPath("evidence/updater/"+Guid.NewGuid().ToString("N")+"/路径 with ' quote");Directory.CreateDirectory(root);
         byte[] payload=new byte[1048576];new Random(109).NextBytes(payload);payload[0]=77;payload[1]=90;
         string expectedFile=Path.Combine(root,"expected.bin");File.WriteAllBytes(expectedFile,payload);string digest=(string)hash.Invoke(null,new object[]{expectedFile});
-        JObject Release()=>new JObject{["tag_name"]="v1.0.10",["html_url"]="https://github.com/J1mmyGu0/JimmCL/releases/tag/v1.0.10",["assets"]=new JArray(new JObject{["name"]="JimmCL-v1.0.10.exe",["browser_download_url"]="https://github.com/J1mmyGu0/JimmCL/releases/download/v1.0.10/JimmCL-v1.0.10.exe",["size"]=payload.Length,["digest"]="sha256:"+digest})};
+        JObject Release()=>new JObject{["tag_name"]="v1.0.11",["html_url"]="https://github.com/J1mmyGu0/JimmCL/releases/tag/v1.0.11",["assets"]=new JArray(new JObject{["name"]="JimmCL-v1.0.11.exe",["browser_download_url"]="https://github.com/J1mmyGu0/JimmCL/releases/download/v1.0.11/JimmCL-v1.0.11.exe",["size"]=payload.Length,["digest"]="sha256:"+digest})};
         var valid=Release();var candidate=parse.Invoke(null,new object[]{valid.ToString()});check(candidate!=null,"updater selects a newer standalone EXE and GitHub SHA-256 digest");
         bool Rejected(JObject json){try{parse.Invoke(null,new object[]{json.ToString()});return false;}catch(TargetInvocationException){return true;}}
         var bad=Release();bad["assets"][0]["digest"]="sha256:bad";check(Rejected(bad),"updater rejects missing or invalid checksums");

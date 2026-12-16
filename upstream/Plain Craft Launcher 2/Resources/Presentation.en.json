@@ -280,7 +280,7 @@
   "PCL 原作者": "Original PCL author",
   "当前版本：1.0.0 (PCL 2.99.1.1)": "Current version: 1.0.0 (PCL 2.99.1.1)",
   "JimmCL 是基于 Plain Craft Launcher（PCL）原版源码开发的多功能改版。JimmCL 开发者：叶满径；PCL 原作者：龙腾猫跃。": "JimmCL is a multifunctional derivative based on the original PCL source. JimmCL developer: 叶满径. Original PCL author: 龙腾猫跃.",
-  "当前版本：1.0.9 (PCL 2.99.1.1)": "Current version: 1.0.9 (PCL 2.99.1.1)",
+  "当前版本：1.0.10 (PCL 2.99.1.1)": "Current version: 1.0.10 (PCL 2.99.1.1)",
   "恢复界面": "Restore interface",
   "千万别点": "Do not click",
   "今日人品": "Daily fortune",
@@ -1498,5 +1498,6 @@
   "缺少 {0} 版本列表加载器": "The {0} version-list loader is unavailable",
   "获取 {0} 版本列表失败，请检查网络后重试": "Could not load {0} versions. Check your connection and retry.",
   "获取 {0} 版本列表已取消，请重试": "Loading {0} versions was canceled. Please retry.",
-  "获取已安装组件的版本信息超时，请检查网络后重试": "Loading metadata for installed components timed out. Check your connection and retry."
+  "获取已安装组件的版本信息超时，请检查网络后重试": "Loading metadata for installed components timed out. Check your connection and retry.",
+  "JimmCL 的独立微软应用尚未获得 Minecraft 服务授权，暂时无法完成正版登录。请等待应用审核通过；更换密码或网络节点无法解决这个错误。": "JimmCL's own Microsoft application has not yet been authorized by Minecraft Services, so Microsoft game sign-in cannot finish. Wait for application approval; changing your password or network will not resolve this error."
 }

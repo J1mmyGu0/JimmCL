@@ -6,7 +6,9 @@
 
 JimmCL 是由 **叶满径** 开发的个人多功能 Minecraft 启动器，基于 **Plain Craft Launcher（PCL）原版公开源码**持续改进，保留熟悉的 PCL 界面与操作习惯。
 
-当前版本：**1.0.9（PCL 2.99.1.1）**。完整翻译内置教程的目录与正文，外部文档按界面语言选择；只保留原版蓝和星空蓝，其他主题请使用 PCL 官方快照版。加入后台自动更新，保留 Export / Modify 修复及既有独立数据与原版启动下载实现。
+稳定版仍为 **1.0.9**；**1.0.10 是独立微软应用接入预览版**，不会被稳定版自动更新安装。实测微软 / Xbox / XSTS 成功，Minecraft 服务返回 `403 Invalid app registration`，正版登录目前不可用。
+
+源码开发版本：**1.0.10（PCL 2.99.1.1）**。完整翻译内置教程的目录与正文，外部文档按界面语言选择；只保留原版蓝和星空蓝，其他主题请使用 PCL 官方快照版。加入后台自动更新，保留 Export / Modify 修复及既有独立数据与原版启动下载实现。
 
 [下载最新版本](https://github.com/J1mmyGu0/JimmCL/releases/latest) · [版本记录](https://github.com/J1mmyGu0/JimmCL/releases) · [功能与验证范围](official-port/FEATURES.md)
 

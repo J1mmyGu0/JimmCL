@@ -532,8 +532,15 @@ NextInner:
         McLaunchLog("登录方式：正版（" & If(LogUsername = "", "尚未登录", LogUsername) & "）")
         Data.Progress = 0.05
         '检查是否已经登录完成
+        Dim ClientBindings As JObject
+        Try
+            ClientBindings = JObject.Parse(Settings.Get(Of String)("LoginMsClientBindings"))
+        Catch
+            ClientBindings = New JObject()
+        End Try
+        Dim ClientMatches = IsMicrosoftClientMatch(CStr(ClientBindings(If(Input.UserName, ""))), OAuthClientId)
         Dim ExpiresAt = Settings.Get(Of Long)("CacheMsV2Expires")
-        If Not Data.IsForceRestarting AndAlso '不要求强行重启
+        If ClientMatches AndAlso Not Data.IsForceRestarting AndAlso '不要求强行重启
            ExpiresAt > 0 AndAlso ExpiresAt > ToUnixTimestampUtc(Date.UtcNow) AndAlso 'AccessToken 尚未过期
            Input.UserName = Settings.Get(Of String)("CacheMsV2Name") Then
             Data.Output = New McLoginResult With {
@@ -548,7 +555,7 @@ NextInner:
         End If
         '尝试登录
         Dim OAuthTokens As (OAuthAccessToken As String, OAuthRefreshToken As String)
-        If Input.OAuthRefreshToken = "" Then
+        If Not ClientMatches OrElse Input.OAuthRefreshToken = "" Then
             '无 RefreshToken
 Relogin:
             OAuthTokens = MsLoginStep1New(Data)
@@ -578,6 +585,8 @@ Relogin:
         Dim Result = MsLoginStep6(LoginResult.AccessToken)
         Data.Progress = 0.98
         '输出登录结果
+        ClientBindings(Result.UserName) = OAuthClientId
+        Settings.Set("LoginMsClientBindings", ClientBindings.ToString(Newtonsoft.Json.Formatting.None))
         Settings.Set("CacheMsV2OAuthRefresh", OAuthRefreshToken)
         Settings.Set("CacheMsV2Access", LoginResult.AccessToken)
         Settings.Set("CacheMsV2Uuid", Result.UUID)
@@ -1000,6 +1009,15 @@ Retry:
         )
     End Function
     '微软登录步骤 4：从 {XSTSToken, UHS} 获取 {Minecraft AccessToken, 过期于 (Unix 时间戳)}
+    Friend Function IsMicrosoftClientMatch(savedClientId As String, currentClientId As String) As Boolean
+        Return Not String.IsNullOrWhiteSpace(savedClientId) AndAlso String.Equals(savedClientId, currentClientId, StringComparison.OrdinalIgnoreCase)
+    End Function
+    Friend Function MicrosoftRegistrationError(status As Integer, response As String) As String
+        If status = 403 AndAlso If(response, "").IndexOf("Invalid app registration", StringComparison.OrdinalIgnoreCase) >= 0 Then
+            Return "JimmCL 的独立微软应用尚未获得 Minecraft 服务授权，暂时无法完成正版登录。请等待应用审核通过；更换密码或网络节点无法解决这个错误。"
+        End If
+        Return Nothing
+    End Function
     Private Function MsLoginStep4(Tokens As (XSTSToken As String, UHS As String)) As (AccessToken As String, ExpiresAt As Integer)
         McLaunchLog("开始微软登录步骤 4/6")
 
@@ -1009,6 +1027,8 @@ Retry:
             Result = NetRequestByClientRetry("https://api.minecraftservices.com/authentication/login_with_xbox", HttpMethod.Post,
                 Content:=Request, ContentType:="application/json", RequireJson:=True)
         Catch ex As HttpRequestCodeException
+            Dim registrationMessage = MicrosoftRegistrationError(CInt(ex.StatusCode), ex.Response)
+            If registrationMessage IsNot Nothing Then Throw New Exception("$" & registrationMessage)
             If ex.StatusCode = 429 Then
                 Logger.Warn(ex, "微软登录第 4 步汇报 429")
                 Throw New Exception("$登录尝试太过频繁，请等待几分钟后再试！")
