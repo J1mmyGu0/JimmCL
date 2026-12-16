@@ -2,9 +2,9 @@
   {
     "id": 484105318,
     "tag": "v1.1.0",
-    "expectedName": "JimmCL 1.1.0 测试版 · 独立微软应用",
-    "name": "v1.1.0",
-    "body": "Own Microsoft app sign-in; the browser now opens only when clicked. Fixed a few bugs, meow.\n\n简体：接入自己的微软应用，登录网页改为手动打开。修复了一些 bug，喵。\n\n繁體：接入自己的微軟應用，登入網頁改為手動開啟。修復了一些 bug，喵。\n\nNote: Microsoft Minecraft sign-in is pending app approval (403). / 微软正版登录待应用审核，暂不可用。 / 微軟正版登入待應用審核，暫不可用。\n\nRemoved Herobrine. / 移除了 Herobrine。 / 移除了 Herobrine。",
+    "expectedName": "v1.1.0a",
+    "name": "v1.1.0a",
+    "body": "Own Microsoft app sign-in; the browser now opens only when clicked. Fixed a few bugs.\r\n\r\n简体：接入自己的微软应用，登录网页改为手动打开。修复了一些 bug，喵\r\n\r\n繁體：接入自己的微軟應用，登入網頁改為手動開啟。修復了一些 bug，喵\r\n\r\nNote: Microsoft Minecraft sign-in is pending app approval (403). / 微软正版登录待应用审核，暂不可用。 / 微軟正版登入待應用審核，暫不可用。\r\n\r\nRemoved Herobrine. / 移除了 Herobrine。 / 移除了 Herobrine。",
     "expectedDraft": false,
     "expectedPrerelease": true,
     "assets": [
@@ -21,38 +21,14 @@
         "size": 84
       }
     ],
-    "expectedBodySha256": "01ce7902f344c5dbcd1a6290bf94c706c0cb94f72d1f482955d3ab41bdbf6887"
-  },
-  {
-    "id": 484100367,
-    "tag": "v1.0.10",
-    "expectedName": "JimmCL 1.0.10 预览 · 独立微软 Client ID",
-    "name": "v1.0.10",
-    "body": "Added our own Microsoft app. Fixed a few bugs, meow.\n\n简体：接入自己的微软应用。修复了一些 bug，喵。\n\n繁體：接入自己的微軟應用。修復了一些 bug，喵。\n\nNote: Microsoft Minecraft sign-in is pending app approval (403). / 微软正版登录待应用审核，暂不可用。 / 微軟正版登入待應用審核，暫不可用。\n\nRemoved Herobrine. / 移除了 Herobrine。 / 移除了 Herobrine。",
-    "expectedDraft": false,
-    "expectedPrerelease": true,
-    "assets": [
-      {
-        "id": 887946282,
-        "name": "JimmCL-v1.0.10.exe",
-        "digest": "sha256:1376466c0476f81ee3e5009f607d6f1acb8b557f068042b6cd446b2d9a26bc18",
-        "size": 6597120
-      },
-      {
-        "id": 887946351,
-        "name": "SHA256SUMS.txt",
-        "digest": "sha256:deb12f6f631addb42e417a33d973a651d8a26f46415923267608bc627d2dbac7",
-        "size": 85
-      }
-    ],
-    "expectedBodySha256": "5b120262e5153866431b06d4444786e4ba6a043a7c4083141e7cdec892acfc9c"
+    "expectedBodySha256": "873cddb06c81998b261f5736e50110f8cbbd787f40826c6b963e00ad45346878"
   },
   {
     "id": 484024332,
     "tag": "v1.0.9",
-    "expectedName": "JimmCL 1.0.9 · 教程英文、两种蓝色主题与自动更新",
+    "expectedName": "v1.0.9",
     "name": "v1.0.9",
-    "body": "Added automatic updates and English help pages. Fixed a few bugs, meow.\n\n简体：加入自动更新和英文教程。修复了一些 bug，喵。\n\n繁體：加入自動更新和英文教學。修復了一些 bug，喵。\n\nRemoved Herobrine. / 移除了 Herobrine。 / 移除了 Herobrine。",
+    "body": "Added automatic updates and English help pages. Fixed a few bugs.\n\n简体：加入自动更新和英文教程。修复了一些 bug，喵\n\n繁體：加入自動更新和英文教學。修復了一些 bug，喵\n\nRemoved Herobrine. / 移除了 Herobrine。 / 移除了 Herobrine。",
     "expectedDraft": false,
     "expectedPrerelease": false,
     "assets": [
@@ -69,14 +45,14 @@
         "size": 84
       }
     ],
-    "expectedBodySha256": "74fd8fba03236bf211ac805065fd4983eff317e391643df9d74bd23b77269698"
+    "expectedBodySha256": "6b427e01a5537c5061565f54eb9a110e7bda9086575e325930bc82144ca43589"
   },
   {
     "id": 483861954,
     "tag": "v1.0.8",
-    "expectedName": "JimmCL 1.0.8 · 修复 Export 与 Modify 加载",
+    "expectedName": "v1.0.8",
     "name": "v1.0.8",
-    "body": "Fixed a few bugs, meow.\n\n简体：修复了一些 bug，喵。\n\n繁體：修復了一些 bug，喵。\n\nRemoved Herobrine. / 移除了 Herobrine。 / 移除了 Herobrine。",
+    "body": "Fixed a few bugs.\n\n简体：修复了一些 bug，喵\n\n繁體：修復了一些 bug，喵\n\nRemoved Herobrine. / 移除了 Herobrine。 / 移除了 Herobrine。",
     "expectedDraft": false,
     "expectedPrerelease": false,
     "assets": [
@@ -93,14 +69,14 @@
         "size": 84
       }
     ],
-    "expectedBodySha256": "3a6c0122f1c8f4382fcab6e268b46127562bf36dac0a0682f875d9240523c632"
+    "expectedBodySha256": "99db7142c305e6175b4e19d676d299851edbc6f46c445e204c84ee6974aa289d"
   },
   {
     "id": 483814202,
     "tag": "v1.0.7",
-    "expectedName": "JimmCL 1.0.7 · 英文界面与资源图标",
+    "expectedName": "v1.0.7",
     "name": "v1.0.7",
-    "body": "Fixed a few bugs, meow.\n\n简体：修复了一些 bug，喵。\n\n繁體：修復了一些 bug，喵。\n\nRemoved Herobrine. / 移除了 Herobrine。 / 移除了 Herobrine。",
+    "body": "Fixed a few bugs.\n\n简体：修复了一些 bug，喵\n\n繁體：修復了一些 bug，喵\n\nRemoved Herobrine. / 移除了 Herobrine。 / 移除了 Herobrine。",
     "expectedDraft": false,
     "expectedPrerelease": false,
     "assets": [
@@ -117,14 +93,14 @@
         "size": 84
       }
     ],
-    "expectedBodySha256": "29b32a0228049d9d09a2ec681fcce540c4515994d2ff997e3a877a9e7837bcb3"
+    "expectedBodySha256": "99db7142c305e6175b4e19d676d299851edbc6f46c445e204c84ee6974aa289d"
   },
   {
     "id": 482583789,
     "tag": "v1.0.6",
-    "expectedName": "JimmCL 1.0.6 · 打包标识、首次条款与系统语言",
+    "expectedName": "v1.0.6",
     "name": "v1.0.6",
-    "body": "Added first-run terms and system language detection. Fixed a few bugs, meow.\n\n简体：加入首次启动条款，语言默认跟随系统。修复了一些 bug，喵。\n\n繁體：加入首次啟動條款，語言預設跟隨系統。修復了一些 bug，喵。\n\nRemoved Herobrine. / 移除了 Herobrine。 / 移除了 Herobrine。",
+    "body": "Added first-run terms and system language detection. Fixed a few bugs.\n\n简体：加入首次启动条款，语言默认跟随系统。修复了一些 bug，喵\n\n繁體：加入首次啟動條款，語言預設跟隨系統。修復了一些 bug，喵\n\nRemoved Herobrine. / 移除了 Herobrine。 / 移除了 Herobrine。",
     "expectedDraft": false,
     "expectedPrerelease": false,
     "assets": [
@@ -141,14 +117,14 @@
         "size": 84
       }
     ],
-    "expectedBodySha256": "ece26c99d97f39b1ed4d7ec65c40d0d24161a7f368ed7a67660e8e83a048a13c"
+    "expectedBodySha256": "a45e9ab26afc8752d4050dbe8ca35ab56d1cc7d8572ba2fde64b289f14c0d4f4"
   },
   {
     "id": 482540466,
     "tag": "v1.0.5",
-    "expectedName": "JimmCL 1.0.5 · 修复真实窗口标题栏裁切",
+    "expectedName": "v1.0.5",
     "name": "v1.0.5",
-    "body": "Fixed a few bugs, meow.\n\n简体：修复了一些 bug，喵。\n\n繁體：修復了一些 bug，喵。\n\nRemoved Herobrine. / 移除了 Herobrine。 / 移除了 Herobrine。",
+    "body": "Fixed a few bugs.\n\n简体：修复了一些 bug，喵\n\n繁體：修復了一些 bug，喵\n\nRemoved Herobrine. / 移除了 Herobrine。 / 移除了 Herobrine。",
     "expectedDraft": false,
     "expectedPrerelease": false,
     "assets": [
@@ -165,14 +141,38 @@
         "size": 84
       }
     ],
-    "expectedBodySha256": "a28ea25bf5f2fcd815bdec46b57c9822aa2d2a604c044280cae5af52ccb2334b"
+    "expectedBodySha256": "99db7142c305e6175b4e19d676d299851edbc6f46c445e204c84ee6974aa289d"
+  },
+  {
+    "id": 482530338,
+    "tag": "v1.0.4",
+    "expectedName": "v1.0.4",
+    "name": "v1.0.4",
+    "body": "Fixed a few bugs.\r\n\r\n简体：修复了一些 bug，喵\r\n\r\n繁體：修復了一些 bug，喵\r\n\r\nWithdrawn / 已撤回 / 已撤回\r\n\r\nRemoved Herobrine. / 移除了 Herobrine。 / 移除了 Herobrine。",
+    "expectedDraft": false,
+    "expectedPrerelease": true,
+    "assets": [
+      {
+        "id": 882641846,
+        "name": "JimmCL-v1.0.4.exe",
+        "digest": "sha256:c66571fcd48ce94233bf59209025fc4f8e7b72967f222fb26f90c11d60c08410",
+        "size": 6348800
+      },
+      {
+        "id": 882641923,
+        "name": "SHA256SUMS.txt",
+        "digest": "sha256:068773a7ed98619d2bc4ba7ebedf99d29f24a7579dba00fb29fc96261cd0c58d",
+        "size": 84
+      }
+    ],
+    "expectedBodySha256": "0347d50a20c058852f70535cffd3ab6b8c149245cda70c07558b7d61537d7c86"
   },
   {
     "id": 482520540,
     "tag": "v1.0.3",
-    "expectedName": "JimmCL 1.0.3 · 数据迁移入口修复",
+    "expectedName": "v1.0.3",
     "name": "v1.0.3",
-    "body": "Fixed a few bugs, meow.\n\n简体：修复了一些 bug，喵。\n\n繁體：修復了一些 bug，喵。\n\nRemoved Herobrine. / 移除了 Herobrine。 / 移除了 Herobrine。",
+    "body": "Fixed a few bugs.\n\n简体：修复了一些 bug，喵\n\n繁體：修復了一些 bug，喵\n\nRemoved Herobrine. / 移除了 Herobrine。 / 移除了 Herobrine。",
     "expectedDraft": false,
     "expectedPrerelease": false,
     "assets": [
@@ -189,14 +189,14 @@
         "size": 84
       }
     ],
-    "expectedBodySha256": "8fd221e239640112e213b0badc7cbc5ac0f6b98aeeab5acd3fd34039215dc7b2"
+    "expectedBodySha256": "99db7142c305e6175b4e19d676d299851edbc6f46c445e204c84ee6974aa289d"
   },
   {
     "id": 482510575,
     "tag": "v1.0.2",
-    "expectedName": "JimmCL 1.0.2 · 界面修复与独立数据目录",
+    "expectedName": "v1.0.2",
     "name": "v1.0.2",
-    "body": "Added separate launcher data and PCL data import. Fixed a few bugs, meow.\n\n简体：加入独立数据目录和 PCL 数据导入。修复了一些 bug，喵。\n\n繁體：加入獨立資料目錄和 PCL 資料匯入。修復了一些 bug，喵。\n\nRemoved Herobrine. / 移除了 Herobrine。 / 移除了 Herobrine。",
+    "body": "Added separate launcher data and PCL data import. Fixed a few bugs.\n\n简体：加入独立数据目录和 PCL 数据导入。修复了一些 bug，喵\n\n繁體：加入獨立資料目錄和 PCL 資料匯入。修復了一些 bug，喵\n\nRemoved Herobrine. / 移除了 Herobrine。 / 移除了 Herobrine。",
     "expectedDraft": false,
     "expectedPrerelease": false,
     "assets": [
@@ -213,14 +213,14 @@
         "size": 84
       }
     ],
-    "expectedBodySha256": "2a805e127ae9a125fcfdd7800af2154b099d62ae4c187245654f58db348a4dbc"
+    "expectedBodySha256": "1a099e04705ddb0b52c8a11dd2e7ce8e1086b5d20ff656547c4245a510b18ec0"
   },
   {
     "id": 482478420,
     "tag": "v1.0.1",
-    "expectedName": "JimmCL 1.0.1 · 恢复百宝箱",
+    "expectedName": "v1.0.1",
     "name": "v1.0.1",
-    "body": "Brought back the toolbox. Fixed a few bugs, meow.\n\n简体：百宝箱回来啦。修复了一些 bug，喵。\n\n繁體：百寶箱回來啦。修復了一些 bug，喵。\n\nRemoved Herobrine. / 移除了 Herobrine。 / 移除了 Herobrine。",
+    "body": "Brought back the toolbox. Fixed a few bugs.\n\n简体：百宝箱回来啦。修复了一些 bug，喵\n\n繁體：百寶箱回來啦。修復了一些 bug，喵\n\nRemoved Herobrine. / 移除了 Herobrine。 / 移除了 Herobrine。",
     "expectedDraft": false,
     "expectedPrerelease": false,
     "assets": [
@@ -237,14 +237,14 @@
         "size": 84
       }
     ],
-    "expectedBodySha256": "b104d22f3d691725d15514ebe964bdf89cf6081f47d0f4de8229d0261e74d840"
+    "expectedBodySha256": "6b99fb205b049bcd09f37395d51108c8f7310222192907f08c1c941c6e7c24c2"
   },
   {
     "id": 482427600,
     "tag": "v2.99.1.1-theme.5",
-    "expectedName": "PCL 原版源码 · 修复英语切换、原生控件与独立 EasyTier",
+    "expectedName": "v2.99.1.1-theme.5",
     "name": "v2.99.1.1-theme.5",
-    "body": "Added independent EasyTier multiplayer. Fixed a few bugs, meow.\n\n简体：加入独立 EasyTier 联机。修复了一些 bug，喵。\n\n繁體：加入獨立 EasyTier 連線。修復了一些 bug，喵。\n\nRemoved Herobrine. / 移除了 Herobrine。 / 移除了 Herobrine。",
+    "body": "Added independent EasyTier multiplayer. Fixed a few bugs.\n\n简体：加入独立 EasyTier 联机。修复了一些 bug，喵\n\n繁體：加入獨立 EasyTier 連線。修復了一些 bug，喵\n\nRemoved Herobrine. / 移除了 Herobrine。 / 移除了 Herobrine。",
     "expectedDraft": false,
     "expectedPrerelease": false,
     "assets": [
@@ -261,14 +261,14 @@
         "size": 107
       }
     ],
-    "expectedBodySha256": "d815d3e26da466b432fc743f763aa9b6b56f9f3e3c0809f38a9b7ac0fab6b98b"
+    "expectedBodySha256": "35752a87962ddf9c7fe14ac1b0ac8495b3e921b22299bd1b1ed4d38a5b6fcac5"
   },
   {
     "id": 482395014,
     "tag": "v2.99.1.1-theme.4",
-    "expectedName": "PCL 原版源码扩展 · 联机、语言、字体与资源",
+    "expectedName": "v2.99.1.1-theme.4",
     "name": "v2.99.1.1-theme.4",
-    "body": "Added multiplayer, language options, fonts and more resources. Fixed a few bugs, meow.\n\n简体：加入联机、语言、字体和更多资源。修复了一些 bug，喵。\n\n繁體：加入連線、語言、字型和更多資源。修復了一些 bug，喵。\n\nRemoved Herobrine. / 移除了 Herobrine。 / 移除了 Herobrine。",
+    "body": "Added multiplayer, language options, fonts and more resources. Fixed a few bugs.\n\n简体：加入联机、语言、字体和更多资源。修复了一些 bug，喵\n\n繁體：加入連線、語言、字型和更多資源。修復了一些 bug，喵\n\nRemoved Herobrine. / 移除了 Herobrine。 / 移除了 Herobrine。",
     "expectedDraft": false,
     "expectedPrerelease": false,
     "assets": [
@@ -285,14 +285,14 @@
         "size": 107
       }
     ],
-    "expectedBodySha256": "900020d99071395cfab5d9e8390875cef15988b4f8d615f96a1ba1ae5e040f34"
+    "expectedBodySha256": "89fb5390ad411d33b26d2eacfb2aafde482949c97505867a658ae96c610c1e92"
   },
   {
     "id": 482245922,
     "tag": "v2.99.1.1-theme.3",
-    "expectedName": "PCL2 主题修复 · 星空蓝",
+    "expectedName": "v2.99.1.1-theme.3",
     "name": "v2.99.1.1-theme.3",
-    "body": "Added Star Blue. Fixed a few bugs, meow.\n\n简体：加入星空蓝。修复了一些 bug，喵。\n\n繁體：加入星空藍。修復了一些 bug，喵。\n\nRemoved Herobrine. / 移除了 Herobrine。 / 移除了 Herobrine。",
+    "body": "Added Star Blue. Fixed a few bugs.\n\n简体：加入星空蓝。修复了一些 bug，喵\n\n繁體：加入星空藍。修復了一些 bug，喵\n\nRemoved Herobrine. / 移除了 Herobrine。 / 移除了 Herobrine。",
     "expectedDraft": false,
     "expectedPrerelease": false,
     "assets": [
@@ -309,14 +309,14 @@
         "size": 104
       }
     ],
-    "expectedBodySha256": "63121842370605dae82bc0308b71a7f2eef7954553665f8c9c8f5c2aa4880d2f"
+    "expectedBodySha256": "fdc6570202fb61f2deb092a52dc84150d14066cec8ca2e47726bca19504bc8ed"
   },
   {
     "id": 481536366,
     "tag": "v2.99.1.1-theme.2",
-    "expectedName": "PCL2 精简入口与 GitHub 更新",
+    "expectedName": "v2.99.1.1-theme.2",
     "name": "v2.99.1.1-theme.2",
-    "body": "Updates now come from this repository. Fixed a few bugs, meow.\n\n简体：更新改为检查自己的仓库。修复了一些 bug，喵。\n\n繁體：更新改為檢查自己的儲存庫。修復了一些 bug，喵。\n\nRemoved Herobrine. / 移除了 Herobrine。 / 移除了 Herobrine。",
+    "body": "Updates now come from this repository. Fixed a few bugs.\n\n简体：更新改为检查自己的仓库。修复了一些 bug，喵\n\n繁體：更新改為檢查自己的儲存庫。修復了一些 bug，喵\n\nRemoved Herobrine. / 移除了 Herobrine。 / 移除了 Herobrine。",
     "expectedDraft": false,
     "expectedPrerelease": false,
     "assets": [
@@ -333,14 +333,14 @@
         "size": 104
       }
     ],
-    "expectedBodySha256": "8d72e944e04cea7b7b1bdc98d01aa68666c136737b014095c89976646cd8a799"
+    "expectedBodySha256": "4f8eecea66b6a05443ebe1357334337438f0d2dc043ab126558fbaceaeb2a9cb"
   },
   {
     "id": 481006834,
     "tag": "v2.99.1.1-singlefile",
-    "expectedName": "PCL2 下载修复",
+    "expectedName": "v2.99.1.1-singlefile",
     "name": "v2.99.1.1-singlefile",
-    "body": "Fixed a few bugs, meow.\n\n简体：修复了一些 bug，喵。\n\n繁體：修復了一些 bug，喵。\n\nRemoved Herobrine. / 移除了 Herobrine。 / 移除了 Herobrine。",
+    "body": "Fixed a few bugs.\n\n简体：修复了一些 bug，喵\n\n繁體：修復了一些 bug，喵\n\nRemoved Herobrine. / 移除了 Herobrine。 / 移除了 Herobrine。",
     "expectedDraft": false,
     "expectedPrerelease": false,
     "assets": [
@@ -357,14 +357,14 @@
         "size": 101
       }
     ],
-    "expectedBodySha256": "5fccea6eeefbe7feca7a993576e1a360132876bec95876d773dbd75363752ee5"
+    "expectedBodySha256": "99db7142c305e6175b4e19d676d299851edbc6f46c445e204c84ee6974aa289d"
   },
   {
     "id": 482451224,
     "tag": "v1.0.0",
-    "expectedName": "Jimm Craft Launcher 1.0.0",
+    "expectedName": "v1.0.0",
     "name": "v1.0.0",
-    "body": "Hello, JimmCL. Meow! Fixed a few bugs, meow.\n\n简体：JimmCL 来啦，喵！修复了一些 bug，喵。\n\n繁體：JimmCL 來啦，喵！修復了一些 bug，喵。\n\nRemoved Herobrine. / 移除了 Herobrine。 / 移除了 Herobrine。",
+    "body": "Hello, JimmCL. Fixed a few bugs.\n\n简体：JimmCL 来啦，喵修复了一些 bug，喵\n\n繁體：JimmCL 來啦，喵修復了一些 bug，喵\n\nRemoved Herobrine. / 移除了 Herobrine。 / 移除了 Herobrine。",
     "expectedDraft": false,
     "expectedPrerelease": false,
     "assets": [
@@ -381,6 +381,6 @@
         "size": 84
       }
     ],
-    "expectedBodySha256": "7d946fe2f916d8133a878169be60e045f138444b0f5ba6b5dfb5a1ec688c76af"
+    "expectedBodySha256": "bd8d24c42dd51fa1a505dcea15f020a2dad8f1297721990eb638d8dfc17951ce"
   }
 ]

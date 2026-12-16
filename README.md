@@ -4,7 +4,7 @@
 
 [English](README.md) · [简体中文](README.zh-CN.md) · [繁體中文](README.zh-TW.md)
 
-PCL, with a few extras I wanted. Meow.
+PCL, with a few extras I wanted.
 
 ## A few things on top of PCL
 

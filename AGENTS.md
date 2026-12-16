@@ -27,5 +27,7 @@
 
 - Final user direction: v1.1.0 is a prerelease test build, not stable. Keep stable latest at v1.0.9 until Minecraft application authorization and a full login retest succeed.
 
-- Public copy: README.md is English, with reciprocal links to README.zh-CN.md and README.zh-TW.md. Keep it brief: extras over PCL, a light meow/cat tone, credits/licenses and material current limitations; no usage/build architecture essay. Preserve contributor names.
-- Release titles are only their version/tag. Notes are very short: one or two sentences for new features, otherwise “Fixed a few bugs, meow.”, with Chinese equivalents and a “Removed Herobrine” easter egg. Keep material warnings such as unavailable Microsoft sign-in and withdrawn status explicit. Documentation/release-copy-only edits do not need a new binary version or duplicate release.
+- Public copy: README.md is English, with reciprocal links to README.zh-CN.md and README.zh-TW.md. Keep it brief: extras over PCL, a light cat tone in Chinese only; plain English without cat persona, credits/licenses and material current limitations; no usage/build architecture essay. Preserve contributor names.
+- Release titles are only their version/tag. Notes are very short: one or two sentences for new features, otherwise “Fixed a few bugs.”, with Chinese equivalents and a “Removed Herobrine” easter egg. Keep material warnings such as unavailable Microsoft sign-in and withdrawn status explicit. Documentation/release-copy-only edits do not need a new binary version or duplicate release.
+
+- English project copy must have no cat persona or meow. Chinese may retain 喵, with no full stop immediately after 喵. This supersedes earlier tone guidance.

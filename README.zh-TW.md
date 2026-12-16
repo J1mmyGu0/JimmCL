@@ -4,7 +4,7 @@
 
 [English](README.md) · [简体中文](README.zh-CN.md) · [繁體中文](README.zh-TW.md)
 
-把自己想用的小功能放進 PCL，慢慢改成順手的樣子，喵。
+把自己想用的小功能放進 PCL，慢慢改成順手的樣子，喵
 
 ## 比原版多了什麼
 

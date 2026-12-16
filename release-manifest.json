@@ -73,5 +73,5 @@
       "sha": "f89aef5c04f9e375982e3e71aff6c7fe3962d146"
     }
   ],
-  "notes": "Own Microsoft app sign-in; the browser now opens only when clicked. Fixed a few bugs, meow.\n\n简体：接入自己的微软应用，登录网页改为手动打开。修复了一些 bug，喵。\n\n繁體：接入自己的微軟應用，登入網頁改為手動開啟。修復了一些 bug，喵。\n\nNote: Microsoft Minecraft sign-in is pending app approval (403). / 微软正版登录待应用审核，暂不可用。 / 微軟正版登入待應用審核，暫不可用。\n\nRemoved Herobrine. / 移除了 Herobrine。 / 移除了 Herobrine。"
+  "notes": "Own Microsoft app sign-in; the browser now opens only when clicked. Fixed a few bugs.\r\n\r\n简体：接入自己的微软应用，登录网页改为手动打开。修复了一些 bug，喵\r\n\r\n繁體：接入自己的微軟應用，登入網頁改為手動開啟。修復了一些 bug，喵\r\n\r\nNote: Microsoft Minecraft sign-in is pending app approval (403). / 微软正版登录待应用审核，暂不可用。 / 微軟正版登入待應用審核，暫不可用。\r\n\r\nRemoved Herobrine. / 移除了 Herobrine。 / 移除了 Herobrine。"
 }
