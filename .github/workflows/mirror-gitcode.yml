@@ -1,7 +1,7 @@
 name: Mirror release to GitCode
 on:
   workflow_run:
-    workflows: [Publish verified standalone EXE]
+    workflows: [Publish verified standalone EXE, Build and publish JimmCL]
     types: [completed]
     branches: [main]
   workflow_dispatch:

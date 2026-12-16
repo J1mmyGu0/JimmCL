@@ -1,0 +1,5 @@
+{
+  "tag": "v1.1.1",
+  "prerelease": true,
+  "notes": "Update routing now prefers GitCode in mainland China and GitHub elsewhere, with verified fallback downloads. Fixed untranslated captions.\r\n\r\n简体：优化国内更新通道，修复部分语言漏译喵\r\n\r\n繁體：最佳化國內更新通道，修復部分語言漏譯喵\r\n\r\nMicrosoft Minecraft sign-in remains pending app approval. / 微软正版登录仍待应用审核。\r\n\r\nRemoved Herobrine. / 移除了 Herobrine"
+}
