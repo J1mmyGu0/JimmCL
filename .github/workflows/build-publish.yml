@@ -7,9 +7,10 @@ permissions:
   contents: write
 concurrency:
   group: publish-verified-release
-  cancel-in-progress: false
+  cancel-in-progress: true
 jobs:
   publish:
+    if: false
     runs-on: windows-latest
     timeout-minutes: 20
     steps:
