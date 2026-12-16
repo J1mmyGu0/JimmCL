@@ -1549,5 +1549,9 @@
   "Modrinth · 使用条款": "Modrinth · Terms of Use",
   "CurseForge · 网站规则": "CurseForge · Website Rules",
   "CurseForge · Overwolf 平台使用条款": "CurseForge · Overwolf Platform Terms of Use",
-  "LittleSkin · 用户服务条款": "LittleSkin · Terms of Service"
+  "LittleSkin · 用户服务条款": "LittleSkin · Terms of Service",
+  "更新完成": "Update complete",
+  "JimmCL 已从 v{0} 更新到 v{1}。": "JimmCL updated from v{0} to v{1}.",
+  "正在后台下载 JimmCL {0} 更新……": "Downloading the JimmCL {0} update in the background…",
+  "JimmCL {0} 已下载并校验，关闭后重新打开即可完成更新。": "JimmCL {0} is downloaded and verified. Close and reopen the launcher to complete the update."
 }

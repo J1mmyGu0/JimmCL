@@ -1,5 +1,5 @@
 {
-  "tag": "v1.0.12",
+  "tag": "v1.0.13",
   "prerelease": false,
-  "notes": "Resources adds LittleSkin skin search, previews, PNG downloads, and skin application with a backup.\n\n简体：资源页新增 LittleSkin 皮肤搜索、预览、PNG 下载和换肤备份喵\n\n繁體：資源頁新增 LittleSkin 造型搜尋、預覽、PNG 下載與更換前備份喵\n\nRemoved Herobrine. / 移除了 Herobrine"
+  "notes": "Added download, ready-to-install, and installed-version notices for updates.\n\n简体：增加更新下载、安装就绪与更新完成提示喵\n\n繁體：新增更新下載、安裝就緒與更新完成提示喵\n\nRemoved Herobrine. / 移除了 Herobrine"
 }

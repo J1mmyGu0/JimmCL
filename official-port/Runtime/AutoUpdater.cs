@@ -125,6 +125,51 @@ try {
         {
             System.Windows.Application.Current.Dispatcher.BeginInvoke(new Action(()=>{if(dialog)ModMain.MyMsgBox(text,"检查更新");else ModMain.Hint(text,ModMain.HintType.Blue,false);}));
         }
+        static string UpdateText(string template, params object[] args)
+        {
+            var presentation = typeof(ModMain).Assembly.GetType("PCL.LauncherPresentation");
+            var language = (string)presentation.GetMethod("CurrentLanguage").Invoke(null, null);
+            var localized = (string)presentation.GetMethod("Translate").Invoke(null, new object[] { template, language });
+            return string.Format(localized, args);
+        }
+
+        static string PreviousBackupVersion(string current)
+        {
+            // Older builds do not record the version they last ran.
+            try
+            {
+                string target = ModBase.PathExe;
+                string updates = Path.Combine(Path.GetDirectoryName(target), "JimmCL", "Updates");
+                if (!Directory.Exists(updates)) return null;
+                foreach (var backup in Directory.EnumerateDirectories(updates)
+                    .Select(dir => new FileInfo(Path.Combine(dir, "previous-" + Path.GetFileName(target))))
+                    .Where(file => file.Exists)
+                    .OrderByDescending(file => file.LastWriteTimeUtc))
+                {
+                    var info = FileVersionInfo.GetVersionInfo(backup.FullName);
+                    if (info.ProductName == "Jimm Craft Launcher" &&
+                        Version.TryParse(info.ProductVersion, out var oldVersion) &&
+                        oldVersion < new Version(current))
+                        return info.ProductVersion;
+                }
+            }
+            catch (IOException) { }
+            catch (UnauthorizedAccessException) { }
+            return null;
+        }
+
+        static void ShowInstalledVersion()
+        {
+            string current = Customization.CurrentTag.Substring(1);
+            string previous = Settings.Get<string>("SystemJimmLastSeenVersion");
+            if (previous == current) return;
+            if (string.IsNullOrWhiteSpace(previous)) previous = PreviousBackupVersion(current);
+            Settings.Set("SystemJimmLastSeenVersion", current);
+            if (Version.TryParse(previous, out var oldVersion) && oldVersion < new Version(current))
+                ModMain.MyMsgBox(UpdateText("JimmCL 已从 v{0} 更新到 v{1}。", previous, current),
+                    UpdateText("更新完成"));
+        }
+
         public static async Task Check(bool manual)
         {
             if(Customization.IsLocalPreview)return;
@@ -142,6 +187,7 @@ try {
                     string target=ModBase.PathExe;
                     string folder=Path.Combine(Path.GetDirectoryName(target),"JimmCL","Updates",Guid.NewGuid().ToString("N"));Directory.CreateDirectory(folder);
                     string staged=Path.Combine(folder,"JimmCL-"+candidate.Version+".exe");
+                    if (!manual) Message(UpdateText("正在后台下载 JimmCL {0} 更新……", candidate.Version));
                     try { await Download(candidate,client,staged).ConfigureAwait(false); }
                     catch {
                         string alternate=candidate.Url.Contains("https://gitcode.com/")?candidate.Url.Replace("https://gitcode.com/","https://github.com/"):candidate.Url.Replace("https://github.com/","https://gitcode.com/");
@@ -150,14 +196,14 @@ try {
                     // Do not stage silent installation after the user turns it off.
                     if(!manual&&Settings.Get<int>("SystemJimmUpdateMode")!=0){File.Delete(staged);return;}
                     InstallAfterExit(candidate,staged,target);preparedTag=candidate.Version;
-                    Message("新版已下载并校验，将在退出后自动更新。",manual);
+                    Message(UpdateText("JimmCL {0} 已下载并校验，关闭后重新打开即可完成更新。", candidate.Version), manual);
                 }
             }catch(Exception ex){if(manual)Message("检查更新失败："+ex.Message,true);/* Background failures never block startup. */}
             finally{Volatile.Write(ref checking,0);}
         }
         public static void Attach(FormMain main)
         {
-            main.Loaded+=async (s,e)=>{if(timer!=null)return;await Task.Delay(10000);if(!main.IsLoaded)return;
+            main.Loaded+=async (s,e)=>{if(timer!=null)return;ShowInstalledVersion();await Task.Delay(10000);if(!main.IsLoaded)return;
                 timer=new DispatcherTimer{Interval=TimeSpan.FromHours(4)};timer.Tick+=async (sender,args)=>await Check(false);timer.Start();await Check(false);
             };
             main.Closed+=(s,e)=>timer?.Stop();

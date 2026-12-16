@@ -127,7 +127,7 @@ foreach(var type in AllTypes(module.Types))foreach(var method in type.Methods.Wh
 {
     if(instruction.OpCode!=OpCodes.Ldstr || instruction.Operand is not string value)continue;
     var updated=value.Replace("PCL_SingletonMutex","PCLThemePortV2_SingletonMutex")
-        .Replace("Plain Craft Launcher　","Jimm Craft Launcher (JimmCL) 1.0.12 (PCL 2.99.1.1)");
+        .Replace("Plain Craft Launcher　","Jimm Craft Launcher (JimmCL) 1.0.13 (PCL 2.99.1.1)");
     if(!sourceBuild)updated=updated.Replace("HKEY_CURRENT_USER\\Software\\PCL","HKEY_CURRENT_USER\\Software\\PCLThemePortV2");
     if(!sourceBuild && value=="PCL" && instruction.Previous?.Operand is string format && format.StartsWith("HKEY_CURRENT_USER\\Software\\",StringComparison.OrdinalIgnoreCase))updated="PCLThemePortV2";
     if(updated.Contains("至少改为 18 岁以上") || updated.Contains("你需要先修改出生日期")){
