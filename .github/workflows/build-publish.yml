@@ -20,6 +20,7 @@ jobs:
       - name: Build and validate standalone launcher
         shell: pwsh
         run: |
+          Invoke-WebRequest 'https://raw.githubusercontent.com/Meloong-Git/PCL/2.99.1.1/%E6%9C%80%E6%96%B0%E6%AD%A3%E5%BC%8F%E7%89%88.zip' -OutFile 'upstream/最新正式版.zip'
           ./official-port/build.ps1
           dotnet build official-port/Features.Tests -c Release -v:q
           if ($LASTEXITCODE) { throw 'Test build failed' }
