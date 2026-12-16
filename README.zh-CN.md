@@ -4,6 +4,8 @@
 
 [English](README.md) · [简体中文](README.zh-CN.md) · [繁體中文](README.zh-TW.md)
 
+[GitHub](https://github.com/J1mmyGu0/JimmCL) · [GitCode 国内镜像 / 下载](https://gitcode.com/J1mmyGu0/JimmCL/releases)
+
 把自己想用的小功能塞进 PCL，慢慢改成顺手的样子喵
 
 ## 比原版多了什么

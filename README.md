@@ -4,6 +4,8 @@
 
 [English](README.md) · [简体中文](README.zh-CN.md) · [繁體中文](README.zh-TW.md)
 
+[GitHub](https://github.com/J1mmyGu0/JimmCL) · [GitCode mirror / downloads](https://gitcode.com/J1mmyGu0/JimmCL/releases)
+
 PCL, with a few extras I wanted.
 
 ## A few things on top of PCL

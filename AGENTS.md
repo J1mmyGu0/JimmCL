@@ -34,3 +34,5 @@
 - Do not place a comma before 喵; no full stop after it. Example: 修复了一些 bug 喵.
 
 - Standing user authorization: after each new JimmCL Release is verified, publish a brief Chinese release announcement to the owner's Xiaohongshu and Heybox accounts, using existing browser sessions. Follow SOCIAL-PUBLISHING.md for copy, deduplication, verification and blockers. No backfill or social post for documentation-only changes. Never put credentials/cookies/account data in source, logs, scripts or GitHub secrets.
+
+- Domestic mirror: https://gitcode.com/J1mmyGu0/JimmCL automatically pulls GitHub source/tags. Keep GitHub as source of truth. Follow GITCODE-MIRROR.md: ordinary GitCode releases use the API/Actions publisher, not browser automation. Its GITCODE_TOKEN belongs only in GitHub Actions secrets; missing credentials mean not configured, not success. Verify downloaded EXE/checksum hashes and preserve test/stable status. Never republish withdrawn CE builds or extract browser cookies.
