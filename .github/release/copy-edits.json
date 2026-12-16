@@ -1,29 +1,5 @@
 [
   {
-    "id": 482530338,
-    "tag": "v1.0.4",
-    "expectedName": "JimmCL 1.0.4 · 小巧标志与英文标题栏排版",
-    "name": "v1.0.4",
-    "body": "Fixed a few bugs, meow.\n\n简体：修复了一些 bug，喵。\n\n繁體：修復了一些 bug，喵。\n\nWithdrawn / 已撤回 / 已撤回\n\nRemoved Herobrine. / 移除了 Herobrine。 / 移除了 Herobrine。",
-    "expectedDraft": true,
-    "expectedPrerelease": false,
-    "assets": [
-      {
-        "id": 882641846,
-        "name": "JimmCL-v1.0.4.exe",
-        "digest": "sha256:c66571fcd48ce94233bf59209025fc4f8e7b72967f222fb26f90c11d60c08410",
-        "size": 6348800
-      },
-      {
-        "id": 882641923,
-        "name": "SHA256SUMS.txt",
-        "digest": "sha256:068773a7ed98619d2bc4ba7ebedf99d29f24a7579dba00fb29fc96261cd0c58d",
-        "size": 84
-      }
-    ],
-    "expectedBodySha256": "bdda651000f87404dac5be09b7d9ad80927246d78de9380b99e3cb40e5983eca"
-  },
-  {
     "id": 484105318,
     "tag": "v1.1.0",
     "expectedName": "JimmCL 1.1.0 测试版 · 独立微软应用",
