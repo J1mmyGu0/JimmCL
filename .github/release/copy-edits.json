@@ -4,7 +4,7 @@
     "tag": "v1.1.0",
     "expectedName": "v1.1.0a",
     "name": "v1.1.0a",
-    "body": "Own Microsoft app sign-in; the browser now opens only when clicked. Fixed a few bugs.\r\n\r\n简体：接入自己的微软应用，登录网页改为手动打开。修复了一些 bug，喵\r\n\r\n繁體：接入自己的微軟應用，登入網頁改為手動開啟。修復了一些 bug，喵\r\n\r\nNote: Microsoft Minecraft sign-in is pending app approval (403). / 微软正版登录待应用审核，暂不可用。 / 微軟正版登入待應用審核，暫不可用。\r\n\r\nRemoved Herobrine. / 移除了 Herobrine。 / 移除了 Herobrine。",
+    "body": "Own Microsoft app sign-in; the browser now opens only when clicked. Fixed a few bugs.\r\n\r\n简体：接入自己的微软应用，登录网页改为手动打开。修复了一些 bug 喵\r\n\r\n繁體：接入自己的微軟應用，登入網頁改為手動開啟。修復了一些 bug 喵\r\n\r\nNote: Microsoft Minecraft sign-in is pending app approval (403). / 微软正版登录待应用审核，暂不可用。 / 微軟正版登入待應用審核，暫不可用。\r\n\r\nRemoved Herobrine. / 移除了 Herobrine。 / 移除了 Herobrine。",
     "expectedDraft": false,
     "expectedPrerelease": true,
     "assets": [
@@ -28,7 +28,7 @@
     "tag": "v1.0.9",
     "expectedName": "v1.0.9",
     "name": "v1.0.9",
-    "body": "Added automatic updates and English help pages. Fixed a few bugs.\n\n简体：加入自动更新和英文教程。修复了一些 bug，喵\n\n繁體：加入自動更新和英文教學。修復了一些 bug，喵\n\nRemoved Herobrine. / 移除了 Herobrine。 / 移除了 Herobrine。",
+    "body": "Added automatic updates and English help pages. Fixed a few bugs.\n\n简体：加入自动更新和英文教程。修复了一些 bug 喵\n\n繁體：加入自動更新和英文教學。修復了一些 bug 喵\n\nRemoved Herobrine. / 移除了 Herobrine。 / 移除了 Herobrine。",
     "expectedDraft": false,
     "expectedPrerelease": false,
     "assets": [
@@ -52,7 +52,7 @@
     "tag": "v1.0.8",
     "expectedName": "v1.0.8",
     "name": "v1.0.8",
-    "body": "Fixed a few bugs.\n\n简体：修复了一些 bug，喵\n\n繁體：修復了一些 bug，喵\n\nRemoved Herobrine. / 移除了 Herobrine。 / 移除了 Herobrine。",
+    "body": "Fixed a few bugs.\n\n简体：修复了一些 bug 喵\n\n繁體：修復了一些 bug 喵\n\nRemoved Herobrine. / 移除了 Herobrine。 / 移除了 Herobrine。",
     "expectedDraft": false,
     "expectedPrerelease": false,
     "assets": [
@@ -76,7 +76,7 @@
     "tag": "v1.0.7",
     "expectedName": "v1.0.7",
     "name": "v1.0.7",
-    "body": "Fixed a few bugs.\n\n简体：修复了一些 bug，喵\n\n繁體：修復了一些 bug，喵\n\nRemoved Herobrine. / 移除了 Herobrine。 / 移除了 Herobrine。",
+    "body": "Fixed a few bugs.\n\n简体：修复了一些 bug 喵\n\n繁體：修復了一些 bug 喵\n\nRemoved Herobrine. / 移除了 Herobrine。 / 移除了 Herobrine。",
     "expectedDraft": false,
     "expectedPrerelease": false,
     "assets": [
@@ -100,7 +100,7 @@
     "tag": "v1.0.6",
     "expectedName": "v1.0.6",
     "name": "v1.0.6",
-    "body": "Added first-run terms and system language detection. Fixed a few bugs.\n\n简体：加入首次启动条款，语言默认跟随系统。修复了一些 bug，喵\n\n繁體：加入首次啟動條款，語言預設跟隨系統。修復了一些 bug，喵\n\nRemoved Herobrine. / 移除了 Herobrine。 / 移除了 Herobrine。",
+    "body": "Added first-run terms and system language detection. Fixed a few bugs.\n\n简体：加入首次启动条款，语言默认跟随系统。修复了一些 bug 喵\n\n繁體：加入首次啟動條款，語言預設跟隨系統。修復了一些 bug 喵\n\nRemoved Herobrine. / 移除了 Herobrine。 / 移除了 Herobrine。",
     "expectedDraft": false,
     "expectedPrerelease": false,
     "assets": [
@@ -124,7 +124,7 @@
     "tag": "v1.0.5",
     "expectedName": "v1.0.5",
     "name": "v1.0.5",
-    "body": "Fixed a few bugs.\n\n简体：修复了一些 bug，喵\n\n繁體：修復了一些 bug，喵\n\nRemoved Herobrine. / 移除了 Herobrine。 / 移除了 Herobrine。",
+    "body": "Fixed a few bugs.\n\n简体：修复了一些 bug 喵\n\n繁體：修復了一些 bug 喵\n\nRemoved Herobrine. / 移除了 Herobrine。 / 移除了 Herobrine。",
     "expectedDraft": false,
     "expectedPrerelease": false,
     "assets": [
@@ -148,7 +148,7 @@
     "tag": "v1.0.4",
     "expectedName": "v1.0.4",
     "name": "v1.0.4",
-    "body": "Fixed a few bugs.\r\n\r\n简体：修复了一些 bug，喵\r\n\r\n繁體：修復了一些 bug，喵\r\n\r\nWithdrawn / 已撤回 / 已撤回\r\n\r\nRemoved Herobrine. / 移除了 Herobrine。 / 移除了 Herobrine。",
+    "body": "Fixed a few bugs.\r\n\r\n简体：修复了一些 bug 喵\r\n\r\n繁體：修復了一些 bug 喵\r\n\r\nWithdrawn / 已撤回 / 已撤回\r\n\r\nRemoved Herobrine. / 移除了 Herobrine。 / 移除了 Herobrine。",
     "expectedDraft": false,
     "expectedPrerelease": true,
     "assets": [
@@ -172,7 +172,7 @@
     "tag": "v1.0.3",
     "expectedName": "v1.0.3",
     "name": "v1.0.3",
-    "body": "Fixed a few bugs.\n\n简体：修复了一些 bug，喵\n\n繁體：修復了一些 bug，喵\n\nRemoved Herobrine. / 移除了 Herobrine。 / 移除了 Herobrine。",
+    "body": "Fixed a few bugs.\n\n简体：修复了一些 bug 喵\n\n繁體：修復了一些 bug 喵\n\nRemoved Herobrine. / 移除了 Herobrine。 / 移除了 Herobrine。",
     "expectedDraft": false,
     "expectedPrerelease": false,
     "assets": [
@@ -196,7 +196,7 @@
     "tag": "v1.0.2",
     "expectedName": "v1.0.2",
     "name": "v1.0.2",
-    "body": "Added separate launcher data and PCL data import. Fixed a few bugs.\n\n简体：加入独立数据目录和 PCL 数据导入。修复了一些 bug，喵\n\n繁體：加入獨立資料目錄和 PCL 資料匯入。修復了一些 bug，喵\n\nRemoved Herobrine. / 移除了 Herobrine。 / 移除了 Herobrine。",
+    "body": "Added separate launcher data and PCL data import. Fixed a few bugs.\n\n简体：加入独立数据目录和 PCL 数据导入。修复了一些 bug 喵\n\n繁體：加入獨立資料目錄和 PCL 資料匯入。修復了一些 bug 喵\n\nRemoved Herobrine. / 移除了 Herobrine。 / 移除了 Herobrine。",
     "expectedDraft": false,
     "expectedPrerelease": false,
     "assets": [
@@ -220,7 +220,7 @@
     "tag": "v1.0.1",
     "expectedName": "v1.0.1",
     "name": "v1.0.1",
-    "body": "Brought back the toolbox. Fixed a few bugs.\n\n简体：百宝箱回来啦。修复了一些 bug，喵\n\n繁體：百寶箱回來啦。修復了一些 bug，喵\n\nRemoved Herobrine. / 移除了 Herobrine。 / 移除了 Herobrine。",
+    "body": "Brought back the toolbox. Fixed a few bugs.\n\n简体：百宝箱回来啦。修复了一些 bug 喵\n\n繁體：百寶箱回來啦。修復了一些 bug 喵\n\nRemoved Herobrine. / 移除了 Herobrine。 / 移除了 Herobrine。",
     "expectedDraft": false,
     "expectedPrerelease": false,
     "assets": [
@@ -244,7 +244,7 @@
     "tag": "v2.99.1.1-theme.5",
     "expectedName": "v2.99.1.1-theme.5",
     "name": "v2.99.1.1-theme.5",
-    "body": "Added independent EasyTier multiplayer. Fixed a few bugs.\n\n简体：加入独立 EasyTier 联机。修复了一些 bug，喵\n\n繁體：加入獨立 EasyTier 連線。修復了一些 bug，喵\n\nRemoved Herobrine. / 移除了 Herobrine。 / 移除了 Herobrine。",
+    "body": "Added independent EasyTier multiplayer. Fixed a few bugs.\n\n简体：加入独立 EasyTier 联机。修复了一些 bug 喵\n\n繁體：加入獨立 EasyTier 連線。修復了一些 bug 喵\n\nRemoved Herobrine. / 移除了 Herobrine。 / 移除了 Herobrine。",
     "expectedDraft": false,
     "expectedPrerelease": false,
     "assets": [
@@ -268,7 +268,7 @@
     "tag": "v2.99.1.1-theme.4",
     "expectedName": "v2.99.1.1-theme.4",
     "name": "v2.99.1.1-theme.4",
-    "body": "Added multiplayer, language options, fonts and more resources. Fixed a few bugs.\n\n简体：加入联机、语言、字体和更多资源。修复了一些 bug，喵\n\n繁體：加入連線、語言、字型和更多資源。修復了一些 bug，喵\n\nRemoved Herobrine. / 移除了 Herobrine。 / 移除了 Herobrine。",
+    "body": "Added multiplayer, language options, fonts and more resources. Fixed a few bugs.\n\n简体：加入联机、语言、字体和更多资源。修复了一些 bug 喵\n\n繁體：加入連線、語言、字型和更多資源。修復了一些 bug 喵\n\nRemoved Herobrine. / 移除了 Herobrine。 / 移除了 Herobrine。",
     "expectedDraft": false,
     "expectedPrerelease": false,
     "assets": [
@@ -292,7 +292,7 @@
     "tag": "v2.99.1.1-theme.3",
     "expectedName": "v2.99.1.1-theme.3",
     "name": "v2.99.1.1-theme.3",
-    "body": "Added Star Blue. Fixed a few bugs.\n\n简体：加入星空蓝。修复了一些 bug，喵\n\n繁體：加入星空藍。修復了一些 bug，喵\n\nRemoved Herobrine. / 移除了 Herobrine。 / 移除了 Herobrine。",
+    "body": "Added Star Blue. Fixed a few bugs.\n\n简体：加入星空蓝。修复了一些 bug 喵\n\n繁體：加入星空藍。修復了一些 bug 喵\n\nRemoved Herobrine. / 移除了 Herobrine。 / 移除了 Herobrine。",
     "expectedDraft": false,
     "expectedPrerelease": false,
     "assets": [
@@ -316,7 +316,7 @@
     "tag": "v2.99.1.1-theme.2",
     "expectedName": "v2.99.1.1-theme.2",
     "name": "v2.99.1.1-theme.2",
-    "body": "Updates now come from this repository. Fixed a few bugs.\n\n简体：更新改为检查自己的仓库。修复了一些 bug，喵\n\n繁體：更新改為檢查自己的儲存庫。修復了一些 bug，喵\n\nRemoved Herobrine. / 移除了 Herobrine。 / 移除了 Herobrine。",
+    "body": "Updates now come from this repository. Fixed a few bugs.\n\n简体：更新改为检查自己的仓库。修复了一些 bug 喵\n\n繁體：更新改為檢查自己的儲存庫。修復了一些 bug 喵\n\nRemoved Herobrine. / 移除了 Herobrine。 / 移除了 Herobrine。",
     "expectedDraft": false,
     "expectedPrerelease": false,
     "assets": [
@@ -340,7 +340,7 @@
     "tag": "v2.99.1.1-singlefile",
     "expectedName": "v2.99.1.1-singlefile",
     "name": "v2.99.1.1-singlefile",
-    "body": "Fixed a few bugs.\n\n简体：修复了一些 bug，喵\n\n繁體：修復了一些 bug，喵\n\nRemoved Herobrine. / 移除了 Herobrine。 / 移除了 Herobrine。",
+    "body": "Fixed a few bugs.\n\n简体：修复了一些 bug 喵\n\n繁體：修復了一些 bug 喵\n\nRemoved Herobrine. / 移除了 Herobrine。 / 移除了 Herobrine。",
     "expectedDraft": false,
     "expectedPrerelease": false,
     "assets": [
@@ -364,7 +364,7 @@
     "tag": "v1.0.0",
     "expectedName": "v1.0.0",
     "name": "v1.0.0",
-    "body": "Hello, JimmCL. Fixed a few bugs.\n\n简体：JimmCL 来啦，喵修复了一些 bug，喵\n\n繁體：JimmCL 來啦，喵修復了一些 bug，喵\n\nRemoved Herobrine. / 移除了 Herobrine。 / 移除了 Herobrine。",
+    "body": "Hello, JimmCL. Fixed a few bugs.\n\n简体：JimmCL 来啦 喵修复了一些 bug 喵\n\n繁體：JimmCL 來啦 喵修復了一些 bug 喵\n\nRemoved Herobrine. / 移除了 Herobrine。 / 移除了 Herobrine。",
     "expectedDraft": false,
     "expectedPrerelease": false,
     "assets": [

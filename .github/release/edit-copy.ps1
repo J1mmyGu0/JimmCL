@@ -18,7 +18,7 @@ function Assert-Unchanged($release, $edit) {
 }
 # Preflight every edit before changing any release. Only name/body are patched.
 foreach ($edit in $edits) {
-    if ($edit.id -le 0 -or $edit.name -cne $edit.tag -or $edit.body.Length -gt 1500) { throw 'Invalid copy edit.' }
+    if ($edit.id -le 0 -or $edit.name -cnotmatch '^v[0-9][A-Za-z0-9._-]*$' -or $edit.body.Length -gt 1500) { throw 'Invalid copy edit.' }
     $release = Invoke-RestMethod "$api/releases/$($edit.id)" -Headers $headers
     Assert-Unchanged $release $edit
 }

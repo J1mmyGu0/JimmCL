@@ -31,3 +31,4 @@
 - Release titles are only their version/tag. Notes are very short: one or two sentences for new features, otherwise “Fixed a few bugs.”, with Chinese equivalents and a “Removed Herobrine” easter egg. Keep material warnings such as unavailable Microsoft sign-in and withdrawn status explicit. Documentation/release-copy-only edits do not need a new binary version or duplicate release.
 
 - English project copy must have no cat persona or meow. Chinese may retain 喵, with no full stop immediately after 喵. This supersedes earlier tone guidance.
+- Do not place a comma before 喵; no full stop after it. Example: 修复了一些 bug 喵.
