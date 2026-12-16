@@ -18,6 +18,12 @@ static class PresentationRegression
         Action<DependencyObject> apply=node=>presentation.GetMethod("ApplyTree").Invoke(null,new object[]{node});
         var fixture=Path.GetFullPath("evidence/presentation-102/"+Guid.NewGuid().ToString("N"));Directory.CreateDirectory(fixture);
         set("UiPresentationLanguage","en-US");set("UiGlobalFont","");
+        var combo=(FrameworkElement)Activator.CreateInstance(asm.GetType("PCL.MyComboBox"));
+        combo.GetType().GetProperty("HintText").SetValue(combo,"游戏用户名");apply(combo);
+        check((string)combo.GetType().GetProperty("HintText").GetValue(combo)=="Player name","offline username placeholder is localized");
+        var fool=(string)asm.GetType("PCL.ModMinecraft").GetMethod("GetMcFoolName").Invoke(null,new object[]{"26w14a"});
+        check(fool.Contains("Who needs an inventory"),"April Fools descriptions use the selected language");
+
         var instance=Activator.CreateInstance(asm.GetType("PCL.ModMinecraft+McInstance"),Path.Combine(fixture,"下载"));
         instance.GetType().GetField("Info").SetValue(instance,"正式版 26.3, Fabric 0.20.1");
         instance.GetType().GetField("Logo").SetValue(instance,"pack://application:,,,/images/Blocks/Grass.png");

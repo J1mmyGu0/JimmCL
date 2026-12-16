@@ -920,25 +920,25 @@ ExitDataLoad:
     Public Function GetMcFoolName(Name As String) As String
         Name = Name.Lower
         If Name.StartsWithF("2.0") Then
-            Return "2013 | 这个秘密计划了两年的更新将游戏推向了一个新高度！"
+            Return LauncherPresentation.Translate("2013 | 这个秘密计划了两年的更新将游戏推向了一个新高度！", LauncherPresentation.CurrentLanguage())
         ElseIf Name = "15w14a" Then
-            Return "2015 | 作为一款全年龄向的游戏，我们需要和平，需要爱与拥抱。"
+            Return LauncherPresentation.Translate("2015 | 作为一款全年龄向的游戏，我们需要和平，需要爱与拥抱。", LauncherPresentation.CurrentLanguage())
         ElseIf Name = "1.rv-pre1" Then
-            Return "2016 | 是时候将现代科技带入 Minecraft 了！"
+            Return LauncherPresentation.Translate("2016 | 是时候将现代科技带入 Minecraft 了！", LauncherPresentation.CurrentLanguage())
         ElseIf Name = "3d shareware v1.34" Then
-            Return "2019 | 我们从地下室的废墟里找到了这个开发于 1994 年的杰作！"
+            Return LauncherPresentation.Translate("2019 | 我们从地下室的废墟里找到了这个开发于 1994 年的杰作！", LauncherPresentation.CurrentLanguage())
         ElseIf Name.StartsWithF("20w14inf") OrElse Name = "20w14∞" Then
-            Return "2020 | 我们加入了 20 亿个新的维度，让无限的想象变成了现实！"
+            Return LauncherPresentation.Translate("2020 | 我们加入了 20 亿个新的维度，让无限的想象变成了现实！", LauncherPresentation.CurrentLanguage())
         ElseIf Name = "22w13oneblockatatime" Then
-            Return "2022 | 一次一个方块更新！迎接全新的挖掘、合成与骑乘玩法吧！"
+            Return LauncherPresentation.Translate("2022 | 一次一个方块更新！迎接全新的挖掘、合成与骑乘玩法吧！", LauncherPresentation.CurrentLanguage())
         ElseIf Name = "23w13a_or_b" Then
-            Return "2023 | 研究表明：玩家喜欢作出选择——越多越好！"
+            Return LauncherPresentation.Translate("2023 | 研究表明：玩家喜欢作出选择——越多越好！", LauncherPresentation.CurrentLanguage())
         ElseIf Name = "24w14potato" Then
-            Return "2024 | 毒马铃薯一直都被大家忽视和低估，于是我们超级加强了它！"
+            Return LauncherPresentation.Translate("2024 | 毒马铃薯一直都被大家忽视和低估，于是我们超级加强了它！", LauncherPresentation.CurrentLanguage())
         ElseIf Name = "25w14craftmine" Then
-            Return "2025 | 你可以合成任何东西——包括合成你的世界！"
+            Return LauncherPresentation.Translate("2025 | 你可以合成任何东西——包括合成你的世界！", LauncherPresentation.CurrentLanguage())
         ElseIf Name = "26w14a" Then
-            Return "2026 | 为什么需要物品栏？让方块们跟着你走吧！"
+            Return LauncherPresentation.Translate("2026 | 为什么需要物品栏？让方块们跟着你走吧！", LauncherPresentation.CurrentLanguage())
         Else
             Return ""
         End If

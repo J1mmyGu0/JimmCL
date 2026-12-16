@@ -1501,5 +1501,15 @@
   "获取已安装组件的版本信息超时，请检查网络后重试": "Loading metadata for installed components timed out. Check your connection and retry.",
   "JimmCL 的独立微软应用尚未获得 Minecraft 服务授权，暂时无法完成正版登录。请等待应用审核通过；更换密码或网络节点无法解决这个错误。": "JimmCL's own Microsoft application has not yet been authorized by Minecraft Services, so Microsoft game sign-in cannot finish. Wait for application approval; changing your password or network will not resolve this error.",
   "打开登录网页": "Open sign-in page",
-  "点击【打开登录网页】，然后在网页中输入 {0}；可点击【复制代码】。": "Click \"Open sign-in page\", then enter {0} on the website; use \"Copy code\" to copy it."
+  "点击【打开登录网页】，然后在网页中输入 {0}；可点击【复制代码】。": "Click \"Open sign-in page\", then enter {0} on the website; use \"Copy code\" to copy it.",
+  "2013 | 这个秘密计划了两年的更新将游戏推向了一个新高度！": "2013 | A secret update two years in the making takes Minecraft to new heights!",
+  "2015 | 作为一款全年龄向的游戏，我们需要和平，需要爱与拥抱。": "2015 | A game for all ages needs peace, love and hugs.",
+  "2016 | 是时候将现代科技带入 Minecraft 了！": "2016 | Time to bring modern technology to Minecraft!",
+  "2019 | 我们从地下室的废墟里找到了这个开发于 1994 年的杰作！": "2019 | A masterpiece from 1994, discovered in a basement!",
+  "2020 | 我们加入了 20 亿个新的维度，让无限的想象变成了现实！": "2020 | Two billion new dimensions make infinite imagination real!",
+  "2022 | 一次一个方块更新！迎接全新的挖掘、合成与骑乘玩法吧！": "2022 | One block at a time: a new way to mine, craft and ride!",
+  "2023 | 研究表明：玩家喜欢作出选择——越多越好！": "2023 | Research shows players love choices. The more, the better!",
+  "2024 | 毒马铃薯一直都被大家忽视和低估，于是我们超级加强了它！": "2024 | The overlooked poisonous potato gets a huge upgrade!",
+  "2025 | 你可以合成任何东西——包括合成你的世界！": "2025 | Craft anything, including your own world!",
+  "2026 | 为什么需要物品栏？让方块们跟着你走吧！": "2026 | Who needs an inventory? Let the blocks follow you!"
 }

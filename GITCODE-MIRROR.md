@@ -17,3 +17,7 @@ The script checks GitHub's EXE size and SHA-256 against `SHA256SUMS.txt`, waits 
 No browser is needed for ordinary releases after this setup. Source-only and documentation-only edits do not create new releases. GitHub/Actions or GitCode outages and expired permissions can still stop synchronization; inspect the workflow result before claiming success.
 
 API reference: [Releases](https://atomgit-api-doc.atomgit.com/14.release/overview.html) · [Authentication](https://atomgit-api-doc.atomgit.com/guide/2.auth.html)
+
+## Client routing
+
+The launcher checks the network country via HTTPS api.country.is (the provider sees the requesting IP; no account data is sent or country response persisted). CN prefers GitCode; other countries prefer GitHub. A four-second detection timeout uses the system region. VPNs can affect this result. Metadata or attachment failures try the other channel. EXE size and SHA-256 checks remain mandatory. Stable updates continue to exclude previews.

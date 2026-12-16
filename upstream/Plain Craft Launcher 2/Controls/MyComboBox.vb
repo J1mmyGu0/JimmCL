@@ -6,7 +6,16 @@ Public Class MyComboBox
     '基础
     Public Uuid As Integer = GetUuid()
     Private TextBox As MyTextBox
-    Public Property HintText As String = ""
+    Private _HintText As String = ""
+    Public Property HintText As String
+        Get
+            Return _HintText
+        End Get
+        Set(value As String)
+            _HintText = If(value, "")
+            If TextBox IsNot Nothing Then TextBox.HintText = _HintText
+        End Set
+    End Property
     Public Overrides Sub OnApplyTemplate()
         MyBase.OnApplyTemplate()
         If Not IsEditable Then Return

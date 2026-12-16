@@ -16,23 +16,41 @@ namespace ThemePort
     public static class AutoUpdater
     {
         public sealed class Candidate { public string Version,Url,Sha256; public long Size; }
+        public const string GitCodeApi="https://api.gitcode.com/api/v5/repos/J1mmyGu0/JimmCL/releases/latest";
+        public static bool PreferGitCode(string country) => string.Equals(country,"CN",StringComparison.OrdinalIgnoreCase);
+        static async Task<bool> Domestic(HttpClient client) {
+            try { using(var stop=new CancellationTokenSource(TimeSpan.FromSeconds(4))) {
+                var response=await client.GetAsync("https://api.country.is/",stop.Token).ConfigureAwait(false);
+                response.EnsureSuccessStatusCode();
+                return PreferGitCode((string)JObject.Parse(await response.Content.ReadAsStringAsync().ConfigureAwait(false))["country"]);
+            }}catch{return System.Globalization.RegionInfo.CurrentRegion.TwoLetterISORegionName=="CN";}
+        }
+        static async Task<Candidate> Latest(HttpClient client,bool domestic) {
+            foreach(var url in domestic?new[]{GitCodeApi,Customization.LatestApi}:new[]{Customization.LatestApi,GitCodeApi}) {
+                try { return ParseCandidate(await client.GetStringAsync(url).ConfigureAwait(false)); } catch { }
+            }
+            throw new IOException("Update channels are unavailable");
+        }
         static int checking;
         static string preparedTag;
         static DispatcherTimer timer;
         public static Candidate ParseCandidate(string json)
         {
-            if(Customization.NewReleaseUrl(json)==null)return null;
-            var release=JObject.Parse(json);string tag=(string)release["tag_name"];
+            var identity=JObject.Parse(json);
+            bool mirror=identity["html_url"]==null;
+            if(mirror)identity["html_url"]="https://github.com/J1mmyGu0/JimmCL/releases/tag/"+(string)identity["tag_name"];
+            if(Customization.NewReleaseUrl(identity.ToString())==null)return null;
+            var release=identity;string tag=(string)release["tag_name"];
             var page=new Uri((string)release["html_url"]);
             var segments=page.AbsolutePath.Split('/');
-            if(segments.Length!=6||segments[3]!="releases"||segments[4]!="tag"||segments[5]!=tag||page.UserInfo!=""||page.Query!="")throw new InvalidDataException("Invalid release identity");
+            if(segments.Length!=6||segments[1]!="J1mmyGu0"||segments[2]!="JimmCL"||segments[3]!="releases"||segments[4]!="tag"||segments[5]!=tag||page.UserInfo!=""||page.Query!="")throw new InvalidDataException("Invalid release identity");
             var asset=release["assets"]?.SingleOrDefault(a=>(string)a["name"]=="JimmCL-"+tag+".exe");
             if(asset==null)throw new InvalidDataException("The release has no standalone JimmCL EXE");
             string digest=(string)asset["digest"],url=(string)asset["browser_download_url"];
             if(digest==null||!System.Text.RegularExpressions.Regex.IsMatch(digest,@"^sha256:[a-fA-F0-9]{64}$"))throw new InvalidDataException("The release has no SHA-256 digest");
             var uri=new Uri(url);string expected="/"+segments[1]+"/"+segments[2]+"/releases/download/"+tag+"/JimmCL-"+tag+".exe";
             long size=(long?)asset["size"]??0;
-            if(uri.Scheme!="https"||uri.Host!="github.com"||uri.UserInfo!=""||uri.Query!=""||uri.Fragment!=""||uri.AbsolutePath!=expected||size<1024*1024||size>100*1024*1024)throw new InvalidDataException("Invalid release attachment");
+            if(uri.Scheme!="https"||(uri.Host!="github.com"&&uri.Host!="gitcode.com")||uri.UserInfo!=""||uri.Query!=""||uri.Fragment!=""||uri.AbsolutePath!=expected||size<1024*1024||size>100*1024*1024)throw new InvalidDataException("Invalid release attachment");
             return new Candidate{Version=tag,Url=url,Sha256=digest.Substring(7).ToLowerInvariant(),Size=size};
         }
         public static string HashFile(string path){using(var stream=File.OpenRead(path))using(var sha=SHA256.Create())return BitConverter.ToString(sha.ComputeHash(stream)).Replace("-","").ToLowerInvariant();}
@@ -115,20 +133,25 @@ try {
                 if(!manual&&(mode==2||Settings.Get<int>("SystemJimmTermsVersion")<1))return;
                 using(var client=new HttpClient()){
                     client.Timeout=TimeSpan.FromSeconds(120);client.DefaultRequestHeaders.UserAgent.ParseAdd("JimmCL-Updater/"+Customization.CurrentTag.Substring(1));
-                    var candidate=ParseCandidate(await client.GetStringAsync(Customization.LatestApi).ConfigureAwait(false));
+                    bool domestic=await Domestic(client).ConfigureAwait(false);
+                    var candidate=await Latest(client,domestic).ConfigureAwait(false);
                     if(candidate==null){if(manual)Message("当前已是本仓库的最新发布版本。",true);return;}
                     if(preparedTag==candidate.Version){if(manual)Message("新版已下载并校验，将在退出后自动更新。",true);return;}
                     if(!manual&&mode==1){Message("发现 JimmCL 新版本，请点击检查更新以自动下载安装。");return;}
                     string target=ModBase.PathExe;
                     string folder=Path.Combine(Path.GetDirectoryName(target),"JimmCL","Updates",Guid.NewGuid().ToString("N"));Directory.CreateDirectory(folder);
                     string staged=Path.Combine(folder,"JimmCL-"+candidate.Version+".exe");
-                    await Download(candidate,client,staged).ConfigureAwait(false);
+                    try { await Download(candidate,client,staged).ConfigureAwait(false); }
+                    catch {
+                        string alternate=candidate.Url.Contains("https://gitcode.com/")?candidate.Url.Replace("https://gitcode.com/","https://github.com/"):candidate.Url.Replace("https://github.com/","https://gitcode.com/");
+                        await Download(new Candidate{Version=candidate.Version,Url=alternate,Sha256=candidate.Sha256,Size=candidate.Size},client,staged).ConfigureAwait(false);
+                    }
                     // Do not stage silent installation after the user turns it off.
                     if(!manual&&Settings.Get<int>("SystemJimmUpdateMode")!=0){File.Delete(staged);return;}
                     InstallAfterExit(candidate,staged,target);preparedTag=candidate.Version;
                     Message("新版已下载并校验，将在退出后自动更新。",manual);
                 }
-            }catch(Exception ex){if(manual)Message("检查 GitHub 更新失败："+ex.Message,true);/* Background failures never block startup. */}
+            }catch(Exception ex){if(manual)Message("检查更新失败："+ex.Message,true);/* Background failures never block startup. */}
             finally{Volatile.Write(ref checking,0);}
         }
         public static void Attach(FormMain main)
