@@ -25,17 +25,19 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           SOURCE_REF: ${{ github.event.workflow_run.head_sha || github.sha }}
+          SOURCE_WORKFLOW: ${{ github.event.workflow_run.name }}
         shell: python {0}
         run: |
           import base64, json, os, pathlib, urllib.request
           assert os.environ['GITHUB_REPOSITORY_ID'] == '1495679693'
           root = pathlib.Path(os.environ['RUNNER_TEMP'])
           headers = {'Authorization': 'Bearer ' + os.environ['GH_TOKEN'], 'Accept': 'application/vnd.github+json'}
-          for path in ('.github/release/mirror-gitcode.py', 'release-manifest.json'):
+          manifest = 'release-source.json' if os.environ.get('SOURCE_WORKFLOW') == 'Build and publish JimmCL' else 'release-manifest.json'
+          for path in ('.github/release/mirror-gitcode.py', manifest):
               url = 'https://api.github.com/repos/' + os.environ['GITHUB_REPOSITORY'] + '/contents/' + path + '?ref=' + os.environ['SOURCE_REF']
               with urllib.request.urlopen(urllib.request.Request(url, headers=headers), timeout=30) as response:
                   data = json.load(response)
-              (root / pathlib.Path(path).name).write_bytes(base64.b64decode(data['content']))
+              (root / ('release-manifest.json' if path == manifest else pathlib.Path(path).name)).write_bytes(base64.b64decode(data['content']))
       - name: Mirror and verify downloadable EXE and checksums
         env:
           GH_TOKEN: ${{ github.token }}
