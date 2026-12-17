@@ -60,7 +60,7 @@ Public Class PageLoginMsSkin
 
     '展开
     Private Sub BtnSkin_Click(sender As Object, e As RoutedEventArgs) Handles BtnSkin.Click
-        BtnSkin.ContextMenu.IsOpen = True
+        FrmMain.PageChange(New FormMain.PageStackData With {.Page = FormMain.PageType.Wardrobe, .Additional = New PageWardrobe})
     End Sub
 
     '修改皮肤

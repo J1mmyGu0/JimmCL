@@ -171,6 +171,7 @@ Public Class PageSkinDetail
     Private ReadOnly Status As New TextBlock With {.TextWrapping = TextWrapping.Wrap, .Margin = New Thickness(0, 12, 0, 0)}
     Private ReadOnly ApplyButton As MyButton = PageDownloadSkin.Button("应用皮肤", 190)
     Private ReadOnly SaveButton As MyButton = PageDownloadSkin.Button("下载皮肤图片", 190)
+    Private ReadOnly WardrobeButton As MyButton = PageDownloadSkin.Button("添加到衣柜", 190)
     Private Cancellation As CancellationTokenSource
     Private Applying As Boolean
     Public Sub New(entry As LittleSkinEntry, client As LittleSkinService)
@@ -194,11 +195,14 @@ Public Class PageSkinDetail
         ApplyButton.HorizontalAlignment = HorizontalAlignment.Left : SaveButton.HorizontalAlignment = HorizontalAlignment.Left
         ApplyButton.ColorType = MyButton.ColorState.Highlight
         info.Children.Add(ApplyButton) : info.Children.Add(SaveButton)
+        WardrobeButton.HorizontalAlignment = HorizontalAlignment.Left
+        info.Children.Add(WardrobeButton)
         Dim original = PageDownloadSkin.Button("查看原网站", 190)
         original.HorizontalAlignment = HorizontalAlignment.Left : info.Children.Add(original) : info.Children.Add(Status)
         Child = New MyScrollViewer With {.Content = panel, .VerticalScrollBarVisibility = ScrollBarVisibility.Auto, .HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled}
         AddHandler original.Click, Sub() System.Diagnostics.Process.Start(New System.Diagnostics.ProcessStartInfo(entry.SiteUrl) With {.UseShellExecute = True})
         AddHandler SaveButton.Click, AddressOf SaveSkin
+        AddHandler WardrobeButton.Click, AddressOf AddToWardrobe
         AddHandler ApplyButton.Click, AddressOf ApplySkin
         AddHandler Loaded, AddressOf LoadDetails
         AddHandler Unloaded, Sub()
@@ -232,6 +236,20 @@ Public Class PageSkinDetail
             PageDownloadSkin.Message(Status, "部分内容加载失败，返回后可重试")
         End Try
     End Sub
+    Private Async Sub AddToWardrobe()
+        WardrobeButton.IsEnabled = False
+        Try
+            Dim bytes = Await Service.SkinFile(Skin, Cancellation.Token)
+            Await Task.Run(Sub() Wardrobe.Save(bytes, Skin.Name, Skin.Model = "alex"))
+            PageDownloadSkin.Message(Status, "皮肤已添加到衣柜")
+        Catch ex As OperationCanceledException
+        Catch ex As Exception
+            PageDownloadSkin.Message(Status, "无法添加皮肤，请检查 PNG 格式或网络")
+        Finally
+            WardrobeButton.IsEnabled = True
+        End Try
+    End Sub
+
     Private Async Sub SaveSkin(sender As Object, e As EventArgs)
         Dim path = Dialogs.SaveFile(PageDownloadSkin.L("下载皮肤图片"), "LittleSkin-" & Skin.Id & ".png", filter:={("png", "PNG")})
         If String.IsNullOrWhiteSpace(path) Then Return

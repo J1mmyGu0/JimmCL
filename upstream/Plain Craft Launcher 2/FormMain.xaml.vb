@@ -1235,6 +1235,8 @@ Public Class FormMain
         ''' </summary>
         HelpDetail = 9
         SkinDetail = 10
+        Wardrobe = 11
+        WardrobeDetail = 12
     End Enum
     ''' <summary>
     ''' 次要页面种类。其数值必须与 StackPanel 中的下标一致。
@@ -1280,6 +1282,10 @@ Public Class FormMain
                 Return "版本设置 - " & If(PageInstanceLeft.Instance Is Nothing, "未知版本", PageInstanceLeft.Instance.Name)
             Case PageType.ResourceDetail
                 Return CType(Stack.Additional(0), ResourceProject).TranslatedName
+            Case PageType.Wardrobe
+                Return "衣柜"
+            Case PageType.WardrobeDetail
+                Return CType(Stack.Additional, PageWardrobe).SkinTitle
             Case PageType.SkinDetail
                 Return CStr(Stack.Additional(0))
             Case PageType.HelpDetail
@@ -1538,6 +1544,11 @@ Public Class FormMain
                 Case PageType.ResourceDetail '社区资源详情
                     If FrmDownloadResourceDetail Is Nothing Then FrmDownloadResourceDetail = New PageDownloadResourceDetail
                     PageChangeAnim(New MyPageLeft, FrmDownloadResourceDetail)
+                Case PageType.WardrobeDetail
+                    PageChangeAnim(New MyPageLeft, CType(Stack.Additional, PageWardrobe))
+                Case PageType.Wardrobe
+                    Dim wardrobePage = CType(Stack.Additional, PageWardrobe)
+                    PageChangeAnim(wardrobePage.Sidebar, wardrobePage)
                 Case PageType.SkinDetail
                     PageChangeAnim(New MyPageLeft, Stack.Additional(1))
                 Case PageType.HelpDetail '帮助详情

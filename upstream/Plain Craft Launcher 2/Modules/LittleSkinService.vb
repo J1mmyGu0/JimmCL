@@ -32,7 +32,7 @@ Public Class LittleSkinService
     Private ReadOnly Client As HttpClient
     Private ReadOnly Images As New SemaphoreSlim(4)
     Private ReadOnly Cache As New Dictionary(Of String, BitmapSource)
-    Private ReadOnly ApplyLock As New SemaphoreSlim(1)
+    Private Shared ReadOnly ApplyLock As New SemaphoreSlim(1)
     Public Property AppliedProfile As String
     Public Sub New(Optional handler As HttpMessageHandler = Nothing)
         Client = If(handler Is Nothing, New HttpClient(New HttpClientHandler With {.AllowAutoRedirect = False}), New HttpClient(handler))
@@ -64,6 +64,7 @@ Public Class LittleSkinService
             Using response = Await Client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(False)
                 If response.StatusCode = Net.HttpStatusCode.Unauthorized Then Throw New UnauthorizedAccessException("Please sign in to Microsoft again.")
                 response.EnsureSuccessStatusCode()
+                If response.StatusCode = Net.HttpStatusCode.NoContent OrElse response.Content Is Nothing Then Return Array.Empty(Of Byte)()
                 If response.Content.Headers.ContentLength.GetValueOrDefault() > limit Then Throw New IO.InvalidDataException("Response is too large.")
                 Using stream = Await response.Content.ReadAsStreamAsync().ConfigureAwait(False), output As New IO.MemoryStream
                     Dim buffer(8191) As Byte
@@ -150,22 +151,58 @@ Public Class LittleSkinService
     ' No mutation is sent until both the old PNG and recovery metadata are safely written.
     Public Async Function Apply(entry As LittleSkinEntry, token As String, expectedUuid As String, root As String, ct As CancellationToken, Optional stillSelected As Func(Of Boolean) = Nothing) As Task(Of String)
         If String.IsNullOrWhiteSpace(token) OrElse String.IsNullOrWhiteSpace(expectedUuid) Then Throw New UnauthorizedAccessException("Please sign in to Microsoft first.")
+        Dim png = Await SkinFile(entry, ct).ConfigureAwait(False)
+        Return Await ApplyLocal(png, entry.Model = "alex", token, expectedUuid, root, ct, stillSelected, entry.SiteUrl).ConfigureAwait(False)
+    End Function
+
+    Public Async Function Profile(token As String, uuid As String, ct As CancellationToken) As Task(Of JObject)
+        Dim bytes = Await Send(Auth(HttpMethod.Get, "profile", token), ct).ConfigureAwait(False)
+        Dim result = JObject.Parse(Text.Encoding.UTF8.GetString(bytes))
+        If String.IsNullOrWhiteSpace(uuid) OrElse Not String.Equals(CStr(result("id")), uuid.Replace("-", ""), StringComparison.OrdinalIgnoreCase) Then
+            Throw New UnauthorizedAccessException("The selected account has changed.")
+        End If
+        Return result
+    End Function
+
+    Public Async Function ChangeCape(capeId As String, token As String, uuid As String, ct As CancellationToken,
+                                     stillSelected As Func(Of Boolean)) As Task
+        Dim profile = Await Me.Profile(token, uuid, ct).ConfigureAwait(False)
+        If capeId IsNot Nothing AndAlso Not profile("capes").Any(Function(cape) CStr(cape("id")) = capeId) Then
+            Throw New UnauthorizedAccessException("This cape does not belong to the account.")
+        End If
+        ct.ThrowIfCancellationRequested()
+        If Not stillSelected() Then Throw New UnauthorizedAccessException("The selected account has changed.")
+        Dim req = Auth(If(capeId Is Nothing, HttpMethod.Delete, HttpMethod.Put), "profile/capes/active", token)
+        If capeId IsNot Nothing Then
+            req.Content = New StringContent(New JObject From {{"capeId", capeId}}.ToString(), Text.Encoding.UTF8, "application/json")
+        End If
+        Await Send(req, ct).ConfigureAwait(False)
+    End Function
+
+    Public Function MinecraftTexture(address As String, ct As CancellationToken) As Task(Of Byte())
+        Dim url As New Uri(address)
+        If (url.Scheme <> "https" AndAlso url.Scheme <> "http") OrElse url.Host <> "textures.minecraft.net" OrElse
+           url.UserInfo <> "" OrElse Not url.AbsolutePath.StartsWith("/texture/", StringComparison.Ordinal) Then
+            Throw New IO.InvalidDataException("Unexpected Minecraft texture URL.")
+        End If
+        Dim secure As New UriBuilder(url) With {.Scheme = "https", .Port = -1}
+        Return Send(New HttpRequestMessage(HttpMethod.Get, secure.Uri), ct)
+    End Function
+
+    Public Async Function ApplyLocal(nextSkin As Byte(), slim As Boolean, token As String, expectedUuid As String, root As String,
+                                     ct As CancellationToken, Optional stillSelected As Func(Of Boolean) = Nothing,
+                                     Optional source As String = "wardrobe") As Task(Of String)
+        If String.IsNullOrWhiteSpace(token) OrElse String.IsNullOrWhiteSpace(expectedUuid) Then Throw New UnauthorizedAccessException("Please sign in to Microsoft first.")
         Await ApplyLock.WaitAsync(ct).ConfigureAwait(False)
         Try
-            Dim nextSkin = Await SkinFile(entry, ct).ConfigureAwait(False)
             ValidateSkin(nextSkin)
-            Dim bytes = Await Send(Auth(HttpMethod.Get, "profile", token), ct).ConfigureAwait(False)
-            Dim profile = JObject.Parse(Text.Encoding.UTF8.GetString(bytes))
-            If Not String.Equals(CStr(profile("id")), expectedUuid.Replace("-", ""), StringComparison.OrdinalIgnoreCase) Then Throw New UnauthorizedAccessException("The selected account has changed. Please reopen this page.")
+            Dim profile = Await Me.Profile(token, expectedUuid, ct).ConfigureAwait(False)
             Dim active = CType(profile("skins"), JArray).FirstOrDefault(Function(s) CStr(s("state")) = "ACTIVE")
             Dim folder = IO.Path.Combine(root, "skins", DateTime.UtcNow.ToString("yyyyMMdd-HHmmss") & "-" & Guid.NewGuid().ToString("N").Substring(0, 8))
             IO.Directory.CreateDirectory(folder)
-            Dim metadata As New JObject From {{"profileId", expectedUuid}, {"previousSkin", If(active Is Nothing, JValue.CreateNull(), active.DeepClone())}, {"restoreDefault", active Is Nothing}, {"replacement", entry.SiteUrl}}
+            Dim metadata As New JObject From {{"profileId", expectedUuid}, {"previousSkin", If(active Is Nothing, JValue.CreateNull(), active.DeepClone())}, {"restoreDefault", active Is Nothing}, {"replacement", source}}
             If active IsNot Nothing Then
-                Dim url As New Uri(CStr(active("url")))
-                If url.Host <> "textures.minecraft.net" OrElse Not url.AbsolutePath.StartsWith("/texture/", StringComparison.Ordinal) Then Throw New IO.InvalidDataException("Unexpected previous skin URL.")
-                Dim secure As New UriBuilder(url) With {.Scheme = "https", .Port = -1}
-                Dim old = Await Send(New HttpRequestMessage(HttpMethod.Get, secure.Uri), ct).ConfigureAwait(False)
+                Dim old = Await MinecraftTexture(CStr(active("url")), ct).ConfigureAwait(False)
                 ValidateSkin(old)
                 Using file As New IO.FileStream(IO.Path.Combine(folder, "previous.png"), IO.FileMode.CreateNew, IO.FileAccess.Write, IO.FileShare.None)
                     file.Write(old, 0, old.Length) : file.Flush(True)
@@ -180,7 +217,7 @@ Public Class LittleSkinService
             If stillSelected IsNot Nothing AndAlso Not stillSelected() Then Throw New UnauthorizedAccessException("The selected account changed.")
             Dim upload = Auth(HttpMethod.Post, "profile/skins", token)
             Dim form As New MultipartFormDataContent
-            form.Add(New StringContent(If(entry.Model = "alex", "slim", "classic")), "variant")
+            form.Add(New StringContent(If(slim, "slim", "classic")), "variant")
             Dim content As New ByteArrayContent(nextSkin)
             content.Headers.ContentType = New MediaTypeHeaderValue("image/png")
             form.Add(content, "file", "skin.png") : upload.Content = form
