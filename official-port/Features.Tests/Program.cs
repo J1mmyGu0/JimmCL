@@ -75,6 +75,11 @@ class Program
                   "Get mods selects the Mod resource tab even with Lunar inserted");
             var resourcePage = (FrameworkElement)sidebar.GetType().GetMethod("PageGet").Invoke(sidebar, new object[] { Enum.Parse(sub, "DownloadLunar") });
             Check(!Descendants(resourcePage).OfType<Image>().Skip(1).Any(), "Lunar in Resources is an introduction, not a version list");
+            var projectButton=Descendants(resourcePage).OfType<FrameworkElement>().Single(child=>child.Name=="NoMoreLunarPlusProject");
+            Check(projectButton.GetType().Name=="MyButton" &&
+                  (string)resourcePage.GetType().GetField("NoMoreLunarPlusUrl",F).GetRawConstantValue()=="https://github.com/Zyhloh/NoMoreLunarPlus" &&
+                  ((string)resourcePage.GetType().GetField("NoMoreLunarPlusNotice",F).GetRawConstantValue()).Contains("第三方"),
+                  "Lunar tools use a native button with a third-party notice and the original project destination");
             var lunarList = Activator.CreateInstance(asm.GetType("PCL.LunarVersionList"));
             using (var hosted = new System.Windows.Interop.HwndSource(new System.Windows.Interop.HwndSourceParameters("JimmCL Lunar offscreen test") {
                 WindowStyle = unchecked((int)0x80000000), Width = 640, Height = 440
@@ -238,10 +243,10 @@ class Program
             return 0;
         }
         var product=asm.GetType("PCL.JimmBranding");
-        Check((string)product.GetField("ProductName").GetRawConstantValue()=="Jimm Craft Launcher"&&(string)product.GetField("ProductVersion").GetRawConstantValue()=="1.0.17","JimmCL product identity and version embedded");
-        Check((string)product.GetField("VersionLabel").GetRawConstantValue()=="1.0.17 (PCL 2.99.1.1)","product version displays upstream version separately");
+        Check((string)product.GetField("ProductName").GetRawConstantValue()=="Jimm Craft Launcher"&&(string)product.GetField("ProductVersion").GetRawConstantValue()=="1.0.18","JimmCL product identity and version embedded");
+        Check((string)product.GetField("VersionLabel").GetRawConstantValue()=="1.0.18 (PCL 2.99.1.1)","product version displays upstream version separately");
         var fileInfo=System.Diagnostics.FileVersionInfo.GetVersionInfo(Path.GetFullPath(args[0]));
-        Check(fileInfo.ProductName=="Jimm Craft Launcher"&&fileInfo.FileVersion=="1.0.17.0"&&fileInfo.ProductVersion=="1.0.17","Windows EXE metadata matches the release");
+        Check(fileInfo.ProductName=="Jimm Craft Launcher"&&fileInfo.FileVersion=="1.0.18.0"&&fileInfo.ProductVersion=="1.0.18","Windows EXE metadata matches the release");
         var about=(FrameworkElement)Activator.CreateInstance(asm.GetType("PCL.PageOtherAbout"));
         about.GetType().GetMethod("PageOtherAbout_Loaded",F).Invoke(about,new object[]{about,new RoutedEventArgs()});
         var author=about.FindName("ItemAboutJimmAuthor");
@@ -249,7 +254,7 @@ class Program
         var ownAvatar=(Image)about.FindName("ImageAboutJimmAuthor");
         Check(((System.Windows.Media.Imaging.BitmapSource)ownAvatar.Source).PixelWidth==1080,"supplied developer avatar loads from embedded resources");
         var aboutVersion=(TextBlock)about.FindName("LabAboutVersion");
-        Check(aboutVersion.Text.Contains("1.0.17 (PCL 2.99.1.1)"),"live about page resolves correct product and base versions");
+        Check(aboutVersion.Text.Contains("1.0.18 (PCL 2.99.1.1)"),"live about page resolves correct product and base versions");
         Check(Descendants(about).Any(e=>e.GetType().Name=="MyListItem"&&(string)e.GetType().GetProperty("Title").GetValue(e)=="龙腾猫跃"),"original author attribution remains visible");
         using(var icon=Application.GetResourceStream(new Uri("pack://application:,,,/Plain Craft Launcher 2;component/Images/Branding/JimmCL.ico")).Stream){var header=new byte[6];icon.Read(header,0,6);Check(header[2]==1&&header[4]==7,"new J icon embeds seven Windows icon resolutions");}
         if(args.Contains("--preview")){

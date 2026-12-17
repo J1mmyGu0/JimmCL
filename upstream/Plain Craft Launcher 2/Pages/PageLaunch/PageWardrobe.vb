@@ -69,7 +69,7 @@ Public Class PageWardrobe
             IO.Directory.CreateDirectory(path)
             System.Diagnostics.Process.Start(New System.Diagnostics.ProcessStartInfo(path) With {.UseShellExecute = True})
         Catch ex As Exception
-            SetStatus("无法打开文件目录")
+            Hint("无法打开文件目录", HintType.Red)
         End Try
     End Sub
 
@@ -79,9 +79,10 @@ Public Class PageWardrobe
         Dim slim = Arms.SelectedIndex = 2
         Try
             Await Task.Run(Sub() Wardrobe.Save(Wardrobe.ReadPng(picker.FileName), IO.Path.GetFileNameWithoutExtension(picker.FileName), slim))
+            Hint("皮肤已添加到衣柜", HintType.Green)
             If IsLoaded AndAlso Not CapesSelected Then ShowSkins()
         Catch ex As Exception
-            SetStatus("无法添加皮肤，请选择有效的 Minecraft 皮肤 PNG")
+            Hint("无法添加皮肤，请选择有效的 Minecraft 皮肤 PNG", HintType.Red)
         End Try
     End Sub
 
@@ -167,9 +168,9 @@ Public Class PageWardrobe
                                      Try
                                          Wardrobe.RenameSkin(entry.File, nameBox.Text, entry.Slim)
                                          entry.Name = nameBox.Text.Trim()
-                                         SetStatus("皮肤名称已保存")
+                                         Hint("皮肤名称已保存", HintType.Green)
                                      Catch ex As Exception
-                                         SetStatus("无法保存皮肤名称")
+                                         Hint("无法保存皮肤名称", HintType.Red)
                                      End Try
                                  End Sub
         Dim folder = PageDownloadSkin.Button("打开文件目录", 145)
@@ -208,13 +209,13 @@ Public Class PageWardrobe
         If Busy Then Return
         Dim uuid = Settings.Get(Of String)("CacheMsV2Uuid"), token = Settings.Get(Of String)("CacheMsV2Access")
         If Not AccountMatches(uuid, token) Then
-            SetStatus("需要登录微软账号才能应用皮肤哦")
+            Hint("需要登录微软账号才能应用皮肤哦", HintType.Red)
             Return
         End If
         Dim ct = Current.Token
         Busy = True
         button.IsEnabled = False
-        SetStatus("正在备份旧皮肤并应用新皮肤……")
+        Hint("正在备份旧皮肤并应用新皮肤……", HintType.Blue)
         Try
             Using service As New LittleSkinService
                 Dim png = Await Task.Run(Function() Wardrobe.ReadPng(entry.File), ct)
@@ -229,10 +230,10 @@ Public Class PageWardrobe
                     End If
                 End If
             End Using
-            If Not ct.IsCancellationRequested Then SetStatus("皮肤已更换")
+            If Not ct.IsCancellationRequested Then Hint("皮肤已更换", HintType.Green)
         Catch ex As OperationCanceledException
         Catch ex As Exception
-            If Not ct.IsCancellationRequested Then SetStatus("更换皮肤失败，请检查账号和网络")
+            If Not ct.IsCancellationRequested Then Hint("更换皮肤失败，请检查账号和网络", HintType.Red)
         Finally
             button.IsEnabled = True
             Busy = False
@@ -250,10 +251,13 @@ Public Class PageWardrobe
             Using service As New LittleSkinService
                 Await service.ChangeCape(id, token, uuid, CancellationToken.None, Function() AccountMatches(uuid, token))
             End Using
-            If Not ct.IsCancellationRequested AndAlso AccountMatches(uuid, token) Then ShowCapes()
+            If Not ct.IsCancellationRequested AndAlso AccountMatches(uuid, token) Then
+                Hint(If(id Is Nothing, "披风已取下", "披风已更换"), HintType.Green)
+                ShowCapes()
+            End If
         Catch ex As Exception
             If Not ct.IsCancellationRequested Then
-                SetStatus("无法更换披风，请检查账号和网络")
+                Hint("无法更换披风，请检查账号和网络", HintType.Red)
                 button.IsEnabled = True
             End If
         Finally

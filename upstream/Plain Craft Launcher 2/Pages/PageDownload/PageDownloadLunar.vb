@@ -1,6 +1,9 @@
 ﻿Public Class PageDownloadLunar
     Inherits MyPageRight
 
+    Friend Const NoMoreLunarPlusUrl As String = "https://github.com/Zyhloh/NoMoreLunarPlus"
+    Friend Const NoMoreLunarPlusNotice As String = "NoMoreLunarPlus 由第三方提供。它会修改本机 Lunar Client 启动器，使原程序签名失效。使用前请阅读作者说明，并了解恢复方法。"
+
     Private ReadOnly Status As New TextBlock With {.TextWrapping = TextWrapping.Wrap, .Margin = New Thickness(0, 0, 0, 12)}
     Private ReadOnly DownloadButton As MyButton = PageDownloadSkin.Button("下载 Lunar Client", 185)
     Private ReadOnly RefreshButton As MyButton = PageDownloadSkin.Button("刷新安装状态", 145)
@@ -19,10 +22,24 @@
         actions.Children.Add(RefreshButton)
         header.Children.Add(actions)
         panel.Children.Add(Card("Lunar Client", header))
+
+        Dim tools As New StackPanel
+        tools.Children.Add(Note("NoMoreLunarPlus 可隐藏 Lunar 启动器内的广告和推广。"))
+        Dim viewTool = PageDownloadSkin.Button("查看作者项目", 160)
+        viewTool.Name = "NoMoreLunarPlusProject"
+        AddHandler viewTool.Click, AddressOf ShowNoMoreLunarPlus
+        tools.Children.Add(viewTool)
+        panel.Children.Add(Card("NoMoreLunarPlus", tools))
         Child = Scroll(panel)
         AddHandler Loaded, Sub() ReloadCatalog()
         AddHandler DownloadButton.Click, Sub() Install()
         AddHandler RefreshButton.Click, Sub() ReloadCatalog()
+    End Sub
+
+    Private Sub ShowNoMoreLunarPlus()
+        If MyMsgBox(PageDownloadSkin.L(NoMoreLunarPlusNotice), PageDownloadSkin.L("第三方工具"),
+                    PageDownloadSkin.L("我已了解，继续"), PageDownloadSkin.L("取消")) <> 1 Then Return
+        OpenWebsite(NoMoreLunarPlusUrl)
     End Sub
 
     Public Sub ReloadCatalog()
@@ -34,14 +51,14 @@
            MyMsgBox("未安装 Lunar Client。是否下载安装？", "安装 Lunar Client", "下载安装", "取消") <> 1 Then Return
         DownloadButton.IsEnabled = False
         RefreshButton.IsEnabled = False
-        SetStatus("正在下载 Lunar Client 安装程序……")
+        Hint("正在下载 Lunar Client 安装程序……")
         Try
             Dim installer = Await LunarIntegration.DownloadInstaller()
             Using installerProcess = Process.Start(New ProcessStartInfo(installer) With {.UseShellExecute = True})
             End Using
-            SetStatus("已打开官方安装程序。安装完成后可刷新状态。")
+            Hint("已打开官方安装程序。安装完成后可刷新状态。", HintType.Green)
         Catch
-            SetStatus("Lunar Client 安装程序下载或打开失败，请重试。")
+            Hint("Lunar Client 安装程序下载或打开失败，请重试。", HintType.Red)
         Finally
             DownloadButton.IsEnabled = True
             RefreshButton.IsEnabled = True

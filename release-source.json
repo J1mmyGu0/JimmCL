@@ -1,5 +1,5 @@
 {
-  "tag": "v1.0.17",
+  "tag": "v1.0.18",
   "prerelease": false,
-  "notes": "Fixed the software update icon.\n\n简体：修好了软件更新图标喵\n\n繁體：修好了軟體更新圖示喵\n\nRemoved Herobrine. / 移除了 Herobrine"
+  "notes": "The Lunar page now links to NoMoreLunarPlus after a third-party notice. Install and skin notifications now use bottom-right hints.\n\n简体：Lunar 页面加了 NoMoreLunarPlus 项目入口，安装和皮肤操作的提示统一放到右下角喵\n\n繁體：Lunar 頁面加了 NoMoreLunarPlus 專案入口，安裝和造型操作的提示統一放到右下角喵\n\nRemoved Herobrine. / 移除了 Herobrine"
 }

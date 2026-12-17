@@ -166,10 +166,6 @@ try {
             string powershell=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.System),@"WindowsPowerShell\v1.0\powershell.exe");
             Process.Start(new ProcessStartInfo(powershell,"-NoProfile -NonInteractive -WindowStyle Hidden -ExecutionPolicy Bypass -File \""+helper+"\""){UseShellExecute=false,CreateNoWindow=true,WindowStyle=ProcessWindowStyle.Hidden,WorkingDirectory=folder});
         }
-        static void Message(string text,bool dialog=false)
-        {
-            System.Windows.Application.Current.Dispatcher.BeginInvoke(new Action(()=>{if(dialog)ModMain.MyMsgBox(text,"检查更新");else ModMain.Hint(text,ModMain.HintType.Blue,false);}));
-        }
         static string UpdateText(string template, params object[] args)
         {
             var presentation = typeof(ModMain).Assembly.GetType("PCL.LauncherPresentation");
@@ -269,7 +265,7 @@ try {
         public static async Task Check(bool manual)
         {
             if(Customization.IsLocalPreview)return;
-            if(Interlocked.Exchange(ref checking,1)!=0){if(manual)Message("正在检查或下载更新，请稍候。",true);return;}
+            if(Interlocked.Exchange(ref checking,1)!=0){if (manual) ModMain.Hint("正在检查或下载更新，请稍候。", ModMain.HintType.Blue, false);return;}
             try{
                 int mode=Settings.Get<int>("SystemJimmUpdateMode");
                 if(!manual&&(mode==2||Settings.Get<int>("SystemJimmTermsVersion")<1))return;
@@ -282,14 +278,17 @@ try {
                     var candidate = release.Candidate;
                     if (candidate == null)
                     {
-                        ReportStatus("当前已是本仓库的最新发布版本。", release.Source);
+                        const string upToDate = "当前已是本仓库的最新发布版本。";
+                        ReportStatus(upToDate, release.Source);
+                        if (manual) ModMain.Hint(upToDate, ModMain.HintType.Green, false);
                         return;
                     }
                     ReportStatus("发现新版本 · " + candidate.Version, release.Source);
                     if (preparedTag == candidate.Version)
                     {
-                        ReportStatus(UpdateText("JimmCL {0} 已下载并校验，关闭后重新打开即可完成更新。", candidate.Version));
-                        if (manual) Message(WithReleaseNotes(UpdateText("JimmCL {0} 已下载并校验，关闭后重新打开即可完成更新。", candidate.Version), candidate.Notes), true);
+                        string alreadyReady = UpdateText("JimmCL {0} 已下载并校验，关闭后重新打开即可完成更新。", candidate.Version);
+                        ReportStatus(alreadyReady);
+                        if (manual) ModMain.Hint(alreadyReady, ModMain.HintType.Green, false);
                         return;
                     }
                     bool ask = manual || mode == 1;
@@ -307,7 +306,7 @@ try {
                     string staged=Path.Combine(folder,"JimmCL-"+candidate.Version+".exe");
                     string downloading = UpdateText("正在后台下载 JimmCL {0} 更新……", candidate.Version);
                     ReportStatus(downloading);
-                    Message(downloading);
+                    ModMain.Hint(downloading, ModMain.HintType.Blue, false);
                     try { await Download(candidate,client,staged).ConfigureAwait(false); }
                     catch when (source == UpdateSource.Automatic) {
                         string alternate=candidate.Url.Contains("https://gitcode.com/")?candidate.Url.Replace("https://gitcode.com/","https://github.com/"):candidate.Url.Replace("https://github.com/","https://gitcode.com/");
@@ -318,11 +317,11 @@ try {
                     InstallAfterExit(candidate,staged,target);preparedTag=candidate.Version;
                     string ready = UpdateText("JimmCL {0} 已下载并校验，关闭后重新打开即可完成更新。", candidate.Version);
                     ReportStatus(ready);
-                    Message(ready, manual);
+                    ModMain.Hint(ready, ModMain.HintType.Green, false);
                 }
             }catch(Exception ex){
                 ReportStatus("检查更新失败");
-                if(manual)Message(UpdateText("检查更新失败")+" · "+ex.Message,true);
+                if (manual) ModMain.Hint(UpdateText("检查更新失败") + " · " + ex.Message, ModMain.HintType.Red, false);
             }
             finally{Volatile.Write(ref checking,0);}
         }

@@ -238,13 +238,14 @@ Public Class PageSkinDetail
     End Sub
     Private Async Sub AddToWardrobe()
         WardrobeButton.IsEnabled = False
+        Hint("正在添加皮肤到衣柜……")
         Try
             Dim bytes = Await Service.SkinFile(Skin, Cancellation.Token)
             Await Task.Run(Sub() Wardrobe.Save(bytes, Skin.Name, Skin.Model = "alex"))
-            PageDownloadSkin.Message(Status, "皮肤已添加到衣柜")
+            Hint("皮肤已添加到衣柜", HintType.Green)
         Catch ex As OperationCanceledException
         Catch ex As Exception
-            PageDownloadSkin.Message(Status, "无法添加皮肤，请检查 PNG 格式或网络")
+            Hint("无法添加皮肤，请检查 PNG 格式或网络", HintType.Red)
         Finally
             WardrobeButton.IsEnabled = True
         End Try
@@ -254,6 +255,7 @@ Public Class PageSkinDetail
         Dim path = Dialogs.SaveFile(PageDownloadSkin.L("下载皮肤图片"), "LittleSkin-" & Skin.Id & ".png", filter:={("png", "PNG")})
         If String.IsNullOrWhiteSpace(path) Then Return
         SaveButton.IsEnabled = False
+        Hint("正在下载皮肤图片……")
         Try
             Dim bytes = Await Service.SkinFile(Skin, Cancellation.Token)
             Await Task.Run(Sub()
@@ -270,10 +272,10 @@ Public Class PageSkinDetail
                                    If IO.File.Exists(temporary) Then IO.File.Delete(temporary)
                                End Try
                            End Sub)
-            PageDownloadSkin.Message(Status, "皮肤图片已保存")
+            Hint("皮肤图片已保存", HintType.Green)
         Catch ex As OperationCanceledException
         Catch ex As Exception
-            PageDownloadSkin.Message(Status, "下载失败，请检查网络或保存位置")
+            Hint("下载失败，请检查网络或保存位置", HintType.Red)
         Finally
             SaveButton.IsEnabled = True
         End Try
@@ -281,15 +283,16 @@ Public Class PageSkinDetail
     Private Async Sub ApplySkin(sender As Object, e As EventArgs)
         If Applying Then Return
         If Settings.Get(Of Integer)("LoginType") <> CInt(McLoginType.Ms) OrElse String.IsNullOrWhiteSpace(Settings.Get(Of String)("CacheMsV2Access")) Then
-            MyMsgBox(PageDownloadSkin.L("需要登录微软账号才能应用皮肤哦"), PageDownloadSkin.L("应用皮肤")) : Return
+            Hint("需要登录微软账号才能应用皮肤哦", HintType.Red)
+            Return
         End If
         ApplyButton.IsEnabled = False : Applying = True
-        PageDownloadSkin.Message(Status, "正在备份旧皮肤并应用新皮肤……")
+        Hint("正在备份旧皮肤并应用新皮肤……", HintType.Blue)
         Try
             Dim uuid = Settings.Get(Of String)("CacheMsV2Uuid"), token = Settings.Get(Of String)("CacheMsV2Access")
-            Dim backup = Await Service.Apply(Skin, token, uuid, LauncherData.DataDirectory, Cancellation.Token,
+            Await Service.Apply(Skin, token, uuid, LauncherData.DataDirectory, Cancellation.Token,
                 Function() Settings.Get(Of Integer)("LoginType") = CInt(McLoginType.Ms) AndAlso Settings.Get(Of String)("CacheMsV2Uuid") = uuid AndAlso Settings.Get(Of String)("CacheMsV2Access") = token)
-            PageDownloadSkin.Message(Status, "皮肤已应用，旧皮肤备份位置：" & Environment.NewLine & backup)
+            Hint("皮肤已应用，旧皮肤已备份至 JimmCL 的 skins 文件夹", HintType.Green)
             If Settings.Get(Of String)("CacheMsV2Uuid") = uuid Then
                 Settings.Set("CacheMsV2ProfileJson", Service.AppliedProfile)
                 Dim profile = Newtonsoft.Json.Linq.JObject.Parse(Service.AppliedProfile)
@@ -301,9 +304,9 @@ Public Class PageSkinDetail
                 End If
             End If
         Catch ex As UnauthorizedAccessException
-            PageDownloadSkin.Message(Status, "登录已过期，请重新登录微软账号后重试")
+            Hint("登录已过期，请重新登录微软账号后重试", HintType.Red)
         Catch ex As Exception
-            PageDownloadSkin.Message(Status, "应用未完成，请检查网络和备份目录；若请求中断，请先检查当前皮肤再重试")
+            Hint("应用未完成，请检查网络和备份目录；若请求中断，请先检查当前皮肤再重试", HintType.Red)
         Finally
             ApplyButton.IsEnabled = True : Applying = False
         End Try

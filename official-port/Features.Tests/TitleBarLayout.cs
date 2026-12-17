@@ -31,6 +31,20 @@ static class TitleBarLayout
             window.Loaded-=(RoutedEventHandler)Delegate.CreateDelegate(typeof(RoutedEventHandler),window,window.GetType().GetMethod("FormMain_Loaded",F));
             window.Closing-=(System.ComponentModel.CancelEventHandler)Delegate.CreateDelegate(typeof(System.ComponentModel.CancelEventHandler),window,window.GetType().GetMethod("FormMain_Closing",F));
             var root=(FrameworkElement)window.Content;
+            var hintHost=(FrameworkElement)window.FindName("PanHint");
+            check(hintHost.HorizontalAlignment==HorizontalAlignment.Right && hintHost.VerticalAlignment==VerticalAlignment.Bottom,
+                  "native launcher notifications share the bottom-right host");
+            var hintType=mainModule.GetNestedType("HintType",F);
+            var previousWindow=fields[0].GetValue(null);
+            try {
+                fields[0].SetValue(null,window);
+                set("UiPresentationLanguage","en-US");
+                mainModule.GetMethod("Hint",F).Invoke(null,new[]{(object)"皮肤已添加到衣柜",Enum.Parse(hintType,"Green"),false});
+                mainModule.GetMethod("HintTick",F).Invoke(null,null);
+                check(((Panel)hintHost).Children.OfType<Border>().Any(item=>item.HorizontalAlignment==HorizontalAlignment.Right &&
+                      item.Child is TextBlock content && content.Text=="Skin added to wardrobe"),
+                      "the native toast queue renders localized wardrobe feedback in the right-hand host");
+            } finally { fields[0].SetValue(null,previousWindow); }
             var bar=(Grid)window.FindName("PanTitle");var main=(Grid)window.FindName("PanTitleMain");
             var logo=(FrameworkElement)window.FindName("ShapeTitleLogo");
             var first=(FrameworkElement)window.FindName("BtnTitleSelect0");var last=(FrameworkElement)window.FindName("BtnTitleSelect3");

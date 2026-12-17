@@ -201,6 +201,11 @@ RetryCacheCheck:
         If Detail.Contains("System.Windows.Threading.Dispatcher.Invoke") OrElse Detail.Contains("MS.Internal.AppModel.ITaskbarList.HrInit") OrElse Detail.Contains("未能加载文件或程序集") OrElse
            Detail.Contains(".NET Framework") Then ' “自动错误判断” 的结果分析
             OldEnvironmentAssert(e.Exception)
+        ElseIf FrmMain IsNot Nothing AndAlso FrmMain.IsLoaded AndAlso FrmMain.PanMsg IsNot Nothing AndAlso Not Dispatcher.HasShutdownStarted Then
+            Logger.Error(e.Exception, "程序出现未知错误", LogBehavior.None)
+            Dim safeDetail = FilterUserName(FilterAccessToken(Detail, "*"c), "*"c)
+            MyMsgBox(safeDetail & vbCrLf & vbCrLf & "请先更新 JimmCL；如仍有问题，请向 JimmCL 项目反馈。", "错误", IsWarn:=True, ForceWait:=True)
+            FormMain.EndProgramForce(ProcessReturnValues.Exception)
         Else
             Logger.Error(e.Exception, "程序出现未知错误", LogBehavior.AlertThenCrash)
         End If

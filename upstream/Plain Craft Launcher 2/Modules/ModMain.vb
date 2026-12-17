@@ -26,7 +26,7 @@ Public Module ModMain
     ''' </summary>
     Private HintWaiting As New ConcurrentQueue(Of HintMessage)
     ''' <summary>
-    ''' 在窗口左下角弹出提示文本。
+    ''' 在窗口右下角弹出提示文本。
     ''' </summary>
     Public Sub Hint(Text As String, Optional Type As HintType = HintType.Blue, Optional Log As Boolean = True)
         Text = LauncherPresentation.Translate(Text, LauncherPresentation.CurrentLanguage())
@@ -72,17 +72,17 @@ Public Module ModMain
                         AniStop("Hint Hide " & DoubleStack.Tag(1))
                         Dim Delay As Double = (800 + CurrentHint.Text.Length.Clamp(5, 23) * 180) * AniSpeed
                         AniStart({
-                            AaX(DoubleStack, -12 - DoubleStack.Margin.Left, 50,, New AniEaseOutFluent),
-                            AaX(DoubleStack, -8, 50, 50, New AniEaseInFluent),
-                            AaX(DoubleStack, 8, 50, 100, New AniEaseOutFluent),
-                            AaX(DoubleStack, -8, 50, 150, New AniEaseInFluent),
+                            AaX(DoubleStack, 12 + DoubleStack.Margin.Right, 50,, New AniEaseOutFluent),
+                            AaX(DoubleStack, 8, 50, 50, New AniEaseInFluent),
+                            AaX(DoubleStack, -8, 50, 100, New AniEaseOutFluent),
+                            AaX(DoubleStack, 8, 50, 150, New AniEaseInFluent),
                             AaDouble(Sub(i)
                                          Percent += i
                                          Dim Gradient As LinearGradientBrush = DoubleStack.Background
                                          Gradient.GradientStops(0).Color = TargetColor0 * Percent + New MyColor(255, 255, 255) * (1 - Percent)
                                          Gradient.GradientStops(1).Color = TargetColor1 * Percent + New MyColor(255, 255, 255) * (1 - Percent)
                                      End Sub, 0.7, 250),
-                            AaX(DoubleStack, -50, 200, Delay, New AniEaseInFluent),
+                            AaX(DoubleStack, 50, 200, Delay, New AniEaseInFluent),
                             AaOpacity(DoubleStack, -1, 150, Delay),
                             AaCode(Sub() DoubleStack.Tag(0) = False, Delay),
                             AaHeight(DoubleStack, -26, 100,, New AniEaseOutFluent, True),
@@ -91,11 +91,11 @@ Public Module ModMain
                     End If
                 Else
                     '准备控件
-                    Dim NewHintControl As New Border With {.Tag = {True, GetUuid()}, .Margin = New Thickness(-70, 0, 20, 0), .Opacity = 0, .Height = 0, .HorizontalAlignment = HorizontalAlignment.Left, .CornerRadius = New CornerRadius(0, 6, 6, 0)}
+                    Dim NewHintControl As New Border With {.Tag = {True, GetUuid()}, .Margin = New Thickness(20, 0, -70, 0), .Opacity = 0, .Height = 0, .HorizontalAlignment = HorizontalAlignment.Right, .CornerRadius = New CornerRadius(6, 0, 0, 6)}
                     NewHintControl.Background = New LinearGradientBrush(New GradientStopCollection(New List(Of GradientStop) From {
                         New GradientStop(TargetColor0 * Percent + New MyColor(255, 255, 255) * (1 - Percent), 0),
                         New GradientStop(TargetColor1 * Percent + New MyColor(255, 255, 255) * (1 - Percent), 1)}), 90)
-                    NewHintControl.Child = New TextBlock With {.TextTrimming = TextTrimming.CharacterEllipsis, .FontSize = 13, .Text = CurrentHint.Text, .Foreground = New MyColor(255, 255, 255), .Margin = New Thickness(33, 5, 8, 5)}
+                    NewHintControl.Child = New TextBlock With {.TextTrimming = TextTrimming.CharacterEllipsis, .FontSize = 13, .Text = CurrentHint.Text, .Foreground = New MyColor(255, 255, 255), .Margin = New Thickness(8, 5, 33, 5)}
                     'AddHandler NewHintControl.MouseLeftButtonDown, AddressOf HideAllHint
                     FrmMain.PanHint.Children.Add(NewHintControl)
                     '控件动画
@@ -109,8 +109,8 @@ Public Module ModMain
                     End If
                     '开始动画
                     Animations.AddRange({
-                        AaX(NewHintControl, 30, 400, , New AniEaseOutElastic(AniEasePower.Weak)),
-                        AaX(NewHintControl, 20, 200, , New AniEaseOutFluent),
+                        AaX(NewHintControl, -30, 400, , New AniEaseOutElastic(AniEasePower.Weak)),
+                        AaX(NewHintControl, -20, 200, , New AniEaseOutFluent),
                         AaOpacity(NewHintControl, 1, 100),
                         AaDouble(Sub(i)
                                      Percent += i
@@ -123,7 +123,7 @@ Public Module ModMain
                     '结束动画
                     Dim Delay As Double = (800 + CurrentHint.Text.Length.Clamp(5, 23) * 180) * AniSpeed
                     AniStart({
-                        AaX(NewHintControl, -50, 200, Delay, New AniEaseInFluent),
+                        AaX(NewHintControl, 50, 200, Delay, New AniEaseInFluent),
                         AaOpacity(NewHintControl, -1, 150, Delay),
                         AaCode(Sub() NewHintControl.Tag(0) = False, Delay),
                         AaHeight(NewHintControl, -26, 100,, New AniEaseOutFluent, True),
@@ -142,7 +142,7 @@ EndHint:
         For Each Control As Border In FrmMain.PanHint.Children
             Control.IsHitTestVisible = False
             AniStart({
-                AaX(Control, -50, 200, , New AniEaseInFluent),
+                AaX(Control, 50, 200, , New AniEaseInFluent),
                 AaOpacity(Control, -1, 150, , New AniEaseInFluent),
                 AaCode(Sub() Control.Tag(0) = False),
                 AaHeight(Control, -26, 100,, New AniEaseOutFluent, True),
