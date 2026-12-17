@@ -11,11 +11,12 @@ PCL, with a few extras I wanted.
 ## A few things on top of PCL
 
 - **Multiplayer:** EasyTier rooms and your own relay nodes.
-- **More resources:** worlds and server plugins alongside the usual downloads.
+- **More resources:** worlds and server plugins, plus LittleSkin search and downloads.
+- **Wardrobe:** import and rename skins, preview layered fronts and backs, and equip or remove Java Edition capes from your Microsoft account.
 - **Languages:** English, Simplified Chinese and Traditional Chinese, including bundled help.
 - **Fonts:** separate choices for the launcher and server MOTD.
 - **Your own space:** separate launcher data, plus an importer for PCL preferences and media.
-- **Updates:** background downloads from this repository, installed when you exit.
+- **Updates:** background downloads install when you exit. Release notes appear before you confirm an update and after it installs.
 
 The 1.1 test build uses our own Microsoft app. Minecraft approval is still pending, so Microsoft game sign-in is currently unavailable.
 
