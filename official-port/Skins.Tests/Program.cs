@@ -146,7 +146,7 @@ class Program
             } finally {
                 Settings.Set("SystemJimmResourceTermsVersion", priorConsent);
             }
-            var left=new PageDownloadLeft();Check(left.PageGet(FormMain.PageSubType.DownloadSkin) is PageDownloadSkin,"skin route resolves through resource navigation");Check(((MyListItem)((StackPanel)left.FindName("PanItem")).Children[9]).Name=="ItemSkin","skin navigation index matches public page enum");
+            var left=new PageDownloadLeft();Check(left.PageGet(FormMain.PageSubType.DownloadSkin) is PageDownloadSkin,"skin route resolves through resource navigation");var skinNav=left.GetType().GetMethod("ResourceNavItem",BindingFlags.Instance|BindingFlags.NonPublic);Check(ReferenceEquals(skinNav.Invoke(left,new object[]{FormMain.PageSubType.DownloadSkin}),left.FindName("ItemSkin")),"skin navigation tag matches public page enum");
             foreach (var name in new[] { "ItemWorld", "ItemPlugin", "ItemSkin" }) {
                 var item = (MyListItem)left.FindName(name);
                 Check(item.Buttons.Cast<MyIconButton>().Any(), name + " has a native hover refresh action");
