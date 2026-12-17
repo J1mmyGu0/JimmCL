@@ -21,7 +21,23 @@ static class UpdateChecks
         JObject Release()=>new JObject{["tag_name"]="v1.1.2",["html_url"]="https://github.com/J1mmyGu0/JimmCL/releases/tag/v1.1.2",["assets"]=new JArray(new JObject{["name"]="JimmCL-v1.1.2.exe",["browser_download_url"]="https://github.com/J1mmyGu0/JimmCL/releases/download/v1.1.2/JimmCL-v1.1.2.exe",["size"]=payload.Length,["digest"]="sha256:"+digest})};
         var valid=Release();var candidate=parse.Invoke(null,new object[]{valid.ToString()});check(candidate!=null,"updater selects a newer standalone EXE and GitHub SHA-256 digest");
         check((bool)updater.GetMethod("PreferGitCode").Invoke(null,new object[]{"CN"}) && !(bool)updater.GetMethod("PreferGitCode").Invoke(null,new object[]{"US"}),"China selects GitCode and overseas selects GitHub");
-        var mirror=Release();mirror.Remove("html_url");mirror["assets"][0]["browser_download_url"]="https://gitcode.com/J1mmyGu0/JimmCL/releases/download/v1.1.2/JimmCL-v1.1.2.exe";
+        const string notes = "Update dialogs show release notes.\r\n\r\n简体：显示更新内容\r\n\r\n繁體：顯示更新內容\r\n\r\nRemoved Herobrine. / 移除了 Herobrine";
+        valid["body"] = notes;
+        candidate = parse.Invoke(null, new object[] { valid.ToString() });
+        check((string)candidateType.GetField("Notes").GetValue(candidate) == notes, "release metadata carries update notes");
+        var select = updater.GetMethod("SelectReleaseNotes", BindingFlags.NonPublic | BindingFlags.Static);
+        string NotesFor(string body, string lang) => (string)select.Invoke(null, new object[] { body, lang });
+        check(NotesFor(notes, "en-US") == "Update dialogs show release notes." &&
+              NotesFor(notes, "zh-CN") == "显示更新内容" && NotesFor(notes, "zh-TW") == "顯示更新內容",
+              "each launcher language gets the matching release notes section");
+        check(NotesFor(null, "en-US") == null && NotesFor(new string('a', 1000), "en-US").Length <= 721,
+              "missing notes and oversized notes have safe dialog handling");
+        var embedded = updater.GetMethod("EmbeddedNotes", BindingFlags.NonPublic | BindingFlags.Static);
+        string version = (string)runtime.GetType("ThemePort.Customization").GetField("CurrentTag").GetRawConstantValue();
+        check(NotesFor((string)embedded.Invoke(null, new object[] { version }), "en-US")?.Contains("Update prompts") == true &&
+              embedded.Invoke(null, new object[] { "v0.0.0" }) == null,
+              "installed update notes are embedded and tied to the running version without a network request");
+        var mirror=Release();mirror["html_url"]=JValue.CreateNull();mirror["assets"][0]["browser_download_url"]="https://gitcode.com/J1mmyGu0/JimmCL/releases/download/v1.1.2/JimmCL-v1.1.2.exe";
         check(parse.Invoke(null,new object[]{mirror.ToString()})!=null,"anonymous GitCode release metadata retains mandatory SHA-256 verification");
         bool Rejected(JObject json){try{parse.Invoke(null,new object[]{json.ToString()});return false;}catch(TargetInvocationException){return true;}}
         var bad=Release();bad["assets"][0]["digest"]="sha256:bad";check(Rejected(bad),"updater rejects missing or invalid checksums");

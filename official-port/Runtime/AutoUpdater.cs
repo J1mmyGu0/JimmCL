@@ -4,6 +4,7 @@ using System.Linq;
 using System.Net.Http;
 using System.Security.Cryptography;
 using System.Diagnostics;
+using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
@@ -15,7 +16,7 @@ namespace ThemePort
 {
     public static class AutoUpdater
     {
-        public sealed class Candidate { public string Version,Url,Sha256; public long Size; }
+        public sealed class Candidate { public string Version,Url,Sha256,Notes; public long Size; }
         public const string GitCodeApi="https://api.gitcode.com/api/v5/repos/J1mmyGu0/JimmCL/releases/latest";
         public static bool PreferGitCode(string country) => string.Equals(country,"CN",StringComparison.OrdinalIgnoreCase);
         static async Task<bool> Domestic(HttpClient client) {
@@ -33,11 +34,12 @@ namespace ThemePort
         }
         static int checking;
         static string preparedTag;
+        static string offeredTag;
         static DispatcherTimer timer;
         public static Candidate ParseCandidate(string json)
         {
             var identity=JObject.Parse(json);
-            bool mirror=identity["html_url"]==null;
+            bool mirror=string.IsNullOrEmpty((string)identity["html_url"]);
             if(mirror)identity["html_url"]="https://github.com/J1mmyGu0/JimmCL/releases/tag/"+(string)identity["tag_name"];
             if(Customization.NewReleaseUrl(identity.ToString())==null)return null;
             var release=identity;string tag=(string)release["tag_name"];
@@ -51,7 +53,7 @@ namespace ThemePort
             var uri=new Uri(url);string expected="/"+segments[1]+"/"+segments[2]+"/releases/download/"+tag+"/JimmCL-"+tag+".exe";
             long size=(long?)asset["size"]??0;
             if(uri.Scheme!="https"||(uri.Host!="github.com"&&uri.Host!="gitcode.com")||uri.UserInfo!=""||uri.Query!=""||uri.Fragment!=""||uri.AbsolutePath!=expected||size<1024*1024||size>100*1024*1024)throw new InvalidDataException("Invalid release attachment");
-            return new Candidate{Version=tag,Url=url,Sha256=digest.Substring(7).ToLowerInvariant(),Size=size};
+            return new Candidate{Version=tag,Url=url,Sha256=digest.Substring(7).ToLowerInvariant(),Size=size,Notes=(string)release["body"]};
         }
         public static string HashFile(string path){using(var stream=File.OpenRead(path))using(var sha=SHA256.Create())return BitConverter.ToString(sha.ComputeHash(stream)).Replace("-","").ToLowerInvariant();}
         public static async Task Download(Candidate candidate,HttpClient client,string destination)
@@ -133,6 +135,57 @@ try {
             return string.Format(localized, args);
         }
 
+
+        internal static string SelectReleaseNotes(string body, string language)
+        {
+            if (string.IsNullOrWhiteSpace(body)) return null;
+
+            var sections = Regex.Split(body.Replace("\r\n", "\n").Replace('\r', '\n'),
+                @"(?m)^[ \t]*(?:简体|简体中文|繁體|繁體中文|中文)[：:][ \t]*");
+            var headers = Regex.Matches(body, @"(?m)^[ \t]*(简体|简体中文|繁體|繁體中文|中文)[：:]");
+            string simplified = null, traditional = null;
+            string Clean(string value) => Regex.Replace(value, @"(?m)^[ \t]*Removed Herobrine[^\n]*$", "").Trim();
+            for (int i = 0; i < headers.Count; i++)
+            {
+                if (headers[i].Groups[1].Value.StartsWith("繁體")) traditional = Clean(sections[i + 1]);
+                else simplified = Clean(sections[i + 1]);
+            }
+
+            string baseline = Clean(sections[0]);
+            string notes = language == "zh-TW" ? traditional ?? simplified ?? baseline :
+                language == "zh-CN" ? simplified ?? traditional ?? baseline : baseline;
+            if (string.IsNullOrWhiteSpace(notes)) return null;
+
+            notes = Regex.Replace(notes, @"\[(?<label>[^\]\r\n]+)\]\(https?://[^)\s]+\)", "$"+"{label}");
+            int lineCount = notes.Count(c => c == '\n') + 1;
+            var lines = notes.Split('\n').Take(10).ToArray();
+            notes = string.Join("\n", lines);
+            if (notes.Length > 720) return notes.Substring(0, 720).TrimEnd() + "…";
+            return lines.Length < lineCount ? notes + "…" : notes;
+        }
+
+        internal static string EmbeddedNotes(string tag)
+        {
+            using (var stream = typeof(AutoUpdater).Assembly.GetManifestResourceStream("JimmCL.ReleaseNotes.json"))
+            {
+                if (stream == null) return null;
+                using (var reader = new StreamReader(stream))
+                {
+                    var release = JObject.Parse(reader.ReadToEnd());
+                    return (string)release["tag"] == tag ? (string)release["notes"] : null;
+                }
+            }
+        }
+
+        static string WithReleaseNotes(string message, string notes)
+        {
+            var presentation = typeof(ModMain).Assembly.GetType("PCL.LauncherPresentation");
+            var language = (string)presentation.GetMethod("CurrentLanguage").Invoke(null, null);
+            var summary = SelectReleaseNotes(notes, language);
+            return message + "\n\n" + (summary == null ? UpdateText("暂无更新内容。") :
+                UpdateText("更新内容") + "\n" + summary);
+        }
+
         static string PreviousBackupVersion(string current)
         {
             // Older builds do not record the version they last ran.
@@ -166,7 +219,7 @@ try {
             if (string.IsNullOrWhiteSpace(previous)) previous = PreviousBackupVersion(current);
             Settings.Set("SystemJimmLastSeenVersion", current);
             if (Version.TryParse(previous, out var oldVersion) && oldVersion < new Version(current))
-                ModMain.MyMsgBox(UpdateText("JimmCL 已从 v{0} 更新到 v{1}。", previous, current),
+                ModMain.MyMsgBox(WithReleaseNotes(UpdateText("JimmCL 已从 v{0} 更新到 v{1}。", previous, current), EmbeddedNotes(Customization.CurrentTag)),
                     UpdateText("更新完成"));
         }
 
@@ -182,19 +235,32 @@ try {
                     bool domestic=await Domestic(client).ConfigureAwait(false);
                     var candidate=await Latest(client,domestic).ConfigureAwait(false);
                     if(candidate==null){if(manual)Message("当前已是本仓库的最新发布版本。",true);return;}
-                    if(preparedTag==candidate.Version){if(manual)Message("新版已下载并校验，将在退出后自动更新。",true);return;}
-                    if(!manual&&mode==1){Message("发现 JimmCL 新版本，请点击检查更新以自动下载安装。");return;}
+                    if (preparedTag == candidate.Version)
+                    {
+                        if (manual) Message(WithReleaseNotes(UpdateText("JimmCL {0} 已下载并校验，关闭后重新打开即可完成更新。", candidate.Version), candidate.Notes), true);
+                        return;
+                    }
+                    bool ask = manual || mode == 1;
+                    if (ask)
+                    {
+                        if (!manual && offeredTag == candidate.Version) return;
+                        offeredTag = candidate.Version;
+                        bool accepted = await System.Windows.Application.Current.Dispatcher.InvokeAsync(() =>
+                            ModMain.MyMsgBox(WithReleaseNotes(UpdateText("JimmCL {0} 可用。要下载并在退出后安装吗？", candidate.Version), candidate.Notes),
+                                UpdateText("发现新版本"), UpdateText("下载更新"), UpdateText("稍后")) == 1).Task.ConfigureAwait(false);
+                        if (!accepted) return;
+                    }
                     string target=ModBase.PathExe;
                     string folder=Path.Combine(Path.GetDirectoryName(target),"JimmCL","Updates",Guid.NewGuid().ToString("N"));Directory.CreateDirectory(folder);
                     string staged=Path.Combine(folder,"JimmCL-"+candidate.Version+".exe");
-                    if (!manual) Message(UpdateText("正在后台下载 JimmCL {0} 更新……", candidate.Version));
+                    Message(UpdateText("正在后台下载 JimmCL {0} 更新……", candidate.Version));
                     try { await Download(candidate,client,staged).ConfigureAwait(false); }
                     catch {
                         string alternate=candidate.Url.Contains("https://gitcode.com/")?candidate.Url.Replace("https://gitcode.com/","https://github.com/"):candidate.Url.Replace("https://github.com/","https://gitcode.com/");
                         await Download(new Candidate{Version=candidate.Version,Url=alternate,Sha256=candidate.Sha256,Size=candidate.Size},client,staged).ConfigureAwait(false);
                     }
                     // Do not stage silent installation after the user turns it off.
-                    if(!manual&&Settings.Get<int>("SystemJimmUpdateMode")!=0){File.Delete(staged);return;}
+                    if(!ask&&Settings.Get<int>("SystemJimmUpdateMode")!=0){File.Delete(staged);return;}
                     InstallAfterExit(candidate,staged,target);preparedTag=candidate.Version;
                     Message(UpdateText("JimmCL {0} 已下载并校验，关闭后重新打开即可完成更新。", candidate.Version), manual);
                 }

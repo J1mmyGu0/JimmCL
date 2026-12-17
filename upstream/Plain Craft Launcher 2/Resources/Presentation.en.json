@@ -1583,5 +1583,11 @@
   "手臂模型": "Arm model",
   "装备披风": "Equip cape",
   "取下披风": "Remove cape",
-  "无法更换披风，请检查账号和网络": "Could not change cape. Check your account and connection."
+  "无法更换披风，请检查账号和网络": "Could not change cape. Check your account and connection.",
+  "JimmCL {0} 可用。要下载并在退出后安装吗？": "JimmCL {0} is available. Download it now and install it when you exit?",
+  "发现新版本": "Update available",
+  "下载更新": "Download update",
+  "稍后": "Later",
+  "更新内容": "What’s new",
+  "暂无更新内容。": "Release notes are unavailable."
 }

@@ -1,5 +1,5 @@
 {
-  "tag": "v1.0.14",
+  "tag": "v1.0.15",
   "prerelease": false,
-  "notes": "Added a wardrobe for importing and previewing layered skins, saving skins from Resources, and managing Microsoft account capes.\n\n简体：新增衣柜，支持皮肤导入、立体预览、从资源页收藏皮肤和披风切换喵\n\n繁體：新增衣櫃，支援造型匯入、立體預覽、從資源頁收藏造型及披風切換喵\n\nRemoved Herobrine. / 移除了 Herobrine"
+  "notes": "Update prompts now show what changed before you download and after the new version starts.\n\n简体：发现新版本和更新完成时，弹窗会显示这版改了什么喵\n\n繁體：發現新版本和更新完成時，彈窗會顯示這版改了什麼喵\n\nRemoved Herobrine. / 移除了 Herobrine"
 }
