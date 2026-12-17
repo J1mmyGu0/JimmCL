@@ -1,9 +1,12 @@
 """Mirror verified public JimmCL releases without browser cookies or local settings."""
+import base64
 import hashlib
 import json
 import os
 import re
+import subprocess
 import sys
+import tempfile
 import time
 import urllib.error
 import urllib.parse
@@ -124,6 +127,44 @@ def download_github(asset, repo):
     return data
 
 
+def push_source_refs(repo, tag, commit, gc_token):
+    """Try a normal atomic Git push when the pull mirror is behind."""
+    source = f'https://github.com/{repo}.git'
+    destination = f'https://gitcode.com/{DESTINATION}.git'
+    main_ref, tag_ref = 'refs/heads/main', f'refs/tags/{tag}'
+    auth = base64.b64encode(f'{DESTINATION.split("/")[0]}:{gc_token}'.encode()).decode()
+    env = {'PATH': os.environ['PATH'], 'GIT_TERMINAL_PROMPT': '0',
+           'GIT_CONFIG_NOSYSTEM': '1', 'GIT_CONFIG_GLOBAL': os.devnull}
+    push_env = dict(env, GIT_CONFIG_COUNT='2',
+                    GIT_CONFIG_KEY_0=f'http.{destination}.extraHeader',
+                    GIT_CONFIG_VALUE_0='Authorization: Basic ' + auth,
+                    GIT_CONFIG_KEY_1='http.followRedirects', GIT_CONFIG_VALUE_1='false')
+    with tempfile.TemporaryDirectory(prefix='jimmcl-mirror-') as path:
+        def git(*args, settings=env):
+            return subprocess.run(['git', *args], cwd=path, env=settings,
+                                  capture_output=True, text=True, timeout=120)
+        if git('init', '--bare').returncode or git(
+                'fetch', '--no-tags', source, f'{main_ref}:{main_ref}', f'{tag_ref}:{tag_ref}').returncode:
+            raise MirrorError('Could not fetch the approved GitHub refs')
+        fetched = git('rev-parse', f'{tag_ref}^{{commit}}')
+        if fetched.returncode or fetched.stdout.strip() != commit:
+            raise MirrorError('Fetched GitHub tag does not match the verified release')
+        if git('merge-base', '--is-ancestor', commit, main_ref).returncode:
+            raise MirrorError('Release commit is missing from GitHub main')
+        result = git('push', '--atomic', destination, main_ref, tag_ref, settings=push_env)
+        if result.returncode:
+            detail = result.stderr.casefold()
+            if any(word in detail for word in ('read-only', 'mirror', '只读', '镜像')):
+                reason = 'the destination mirror is read-only'
+            elif any(word in detail for word in ('authentication', '403', '401', 'denied')):
+                reason = 'the release credential was denied Git write access'
+            else:
+                reason = 'the server rejected the atomic push'
+            print(f'::notice::GitCode source push unavailable: {reason}. Waiting for the pull mirror.')
+        else:
+            print('GitCode accepted the source and release refs.')
+
+
 def mirror(tag, gh_token, gc_token):
     gh_headers = {'Authorization': 'Bearer ' + gh_token, 'Accept': 'application/vnd.github+json'}
     gc_headers = {'PRIVATE-TOKEN': gc_token, 'Accept': 'application/json'}
@@ -144,16 +185,20 @@ def mirror(tag, gh_token, gc_token):
     if digest(content) != expected:
         raise MirrorError('Source EXE checksum mismatch')
 
-    # Pull mirrors cannot create tags. Wait for the already configured mirror sync.
+    gh_commit = api(f'https://api.github.com/repos/{repo}/commits/{escaped}', gh_headers)['sha']
     for attempt in range(30):
         tags = api(API + '/tags?per_page=100&page=1', gc_headers)
         tag_info = next((item for item in tags if item.get('name') == tag), None)
         if tag_info:
             break
+        if attempt == 0 and not source.get('prerelease'):
+            latest = api(f'https://api.github.com/repos/{repo}/releases/latest', gh_headers)
+            if latest.get('tag_name') != tag:
+                raise MirrorError('Refusing to mirror an older stable release over GitHub latest')
+            push_source_refs(repo, tag, gh_commit, gc_token)
         if attempt == 29:
             raise MirrorError('GitCode tag is not synchronized yet; rerun after source sync')
         time.sleep(10)
-    gh_commit = api(f'https://api.github.com/repos/{repo}/commits/{escaped}', gh_headers)['sha']
     if tag_info.get('commit', {}).get('id', tag_info.get('commit', {}).get('sha')) != gh_commit:
         raise MirrorError('GitCode tag points to a different source commit')
 
