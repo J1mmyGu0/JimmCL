@@ -48,6 +48,7 @@ Public Class PageSetupLeft
     Public PageID As FormMain.PageSubType
     Public Sub New()
         InitializeComponent()
+        ItemUpdates.Logo = Logo.IconButtonRefresh
         '选择第一个未被禁用的子页面
         If Not Settings.Get(Of Boolean)("UiHiddenSetupLaunch") Then
             PageID = FormMain.PageSubType.SetupLaunch
