@@ -1237,6 +1237,7 @@ Public Class FormMain
         SkinDetail = 10
         Wardrobe = 11
         WardrobeDetail = 12
+        LunarManage = 13
     End Enum
     ''' <summary>
     ''' 次要页面种类。其数值必须与 StackPanel 中的下标一致。
@@ -1253,10 +1254,13 @@ Public Class FormMain
         DownloadWorld = 7
         DownloadPlugin = 8
         DownloadSkin = 9
+        DownloadLunar = 10
         SetupLaunch = 0
         SetupLink = 1
         SetupUI = 2
         SetupSystem = 3
+        SetupLanguage = 4
+        SetupUpdates = 5
         LinkMain = 0
         OtherHelp = 0
         OtherAbout = 1
@@ -1284,6 +1288,8 @@ Public Class FormMain
                 Return CType(Stack.Additional(0), ResourceProject).TranslatedName
             Case PageType.Wardrobe
                 Return "衣柜"
+            Case PageType.LunarManage
+                Return "Lunar · " & CType(Stack.Additional, PageLunarManage).Profile.Name
             Case PageType.WardrobeDetail
                 Return CType(Stack.Additional, PageWardrobe).SkinTitle
             Case PageType.SkinDetail
@@ -1408,10 +1414,10 @@ Public Class FormMain
             Select Case Stack.Page
                 Case PageType.Download
                     If FrmDownloadLeft Is Nothing Then FrmDownloadLeft = New PageDownloadLeft
-                    CType(FrmDownloadLeft.PanItem.Children(SubType), MyListItem).SetChecked(True, True, Stack = PageCurrent)
+                    FrmDownloadLeft.ResourceNavItem(SubType)?.SetChecked(True, True, Stack = PageCurrent)
                 Case PageType.Setup
                     If FrmSetupLeft Is Nothing Then FrmSetupLeft = New PageSetupLeft
-                    CType(FrmSetupLeft.PanItem.Children(SubType), MyListItem).SetChecked(True, True, Stack = PageCurrent)
+                    FrmSetupLeft.NavItem(SubType)?.SetChecked(True, True, Stack = PageCurrent)
                 Case PageType.Other
                     If FrmOtherLeft Is Nothing Then FrmOtherLeft = New PageOtherLeft
                     CType(FrmOtherLeft.PanItem.Children(SubType), MyListItem).SetChecked(True, True, Stack = PageCurrent)
@@ -1544,6 +1550,9 @@ Public Class FormMain
                 Case PageType.ResourceDetail '社区资源详情
                     If FrmDownloadResourceDetail Is Nothing Then FrmDownloadResourceDetail = New PageDownloadResourceDetail
                     PageChangeAnim(New MyPageLeft, FrmDownloadResourceDetail)
+                Case PageType.LunarManage
+                    Dim lunarPage = CType(Stack.Additional, PageLunarManage)
+                    PageChangeAnim(lunarPage.Sidebar, lunarPage)
                 Case PageType.WardrobeDetail
                     PageChangeAnim(New MyPageLeft, CType(Stack.Additional, PageWardrobe))
                 Case PageType.Wardrobe

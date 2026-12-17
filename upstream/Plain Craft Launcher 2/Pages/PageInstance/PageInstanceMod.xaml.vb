@@ -1,12 +1,64 @@
-Public Class PageInstanceMod
+﻿Public Class PageInstanceMod
     Implements IRefreshable
 
 #Region "初始化"
 
+    Friend SwipeStart As Integer = -1
+    Friend SwipeEnd As Integer = -1
+    Friend SwipeToChecked As Boolean
+
+    Friend Sub EndModSwipe()
+        If SwipeStart < 0 Then Return
+        SwipeStart = -1
+        SwipeEnd = -1
+        CardSelect.IsHitTestVisible = True
+    End Sub
+
+    Private ReadOnly LunarFolder As String
+    Private ReadOnly LunarProfile As LunarIntegration.Profile
+    Private ReadOnly Property GameVersion As String
+        Get
+            Return If(LunarProfile?.GameVersion, PageInstanceLeft.Instance.Version.VanillaName)
+        End Get
+    End Property
+    Private ReadOnly Property GameLoaders As ModLoaders
+        Get
+            Return If(LunarProfile Is Nothing, PageInstanceLeft.Instance.Version.ModLoaders, LunarIntegration.ModLoaderFor(LunarProfile))
+        End Get
+    End Property
+    Private ReadOnly FolderLoader As LoaderTask(Of String, List(Of LocalResourceFile))
+    Private ReadOnly Property ModsFolder As String
+        Get
+            Return If(LunarFolder, PageInstanceLeft.Instance.PathIndie & "mods\")
+        End Get
+    End Property
+
+    Public Sub New()
+        Me.New(Nothing)
+    End Sub
+
+    Public Sub New(profile As LunarIntegration.Profile)
+        LunarProfile = profile
+        LunarFolder = LunarIntegration.ModsFolderFor(profile)
+        FolderLoader = If(LunarProfile Is Nothing, LocalResourceLoader, NewFolderModLoader(profile, Me))
+        InitializeComponent()
+        AddHandler Unloaded, Sub() EndModSwipe()
+        If LunarFolder IsNot Nothing Then
+            AddHandler Unloaded, Sub()
+                                     If FrmMain IsNot Nothing Then RemoveHandler FrmMain.KeyDown, AddressOf FrmMain_KeyDown
+                                     PageOnForceExit()
+                                 End Sub
+        End If
+    End Sub
+
     Private IsLoad As Boolean = False
     Public Sub PageOther_Loaded() Handles Me.Loaded
 
-        If FrmMain.PageLast.Page <> FormMain.PageType.ResourceDetail Then PanBack.ScrollToHome()
+        If LunarFolder IsNot Nothing Then
+            If FrmMain IsNot Nothing Then AddHandler FrmMain.KeyDown, AddressOf FrmMain_KeyDown
+            If PageState = PageStates.Empty Then PageOnEnter()
+        End If
+        If FrmMain Is Nothing OrElse FrmMain.PageLast.Page <> FormMain.PageType.ResourceDetail Then PanBack.ScrollToHome()
         AniControlEnabled += 1
         SelectedMods.Clear()
         ReloadModList()
@@ -17,7 +69,7 @@ Public Class PageInstanceMod
         If IsLoad Then Return
         IsLoad = True
 
-        AddHandler FrmMain.KeyDown, AddressOf FrmMain_KeyDown
+        If LunarFolder Is Nothing Then AddHandler FrmMain.KeyDown, AddressOf FrmMain_KeyDown
         '调整按钮边距（这玩意儿没法从 XAML 改）
         For Each Btn As MyRadioButton In PanFilter.Children
             Btn.LabText.Margin = New Thickness(-2, 0, 8, 0)
@@ -36,8 +88,19 @@ Public Class PageInstanceMod
     End Sub
     '强制刷新
     Private Sub RefreshSelf() Implements IRefreshable.Refresh
-        Refresh()
+        If LunarFolder Is Nothing Then
+            Refresh()
+        Else
+            RefreshLunarMods()
+        End If
     End Sub
+
+    Friend Sub RefreshLunarMods()
+        FileUtils.Delete(LunarModCachePath(LunarProfile))
+        ReloadModList(True)
+        Hint("正在刷新……", Log:=False)
+    End Sub
+
     Public Shared Sub Refresh()
         Try
             ResourceProject.Cache.Clear()
@@ -53,13 +116,13 @@ Public Class PageInstanceMod
     End Sub
 
     Private Sub LoaderInit() Handles Me.Initialized
-        PageLoaderInit(Load, PanLoad, PanAllBack, Nothing, LocalResourceLoader, AddressOf LoadUIFromLoaderOutput, AutoRun:=False)
+        PageLoaderInit(Load, PanLoad, PanAllBack, Nothing, FolderLoader, AddressOf LoadUIFromLoaderOutput, AutoRun:=False)
     End Sub
     Private Sub Load_Click(sender As Object, e As MouseButtonEventArgs) Handles Load.Click
-        If LocalResourceLoader.State = LoadState.Failed Then LoaderRun(LoaderFolderRunType.ForceRun)
+        If FolderLoader.State = LoadState.Failed Then LoaderRun(LoaderFolderRunType.ForceRun)
     End Sub
     Public Function LoaderRun(Type As LoaderFolderRunType) As Boolean
-        Return LoaderFolderRun(LocalResourceLoader, PageInstanceLeft.Instance.PathIndie & "mods\", Type)
+        Return LoaderFolderRun(FolderLoader, ModsFolder, Type)
     End Function
 
 #End Region
@@ -76,7 +139,7 @@ Public Class PageInstanceMod
     Private Sub LoadUIFromLoaderOutput()
         Try
             '判断应该显示哪一个页面
-            If LocalResourceLoader.Output.Any() Then
+            If FolderLoader.Output.Any() Then
                 PanBack.Visibility = Visibility.Visible
                 PanEmpty.Visibility = Visibility.Collapsed
             Else
@@ -86,7 +149,7 @@ Public Class PageInstanceMod
             End If
             '修改缓存
             ModItems.Clear()
-            For Each ModEntity As LocalResourceFile In LocalResourceLoader.Output
+            For Each ModEntity As LocalResourceFile In FolderLoader.Output
                 ModItems(ModEntity.EnabledName) = McModListItem(ModEntity)
             Next
             '显示结果
@@ -99,7 +162,7 @@ Public Class PageInstanceMod
     End Sub
     Private Function McModListItem(Entry As LocalResourceFile) As MyLocalModItem
         AniControlEnabled += 1
-        Dim NewItem As New MyLocalModItem With {.SnapsToDevicePixels = True, .Entry = Entry,
+        Dim NewItem As New MyLocalModItem With {.SnapsToDevicePixels = True, .Entry = Entry, .Owner = Me,
             .ButtonHandler = AddressOf McModContent, .Checked = SelectedMods.Contains(Entry.EnabledName)}
         AddHandler Entry.OnUpdate, Sub() RunInUi(AddressOf NewItem.Refresh)
         AniControlEnabled -= 1
@@ -131,7 +194,7 @@ Public Class PageInstanceMod
     ''' </summary>
     Public Sub RefreshUI()
         If PanList Is Nothing Then Return
-        Dim ShowingMods = If(IsSearching, SearchResult, If(LocalResourceLoader.Output, New List(Of LocalResourceFile))).Where(Function(m) CanPassFilter(m)).ToList
+        Dim ShowingMods = If(IsSearching, SearchResult, If(FolderLoader.Output, New List(Of LocalResourceFile))).Where(Function(m) CanPassFilter(m)).ToList
         '重新列出列表
         AniControlEnabled += 1
         If ShowingMods.Any() Then
@@ -164,7 +227,7 @@ Public Class PageInstanceMod
         Dim AnyCount As Integer = 0
         Dim EnabledCount As Integer = 0
         Dim UpdateCount As Integer = 0
-        For Each ModItem In If(IsSearching, SearchResult, If(LocalResourceLoader.Output, New List(Of LocalResourceFile)))
+        For Each ModItem In If(IsSearching, SearchResult, If(FolderLoader.Output, New List(Of LocalResourceFile)))
             AnyCount += 1
             If ModItem.HasUpdate Then UpdateCount += 1
             If ModItem.IsEnabled Then EnabledCount += 1
@@ -192,7 +255,7 @@ Public Class PageInstanceMod
             Dim HasUpdate As Boolean = False
             Dim HasEnabled As Boolean = False
             Dim HasDisabled As Boolean = False
-            For Each ModEntity In LocalResourceLoader.Output
+            For Each ModEntity In FolderLoader.Output
                 If Not SelectedMods.Contains(ModEntity.EnabledName) Then Continue For
                 If ModEntity.HasUpdate Then HasUpdate = True
                 If ModEntity.IsEnabled Then HasEnabled = True
@@ -257,8 +320,8 @@ Public Class PageInstanceMod
     ''' </summary>
     Private Sub BtnManageOpen_Click(sender As Object, e As EventArgs) Handles BtnManageOpen.Click, BtnHintOpen.Click
         Try
-            DirectoryUtils.Create(PageInstanceLeft.Instance.PathIndie & "mods\")
-            OpenExplorer(PageInstanceLeft.Instance.PathIndie & "mods\")
+            DirectoryUtils.Create(ModsFolder)
+            OpenExplorer(ModsFolder)
         Catch ex As Exception
             Logger.Error(ex, "打开 Mods 文件夹失败", LogBehavior.Alert)
         End Try
@@ -277,13 +340,19 @@ Public Class PageInstanceMod
     Private Sub BtnManageInstall_Click(sender As Object, e As MouseButtonEventArgs) Handles BtnManageInstall.Click, BtnHintInstall.Click
         Dim FileList = Dialogs.SelectFile("选择要安装的 Mod", True, filter:={({"jar", "litemod", "disabled", "old"}, "Mod 文件")})
         If Not FileList.Any Then Return
-        InstallMods(FileList)
+        If LunarFolder Is Nothing Then
+            InstallMods(FileList)
+        Else
+            InstallFolderMods(FileList, LunarFolder)
+            ReloadModList(True)
+        End If
     End Sub
     ''' <summary>
     ''' 尝试安装 Mod。
     ''' 返回输入的文件是否为一个 Mod 文件，仅用于判断拖拽行为。
     ''' </summary>
     Public Shared Function InstallMods(FilePathList As IEnumerable(Of String)) As Boolean
+        If Not FilePathList.Any() Then Return False
         Dim Extension As String = PathUtils.GetExtension(FilePathList.First)
         '检查文件扩展名
         If Not {"jar", "litemod", "disabled", "old"}.Any(Function(t) t = Extension) Then Return False
@@ -294,6 +363,20 @@ Public Class PageInstanceMod
             Return True
         End If
         '获取并检查目标版本
+        Dim lunar = TryCast(FrmMain.PageRight, PageLunarManage)
+        If lunar IsNot Nothing Then
+            If lunar.ActiveMods Is Nothing Then
+                Hint("请先切换到这个 Lunar 版本的 Mod 管理。")
+            Else
+                InstallFolderMods(FilePathList, lunar.ActiveMods.LunarFolder)
+                lunar.ActiveMods.ReloadModList(True)
+            End If
+            Return True
+        End If
+        If FrmMain.PageCurrent = FormMain.PageType.Launch AndAlso LunarIntegration.SelectedProfile() IsNot Nothing Then
+            Hint("请先打开这个 Lunar 版本的 Mod 管理。")
+            Return True
+        End If
         Dim Instance As McInstance = McInstanceSelected
         If FrmMain.PageCurrent = FormMain.PageType.InstanceSetup Then Instance = PageInstanceLeft.Instance
         If FrmMain.PageCurrent = FormMain.PageType.InstanceSelect OrElse Instance Is Nothing OrElse Not Instance.Modable Then
@@ -305,39 +388,45 @@ Public Class PageInstanceMod
         Else
             '处于 Mod 管理页面
 Install:
-            Try
-                For Each ModFile In FilePathList
-                    Dim NewFileName = (New LocalResourceFile(ModFile)).EnabledName
-                    If Not NewFileName.Contains(".") Then NewFileName += ".jar" '#4227
-                    NewFileName = Instance.PathIndie & "mods\" & NewFileName
-                    If PathUtils.IsSame(ModFile, NewFileName) Then Continue For '防止安装相同文件导致文件被删除
-                    FileUtils.Delete(NewFileName, True)
-                    FileUtils.Copy(ModFile, NewFileName)
-                Next
-                If FilePathList.IsSingle Then
-                    Hint($"已安装 {(New LocalResourceFile(FilePathList.First)).EnabledName}！", HintType.Green)
-                Else
-                    Hint($"已安装 {FilePathList.Count} 个 Mod！", HintType.Green)
-                End If
-                '刷新列表
-                If FrmMain.PageCurrent = FormMain.PageType.InstanceSetup AndAlso FrmMain.PageCurrentSub = FormMain.PageSubType.InstanceMod Then
-                    LoaderFolderRun(LocalResourceLoader, Instance.PathIndie & "mods\", LoaderFolderRunType.ForceRun)
-                End If
-            Catch ex As Exception
-                Logger.Error(ex, "复制 Mod 文件失败", LogBehavior.Alert)
-            End Try
+            InstallFolderMods(FilePathList, Instance.PathIndie & "mods\")
+            If FrmMain.PageCurrent = FormMain.PageType.InstanceSetup AndAlso FrmMain.PageCurrentSub = FormMain.PageSubType.InstanceMod Then
+                LoaderFolderRun(LocalResourceLoader, Instance.PathIndie & "mods\", LoaderFolderRunType.ForceRun)
+            End If
         End If
         Return True
     End Function
+
+    Friend Shared Sub InstallFolderMods(FilePathList As IEnumerable(Of String), folder As String)
+        Try
+            DirectoryUtils.Create(folder)
+            For Each ModFile In FilePathList
+                Dim NewFileName = (New LocalResourceFile(ModFile)).EnabledName
+                If Not NewFileName.Contains(".") Then NewFileName += ".jar" '#4227
+                NewFileName = IO.Path.Combine(folder, NewFileName)
+                If PathUtils.IsSame(ModFile, NewFileName) Then Continue For '防止安装相同文件导致文件被删除
+                FileUtils.Delete(NewFileName, True)
+                FileUtils.Copy(ModFile, NewFileName)
+            Next
+            If FilePathList.IsSingle Then
+                Hint($"已安装 {(New LocalResourceFile(FilePathList.First)).EnabledName}！", HintType.Green)
+            Else
+                Hint($"已安装 {FilePathList.Count} 个 Mod！", HintType.Green)
+            End If
+        Catch ex As Exception
+            Logger.Error(ex, "复制 Mod 文件失败", LogBehavior.Alert)
+        End Try
+    End Sub
 
     ''' <summary>
     ''' 下载 Mod。
     ''' </summary>
     Private Sub BtnManageDownload_Click(sender As Object, e As MouseButtonEventArgs) Handles BtnManageDownload.Click, BtnHintDownload.Click
         '预设置当前版本和搜索框内容
-        PageResource.TargetInstance = PageInstanceLeft.Instance
+        PageResource.TargetInstance = If(LunarProfile Is Nothing, PageInstanceLeft.Instance, Nothing)
+        PageResource.TargetLunarProfile = LunarProfile
         PageResource.TargetName = SearchBox.Text
         FrmMain.PageChange(FormMain.PageType.Download, FormMain.PageSubType.DownloadMod)
+        If FrmMain.PageCurrent.Page <> FormMain.PageType.Download Then PageResource.TargetLunarProfile = Nothing
     End Sub
 
 #End Region
@@ -380,7 +469,7 @@ Install:
         AniControlEnabled += CacheAniControlEnabled
     End Sub
     Private Sub FrmMain_KeyDown(sender As Object, e As KeyEventArgs) '监听自己的事件的话进入页面后不点击右侧控件就没办法监听到事件 (#4311)
-        If FrmMain.PageRight IsNot Me Then Return
+        If FrmMain.PageRight IsNot Me AndAlso (LunarFolder Is Nothing OrElse Not IsVisible) Then Return
         If My.Computer.Keyboard.CtrlKeyDown AndAlso e.Key = Key.A Then ChangeAllSelected(True)
     End Sub
     Private Sub SearchBox_PreviewKeyDown(sender As Object, e As KeyEventArgs) Handles SearchBox.PreviewKeyDown
@@ -451,7 +540,7 @@ Install:
 
     '启用 / 禁用
     Private Sub BtnSelectED_Click(sender As MyIconTextButton, e As RouteEventArgs) Handles BtnSelectEnable.Click, BtnSelectDisable.Click
-        EDMods(LocalResourceLoader.Output.Where(Function(m) SelectedMods.Contains(m.EnabledName)),
+        EDMods(FolderLoader.Output.Where(Function(m) SelectedMods.Contains(m.EnabledName)),
                Not sender.Equals(BtnSelectDisable))
         ChangeAllSelected(False)
     End Sub
@@ -492,14 +581,16 @@ Install:
             Catch ex As Exception
                 Logger.Warn(ex, $"重命名 Mod 失败（{If(ModEntity.File.FullName, "null")}）")
                 IsSuccessful = False
+                Continue For
             End Try
             '更改 Loader 中的列表
             Dim NewModEntity As New LocalResourceFile(NewPath)
+            NewModEntity.IsLunarProfileMod = ModEntity.IsLunarProfileMod
             NewModEntity.FromJson(ModEntity.ToJson)
-            If LocalResourceLoader.Output.Contains(ModEntity) Then
-                Dim IndexOfLoader As Integer = LocalResourceLoader.Output.IndexOf(ModEntity)
-                LocalResourceLoader.Output.RemoveAt(IndexOfLoader)
-                LocalResourceLoader.Output.Insert(IndexOfLoader, NewModEntity)
+            If FolderLoader.Output.Contains(ModEntity) Then
+                Dim IndexOfLoader As Integer = FolderLoader.Output.IndexOf(ModEntity)
+                FolderLoader.Output.RemoveAt(IndexOfLoader)
+                FolderLoader.Output.Insert(IndexOfLoader, NewModEntity)
             End If
             If SearchResult IsNot Nothing AndAlso SearchResult.Contains(ModEntity) Then '#4862
                 Dim IndexOfResult As Integer = SearchResult.IndexOf(ModEntity)
@@ -526,7 +617,7 @@ Install:
 
     '更新
     Private Sub BtnSelectUpdate_Click() Handles BtnSelectUpdate.Click
-        Dim UpdateList As List(Of LocalResourceFile) = LocalResourceLoader.Output.Where(Function(m) SelectedMods.Contains(m.EnabledName) AndAlso m.HasUpdate).ToList()
+        Dim UpdateList As List(Of LocalResourceFile) = FolderLoader.Output.Where(Function(m) SelectedMods.Contains(m.EnabledName) AndAlso m.HasUpdate).ToList()
         If Not UpdateList.Any() Then Return
         UpdateMods(UpdateList)
         ChangeAllSelected(False)
@@ -546,7 +637,11 @@ Install:
         End If
         Try
             '构造下载信息
-            ModList = ModList.ToList() '防止刷新影响迭代器
+            ModList = ModList.Where(Function(entry) entry.UpdateFile?.DownloadAvailable = True AndAlso entry.ProjectVersion IsNot Nothing).ToList()
+            If Not ModList.Any() Then Return
+            Dim updateFolder = PathTemp & "mods\"
+            If LunarProfile IsNot Nothing Then updateFolder &= Guid.NewGuid().ToString("N") & "\"
+            DirectoryUtils.Create(updateFolder)
             Dim FileList As New List(Of NetFile)
             Dim FileCopyList As New Dictionary(Of String, String)
             For Each Entry As LocalResourceFile In ModList
@@ -577,9 +672,9 @@ Install:
                     NewestReplaceName = NewestSegs.Join("-")
                 End If
                 '添加到下载列表
-                Dim TempAddress As String = PathTemp & "mods\" & Entry.File.Name.Replace(CurrentReplaceName, NewestReplaceName) '需要下载到 mods 文件夹，以便重复文件检查时识别
+                Dim TempAddress As String = updateFolder & Entry.File.Name.Replace(CurrentReplaceName, NewestReplaceName) '需要下载到 mods 文件夹，以便重复文件检查时识别
                 Dim RealAddress As String = Path.Combine(PathUtils.RemoveLastPart(Entry.File.FullName), Entry.File.Name.Replace(CurrentReplaceName, NewestReplaceName))
-                FileList.Add(File.ToNetFile(TempAddress, ResourceVersion.DownloadReason.Update, PageInstanceLeft.Instance.Version.VanillaName, PageInstanceLeft.Instance.Version.ModLoaders))
+                FileList.Add(File.ToNetFile(TempAddress, ResourceVersion.DownloadReason.Update, GameVersion, GameLoaders))
                 FileCopyList(TempAddress) = RealAddress
             Next
             '构造加载器
@@ -609,8 +704,8 @@ Install:
                 End Try
             End Sub))
             '结束处理
-            Dim Loader As New LoaderCombo(Of IEnumerable(Of LocalResourceFile))("Mod 更新：" & PageInstanceLeft.Instance.Name, InstallLoaders)
-            Dim PathMods As String = PageInstanceLeft.Instance.PathIndie & "mods\"
+            Dim Loader As New LoaderCombo(Of IEnumerable(Of LocalResourceFile))("Mod 更新：" & If(LunarProfile?.Name, PageInstanceLeft.Instance.Name), InstallLoaders)
+            Dim PathMods As String = ModsFolder
             Loader.OnStateChanged =
             Sub()
                 '结果提示
@@ -640,6 +735,7 @@ Install:
                         For Each TempFile In FileCopyList.Keys
                             FileUtils.Delete(TempFile)
                         Next
+                        If LunarProfile IsNot Nothing AndAlso Directory.Exists(updateFolder) Then Directory.Delete(updateFolder)
                     Catch ex As Exception
                         Logger.Warn(ex, "清理 Mod 更新缓存失败")
                     End Try
@@ -660,7 +756,7 @@ Install:
 
     '删除
     Private Sub BtnSelectDelete_Click() Handles BtnSelectDelete.Click
-        DeleteMods(LocalResourceLoader.Output.Where(Function(m) SelectedMods.Contains(m.EnabledName)))
+        DeleteMods(FolderLoader.Output.Where(Function(m) SelectedMods.Contains(m.EnabledName)))
         ChangeAllSelected(False)
     End Sub
     Private Sub DeleteMods(ModsToDelete As IEnumerable(Of LocalResourceFile))
@@ -692,7 +788,7 @@ Install:
                 '取消选中
                 SelectedMods.Remove(ModEntity.EnabledName)
                 '更改 Loader 和 UI 中的列表
-                LocalResourceLoader.Output.Remove(ModEntity)
+                FolderLoader.Output.Remove(ModEntity)
                 SearchResult?.Remove(ModEntity)
                 ModItems.Remove(ModEntity.EnabledName)
                 Dim IndexOfUi As Integer = PanList.Children.IndexOf(PanList.Children.OfType(Of MyLocalModItem).FirstOrDefault(Function(i) i.Entry.Equals(ModEntity)))
@@ -742,7 +838,7 @@ Install:
             If ModEntry.Project IsNot Nothing Then
                 '跳转到 Mod 下载页面
                 FrmMain.PageChange(New FormMain.PageStackData With {.Page = FormMain.PageType.ResourceDetail,
-                    .Additional = {ModEntry.Project, New List(Of String), PageInstanceLeft.Instance.Version.VanillaName, PageInstanceLeft.Instance.Version.ModLoaders, ResourceTypes.Mod}})
+                    .Additional = {ModEntry.Project, New List(Of String), GameVersion, GameLoaders, ResourceTypes.Mod, LunarProfile}})
             Else
                 '获取信息
                 Dim ContentLines As New List(Of String)
@@ -810,7 +906,7 @@ Install:
         If IsSearching Then
             '构造请求
             Dim QueryList As New List(Of SearchEntry(Of LocalResourceFile))
-            For Each Entry As LocalResourceFile In LocalResourceLoader.Output
+            For Each Entry As LocalResourceFile In FolderLoader.Output
                 Dim SearchSources As New List(Of SearchSource)
                 SearchSources.Add(New SearchSource(Entry.Display, 1))
                 SearchSources.Add(New SearchSource(Entry.File.Name, 1))

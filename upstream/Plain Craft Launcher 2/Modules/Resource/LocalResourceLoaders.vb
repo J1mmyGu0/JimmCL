@@ -21,67 +21,16 @@ Public Module LocalResourceLoaders
                 FrmInstanceMod.LoaderRun(LoaderFolderRunType.UpdateOnly)
             End If
 
-            '获取 Mod 文件夹下的可用文件列表
-            Dim ModFileList As New List(Of String)
-            If DirectoryUtils.Exists(Loader.Input) Then
-                For Each File In DirectoryUtils.EnumerateFiles(Loader.Input, True)
-                    If Not PathUtils.IsSame(PathUtils.RemoveLastPart(File), Loader.Input) Then
-                        '仅当 Forge 1.13- 且文件夹名与版本号相同时，才加载该子文件夹下的 Mod
-                        If Not (PageInstanceLeft.Instance IsNot Nothing AndAlso PageInstanceLeft.Instance.Version.ModLoaders.HasFlagF(ModLoaders.Forge) AndAlso
-                                PageInstanceLeft.Instance.Version.Vanilla.Major < 13 AndAlso
-                                PathUtils.GetLastPart(PathUtils.RemoveLastPart(File)) = $"1.{PageInstanceLeft.Instance.Version.Vanilla.Major}.{PageInstanceLeft.Instance.Version.Vanilla.Build}") Then
-                            Continue For
-                        End If
-                    End If
-                    Static IsModFile As Func(Of String, Boolean) =
-                    Function(FullName As String)
-                        If FullName Is Nothing Then Return False
-                        If {"disabled", "old"}.Contains(PathUtils.GetExtension(FullName)) Then FullName = PathUtils.GetFileNameWithoutExtension(FullName)
-                        Return {"jar", "zip", "litemod"}.Contains(PathUtils.GetExtension(FullName))
-                    End Function
-                    If IsModFile(File) Then ModFileList.Add(File)
-                Next
-            End If
-
             '获取本地文件缓存
             Dim CachePath As String = PathTemp & "Cache\LocalMod.json"
-            Dim Cache As New JObject
-            Try
-                Dim CacheContent As String = FileUtils.TryReadAsString(CachePath)
-                If Not String.IsNullOrWhiteSpace(CacheContent) Then
-                    Cache = CacheContent.DeserializeJson()
-                    If Not Cache.ContainsKey("version") OrElse Cache("version").ToObject(Of Integer) <> Versions.LocalModCacheVersion Then
-                        Logger.Warn($"本地 Mod 信息缓存版本已过期，将弃用这些缓存信息")
-                        Cache = New JObject
-                    End If
-                End If
-            Catch ex As Exception
-                Logger.Warn(ex, "读取本地 Mod 信息缓存失败，已重置")
-                Cache = New JObject
-            End Try
-            Cache("version") = Versions.LocalModCacheVersion
+            Dim Cache = ReadLocalModCache(CachePath)
 
-            '加载 Mod 列表
-            Dim ModList As New List(Of LocalResourceFile)
-            For Each ModFile In ModFileList
-                If Loader.IsCanceled Then Return
-                Dim ModEntry As New LocalResourceFile(ModFile)
-                Dim DumpMod As LocalResourceFile = ModList.FirstOrDefault(Function(m) m.EnabledName = ModEntry.EnabledName) '存在两个文件，名称相同，但一个启用一个禁用
-                If DumpMod IsNot Nothing Then
-                    Dim DisabledMod As LocalResourceFile = If(DumpMod.IsEnabled, ModEntry, DumpMod)
-                    Logger.Warn($"重复的 Mod 文件：{DumpMod.File.Name} 与 {ModEntry.File.Name}，已忽略 {DisabledMod.File.Name}")
-                    If DisabledMod Is ModEntry Then
-                        Continue For
-                    Else
-                        ModList.Remove(DisabledMod)
-                    End If
-                End If
-                ModList.Add(ModEntry)
-            Next
-            Logger.Info($"共发现 {ModList.Count} 个 Mod")
-
-            '排序
-            ModList = ModList.OrderBy(Function(m) m.File.Name).ToList
+            Dim instance = PageInstanceLeft.Instance
+            Dim legacyFolder As String = Nothing
+            If instance IsNot Nothing AndAlso instance.Version.ModLoaders.HasFlagF(ModLoaders.Forge) AndAlso instance.Version.Vanilla.Major < 13 Then
+                legacyFolder = $"1.{instance.Version.Vanilla.Major}.{instance.Version.Vanilla.Build}"
+            End If
+            Dim ModList = ReadModFiles(Loader, legacyFolder)
 
             '回设
             If Loader.IsCanceled Then Return
@@ -89,7 +38,7 @@ Public Module LocalResourceLoaders
 
             '开始联网加载
             'TODO: 添加信息获取中提示
-            LocalResourceOnlineLoader.Start((ModList, Cache, PageInstanceLeft.Instance.Version), IsForceRestart:=True)
+            LocalResourceOnlineLoader.Start((ModList, Cache, instance.Version.VanillaName, instance.Version.ModLoaders, CachePath, FrmInstanceMod), IsForceRestart:=True)
 
         Catch ex As Exception
             Logger.Warn(ex, "Mod 列表加载失败")
@@ -97,16 +46,93 @@ Public Module LocalResourceLoaders
         End Try
     End Sub
 
+    Private Function ReadLocalModCache(cachePath As String) As JObject
+        Dim Cache As New JObject
+        Try
+            Dim CacheContent As String = FileUtils.TryReadAsString(CachePath)
+            If Not String.IsNullOrWhiteSpace(CacheContent) Then
+                Cache = CacheContent.DeserializeJson()
+                If Not Cache.ContainsKey("version") OrElse Cache("version").ToObject(Of Integer) <> Versions.LocalModCacheVersion Then
+                    Logger.Warn($"本地 Mod 信息缓存版本已过期，将弃用这些缓存信息")
+                    Cache = New JObject
+                End If
+            End If
+        Catch ex As Exception
+            Logger.Warn(ex, "读取本地 Mod 信息缓存失败，已重置")
+            Cache = New JObject
+        End Try
+        Cache("version") = Versions.LocalModCacheVersion
+        Return Cache
+    End Function
+
+    Friend Function LunarModCachePath(profile As LunarIntegration.Profile) As String
+        Return PathTemp & "Cache\LunarMod-" & profile.Id.ToString("N") & ".json"
+    End Function
+
+    Friend Function NewFolderModLoader(profile As LunarIntegration.Profile, page As PageInstanceMod) As LoaderTask(Of String, List(Of LocalResourceFile))
+        Dim cachePath = LunarModCachePath(profile)
+        Dim online As New LoaderTask(Of (ModList As List(Of LocalResourceFile), Cache As JObject, Version As String, Loaders As ModLoaders, CachePath As String, Owner As PageInstanceMod), Integer)(
+            "LunarResourceOnline", AddressOf LocalResourceOnlineLoad)
+        Return New LoaderTask(Of String, List(Of LocalResourceFile))("LunarModFolder",
+            Sub(loader)
+                Do While PageInstanceMod.UpdatingInstanceModFolders.Contains(loader.Input)
+                    If loader.IsCanceled Then Return
+                    Thread.Sleep(100)
+                Loop
+                Dim mods = ReadModFiles(loader, Nothing)
+                If loader.IsCanceled Then Return
+                For Each entry In mods
+                    entry.IsLunarProfileMod = True
+                Next
+                loader.Output = mods
+                online.Start((mods, ReadLocalModCache(cachePath), profile.GameVersion, LunarIntegration.ModLoaderFor(profile), cachePath, page), IsForceRestart:=True)
+            End Sub)
+    End Function
+
+    Private Function ReadModFiles(Loader As LoaderTask(Of String, List(Of LocalResourceFile)), legacyFolder As String) As List(Of LocalResourceFile)
+        Dim ModFileList As New List(Of String)
+        If DirectoryUtils.Exists(Loader.Input) Then
+            For Each file In DirectoryUtils.EnumerateFiles(Loader.Input, legacyFolder IsNot Nothing)
+                If Not PathUtils.IsSame(PathUtils.RemoveLastPart(file), Loader.Input) AndAlso
+                    (legacyFolder Is Nothing OrElse PathUtils.GetLastPart(PathUtils.RemoveLastPart(file)) <> legacyFolder) Then Continue For
+                Dim original = If({"disabled", "old"}.Contains(PathUtils.GetExtension(file)), PathUtils.GetFileNameWithoutExtension(file), file)
+                If {"jar", "zip", "litemod"}.Contains(PathUtils.GetExtension(original)) Then ModFileList.Add(file)
+            Next
+        End If
+        Dim ModList As New List(Of LocalResourceFile)
+        For Each ModFile In ModFileList
+            If Loader.IsCanceled Then Return ModList
+            Dim ModEntry As New LocalResourceFile(ModFile)
+            Dim DumpMod As LocalResourceFile = ModList.FirstOrDefault(Function(m) m.EnabledName = ModEntry.EnabledName) '存在两个文件，名称相同，但一个启用一个禁用
+            If DumpMod IsNot Nothing Then
+                Dim DisabledMod As LocalResourceFile = If(DumpMod.IsEnabled, ModEntry, DumpMod)
+                Logger.Warn($"重复的 Mod 文件：{DumpMod.File.Name} 与 {ModEntry.File.Name}，已忽略 {DisabledMod.File.Name}")
+                If DisabledMod Is ModEntry Then
+                    Continue For
+                Else
+                    ModList.Remove(DisabledMod)
+                End If
+            End If
+            ModList.Add(ModEntry)
+        Next
+        Logger.Info($"共发现 {ModList.Count} 个 Mod")
+
+        '排序
+        ModList = ModList.OrderBy(Function(m) m.File.Name).ToList
+        Return ModList
+    End Function
+
     '联网加载 Mod 详情
-    Public LocalResourceOnlineLoader As New LoaderTask(Of (ModList As List(Of LocalResourceFile), Cache As JObject, Target As McVersion), Integer)("LocalResourceOnlineLoader", AddressOf LocalResourceOnlineLoad)
-    Private Sub LocalResourceOnlineLoad(Loader As LoaderTask(Of (ModList As List(Of LocalResourceFile), Cache As JObject, Target As McVersion), Integer))
+    Public LocalResourceOnlineLoader As New LoaderTask(Of (ModList As List(Of LocalResourceFile), Cache As JObject, Version As String, Loaders As ModLoaders, CachePath As String, Owner As PageInstanceMod), Integer)("LocalResourceOnlineLoader", AddressOf LocalResourceOnlineLoad)
+    Private Sub LocalResourceOnlineLoad(Loader As LoaderTask(Of (ModList As List(Of LocalResourceFile), Cache As JObject, Version As String, Loaders As ModLoaders, CachePath As String, Owner As PageInstanceMod), Integer))
         Dim Mods As New List(Of LocalResourceFile)
         Dim Cache As JObject = Loader.Input.Cache
-        Dim ModLoaders = Loader.Input.Target.ModLoaders
+        Dim ModLoaders = Loader.Input.Loaders
+        Dim VanillaVersion = Loader.Input.Version
         '读取缓存，获取需要更新的 Mod 列表
         For Each ModEntry As LocalResourceFile In Loader.Input.ModList
             If Loader.IsCanceled Then Return
-            Dim CacheKey = ModEntry.ModrinthHash & Loader.Input.Target.VanillaName & ModLoaders
+            Dim CacheKey = ModEntry.ModrinthHash & VanillaVersion & ModLoaders
             If Cache.ContainsKey(CacheKey) Then
                 ModEntry.FromJson(Cache(CacheKey))
                 '如果缓存中的信息在 6 小时以内更新过，则无需重新获取
@@ -115,11 +141,12 @@ Public Module LocalResourceLoaders
             Mods.Add(ModEntry)
         Next
         Logger.Info($"有 {Mods.Where(Function(m) m.Project Is Nothing).Count} 个 Mod 需要联网获取信息，{Mods.Where(Function(m) m.Project IsNot Nothing).Count} 个 Mod 需要更新信息")
-        If Not Mods.Any Then Return
+        If Not Mods.Any Then
+            RefreshModOnlineUi(Loader.Input.Owner)
+            Return
+        End If
         '获取作为检查目标的版本
         '此处不应向下扩展检查的 MC 小版本，例如 Mod 在更新 1.16.5 后，对早期的 1.16.2 版本发布了修补补丁，这会导致 PCL 将 1.16.5 版本的 Mod 降级到 1.16.2
-        Dim TargetMcVersion As McVersion = Loader.Input.Target
-        Dim VanillaVersion = TargetMcVersion.VanillaName
         '开始网络获取
         Logger.Info($"正在检查 Mod 信息的版本：{VanillaVersion}，加载器 {ModLoaders}")
         Dim EndedThreadCount As Integer = 0, IsFailed As Boolean = False
@@ -332,14 +359,22 @@ Public Module LocalResourceLoaders
             Entry.OnlineDataLoaded = Not IsFailed
             Cache(Entry.ModrinthHash & VanillaVersion & ModLoaders) = Entry.ToJson()
         Next
-        FileUtils.Write(PathTemp & "Cache\LocalMod.json", Cache.ToString(If(ModeDebug, Newtonsoft.Json.Formatting.Indented, Newtonsoft.Json.Formatting.None)))
+        FileUtils.Write(Loader.Input.CachePath, Cache.ToString(If(ModeDebug, Newtonsoft.Json.Formatting.Indented, Newtonsoft.Json.Formatting.None)))
         '刷新边栏
         If Loader.IsCanceled Then Return
-        If FrmInstanceMod?.Filter = PageInstanceMod.FilterType.CanUpdate Then
-            RunInUi(Sub() FrmInstanceMod?.RefreshUI()) '同步 “可更新” 列表 (#4677)
-        Else
-            RunInUi(Sub() FrmInstanceMod?.RefreshBars())
-        End If
+        RefreshModOnlineUi(Loader.Input.Owner)
+    End Sub
+
+    Private Sub RefreshModOnlineUi(page As PageInstanceMod)
+        If page Is Nothing Then Return
+        RunInUi(Sub()
+                    If Not page.IsLoaded Then Return
+                    If page.Filter = PageInstanceMod.FilterType.CanUpdate Then
+                        page.RefreshUI()
+                    Else
+                        page.RefreshBars()
+                    End If
+                End Sub)
     End Sub
 
 End Module

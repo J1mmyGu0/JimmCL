@@ -361,11 +361,10 @@ Public Module LauncherPresentation
         rowPanel.Children.Add(New TextBlock With {.Text = label, .Width = 110, .TextWrapping = TextWrapping.Wrap, .VerticalAlignment = VerticalAlignment.Center})
         rowPanel.Children.Add(control) : panel.Children.Add(rowPanel)
     End Sub
-    Public Sub InstallSettings(panel As StackPanel)
-        If panel.Children.OfType(Of FrameworkElement).Any(Function(e) e.Name = "PresentationSettings") Then Return
+    Public Sub InstallLanguageSettings(panel As StackPanel)
         Dim languageCard As New MyCard With {.Title = "语言", .Name = "PresentationSettings", .Margin = New Thickness(0, 0, 0, 15)}
         Dim languagePanel As New StackPanel With {.Margin = New Thickness(25, 40, 25, 18)}
-        Dim language As New MyComboBox With {.Name = "PresentationLanguage", .MinWidth = 240, .Height = 28, .Margin = New Thickness(12, 4, 0, 4)}
+        Dim language As New MyComboBox With {.Name = "PresentationLanguage", .Height = 28, .Margin = New Thickness(12, 4, 0, 4)}
         Dim languages = {"system", "zh-CN", "zh-TW", "en-US"}
         For Each caption As String In {"跟随系统语言", "简体中文", "繁體中文", "English"} : language.Items.Add(New MyComboBoxItem With {.Content = caption}) : Next
         language.SelectedIndex = Array.IndexOf(languages, Settings.Get(Of String)("UiPresentationLanguage"))
@@ -376,7 +375,7 @@ Public Module LauncherPresentation
                                                  ApplyAll() : ApplyTree(panel)
                                              End Sub
         Row(languagePanel, "界面语言", language)
-        Dim region As New MyComboBox With {.Name = "PresentationRegion", .MinWidth = 240, .Height = 28, .Margin = New Thickness(12, 4, 0, 4)}
+        Dim region As New MyComboBox With {.Name = "PresentationRegion", .Height = 28, .Margin = New Thickness(12, 4, 0, 4)}
         Dim regions = {"system", "zh-CN", "zh-TW", "en-US", "en-GB"}
         For Each caption As String In {"跟随系统区域格式", "中国大陆", "台灣", "United States", "United Kingdom"} : region.Items.Add(New MyComboBoxItem With {.Content = caption}) : Next
         region.SelectedIndex = Array.IndexOf(regions, Settings.Get(Of String)("UiPresentationRegion"))
@@ -388,6 +387,12 @@ Public Module LauncherPresentation
                                           End Sub
         Row(languagePanel, "区域格式", region)
         languageCard.Children.Add(languagePanel)
+        panel.Children.Add(languageCard)
+        ApplyTree(panel)
+    End Sub
+
+    Public Sub InstallSettings(panel As StackPanel)
+        If panel.Children.OfType(Of FrameworkElement).Any(Function(e) e.Name = "PresentationFonts") Then Return
         Dim fontCard As New MyCard With {.Title = "字体", .Name = "PresentationFonts", .Margin = New Thickness(0, 0, 0, 15)}
         Dim fontsPanel As New StackPanel With {.Margin = New Thickness(25, 40, 25, 18)}
         Dim fonts = System.Windows.Media.Fonts.SystemFontFamilies.Select(Function(f) f.Source).Distinct().OrderBy(Function(f) f, StringComparer.CurrentCultureIgnoreCase).ToArray()
@@ -410,7 +415,7 @@ Public Module LauncherPresentation
                                End Sub
         fontsPanel.Children.Add(address) : fontsPanel.Children.Add(query)
         fontCard.Children.Add(fontsPanel)
-        panel.Children.Insert(Math.Min(1, panel.Children.Count), languageCard) : panel.Children.Insert(Math.Min(2, panel.Children.Count), fontCard)
+        panel.Children.Insert(Math.Min(1, panel.Children.Count), fontCard)
         ApplyTree(panel)
     End Sub
     Private Sub WriteVarInt(stream As System.IO.Stream, value As Integer)

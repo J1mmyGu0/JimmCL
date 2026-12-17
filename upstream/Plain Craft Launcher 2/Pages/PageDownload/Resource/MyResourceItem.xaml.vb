@@ -85,11 +85,13 @@
         Dim TargetType As ResourceTypes
         Dim TargetInstance As String = Nothing
         Dim TargetLoader As ModLoaders = ModLoaders.None
+        Dim lunar As LunarIntegration.Profile = Nothing
         If FrmMain.PageCurrent.Page = FormMain.PageType.Download Then
             '从下载页进入
             Select Case FrmMain.PageCurrentSub
                 Case FormMain.PageSubType.DownloadMod
                     TargetType = ResourceTypes.Mod
+                    lunar = FrmDownloadMod.Content.DownloadLunarProfile
                     TargetInstance = FrmDownloadMod.Content.Loader.Input.GameVersion
                     TargetLoader = FrmDownloadMod.Content.Loader.Input.ModLoaders
                 Case FormMain.PageSubType.DownloadPack
@@ -116,9 +118,11 @@
             TargetType = ResourceTypes.Any '允许任意类别
             TargetInstance = FrmMain.PageCurrent.Additional(2)
             TargetLoader = FrmMain.PageCurrent.Additional(3)
+            Dim arguments = TryCast(FrmMain.PageCurrent.Additional, Object())
+            If arguments IsNot Nothing AndAlso arguments.Length > 5 Then lunar = TryCast(arguments(5), LunarIntegration.Profile)
         End If
         FrmMain.PageChange(New FormMain.PageStackData With {.Page = FormMain.PageType.ResourceDetail,
-                           .Additional = {sender.Tag, Titles, TargetInstance, TargetLoader, TargetType}})
+                           .Additional = {sender.Tag, Titles, TargetInstance, TargetLoader, TargetType, lunar}})
     End Sub
 
     '鼠标点击判定

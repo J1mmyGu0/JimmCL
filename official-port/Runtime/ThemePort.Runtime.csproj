@@ -1,5 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup><TargetFramework>net48</TargetFramework><UseWPF>true</UseWPF><LangVersion>latest</LangVersion><GenerateAssemblyInfo>true</GenerateAssemblyInfo></PropertyGroup>
+  <PropertyGroup Condition="'$(JimmCLLunarPreview)' == '1'"><DefineConstants>$(DefineConstants);JIMMCL_LOCAL_LUNAR</DefineConstants></PropertyGroup>
   <ItemGroup>
     <EmbeddedResource Include="../../release-source.json" LogicalName="JimmCL.ReleaseNotes.json" />
     <Reference Include="System.Net.Http" />

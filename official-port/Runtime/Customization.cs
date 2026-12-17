@@ -11,8 +11,12 @@ namespace ThemePort
 {
     public static class Customization
     {
-        public const string CurrentTag="v1.0.15";
+        public const string CurrentTag="v1.0.16";
+#if JIMMCL_LOCAL_LUNAR
+        public static readonly bool IsLocalPreview=true;
+#else
         public static readonly bool IsLocalPreview=CurrentTag.Contains("-skins.") || CurrentTag.Contains("-wardrobe.");
+#endif
         public const string LatestApi="https://api.github.com/repositories/1495679693/releases/latest";
         public static void CleanUi(FrameworkElement page)
         {
@@ -41,7 +45,7 @@ namespace ThemePort
         }
         public static async void CheckUpdate()
         {
-            if(IsLocalPreview){ModMain.MyMsgBox("This local feature preview is not published. Automatic updates are paused during testing.","JimmCL");return;}
+            if(IsLocalPreview){ModMain.MyMsgBox("This local preview pauses automatic updates.","JimmCL");return;}
             await AutoUpdater.Check(true);
         }
     }

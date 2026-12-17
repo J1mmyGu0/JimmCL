@@ -10,7 +10,7 @@ Public Class PageOtherAbout
         If IsLoaded Then Return
         IsLoaded = True
 
-        ItemAboutPcl.Info = ItemAboutPcl.Info.Replace("%VERSION%", VersionDisplay).Replace("%VERSIONCODE%", VersionCode).Replace("%BRANCH%", CInt(BuildType))
+        LabAboutVersion.Text = JimmBranding.VersionLabel
         If BuildType = BuildTypes.Debug Then
             BtnDonateDonate.Visibility = Visibility.Collapsed
             BtnDonateOutput.Visibility = Visibility.Visible
@@ -28,7 +28,7 @@ Public Class PageOtherAbout
         GeneratePotatoCode()
     End Sub
     Private Sub BtnAboutUpdate_Click(sender As Object, e As MouseButtonEventArgs) Handles BtnAboutUpdate.Click
-        UpdateCheckByButton()
+        FrmMain.PageChange(FormMain.PageType.Setup, FormMain.PageSubType.SetupUpdates)
     End Sub
 
 End Class

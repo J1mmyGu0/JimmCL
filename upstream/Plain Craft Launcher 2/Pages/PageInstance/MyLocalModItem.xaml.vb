@@ -97,46 +97,39 @@ Public Class MyLocalModItem
     End Sub
 
     '滑动选中
-    Private Shared SwipeStart As Integer, SwipeEnd As Integer
-    Private Shared _Swiping As Boolean = False
-    Private Shared Property Swiping As Boolean
-        Get
-            Return _Swiping
-        End Get
-        Set(value As Boolean)
-            _Swiping = value
-            FrmInstanceMod.CardSelect.IsHitTestVisible = Not value
-        End Set
-    End Property
-    Private Shared SwipToState As Boolean '被滑动到的目标应将 Checked 改为此值
+    Friend Property Owner As PageInstanceMod
+
     Private Sub Button_MouseSwipeStart(sender As Object, e As Object) Handles Me.MouseLeftButtonDown
-        If Parent Is Nothing Then Return 'Mod 可能已被删除（#3824）
-        '开始滑动
-        Dim Index = CType(Parent, StackPanel).Children.IndexOf(Me)
-        SwipeStart = Index
-        SwipeEnd = Index
-        Swiping = True
-        SwipToState = Not Checked
+        Dim panel = TryCast(Parent, StackPanel)
+        If panel Is Nothing OrElse Owner Is Nothing Then Return
+        Dim index = panel.Children.IndexOf(Me)
+        If index < 0 Then Return
+        Owner.SwipeStart = index
+        Owner.SwipeEnd = index
+        Owner.SwipeToChecked = Not Checked
+        Owner.CardSelect.IsHitTestVisible = False
     End Sub
+
     Private Sub Button_MouseSwipe(sender As Object, e As Object) Handles Me.MouseEnter, Me.MouseLeave, Me.MouseLeftButtonUp
-        If Parent Is Nothing Then Return 'Mod 可能已被删除（#3824）
-        '结束滑动
-        If Mouse.LeftButton <> MouseButtonState.Pressed OrElse
-           TypeOf Mouse.DirectlyOver IsNot MyLocalModItem Then '#5771
-            Swiping = False
+        If Owner Is Nothing Then Return
+        Dim panel = TryCast(Parent, StackPanel)
+        If panel Is Nothing OrElse Mouse.LeftButton <> MouseButtonState.Pressed OrElse
+           TypeOf Mouse.DirectlyOver IsNot MyLocalModItem Then
+            Owner.EndModSwipe()
             Return
         End If
-        '计算滑动范围
-        Dim Elements = CType(Parent, StackPanel).Children
-        Dim Index As Integer = Elements.IndexOf(Me)
-        SwipeStart = Math.Min(SwipeStart, Index).Clamp(0, Elements.Count - 1)
-        SwipeEnd = Math.Max(SwipeEnd, Index).Clamp(0, Elements.Count - 1)
-        '勾选所有范围中的项
-        If SwipeStart = SwipeEnd Then Return
-        For i = SwipeStart To SwipeEnd
-            Dim Item As MyLocalModItem = Elements(i)
-            Item.InitLate(Item, e)
-            Item.Checked = SwipToState
+        If Owner.SwipeStart < 0 Then Return
+        Dim elements = panel.Children
+        Dim index = elements.IndexOf(Me)
+        If index < 0 Then Return
+        Owner.SwipeStart = Math.Min(Owner.SwipeStart, index).Clamp(0, elements.Count - 1)
+        Owner.SwipeEnd = Math.Max(Owner.SwipeEnd, index).Clamp(0, elements.Count - 1)
+        If Owner.SwipeStart = Owner.SwipeEnd Then Return
+        For i = Owner.SwipeStart To Owner.SwipeEnd
+            Dim item = TryCast(elements(i), MyLocalModItem)
+            If item Is Nothing Then Continue For
+            item.InitLate(item, e)
+            item.Checked = Owner.SwipeToChecked
         Next
     End Sub
 
@@ -484,7 +477,7 @@ Public Class MyLocalModItem
     Private Sub BtnUpdate_Click(sender As Object, e As EventArgs) Handles BtnUpdate.Click
         Select Case MyMsgBox($"是否要更新 {Entry.Display}？{vbCrLf}{vbCrLf}{GetUpdateCompareDescription()}", "Mod 更新确认", "更新", "查看更新日志", "取消")
             Case 1 '更新
-                FrmInstanceMod.UpdateMods({Entry})
+                Owner?.UpdateMods({Entry})
             Case 2 '查看更新日志
                 ShowUpdateLog()
             Case 3 '取消

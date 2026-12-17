@@ -149,6 +149,7 @@ Public Class LocalResourceFile
     ''' 所有网络信息是否已成功加载。
     ''' </summary>
     Public OnlineDataLoaded As Boolean = False
+    Friend IsLunarProfileMod As Boolean
 
     ''' <summary>
     ''' 将网络信息保存为 JSON。
@@ -178,7 +179,9 @@ Public Class LocalResourceFile
     ''' </summary>
     Public ReadOnly Property HasUpdate As Boolean
         Get
-            Return Not Settings.Get(Of Boolean)("UiHiddenFunctionModUpdate") AndAlso Not Settings.Get(Of Boolean)("VersionAdvanceDisableModUpdate", Instance:=PageInstanceLeft.Instance) AndAlso UpdateFile IsNot Nothing
+            Return UpdateFile IsNot Nothing AndAlso Not Settings.Get(Of Boolean)("UiHiddenFunctionModUpdate") AndAlso
+                (IsLunarProfileMod OrElse (PageInstanceLeft.Instance IsNot Nothing AndAlso
+                 Not Settings.Get(Of Boolean)("VersionAdvanceDisableModUpdate", Instance:=PageInstanceLeft.Instance)))
         End Get
     End Property
 

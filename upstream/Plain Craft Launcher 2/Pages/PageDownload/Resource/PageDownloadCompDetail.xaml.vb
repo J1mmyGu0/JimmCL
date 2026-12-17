@@ -11,12 +11,15 @@ Public Class PageDownloadResourceDetail
     Private Project As ResourceProject
     Private TargetVersion As String
     Private TargetLoaders As ModLoaders
+    Private LunarDownloadProfile As LunarIntegration.Profile
     Public Sub LoadPageArguments() Handles Me.Loaded
         Project = FrmMain.PageCurrent.Additional(0)
         TargetVersion = FrmMain.PageCurrent.Additional(2)
         TargetLoaders = CType(FrmMain.PageCurrent.Additional(3), ModLoaders)
         If TargetLoaders <> ModLoaders.None AndAlso Not TargetLoaders.Flags.IsSingle Then TargetLoaders = TargetLoaders.Flags.First() '强制取第一个
         TargetResourceType = FrmMain.PageCurrent.Additional(4)
+        Dim arguments = TryCast(FrmMain.PageCurrent.Additional, Object())
+        LunarDownloadProfile = If(arguments IsNot Nothing AndAlso arguments.Length > 5, TryCast(arguments(5), LunarIntegration.Profile), Nothing)
     End Sub
 
 #Region "加载器"
@@ -375,8 +378,14 @@ GroupDone:
     End Sub
     '资源下载；整合包另存为
     Public Shared CachedFolder As New Dictionary(Of ResourceTypes, String) '仅在本次缓存的下载文件夹
+    Friend Shared Function LunarDownloadFolder(kind As ResourceTypes, profile As LunarIntegration.Profile) As String
+        If kind <> ResourceTypes.Mod Then Return Nothing
+        Return LunarIntegration.ModsFolderFor(profile)
+    End Function
+
     Public Sub Save_Click(sender As Object, e As EventArgs)
         Dim File As ResourceVersion = If(TypeOf sender Is MyListItem, sender, sender.Parent).Tag
+        Dim lunar = If(File.ResourceType = ResourceTypes.Mod, If(LunarDownloadProfile, LunarIntegration.SelectedProfile()), Nothing)
         RunInNewThread(
         Sub()
             Try
@@ -392,7 +401,16 @@ GroupDone:
                 End Select
                 '确认默认保存位置
                 Dim DefaultFolder As String = Nothing
-                If File.ResourceType <> ResourceTypes.ModPack Then
+                If lunar IsNot Nothing Then
+                    DefaultFolder = LunarDownloadFolder(File.ResourceType, lunar)
+                    Try
+                        If DefaultFolder IsNot Nothing Then DirectoryUtils.Create(DefaultFolder)
+                    Catch ex As Exception When TypeOf ex Is IOException OrElse TypeOf ex Is UnauthorizedAccessException
+                        Logger.Warn(ex, "无法创建 Lunar Mod 文件夹")
+                        DefaultFolder = Nothing
+                    End Try
+                    If DefaultFolder Is Nothing Then Hint("无法打开此 Lunar 版本的 Mod 文件夹，请选择保存位置。", HintType.Red)
+                ElseIf File.ResourceType <> ResourceTypes.ModPack Then
                     Dim SubFolder As String = Nothing
                     Select Case File.ResourceType
                         Case ResourceTypes.Mod : SubFolder = "mods\"
@@ -520,7 +538,9 @@ GroupDone:
                     If Target Is Nothing Then Return
                     '构造步骤加载器
                     Dim LoaderName As String = Desc & "下载：" & PathUtils.GetFileNameWithoutExtension(Target) & " "
-                    If Not PathUtils.IsSame(PathUtils.RemoveLastPart(Target), DefaultFolder) Then CachedFolder(File.ResourceType) = PathUtils.RemoveLastPart(Target)
+                    If lunar Is Nothing AndAlso Not PathUtils.IsSame(PathUtils.RemoveLastPart(Target), DefaultFolder) Then
+                        CachedFolder(File.ResourceType) = PathUtils.RemoveLastPart(Target)
+                    End If
                     Dim Loaders As New List(Of LoaderBase)
                     Loaders.Add(New LoaderDownload("下载文件", {
                         File.ToNetFile(Target, If(TargetResourceType = ResourceTypes.Any, ResourceVersion.DownloadReason.Dependency, ResourceVersion.DownloadReason.Standalone))

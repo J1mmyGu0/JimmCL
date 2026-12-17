@@ -1,5 +1,12 @@
 Public Class PageSetupLeft
 
+    Private LanguagePage As PageSetupLanguage
+    Private UpdatesPage As PageSetupUpdates
+
+    Friend Function NavItem(id As FormMain.PageSubType) As MyListItem
+        Return PanItem.Children.OfType(Of MyListItem).FirstOrDefault(Function(item) item.Tag IsNot Nothing AndAlso Val(item.Tag) = CInt(id))
+    End Function
+
     Private IsLoad As Boolean = False
     Private IsPageSwitched As Boolean = False '如果在 Loaded 前切换到其他页面，会导致触发 Loaded 时再次切换一次
     Private Sub PageSetupLeft_Loaded(sender As Object, e As RoutedEventArgs) Handles Me.Loaded
@@ -58,7 +65,7 @@ Public Class PageSetupLeft
     ''' <summary>
     ''' 勾选事件改变页面。
     ''' </summary>
-    Private Sub PageCheck(sender As MyListItem, e As EventArgs) Handles ItemLaunch.Check, ItemSystem.Check, ItemUI.Check, ItemLink.Check
+    Private Sub PageCheck(sender As MyListItem, e As EventArgs) Handles ItemLaunch.Check, ItemSystem.Check, ItemUI.Check, ItemLink.Check, ItemLanguage.Check, ItemUpdates.Check
         '尚未初始化控件属性时，sender.Tag 为 Nothing，会跳过切换，且由于 PageID 默认为 0 而切换到第一个页面
         '若使用 IsLoaded，则会导致模拟点击不被执行（模拟点击切换页面时，控件的 IsLoaded 为 False）
         If sender.Tag IsNot Nothing Then PageChange(Val(sender.Tag))
@@ -82,6 +89,12 @@ Public Class PageSetupLeft
             Case FormMain.PageSubType.SetupSystem
                 If FrmSetupSystem Is Nothing Then FrmSetupSystem = New PageSetupSystem
                 Return FrmSetupSystem
+            Case FormMain.PageSubType.SetupLanguage
+                If LanguagePage Is Nothing Then LanguagePage = New PageSetupLanguage()
+                Return LanguagePage
+            Case FormMain.PageSubType.SetupUpdates
+                If UpdatesPage Is Nothing Then UpdatesPage = New PageSetupUpdates()
+                Return UpdatesPage
             Case Else
                 Throw New Exception("未知的设置子页面种类：" & ID)
         End Select
@@ -96,22 +109,7 @@ Public Class PageSetupLeft
         IsPageSwitched = True
         Try
 
-            Select Case ID
-                Case FormMain.PageSubType.SetupLaunch
-                    If IsNothing(FrmSetupLaunch) Then FrmSetupLaunch = New PageSetupLaunch
-                    PageChangeRun(FrmSetupLaunch)
-                Case FormMain.PageSubType.SetupUI
-                    If IsNothing(FrmSetupUI) Then FrmSetupUI = New PageSetupUI
-                    PageChangeRun(FrmSetupUI)
-                Case FormMain.PageSubType.SetupLink
-                    If IsNothing(FrmSetupLink) Then FrmSetupLink = New PageSetupLink
-                    PageChangeRun(FrmSetupLink)
-                Case FormMain.PageSubType.SetupSystem
-                    If IsNothing(FrmSetupSystem) Then FrmSetupSystem = New PageSetupSystem
-                    PageChangeRun(FrmSetupSystem)
-                Case Else
-                    Throw New Exception("未知的设置子页面种类：" & ID)
-            End Select
+            PageChangeRun(PageGet(ID))
 
             PageID = ID
         Catch ex As Exception

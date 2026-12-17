@@ -16,6 +16,8 @@ namespace ThemePort
 {
     public static class AutoUpdater
     {
+        internal enum UpdateSource { Automatic, GitHub, GitCode }
+
         public sealed class Candidate { public string Version,Url,Sha256,Notes; public long Size; }
         public const string GitCodeApi="https://api.gitcode.com/api/v5/repos/J1mmyGu0/JimmCL/releases/latest";
         public static bool PreferGitCode(string country) => string.Equals(country,"CN",StringComparison.OrdinalIgnoreCase);
@@ -26,12 +28,53 @@ namespace ThemePort
                 return PreferGitCode((string)JObject.Parse(await response.Content.ReadAsStringAsync().ConfigureAwait(false))["country"]);
             }}catch{return System.Globalization.RegionInfo.CurrentRegion.TwoLetterISORegionName=="CN";}
         }
-        static async Task<Candidate> Latest(HttpClient client,bool domestic) {
-            foreach(var url in domestic?new[]{GitCodeApi,Customization.LatestApi}:new[]{Customization.LatestApi,GitCodeApi}) {
-                try { return ParseCandidate(await client.GetStringAsync(url).ConfigureAwait(false)); } catch { }
+        internal static UpdateSource[] Sources(UpdateSource source, bool domestic)
+        {
+            if (source == UpdateSource.GitHub || source == UpdateSource.GitCode) return new[] { source };
+            return domestic ? new[] { UpdateSource.GitCode, UpdateSource.GitHub } : new[] { UpdateSource.GitHub, UpdateSource.GitCode };
+        }
+
+        static async Task<(Candidate Candidate, UpdateSource Source)> Latest(HttpClient client, UpdateSource source)
+        {
+            bool automatic = source != UpdateSource.GitHub && source != UpdateSource.GitCode;
+            bool domestic = automatic && await Domestic(client).ConfigureAwait(false);
+            UpdateSource? reachable = null;
+            foreach (var channel in Sources(source, domestic))
+            {
+                try
+                {
+                    string api = channel == UpdateSource.GitCode ? GitCodeApi : Customization.LatestApi;
+                    var candidate = ParseCandidate(await client.GetStringAsync(api).ConfigureAwait(false));
+                    if (candidate != null)
+                    {
+                        string host = channel == UpdateSource.GitCode ? "gitcode.com" : "github.com";
+                        if (new Uri(candidate.Url).Host != host)
+                            throw new InvalidDataException("Release attachment belongs to another update source");
+                        return (candidate, channel);
+                    }
+                    if (!reachable.HasValue) reachable = channel;
+                }
+                catch (Exception ex) when (ex is HttpRequestException || ex is OperationCanceledException ||
+                    ex is IOException || ex is Newtonsoft.Json.JsonException || ex is InvalidOperationException || ex is FormatException)
+                {
+                    // Try the alternate source only when automatic selection is enabled.
+                }
             }
+            if (reachable.HasValue) return (null, reachable.Value);
             throw new IOException("Update channels are unavailable");
         }
+
+        static void ReportStatus(string status, UpdateSource? source = null)
+        {
+            System.Windows.Application.Current?.Dispatcher.BeginInvoke(new Action(() =>
+            {
+                var page = typeof(ModMain).Assembly.GetType("PCL.PageSetupUpdates");
+                if (page == null) return;
+                if (source.HasValue) page.GetProperty("DetectedSource").SetValue(null, (int)source.Value);
+                page.GetMethod("ReportStatus").Invoke(null, new object[] { status });
+            }));
+        }
+
         static int checking;
         static string preparedTag;
         static string offeredTag;
@@ -232,11 +275,20 @@ try {
                 if(!manual&&(mode==2||Settings.Get<int>("SystemJimmTermsVersion")<1))return;
                 using(var client=new HttpClient()){
                     client.Timeout=TimeSpan.FromSeconds(120);client.DefaultRequestHeaders.UserAgent.ParseAdd("JimmCL-Updater/"+Customization.CurrentTag.Substring(1));
-                    bool domestic=await Domestic(client).ConfigureAwait(false);
-                    var candidate=await Latest(client,domestic).ConfigureAwait(false);
-                    if(candidate==null){if(manual)Message("当前已是本仓库的最新发布版本。",true);return;}
+                    var source = (UpdateSource)Settings.Get<int>("SystemJimmUpdateSource");
+                    if (source != UpdateSource.GitHub && source != UpdateSource.GitCode) source = UpdateSource.Automatic;
+                    ReportStatus("正在检查更新……");
+                    var release = await Latest(client, source).ConfigureAwait(false);
+                    var candidate = release.Candidate;
+                    if (candidate == null)
+                    {
+                        ReportStatus("当前已是本仓库的最新发布版本。", release.Source);
+                        return;
+                    }
+                    ReportStatus("发现新版本 · " + candidate.Version, release.Source);
                     if (preparedTag == candidate.Version)
                     {
+                        ReportStatus(UpdateText("JimmCL {0} 已下载并校验，关闭后重新打开即可完成更新。", candidate.Version));
                         if (manual) Message(WithReleaseNotes(UpdateText("JimmCL {0} 已下载并校验，关闭后重新打开即可完成更新。", candidate.Version), candidate.Notes), true);
                         return;
                     }
@@ -253,18 +305,25 @@ try {
                     string target=ModBase.PathExe;
                     string folder=Path.Combine(Path.GetDirectoryName(target),"JimmCL","Updates",Guid.NewGuid().ToString("N"));Directory.CreateDirectory(folder);
                     string staged=Path.Combine(folder,"JimmCL-"+candidate.Version+".exe");
-                    Message(UpdateText("正在后台下载 JimmCL {0} 更新……", candidate.Version));
+                    string downloading = UpdateText("正在后台下载 JimmCL {0} 更新……", candidate.Version);
+                    ReportStatus(downloading);
+                    Message(downloading);
                     try { await Download(candidate,client,staged).ConfigureAwait(false); }
-                    catch {
+                    catch when (source == UpdateSource.Automatic) {
                         string alternate=candidate.Url.Contains("https://gitcode.com/")?candidate.Url.Replace("https://gitcode.com/","https://github.com/"):candidate.Url.Replace("https://github.com/","https://gitcode.com/");
                         await Download(new Candidate{Version=candidate.Version,Url=alternate,Sha256=candidate.Sha256,Size=candidate.Size},client,staged).ConfigureAwait(false);
                     }
                     // Do not stage silent installation after the user turns it off.
                     if(!ask&&Settings.Get<int>("SystemJimmUpdateMode")!=0){File.Delete(staged);return;}
                     InstallAfterExit(candidate,staged,target);preparedTag=candidate.Version;
-                    Message(UpdateText("JimmCL {0} 已下载并校验，关闭后重新打开即可完成更新。", candidate.Version), manual);
+                    string ready = UpdateText("JimmCL {0} 已下载并校验，关闭后重新打开即可完成更新。", candidate.Version);
+                    ReportStatus(ready);
+                    Message(ready, manual);
                 }
-            }catch(Exception ex){if(manual)Message("检查更新失败："+ex.Message,true);/* Background failures never block startup. */}
+            }catch(Exception ex){
+                ReportStatus("检查更新失败");
+                if(manual)Message(UpdateText("检查更新失败")+" · "+ex.Message,true);
+            }
             finally{Volatile.Write(ref checking,0);}
         }
         public static void Attach(FormMain main)

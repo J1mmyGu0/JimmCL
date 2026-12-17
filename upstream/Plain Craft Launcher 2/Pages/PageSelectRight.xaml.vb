@@ -1,5 +1,22 @@
 Public Class PageSelectRight
 
+    Private LunarList As LunarVersionList
+
+    Public Sub ShowLunarVersions()
+        If LunarList Is Nothing Then
+            LunarList = New LunarVersionList
+            PanLunar.Content = LunarList
+        End If
+        PanMinecraft.Visibility = Visibility.Collapsed
+        PanLunar.Visibility = Visibility.Visible
+        LunarList.ReloadProfiles()
+    End Sub
+
+    Public Sub ShowMinecraftVersions()
+        PanLunar.Visibility = Visibility.Collapsed
+        PanMinecraft.Visibility = Visibility.Visible
+    End Sub
+
     '窗口基础
     Private Sub PageSelectRight_Loaded(sender As Object, e As RoutedEventArgs) Handles Me.Loaded
         LoaderFolderRun(McInstanceListLoader, McFolderSelected, LoaderFolderRunType.RunOnUpdated, MaxDepth:=1, ExtraPath:="versions\")
@@ -176,7 +193,9 @@ Public Class PageSelectRight
         End If
         If New McInstance(Instance.PathVersion).Check Then
             '正常版本
+            LunarIntegration.SelectProfile(Nothing)
             McInstanceSelected = Instance
+            FrmLaunchLeft?.RefreshButtonsUI()
             FrmMain.PageBack()
         Else
             '错误版本

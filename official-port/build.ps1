@@ -1,4 +1,4 @@
-param([string]$Dotnet='dotnet')
+param([string]$Dotnet='dotnet', [string]$OutputDirectory)
 $ErrorActionPreference='Stop'
 $root=Split-Path $PSScriptRoot -Parent
 Push-Location $root
@@ -24,7 +24,7 @@ try {
     if($LASTEXITCODE -ne 0){throw 'Embedded resolver build failed'}
     & $Dotnet build 'official-port\Patcher\Patcher.csproj' -c Release -v:minimal
     if($LASTEXITCODE -ne 0){throw 'Patcher build failed'}
-    $delivery=Join-Path $root '成品\JimmCL'
+    $delivery=if ($OutputDirectory) { $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($OutputDirectory) } else { Join-Path $root '成品\JimmCL' }
     New-Item -ItemType Directory -Force $delivery | Out-Null
     & $Dotnet 'official-port\Patcher\bin\Release\net10.0\Patcher.dll' $sourceConfigured 'official-port\Runtime\bin\Release\net48\ThemePort.Runtime.dll' 'official-port\Bootstrap\bin\Release\net48\ThemePort.Bootstrap.dll' (Join-Path $delivery 'JimmCL.exe') '--source'
     if($LASTEXITCODE -ne 0){throw 'Official binary patch failed'}

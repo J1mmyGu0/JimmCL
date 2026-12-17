@@ -1,4 +1,4 @@
-Public Class PageDownloadLeft
+﻿Public Class PageDownloadLeft
     Implements IRefreshable
 
 #Region "页面切换"
@@ -10,15 +10,25 @@ Public Class PageDownloadLeft
     Private WorldPage As PageDownloadWorld
     Private PluginPage As PageDownloadPlugin
     Private SkinPage As PageDownloadSkin
+    Private LunarPage As PageDownloadLunar
+
+    Public Sub New()
+        InitializeComponent()
+        LunarVersionList.UseIcon(ItemLunar, PageDownloadLunar.ReadIcon(LunarIntegration.FindLauncher()), 23)
+    End Sub
 
     ''' <summary>
     ''' 勾选事件改变页面。
     ''' </summary>
-    Private Sub PageCheck(sender As FrameworkElement, e As RouteEventArgs) Handles ItemInstall.Check, ItemMod.Check, ItemPack.Check, ItemResourcePack.Check, ItemShader.Check, ItemDataPack.Check, ItemWorld.Check, ItemPlugin.Check, ItemSkin.Check
+    Private Sub PageCheck(sender As FrameworkElement, e As RouteEventArgs) Handles ItemInstall.Check, ItemMod.Check, ItemPack.Check, ItemResourcePack.Check, ItemShader.Check, ItemDataPack.Check, ItemWorld.Check, ItemPlugin.Check, ItemSkin.Check, ItemLunar.Check
         '尚未初始化控件属性时，sender.Tag 为 Nothing，会导致切换到页面 0
         '若使用 IsLoaded，则会导致模拟点击不被执行（模拟点击切换页面时，控件的 IsLoaded 为 False）
         If sender.Tag IsNot Nothing Then PageChange(Val(sender.Tag))
     End Sub
+
+    Friend Function ResourceNavItem(id As FormMain.PageSubType) As MyListItem
+        Return PanItem.Children.OfType(Of MyListItem).FirstOrDefault(Function(item) item.Tag IsNot Nothing AndAlso Val(item.Tag) = CInt(id))
+    End Function
 
     Public Function PageGet(Optional ID As FormMain.PageSubType = -1)
         If ID = -1 Then ID = PageID
@@ -41,6 +51,9 @@ Public Class PageDownloadLeft
             Case FormMain.PageSubType.DownloadDataPack
                 If FrmDownloadDataPack Is Nothing Then FrmDownloadDataPack = New PageDownloadDataPack
                 Return FrmDownloadDataPack
+            Case FormMain.PageSubType.DownloadLunar
+                If LunarPage Is Nothing Then LunarPage = New PageDownloadLunar
+                Return LunarPage
             Case FormMain.PageSubType.DownloadSkin
                 If SkinPage Is Nothing Then SkinPage = New PageDownloadSkin
                 Return SkinPage
@@ -120,6 +133,9 @@ Public Class PageDownloadLeft
                     PluginPage.PageLoaderRestart()
                 End If
                 ItemPlugin.Checked = True
+            Case FormMain.PageSubType.DownloadLunar
+                ItemLunar.Checked = True
+                If LunarPage IsNot Nothing Then LunarPage.ReloadCatalog()
             Case FormMain.PageSubType.DownloadSkin
                 If SkinPage IsNot Nothing AndAlso SkinPage.IsLoaded Then SkinPage.RefreshSkins()
                 ItemSkin.Checked = True

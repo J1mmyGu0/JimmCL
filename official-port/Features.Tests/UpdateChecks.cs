@@ -21,6 +21,12 @@ static class UpdateChecks
         JObject Release()=>new JObject{["tag_name"]="v1.1.2",["html_url"]="https://github.com/J1mmyGu0/JimmCL/releases/tag/v1.1.2",["assets"]=new JArray(new JObject{["name"]="JimmCL-v1.1.2.exe",["browser_download_url"]="https://github.com/J1mmyGu0/JimmCL/releases/download/v1.1.2/JimmCL-v1.1.2.exe",["size"]=payload.Length,["digest"]="sha256:"+digest})};
         var valid=Release();var candidate=parse.Invoke(null,new object[]{valid.ToString()});check(candidate!=null,"updater selects a newer standalone EXE and GitHub SHA-256 digest");
         check((bool)updater.GetMethod("PreferGitCode").Invoke(null,new object[]{"CN"}) && !(bool)updater.GetMethod("PreferGitCode").Invoke(null,new object[]{"US"}),"China selects GitCode and overseas selects GitHub");
+        var sourceOrder=updater.GetMethod("Sources",BindingFlags.NonPublic | BindingFlags.Static);
+        var sourceEnum=sourceOrder.GetParameters()[0].ParameterType;
+        string Order(string name,bool domestic)=>string.Join(",",((Array)sourceOrder.Invoke(null,new[]{Enum.Parse(sourceEnum,name),(object)domestic})).Cast<object>());
+        check(Order("Automatic",true)=="GitCode,GitHub" && Order("Automatic",false)=="GitHub,GitCode" &&
+              Order("GitHub",true)=="GitHub" && Order("GitCode",false)=="GitCode",
+              "automatic detection chooses regional priority and pinned sources never fall back");
         const string notes = "Update dialogs show release notes.\r\n\r\n简体：显示更新内容\r\n\r\n繁體：顯示更新內容\r\n\r\nRemoved Herobrine. / 移除了 Herobrine";
         valid["body"] = notes;
         candidate = parse.Invoke(null, new object[] { valid.ToString() });
@@ -34,7 +40,7 @@ static class UpdateChecks
               "missing notes and oversized notes have safe dialog handling");
         var embedded = updater.GetMethod("EmbeddedNotes", BindingFlags.NonPublic | BindingFlags.Static);
         string version = (string)runtime.GetType("ThemePort.Customization").GetField("CurrentTag").GetRawConstantValue();
-        check(NotesFor((string)embedded.Invoke(null, new object[] { version }), "en-US")?.Contains("Update prompts") == true &&
+        check(NotesFor((string)embedded.Invoke(null, new object[] { version }), "en-US")?.Contains("dedicated update and language settings") == true &&
               embedded.Invoke(null, new object[] { "v0.0.0" }) == null,
               "installed update notes are embedded and tied to the running version without a network request");
         var mirror=Release();mirror["html_url"]=JValue.CreateNull();mirror["assets"][0]["browser_download_url"]="https://gitcode.com/J1mmyGu0/JimmCL/releases/download/v1.1.2/JimmCL-v1.1.2.exe";

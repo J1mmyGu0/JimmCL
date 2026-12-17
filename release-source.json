@@ -1,5 +1,5 @@
 {
-  "tag": "v1.0.15",
+  "tag": "v1.0.16",
   "prerelease": false,
-  "notes": "Update prompts now show what changed before you download and after the new version starts.\n\n简体：发现新版本和更新完成时，弹窗会显示这版改了什么喵\n\n繁體：發現新版本和更新完成時，彈窗會顯示這版改了什麼喵\n\nRemoved Herobrine. / 移除了 Herobrine"
+  "notes": "Added Lunar Client integration, dedicated update and language settings, and a refreshed About page. Pick GitHub, GitCode, or automatic update routing.\n\n简体：新增 Lunar Client 联动、独立的软件更新和语言页面，重新设计了关于页。更新来源可以选 GitHub、GitCode 或智能检测喵\n\n繁體：新增 Lunar Client 連動、獨立的軟體更新和語言頁面，重新設計了關於頁。更新來源可以選 GitHub、GitCode 或智慧偵測喵\n\nRemoved Herobrine. / 移除了 Herobrine"
 }

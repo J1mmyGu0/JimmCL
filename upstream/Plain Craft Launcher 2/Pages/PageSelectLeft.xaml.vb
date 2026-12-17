@@ -5,15 +5,19 @@
         AddHandler McFolderListLoader.PreviewFinish, Sub() If FrmSelectLeft IsNot Nothing Then RunInUiWait(AddressOf McFolderListUI)
     End Sub
     Private IsFirstLoad As Boolean = True
+    Private LastLunarPath As String
     Private Sub PageSelectLeft_Loaded(sender As Object, e As RoutedEventArgs) Handles Me.Loaded
-        If IsFirstLoad Then McFolderListUI() '若已经执行完成，触发首次加载
+        If IsFirstLoad OrElse LastLunarPath <> LunarIntegration.FindLauncher() Then McFolderListUI() '若已经执行完成，触发首次加载
         IsFirstLoad = False
     End Sub
     Private Sub McFolderListUI()
         Try
 
+            Dim lunarPath = LunarIntegration.FindLauncher()
+            Dim lunarChanged = LastLunarPath <> lunarPath
+            LastLunarPath = lunarPath
             '确认数据有变化
-            If McFolderListLast IsNot Nothing AndAlso McFolderListLast.SequenceEqual(McFolderList) Then
+            If Not lunarChanged AndAlso McFolderListLast IsNot Nothing AndAlso McFolderListLast.SequenceEqual(McFolderList) Then
                 Dim IsEqual As Boolean = True
                 For i = 0 To McFolderListLast.Count - 1
                     If Not McFolderListLast(i).Equals(McFolderList(i)) Then
@@ -84,6 +88,17 @@
                 Logger.Info($"有效的 Minecraft 文件夹：{Folder.Name} > {Folder.Location}")
             Next
 
+            Dim lunarItem As MyListItem = Nothing
+            If lunarPath IsNot Nothing Then
+                lunarItem = New MyListItem With {.Type = MyListItem.CheckType.RadioBox, .Title = "Lunar 版本", .Height = 40,
+                    .IsScaleAnimationEnabled = False, .Logo = "M19,16.5 A8,8 0 1 1 9,4 A7,7 0 0 0 19,16.5 Z"}
+                LunarVersionList.UseIcon(lunarItem, PageDownloadLunar.ReadIcon(lunarPath), 22)
+                AddHandler lunarItem.Check, Sub() FrmSelectRight?.ShowLunarVersions()
+                FrmSelectLeft.PanList.Children.Add(lunarItem)
+            Else
+                FrmSelectRight?.ShowMinecraftVersions()
+            End If
+
             '标题文本
             FrmSelectLeft.PanList.Children.Add(New TextBlock With {.Text = "添加或导入", .Margin = New Thickness(13, 18, 5, 4), .Opacity = 0.6, .FontSize = 12})
 
@@ -115,6 +130,10 @@
             FrmSelectLeft.PanList.Children.Add(New FrameworkElement With {.Height = 10, .IsHitTestVisible = False})
 
             '确认勾选状态
+            If lunarItem IsNot Nothing AndAlso LunarIntegration.SelectedProfile() IsNot Nothing Then
+                lunarItem.Checked = True
+                Return
+            End If
             For i = 0 To McFolderList.Count - 1
                 If PathUtils.IsSame(McFolderList(i).Location, McFolderSelected) Then
                     CType(FrmSelectLeft.PanList.Children(i + 1), MyListItem).Checked = True '去掉第一个标题
@@ -409,6 +428,7 @@
             Return
         End If
         '更换
+        FrmSelectRight?.ShowMinecraftVersions()
         McFolderSelected = CType(sender.Tag, McFolder).Location
         McFolderListLoader.Start(IsForceRestart:=True)
         LoaderFolderRun(McInstanceListLoader, McFolderSelected, LoaderFolderRunType.RunOnUpdated, MaxDepth:=1, ExtraPath:="versions\") '刷新版本列表

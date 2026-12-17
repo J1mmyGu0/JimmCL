@@ -73,6 +73,16 @@ Public Class PageResource
     ''' 在切换到页面时，应自动将筛选项设置为与该目标 MC 版本和加载器相同。
     ''' </summary>
     Public Shared TargetInstance As McInstance = Nothing
+    Friend Shared TargetLunarProfile As LunarIntegration.Profile
+    Friend Property DownloadLunarProfile As LunarIntegration.Profile
+        Private Set
+            _DownloadLunarProfile = Value
+        End Set
+        Get
+            Return _DownloadLunarProfile
+        End Get
+    End Property
+    Private _DownloadLunarProfile As LunarIntegration.Profile
     ''' <summary>
     ''' 在切换到该页面时自动设置的搜索框内的内容。
     ''' </summary>
@@ -84,10 +94,18 @@ Public Class PageResource
     Private Sub PageResource_Loaded(sender As Object, e As EventArgs) Handles Me.Loaded
         Static IsFirstLoaded As Boolean = False
         '不知道从 Initialized 改成 Loaded 会不会有问题，但用 Initialized 会导致初始的筛选器修改被覆盖回默认值
-        If TargetInstance IsNot Nothing Then
+        Dim pendingLunar = If(Me Is FrmDownloadMod?.Content, TargetLunarProfile, Nothing)
+        If pendingLunar IsNot Nothing Then
+            DownloadLunarProfile = pendingLunar
+            TargetLunarProfile = Nothing
+        ElseIf FrmMain Is Nothing OrElse FrmMain.PageLast.Page <> FormMain.PageType.ResourceDetail OrElse TargetInstance IsNot Nothing Then
+            DownloadLunarProfile = Nothing
+        End If
+        If TargetInstance IsNot Nothing OrElse pendingLunar IsNot Nothing Then
             '设置目标
             ResetFilter() '重置筛选器
-            TextSearchVersion.Text = TargetInstance.Version.VanillaName
+            TextSearchVersion.Text = If(pendingLunar?.GameVersion, TargetInstance.Version.VanillaName)
+            Dim loaders = If(pendingLunar Is Nothing, TargetInstance.Version.ModLoaders, LunarIntegration.ModLoaderFor(pendingLunar))
             Dim GetTargetItemByName =
             Function(Name As String) As MyComboBoxItem
                 For Each Item As MyComboBoxItem In ComboSearchLoader.Items
@@ -95,11 +113,11 @@ Public Class PageResource
                 Next
                 Return ComboSearchLoader.Items(0)
             End Function
-            If TargetInstance.Version.ModLoaders.HasFlagF(ModLoaders.Forge) Then
+            If loaders.HasFlagF(ModLoaders.Forge) Then
                 ComboSearchLoader.SelectedItem = GetTargetItemByName("Forge")
-            ElseIf TargetInstance.Version.ModLoaders.HasFlagF(ModLoaders.Fabric) Then
+            ElseIf loaders.HasFlagF(ModLoaders.Fabric) Then
                 ComboSearchLoader.SelectedItem = GetTargetItemByName("Fabric")
-            ElseIf TargetInstance.Version.ModLoaders.HasFlagF(ModLoaders.NeoForge) Then
+            ElseIf loaders.HasFlagF(ModLoaders.NeoForge) Then
                 ComboSearchLoader.SelectedItem = GetTargetItemByName("NeoForge")
             End If
             TargetInstance = Nothing

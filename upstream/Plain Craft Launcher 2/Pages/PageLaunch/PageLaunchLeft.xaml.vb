@@ -612,6 +612,15 @@ Finish:
     Public Sub LaunchButtonClick() Handles BtnLaunch.Click
         If McLaunchLoader.State = LoadState.Loading OrElse Not BtnLaunch.IsEnabled OrElse
             (FrmMain.PageRight IsNot Nothing AndAlso FrmMain.PageRight.PageState <> MyPageRight.PageStates.ContentStay AndAlso FrmMain.PageRight.PageState <> MyPageRight.PageStates.ContentEnter) Then Return
+        Dim lunar = LunarIntegration.SelectedProfile()
+        If lunar IsNot Nothing Then
+            Try
+                LunarIntegration.StartProfile(LunarIntegration.FindLauncher(), lunar.Id)
+            Catch
+                Hint("无法打开 Lunar Client。", HintType.Red)
+            End Try
+            Return
+        End If
         '愚人节处理
         If IsAprilEnabled AndAlso Not IsAprilGiveup Then
             ThemeUnlock(12, False, "隐藏主题 滑稽彩 已解锁！")
@@ -632,11 +641,15 @@ Finish:
     End Sub
     Private BtnLaunchState As Integer = 0
     Private BtnLaunchInstance As McInstance = Nothing
+    Private BtnLunarId As Guid = Guid.Empty
     Public Sub RefreshButtonsUI() Handles BtnLaunch.Loaded
         If Not BtnLaunch.IsLoaded Then Return
         '获取当前状态
         Dim CurrentState As Integer
-        If (Not IsLoadFinished) OrElse McInstanceListLoader.State = LoadState.Loading OrElse McFolderListLoader.State = LoadState.Loading Then
+        Dim lunar = LunarIntegration.SelectedProfile()
+        If lunar IsNot Nothing Then
+            CurrentState = 4
+        ElseIf (Not IsLoadFinished) OrElse McInstanceListLoader.State = LoadState.Loading OrElse McFolderListLoader.State = LoadState.Loading Then
             CurrentState = 0
         Else
             If McInstanceSelected Is Nothing Then
@@ -650,8 +663,10 @@ Finish:
             End If
         End If
         '更新状态
-        If CurrentState = BtnLaunchState AndAlso
+        Dim lunarId = If(lunar?.Id, Guid.Empty)
+        If CurrentState = BtnLaunchState AndAlso lunarId = BtnLunarId AndAlso
            If(McInstanceSelected Is Nothing, "", McInstanceSelected.PathVersion) = If(BtnLaunchInstance Is Nothing, "", BtnLaunchInstance.PathVersion) Then GoTo ExitRefresh
+        BtnLunarId = lunarId
         BtnLaunchInstance = McInstanceSelected
         BtnLaunchState = CurrentState
         Select Case CurrentState
@@ -679,6 +694,12 @@ Finish:
                 FrmLaunchLeft.LabVersion.Text = LauncherPresentation.Caption(FrmLaunchLeft.LabVersion, "Text", "未找到可用的游戏版本")
                 FrmLaunchLeft.BtnVersion.IsEnabled = True
                 FrmLaunchLeft.BtnMore.Visibility = Visibility.Collapsed
+            Case 4
+                FrmLaunchLeft.BtnLaunch.Text = "启动游戏"
+                FrmLaunchLeft.BtnVersion.IsEnabled = True
+                FrmLaunchLeft.BtnLaunch.IsEnabled = True
+                FrmLaunchLeft.LabVersion.Tag = "JimmCL.UserData"
+                FrmLaunchLeft.LabVersion.Text = "Lunar · " & lunar.Name & " (" & lunar.GameVersion & ")"
             Case 3
                 Logger.Info($"启动按钮：Minecraft 版本：{McInstanceSelected.PathVersion}")
                 FrmLaunchLeft.BtnLaunch.Text = "启动游戏"
@@ -691,7 +712,7 @@ Finish:
 ExitRefresh:
         '功能隐藏
         FrmLaunchLeft.BtnVersion.Visibility = If(Not PageSetupUI.HiddenForceShow AndAlso Settings.Get(Of Boolean)("UiHiddenFunctionSelect"), Visibility.Collapsed, Visibility.Visible)
-        If CurrentState = 3 Then
+        If CurrentState = 3 OrElse CurrentState = 4 Then
             FrmLaunchLeft.BtnMore.Visibility = FrmLaunchLeft.BtnVersion.Visibility
         End If
     End Sub
@@ -714,6 +735,12 @@ ExitRefresh:
     '版本设置按钮
     Private Sub BtnMore_Click() Handles BtnMore.Click
         If McLaunchLoader.State = LoadState.Loading Then Return
+        Dim lunar = LunarIntegration.SelectedProfile()
+        If lunar IsNot Nothing Then
+            PageLunarManage.Open(lunar)
+            Return
+        End If
+        If McInstanceSelected Is Nothing Then Return
         If McInstanceLock.IsLocked(McInstanceSelected) Then
             Hint("该版本正在被修改，暂时无法进入版本设置！", HintType.Red)
             Return
