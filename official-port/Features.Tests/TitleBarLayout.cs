@@ -40,10 +40,23 @@ static class TitleBarLayout
                 fields[0].SetValue(null,window);
                 set("UiPresentationLanguage","en-US");
                 mainModule.GetMethod("Hint",F).Invoke(null,new[]{(object)"皮肤已添加到衣柜",Enum.Parse(hintType,"Green"),false});
+                var hint = mainModule.GetMethod("Hint",F);
+                hint.Invoke(null,new[]{(object)"正在添加皮肤到衣柜……",Enum.Parse(hintType,"Blue"),false});
                 mainModule.GetMethod("HintTick",F).Invoke(null,null);
-                check(((Panel)hintHost).Children.OfType<Border>().Any(item=>item.HorizontalAlignment==HorizontalAlignment.Right &&
-                      item.Child is TextBlock content && content.Text=="Skin added to wardrobe"),
-                      "the native toast queue renders localized wardrobe feedback in the right-hand host");
+                var items=((Panel)hintHost).Children.OfType<Border>().Where(item=>item.Child is TextBlock content &&
+                    (content.Text=="Skin added to wardrobe" || content.Text=="Adding skin to wardrobe…")).ToArray();
+                check(items.Length==2,"native wardrobe progress and completion toasts are localized");
+                foreach(var item in items) {
+                    ((TranslateTransform)item.RenderTransform).X=0;
+                    item.Height=26;
+                }
+                root.Measure(new Size(810,500));root.Arrange(new Rect(0,0,810,500));root.UpdateLayout();
+                var hostEdge=hintHost.TransformToAncestor(root).Transform(new Point(hintHost.ActualWidth,0)).X;
+                var container=(FrameworkElement)hintHost.Parent;
+                var containerEdge=container.TransformToAncestor(root).Transform(new Point(container.ActualWidth,0)).X;
+                check(Math.Abs(hostEdge-containerEdge)<1 && items.All(item=>item.ActualWidth>0 &&
+                      Math.Abs(item.TransformToAncestor(root).Transform(new Point(item.ActualWidth,0)).X-hostEdge)<1),
+                      "different-width toasts settle flush against the same launcher edge");
             } finally { fields[0].SetValue(null,previousWindow); }
             var bar=(Grid)window.FindName("PanTitle");var main=(Grid)window.FindName("PanTitleMain");
             var logo=(FrameworkElement)window.FindName("ShapeTitleLogo");

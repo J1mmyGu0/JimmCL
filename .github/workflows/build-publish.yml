@@ -48,8 +48,52 @@ jobs:
           $hash = (Get-FileHash $asset -Algorithm SHA256).Hash.ToLowerInvariant()
           "$hash  $asset" | Set-Content SHA256SUMS.txt -Encoding utf8NoBOM
           $manifest.notes | Set-Content notes.txt -Encoding utf8NoBOM
-          gh release create $tag $asset SHA256SUMS.txt --target $env:GITHUB_SHA --title $tag --notes-file notes.txt --latest
-          if ($LASTEXITCODE) { throw 'Release publish failed' }
+          if ($manifest.replaceRelease) {
+            $ErrorActionPreference = 'Stop'
+            $replacement = $manifest.replaceRelease
+            if ($replacement.id -notmatch '^\d+$' -or $replacement.commit -notmatch '^[a-f0-9]{40}$' -or
+                $replacement.sha256 -notmatch '^[a-f0-9]{64}$') { throw 'Invalid withdrawn release identity' }
+            $api = "https://api.github.com/repos/$env:GITHUB_REPOSITORY"
+            $headers = @{Authorization="Bearer $env:GH_TOKEN"; Accept='application/vnd.github+json'}
+            $releaseUrl = "$api/releases/$($replacement.id)"
+            $refUrl = "$api/git/refs/tags/$tag"
+            function Patch-ReleaseData($url, $changes) {
+              Invoke-RestMethod $url -Method Patch -Headers $headers -ContentType 'application/json' -Body ($changes | ConvertTo-Json)
+            }
+            $release = Invoke-RestMethod $releaseUrl -Headers $headers
+            $ref = Invoke-RestMethod $refUrl -Headers $headers
+            $currentAsset = $release.assets | Where-Object name -eq $asset
+            if ($release.tag_name -ne $tag -or $release.prerelease -or $ref.object.type -ne 'commit' -or
+                $ref.object.sha -notin @($replacement.commit, $env:GITHUB_SHA)) { throw 'Release or tag changed concurrently' }
+            $oldDigest = "sha256:$($replacement.sha256)"
+            $newDigest = "sha256:$hash"
+            $alreadyPublished = -not $release.draft -and $ref.object.sha -eq $env:GITHUB_SHA -and $currentAsset.digest -eq $newDigest
+            if (-not $alreadyPublished) {
+              if (-not $release.draft) {
+                if ($currentAsset.digest -ne $oldDigest -or $ref.object.sha -ne $replacement.commit) { throw 'Existing public release does not match the approved replacement' }
+                $release = Patch-ReleaseData $releaseUrl @{draft=$true; make_latest='false'}
+              }
+              if (-not $release.draft) { throw 'Could not withdraw the old release' }
+              gh release upload $tag $asset SHA256SUMS.txt --clobber
+              if ($LASTEXITCODE) { throw 'Replacement upload failed while the release is withdrawn' }
+              $release = Invoke-RestMethod $releaseUrl -Headers $headers
+              if (($release.assets | Where-Object name -eq $asset).digest -ne $newDigest -or
+                  ($release.assets | Where-Object name -eq 'SHA256SUMS.txt').digest -ne "sha256:$((Get-FileHash SHA256SUMS.txt -Algorithm SHA256).Hash.ToLowerInvariant())") { throw 'Replacement checksums failed' }
+              $ref = Invoke-RestMethod $refUrl -Headers $headers
+              if ($ref.object.sha -eq $replacement.commit) {
+                $ref = Patch-ReleaseData $refUrl @{sha=$env:GITHUB_SHA; force=$true}
+              }
+              if ($ref.object.sha -ne $env:GITHUB_SHA) { throw 'Version tag did not move to the verified commit' }
+              $release = Patch-ReleaseData $releaseUrl @{
+                draft=$false; make_latest='true'; target_commitish=$env:GITHUB_SHA
+                name=$tag; body=$manifest.notes
+              }
+              if ($release.draft) { throw 'Replacement release is still a draft' }
+            }
+          } else {
+            gh release create $tag $asset SHA256SUMS.txt --target $env:GITHUB_SHA --title $tag --notes-file notes.txt --latest
+            if ($LASTEXITCODE) { throw 'Release publish failed' }
+          }
           New-Item -ItemType Directory verify | Out-Null
           gh release download $tag --pattern $asset --dir verify
           if ($LASTEXITCODE -or (Get-FileHash "verify/$asset" -Algorithm SHA256).Hash.ToLowerInvariant() -ne $hash) { throw 'Published download mismatch' }
