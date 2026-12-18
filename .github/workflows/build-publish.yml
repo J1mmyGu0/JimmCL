@@ -5,6 +5,8 @@ on:
     paths: [release-source.json]
 permissions:
   contents: write
+  id-token: write
+  attestations: write
 concurrency:
   group: publish-verified-release
   cancel-in-progress: true
@@ -21,8 +23,16 @@ jobs:
         shell: pwsh
         run: |
           Invoke-WebRequest 'https://raw.githubusercontent.com/Meloong-Git/PCL/2.99.1.1/%E6%9C%80%E6%96%B0%E6%AD%A3%E5%BC%8F%E7%89%88.zip' -OutFile 'upstream/最新正式版.zip'
-          Invoke-WebRequest 'https://raw.githubusercontent.com/Meloong-Git/PCL/2.99.1.1/%E6%9C%80%E6%96%B0%E6%AD%A3%E5%BC%8F%E7%89%88.zip' -OutFile 'upstream/最新正式版.zip'
           Invoke-WebRequest 'https://raw.githubusercontent.com/Meloong-Git/PCL/2.99.1.1/Plain%20Craft%20Launcher%202/Resources/Help.zip' -OutFile 'upstream/Plain Craft Launcher 2/Resources/Help.zip'
+          $expectedInputs = @{
+            'upstream/最新正式版.zip' = '623C792932081849186E5CB36473127F9C5C29ED292D99D6F3EA8E23A4CC7D4D'
+            'upstream/Plain Craft Launcher 2/Resources/Help.zip' = '88DE9C0D7A981A3885B404BBDD6592C516B13219D81F2C5D77D72CB83B42DD9D'
+          }
+          foreach ($inputPath in $expectedInputs.Keys) {
+            if ((Get-FileHash -LiteralPath $inputPath -Algorithm SHA256).Hash -ne $expectedInputs[$inputPath]) {
+              throw "Upstream input checksum mismatch: $inputPath"
+            }
+          }
           ./official-port/build.ps1
           dotnet build official-port/Features.Tests -c Release -v:q
           if ($LASTEXITCODE) { throw 'Test build failed' }
@@ -35,6 +45,10 @@ jobs:
           if ($LASTEXITCODE) { throw 'Feature validation failed' }
           & official-port/Standalone.Tests/bin/Release/net48/Standalone.Tests.exe "$PWD/成品/JimmCL/JimmCL.exe"
           if ($LASTEXITCODE) { throw 'Standalone validation failed' }
+      - name: Attest the verified executable
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4
+        with:
+          subject-path: '成品/JimmCL/JimmCL.exe'
       - name: Publish verified build
         shell: pwsh
         env:
