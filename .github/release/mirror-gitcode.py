@@ -127,7 +127,7 @@ def download_github(asset, repo):
     return data
 
 
-def push_source_refs(repo, tag, commit, gc_token):
+def push_source_refs(repo, tag, commit, gc_token, previous_commit=None):
     """Try a normal atomic Git push when the pull mirror is behind."""
     source = f'https://github.com/{repo}.git'
     destination = f'https://gitcode.com/{DESTINATION}.git'
@@ -151,7 +151,8 @@ def push_source_refs(repo, tag, commit, gc_token):
             raise MirrorError('Fetched GitHub tag does not match the verified release')
         if git('merge-base', '--is-ancestor', commit, main_ref).returncode:
             raise MirrorError('Release commit is missing from GitHub main')
-        result = git('push', '--atomic', destination, main_ref, tag_ref, settings=push_env)
+        lease = [f'--force-with-lease={tag_ref}:{previous_commit}'] if previous_commit else []
+        result = git('push', '--atomic', *lease, destination, main_ref, tag_ref, settings=push_env)
         if result.returncode:
             detail = result.stderr.casefold()
             if any(word in detail for word in ('read-only', 'mirror', '只读', '镜像')):
@@ -165,7 +166,7 @@ def push_source_refs(repo, tag, commit, gc_token):
             print('GitCode accepted the source and release refs.')
 
 
-def mirror(tag, gh_token, gc_token):
+def mirror(tag, gh_token, gc_token, replacement=None):
     gh_headers = {'Authorization': 'Bearer ' + gh_token, 'Accept': 'application/vnd.github+json'}
     gc_headers = {'PRIVATE-TOKEN': gc_token, 'Accept': 'application/json'}
     repo_info = api(f'https://api.github.com/repositories/{REPOSITORY_ID}', gh_headers)
@@ -186,17 +187,27 @@ def mirror(tag, gh_token, gc_token):
         raise MirrorError('Source EXE checksum mismatch')
 
     gh_commit = api(f'https://api.github.com/repos/{repo}/commits/{escaped}', gh_headers)['sha']
-    for attempt in range(30):
+    previous_commit = None
+    if replacement and replacement.get('prerelease') is True and not source.get('prerelease'):
+        previous_commit = replacement.get('commit', '')
+        if not re.fullmatch(r'[a-f0-9]{40}', previous_commit):
+            raise MirrorError('Invalid replacement source commit')
+    attempts = 8 if previous_commit else 30
+    for attempt in range(attempts):
         tags = api(API + '/tags?per_page=100&page=1', gc_headers)
         tag_info = next((item for item in tags if item.get('name') == tag), None)
-        if tag_info:
+        tag_commit = (tag_info or {}).get('commit', {})
+        destination_commit = tag_commit.get('id', tag_commit.get('sha'))
+        if destination_commit == gh_commit:
             break
+        if tag_info and (not previous_commit or destination_commit != previous_commit):
+            raise MirrorError('GitCode tag points to a different source commit')
         if attempt == 0 and not source.get('prerelease'):
             latest = api(f'https://api.github.com/repos/{repo}/releases/latest', gh_headers)
             if latest.get('tag_name') != tag:
                 raise MirrorError('Refusing to mirror an older stable release over GitHub latest')
-            push_source_refs(repo, tag, gh_commit, gc_token)
-        if attempt == 29:
+            push_source_refs(repo, tag, gh_commit, gc_token, previous_commit if tag_info else None)
+        if attempt == attempts - 1:
             raise MirrorError('GitCode tag is not synchronized yet; rerun after source sync')
         time.sleep(10)
     if tag_info.get('commit', {}).get('id', tag_info.get('commit', {}).get('sha')) != gh_commit:
@@ -251,15 +262,16 @@ def main():
     if not token:
         print('::notice::GitCode publishing is not configured: add the GITCODE_TOKEN repository secret.')
         return
+    with open(os.environ['MANIFEST_PATH'], encoding='utf-8-sig') as f:
+        manifest = json.load(f)
     tag = os.environ.get('MIRROR_TAG', '')
     if not tag:
-        with open(os.environ['MANIFEST_PATH'], encoding='utf-8-sig') as f:
-            manifest = json.load(f)
         if manifest.get('withdrawTags'):
             print('No release to mirror for a withdrawal-only manifest.')
             return
         tag = manifest['tag']
-    mirror(tag, os.environ['GH_TOKEN'], token)
+    replacement = manifest.get('replaceRelease') if tag == manifest.get('tag') else None
+    mirror(tag, os.environ['GH_TOKEN'], token, replacement)
 
 
 if __name__ == '__main__':
