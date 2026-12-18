@@ -20,13 +20,14 @@ class MirrorTests(unittest.TestCase):
                 self.assertTrue(url.endswith(f'/releases/tags/{tag}') or url.endswith('/releases/latest'))
                 return source
             self.assertNotIn('/tags', url)
+            if url == m.API:return {'default_branch':'downloads'}
             if '/upload_url?' in url:
                 n=m.urllib.parse.parse_qs(m.urllib.parse.urlsplit(url).query)['file_name'][0]
                 return {'url':'https://release.myhuaweicloud.com/'+n,'headers':{'Content-Type':'application/octet-stream'}}
             if method=='POST':
                 self.assertEqual(payload['release_status'],'pre')
                 self.assertEqual(payload['tag_name'],tag)
-                self.assertNotIn('target_commitish',payload)
+                self.assertEqual(payload['target_commitish'],'downloads')
                 state['release']=dict(tag_name=tag,prerelease=True,name=payload['name'],body=payload['body'],assets=[])
                 return state['release']
             if method=='PATCH':

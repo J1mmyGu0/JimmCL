@@ -158,8 +158,16 @@ def mirror(tag, gh_token, gc_token):
         if not (existing.get('prerelease') and existing.get('body') == pending_body):
             raise MirrorError('Existing destination release has a different test/stable status')
     if not existing:
-        existing = api(API + '/releases', gc_headers, method='POST',
-                       payload=dict(metadata, body=pending_body, release_status='pre', tag_name=tag))
+        destination = api(API, gc_headers)
+        default_branch = destination.get('default_branch')
+        if not default_branch:
+            raise MirrorError('GitCode did not provide the default branch for the release tag')
+        try:
+            existing = api(API + '/releases', gc_headers, method='POST',
+                           payload=dict(metadata, body=pending_body, release_status='pre', tag_name=tag,
+                                        target_commitish=default_branch))
+        except MirrorError as exc:
+            raise MirrorError(f'GitCode release creation failed: {exc}') from None
     # Upload is idempotent; never overwrite an existing different binary.
     for name, data in ((exe_name, content), ('SHA256SUMS.txt', checksums)):
         found = one_asset(existing, name)
@@ -169,9 +177,12 @@ def mirror(tag, gh_token, gc_token):
             if digest(current) != digest(data):
                 raise MirrorError('Existing destination attachment differs; refusing replacement')
         else:
-            presigned = api(release_url + '/upload_url?' + urllib.parse.urlencode({'file_name': name}), gc_headers)
-            target, headers = upload_target(presigned)
-            request(target, method='PUT', data=data, headers=headers)
+            try:
+                presigned = api(release_url + '/upload_url?' + urllib.parse.urlencode({'file_name': name}), gc_headers)
+                target, headers = upload_target(presigned)
+                request(target, method='PUT', data=data, headers=headers)
+            except MirrorError as exc:
+                raise MirrorError(f'GitCode attachment upload failed for {name}: {exc}') from None
         for attempt in range(12):
             downloaded = request(download_url, redirects=True, missing=True)
             if downloaded is not None:
