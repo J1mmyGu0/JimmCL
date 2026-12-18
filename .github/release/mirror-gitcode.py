@@ -47,7 +47,21 @@ def request(url, *, method='GET', data=None, headers=None, redirects=False, miss
         if exc.code == 404 and missing:
             return None
         # Never print request URLs, signed URLs, response bodies or credentials.
-        raise MirrorError(f'Remote request failed (HTTP {exc.code})') from None
+        detail = ''
+        if urllib.parse.urlsplit(url).hostname == 'api.gitcode.com' and method in ('POST', 'PATCH'):
+            body = exc.read(8192).decode('utf-8', errors='ignore').casefold()
+            for patterns, reason in (
+                (('mirror', '镜像'), 'repository mirror restriction'),
+                (('read-only', 'read only', '只读'), 'repository is read-only'),
+                (('protected', '受保护'), 'protected ref'),
+                (('permission', '权限', 'forbidden'), 'permission denied'),
+                (('not exist', '不存在', 'not found'), 'required repository object is missing'),
+                (('already exist', '已存在'), 'object already exists'),
+            ):
+                if any(pattern in body for pattern in patterns):
+                    detail = ': ' + reason
+                    break
+        raise MirrorError(f'Remote request failed (HTTP {exc.code}){detail}') from None
     except urllib.error.URLError:
         raise MirrorError('Remote connection failed') from None
 
@@ -162,6 +176,15 @@ def mirror(tag, gh_token, gc_token):
         default_branch = destination.get('default_branch')
         if not default_branch:
             raise MirrorError('GitCode did not provide the default branch for the release tag')
+        try:
+            tag_data = api(API + '/tags/' + escaped, gc_headers, missing=True)
+            if tag_data is None:
+                tag_data = api(API + '/tags', gc_headers, method='POST',
+                               payload={'refs': default_branch, 'tag_name': tag})
+            if tag_data.get('name') != tag:
+                raise MirrorError('GitCode returned an unexpected release tag')
+        except MirrorError as exc:
+            raise MirrorError(f'GitCode release tag preparation failed: {exc}') from None
         try:
             existing = api(API + '/releases', gc_headers, method='POST',
                            payload=dict(metadata, body=pending_body, release_status='pre', tag_name=tag,

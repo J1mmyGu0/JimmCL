@@ -19,8 +19,13 @@ class MirrorTests(unittest.TestCase):
             if url.startswith('https://api.github.com/'):
                 self.assertTrue(url.endswith(f'/releases/tags/{tag}') or url.endswith('/releases/latest'))
                 return source
-            self.assertNotIn('/tags', url)
             if url == m.API:return {'default_branch':'downloads'}
+            if url == m.API + '/tags/' + tag:
+                return None
+            if url == m.API + '/tags':
+                self.assertEqual(method,'POST')
+                self.assertEqual(payload,{'refs':'downloads','tag_name':tag})
+                return {'name':tag}
             if '/upload_url?' in url:
                 n=m.urllib.parse.parse_qs(m.urllib.parse.urlsplit(url).query)['file_name'][0]
                 return {'url':'https://release.myhuaweicloud.com/'+n,'headers':{'Content-Type':'application/octet-stream'}}
