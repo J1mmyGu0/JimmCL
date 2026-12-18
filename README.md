@@ -12,13 +12,14 @@ PCL, with a few extras I wanted.
 
 - **Multiplayer:** EasyTier rooms and your own relay nodes.
 - **More resources:** worlds and server plugins, plus LittleSkin search and downloads.
+- **Horizon:** install and launch Rust Minecraft builds from Resources, and browse or install Horizon content Mods. Horizon files stay in `.horizionminecraft`; online-mode servers still need a signed-in Horizon account.
 - **Wardrobe:** import and rename skins, preview layered fronts and backs, and equip or remove Java Edition capes from your Microsoft account.
 - **Languages:** English, Simplified Chinese and Traditional Chinese, including bundled help.
 - **Fonts:** separate choices for the launcher and server MOTD.
 - **Your own space:** separate launcher data, plus an importer for PCL preferences and media.
 - **Updates:** background downloads install when you exit. Release notes appear before you confirm an update and after it installs.
 
-JimmCL has discontinued its standalone Microsoft app preview. Stable v1.1.0 uses the same Microsoft sign-in configuration as v1.0.18.
+JimmCL has discontinued its standalone Microsoft app preview. Stable releases use the same Microsoft sign-in configuration as v1.0.18.
 
 Made by **叶满径**. Based on [PCL](https://github.com/Meloong-Git/PCL) by **龙腾猫跃**, with contributions from **HerobrineXia**. Independently maintained; please report JimmCL issues here.
 

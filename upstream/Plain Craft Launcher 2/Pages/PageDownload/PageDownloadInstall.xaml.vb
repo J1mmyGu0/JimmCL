@@ -1,7 +1,42 @@
 Public Class PageDownloadInstall
 
+    Private ReadOnly _HorizonMode As Boolean
+    Private _HorizonRelease As HorizonStore.ReleaseInfo
+    Private _HorizonInstalling As Boolean
+    Private ReadOnly HorizonReleaseLoader As New LoaderTask(Of Boolean, List(Of HorizonStore.ReleaseInfo))("Horizon Release List", AddressOf HorizonReleaseLoad)
+    Private ReadOnly HorizonReleases As New List(Of HorizonStore.ReleaseInfo)
+
+    Public Sub New()
+        Me.New(False)
+    End Sub
+
+    Public Sub New(HorizonMode As Boolean)
+        _HorizonMode = HorizonMode
+        InitializeComponent()
+    End Sub
+
+    Private Sub HorizonReleaseLoad(Task As LoaderTask(Of Boolean, List(Of HorizonStore.ReleaseInfo)))
+        Task.Output = HorizonIntegration.Store.FetchReleases(Task.Input)
+    End Sub
+
+    Public Sub HorizonReload()
+        If _HorizonMode Then HorizonReleaseLoader.Start(True, IsForceRestart:=True)
+    End Sub
+
     Public Sub ControlInit()
         DisabledPageAnimControls.Add(BtnStart)
+        If _HorizonMode Then
+            LoadMinecraft.State = HorizonReleaseLoader
+            CardMinecraft.Visibility = Visibility.Visible
+            CardMinecraft.Title = "Horizon"
+            For Each HiddenCard In {CardOptiFine, CardLiteLoader, CardForge, CardNeoForge, CardFabric, CardFabricApi, CardOptiFabric}
+                HiddenCard.Visibility = Visibility.Collapsed
+            Next
+            For Each HiddenHint In {HintFabricAPI, HintOptiFabric, HintOptiFabricOld, HintModOptiFine}
+                HiddenHint.Visibility = Visibility.Collapsed
+            Next
+            Return
+        End If
         LoadOptiFine.State = DlOptiFineListLoader
         LoadLiteLoader.State = DlLiteLoaderListLoader
         LoadFabric.State = DlFabricListLoader
@@ -14,11 +49,23 @@ Public Class PageDownloadInstall
 
     Public Overridable Sub LoaderInit() Handles Me.Initialized
         ControlInit()
+        If _HorizonMode Then
+            PageLoaderInit(LoadMinecraft, PanLoad, PanAllBack, Nothing, HorizonReleaseLoader, AddressOf LoadHorizon_OnFinish)
+            Return
+        End If
         PageLoaderInit(LoadMinecraft, PanLoad, PanAllBack, Nothing, DlClientListLoader, AddressOf LoadMinecraft_OnFinish)
     End Sub
 
     Private IsLoad As Boolean = False
     Public Overridable Sub Init() Handles Me.Loaded
+        If _HorizonMode Then
+            If IsLoad Then ExitSelectPage()
+            IsLoad = True
+            PanBack.ScrollToHome()
+            TextSelectName.ValidateRules = New ObjectModel.Collection(Of Validate) From {New ValidateNullOrWhiteSpace, New ValidateLength(1, 70)}
+            TextSelectName.Validate()
+            Return
+        End If
         If IsLoad Then
             IsSelectNameEdited = False
             ExitSelectPage()
@@ -179,6 +226,21 @@ Public Class PageDownloadInstall
         Static Ongoing As Boolean = False '#3742 中，LoadOptiFineGetError 会初始化 LoadOptiFine，触发事件 LoadOptiFine.StateChanged，导致再次调用 SelectReload
         If VanillaName Is Nothing OrElse Ongoing Then Return
         Ongoing = True
+        If _HorizonMode Then
+            SelectNameUpdate()
+            ImgLogo.Source = GetSelectLogo()
+            ImgMinecraft.Source = VanillaIcon
+            LabMinecraftVersion.Text = VanillaName
+            CardMinecraft.Visibility = Visibility.Visible
+            For Each HiddenCard In {CardOptiFine, CardLiteLoader, CardForge, CardNeoForge, CardFabric, CardFabricApi, CardOptiFabric}
+                HiddenCard.Visibility = Visibility.Collapsed
+            Next
+            For Each HiddenHint In {HintFabricAPI, HintOptiFabric, HintOptiFabricOld, HintModOptiFine}
+                HiddenHint.Visibility = Visibility.Collapsed
+            Next
+            Ongoing = False
+            Return
+        End If
         '主预览
         SelectNameUpdate()
         ImgLogo.Source = GetSelectLogo()
@@ -392,6 +454,7 @@ Public Class PageDownloadInstall
     ''' 获取版本图标。
     ''' </summary>
     Public Overridable Function GetSelectLogo() As String
+        If _HorizonMode Then Return HorizonIntegration.HorizonLogo
         If SelectedFabric IsNot Nothing Then
             Return "pack://application:,,,/images/Blocks/Fabric.png"
         ElseIf SelectedForge IsNot Nothing Then
@@ -412,6 +475,11 @@ Public Class PageDownloadInstall
     ''' 获取默认版本名。
     ''' </summary>
     Public Function GetSelectName() As String
+        If _HorizonMode Then
+            If _HorizonRelease Is Nothing Then Return ""
+            Dim installed = HorizonIntegration.Store.GetInstalledBuild(_HorizonRelease.Tag)
+            Return If(installed?.Name, _HorizonRelease.Title)
+        End If
         Dim Name As String = VanillaName
         If SelectedFabric IsNot Nothing Then Name += "-Fabric " & SelectedFabric.BeforeFirst("+")
         If SelectedForge IsNot Nothing Then Name += "-Forge_" & SelectedForge.VersionName
@@ -443,6 +511,89 @@ Public Class PageDownloadInstall
         MinecraftVersions = CType(DlClientListLoader.Output.Value("versions").DeepClone(), JArray)
         ShowMinecraftVersionList()
         TrySelectWaitingVersion() '自动选择版本
+    End Sub
+
+    Private Sub LoadHorizon_OnFinish()
+        HorizonReleases.Clear()
+        If HorizonReleaseLoader.Output IsNot Nothing Then HorizonReleases.AddRange(HorizonReleaseLoader.Output)
+        ShowHorizonVersionList()
+    End Sub
+
+    Private Function HorizonVersionItem(Release As HorizonStore.ReleaseInfo) As MyVirtualizingElement(Of MyListItem)
+        Return New MyVirtualizingElement(Of MyListItem)(
+            Function()
+                Dim Installed = HorizonIntegration.Store.GetInstalledBuild(Release.Tag)
+                Dim Info = "Minecraft " & Release.MinecraftVersion & " · " & Math.Round(Release.Size / 1048576, 1) & " MB"
+                If Installed IsNot Nothing Then Info = PageDownloadSkin.L("已安装") & " · " & Info
+                Dim Item As New MyListItem With {
+                    .Logo = HorizonIntegration.HorizonLogo, .SnapsToDevicePixels = True, .Title = Release.Title,
+                    .Info = Info, .Height = 46, .Type = MyListItem.CheckType.Clickable, .Tag = Release
+                }
+                AddHandler Item.Click, Sub(Sender, Args) HorizonSelected(Item, Args)
+                Return Item
+            End Function) With {.Height = 46}
+    End Function
+
+    Private Sub ShowHorizonVersionList()
+        ExitSelectPage()
+        Try
+            PanMinecraft.Children.Clear()
+            If HorizonReleases.Count = 0 Then
+                PanMinecraft.Children.Add(New MyHint With {.Text = "当前没有可用的 Horizon 版本。", .Theme = MyHint.Themes.Yellow, .Margin = New Thickness(0, 15, 0, 15)})
+                Return
+            End If
+            Dim LatestCard As New MyCard With {.Title = "最新版本", .Margin = New Thickness(0, 15, 0, 15)}
+            Dim LatestStack As New StackPanel With {.Margin = New Thickness(20, MyCard.SwapedHeight, 18, 0), .VerticalAlignment = VerticalAlignment.Top, .RenderTransform = New TranslateTransform(0, 0)}
+            LatestCard.Children.Add(LatestStack)
+            LatestCard.SwapControl = LatestStack
+            LatestCard.SetContentBuilder({HorizonReleases(0)}, Function(Release) HorizonVersionItem(Release))
+            LatestCard.BuildContent()
+            PanMinecraft.Children.Add(LatestCard)
+            If HorizonReleases.Count > 1 Then
+                Dim OthersCard As New MyCard With {.Title = "其他 Horizon 版本", .Margin = New Thickness(0, 0, 0, 15)}
+                Dim OthersStack As New StackPanel With {.Margin = New Thickness(20, MyCard.SwapedHeight, 18, 0), .VerticalAlignment = VerticalAlignment.Top, .RenderTransform = New TranslateTransform(0, 0)}
+                OthersCard.Children.Add(OthersStack)
+                OthersCard.SwapControl = OthersStack
+                OthersCard.SetContentBuilder(HorizonReleases.Skip(1).ToList(), Function(Release) HorizonVersionItem(Release))
+                OthersCard.IsSwapped = True
+                PanMinecraft.Children.Add(OthersCard)
+            End If
+        Catch ex As Exception
+            Logger.Error(ex, "可视化 Horizon 版本列表出错")
+        End Try
+    End Sub
+
+    Private Sub HorizonSelected(sender As MyListItem, e As MouseButtonEventArgs)
+        _HorizonRelease = TryCast(sender.Tag, HorizonStore.ReleaseInfo)
+        If _HorizonRelease Is Nothing Then Return
+        VanillaName = _HorizonRelease.Title
+        VanillaData = Nothing
+        VanillaIcon = HorizonIntegration.HorizonLogo
+        LabMinecraftVersion.Text = _HorizonRelease.Title
+        EnterHorizonSelectPage()
+    End Sub
+
+    Private Sub EnterHorizonSelectPage()
+        If _HorizonRelease Is Nothing Then Return
+        AutoSelectedFabricApi = False
+        AutoSelectedOptiFabric = False
+        PrepareSelectPage()
+        Dim Installed = HorizonIntegration.Store.GetInstalledBuild(_HorizonRelease.Tag)
+        BtnStart.Text = PageDownloadSkin.L(If(Installed Is Nothing, "开始下载", "使用这个版本"))
+        TextSelectName.Text = If(Installed?.Name, _HorizonRelease.Title)
+        IsSelectNameEdited = False
+        ReloadSelected()
+        AniStart({
+            AaOpacity(PanMinecraft, -PanMinecraft.Opacity, 70, 10),
+            AaTranslateX(PanMinecraft, -50 - CType(PanMinecraft.RenderTransform, TranslateTransform).X, 90, 10),
+            AaCode(Sub()
+                       PanBack.ScrollToHome()
+                       PanMinecraft.Visibility = Visibility.Collapsed
+                   End Sub, After:=True),
+            AaOpacity(PanSelect, 1 - PanSelect.Opacity, 70, 100),
+            AaTranslateX(PanSelect, -CType(PanSelect.RenderTransform, TranslateTransform).X, 160, 100, Ease:=New AniEaseOutFluent(AniEasePower.ExtraStrong)),
+            AaCode(Sub() PanBack.IsHitTestVisible = True,, True)
+        }, "FrmDownloadInstall SelectPageSwitch", True)
     End Sub
 
     '结果数据化
@@ -1145,6 +1296,10 @@ Public Class PageDownloadInstall
         If e.Key = Key.Enter AndAlso IsInSelectPage AndAlso BtnStart.IsEnabled Then BtnStart_Click()
     End Sub
     Private Sub BtnStart_Click() Handles BtnStart.Click
+        If _HorizonMode Then
+            HorizonStart()
+            Return
+        End If
         '提交安装申请
         Dim InstanceName As String = TextSelectName.Text
         Dim Request As New McInstallRequest With {
@@ -1159,6 +1314,45 @@ Public Class PageDownloadInstall
             .LiteLoaderEntry = SelectedLiteLoader
         }
         StartInstall(Request)
+    End Sub
+
+    Private Async Sub HorizonStart()
+        If _HorizonRelease Is Nothing OrElse _HorizonInstalling OrElse Not BtnStart.IsEnabled Then Return
+        Dim Store = HorizonIntegration.Store
+        Dim Release = _HorizonRelease
+        Dim DisplayName = TextSelectName.Text.Trim
+        If String.IsNullOrWhiteSpace(DisplayName) Then DisplayName = Release.Title
+        Try
+            _HorizonInstalling = True
+            BtnStart.IsEnabled = False
+            TextSelectName.IsEnabled = False
+            Dim Installed = Store.GetInstalledBuild(Release.Tag)
+            If Installed Is Nothing Then
+                Dim LastShown As Long = -1
+                Hint(PageDownloadSkin.L("正在下载 Horizon……") & " " & Release.Title)
+                Await Task.Run(Sub() Store.InstallRelease(Release, DisplayName, Sub(Done, Total)
+                                                                                     Dim Percent = If(Total > 0, CInt(Done * 100 / Total), 0)
+                                                                                     If Percent >= LastShown + 20 Then
+                                                                                         LastShown = Percent
+                                                                                         Logger.Info($"Horizon 下载进度：{Percent}%")
+                                                                                     End If
+                                                                                 End Sub))
+            ElseIf Not String.IsNullOrWhiteSpace(DisplayName) AndAlso DisplayName <> Installed.Name Then
+                Store.SetDisplayName(Installed.Tag, DisplayName)
+            End If
+            HorizonIntegration.SelectBuild(Release.Tag)
+            FrmLaunchLeft?.RefreshButtonsUI()
+            ExitSelectPage()
+            HorizonReleaseLoader.Start(True, IsForceRestart:=True)
+            Hint(DisplayName & " " & PageDownloadSkin.L("已就绪，可以在启动页选择并启动。"), HintType.Green)
+        Catch ex As Exception
+            Logger.Error(ex, "安装 Horizon 版本失败")
+            Hint(PageDownloadSkin.L("Horizon 版本下载或安装失败：") & ex.Message, HintType.Red)
+        Finally
+            _HorizonInstalling = False
+            BtnStart.IsEnabled = True
+            TextSelectName.IsEnabled = True
+        End Try
     End Sub
 
     Public Overridable Sub StartInstall(Request As McInstallRequest)

@@ -1,5 +1,5 @@
 {
-  "tag": "v1.1.1",
+  "tag": "v1.2.0",
   "prerelease": false,
-  "notes": "Install Minecraft worlds directly from their ZIP archives into the instance you choose. Existing worlds are preserved.\n\n简体：下载世界后自动解压并安装到所选实例，保留已有存档喵\n\n繁體：下載世界後自動解壓並安裝到所選實例，保留現有存檔喵\n\nRemoved Herobrine. / 移除了 Herobrine"
+  "notes": "Add Horizon Minecraft builds and Horizion Mod to Resources, with SHA-256-verified downloads, isolated .horizionminecraft storage and native launch from the version picker. Content Mods install directly; native Mods require Horizon Launcher, and online-mode servers still need a signed-in Horizon account.\n\n简体：资源页新增 Horizon 版本和 Horizion Mod，支持校验下载、独立存储与原生启动；内容 Mod 可直接安装，原生 Mod 需要 Horizon Launcher，在线模式服务器仍需登录 Horizon 账号喵\n\n繁體：資源頁新增 Horizon 版本和 Horizion Mod，支援校驗下載、獨立儲存與原生啟動；內容 Mod 可直接安裝，原生 Mod 需要 Horizon Launcher，線上模式伺服器仍需登入 Horizon 帳號喵\n\nRemoved Herobrine. / 移除了 Herobrine"
 }

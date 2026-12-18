@@ -24,5 +24,6 @@
         </local:MyCard>
         </Grid>
         <ContentControl x:Name="PanLunar" Visibility="Collapsed" />
+        <ContentControl x:Name="PanHorizon" Visibility="Collapsed" />
     </Grid>
 </local:MyPageRight>

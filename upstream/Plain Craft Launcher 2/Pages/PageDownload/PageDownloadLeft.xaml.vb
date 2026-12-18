@@ -11,16 +11,29 @@
     Private PluginPage As PageDownloadPlugin
     Private SkinPage As PageDownloadSkin
     Private LunarPage As PageDownloadLunar
+    Private HorizonModPage As PageDownloadHorizonMod
 
     Public Sub New()
         InitializeComponent()
         LunarVersionList.UseIcon(ItemLunar, PageDownloadLunar.ReadIcon(LunarIntegration.FindLauncher()), 23)
+        ItemHorizon.Logo = ItemInstall.Logo
+        ItemHorizon.LogoScale = ItemInstall.LogoScale
+        ItemHorizonMod.Logo = ItemMod.Logo
+        ItemHorizonMod.LogoScale = ItemMod.LogoScale
+        ItemHorizon.Buttons = {HorizonRefreshButton("11")}
+        ItemHorizonMod.Buttons = {HorizonRefreshButton("12")}
     End Sub
+
+    Private Function HorizonRefreshButton(Tag As String) As MyIconButton
+        Dim Button As New MyIconButton With {.Tag = Tag, .ToolTip = "刷新", .LogoScale = 0.85, .Logo = Logo.IconButtonRefresh}
+        AddHandler Button.Click, AddressOf Refresh_Click
+        Return Button
+    End Function
 
     ''' <summary>
     ''' 勾选事件改变页面。
     ''' </summary>
-    Private Sub PageCheck(sender As FrameworkElement, e As RouteEventArgs) Handles ItemInstall.Check, ItemMod.Check, ItemPack.Check, ItemResourcePack.Check, ItemShader.Check, ItemDataPack.Check, ItemWorld.Check, ItemPlugin.Check, ItemSkin.Check, ItemLunar.Check
+    Private Sub PageCheck(sender As FrameworkElement, e As RouteEventArgs) Handles ItemInstall.Check, ItemHorizon.Check, ItemMod.Check, ItemHorizonMod.Check, ItemPack.Check, ItemResourcePack.Check, ItemShader.Check, ItemDataPack.Check, ItemWorld.Check, ItemPlugin.Check, ItemSkin.Check, ItemLunar.Check
         '尚未初始化控件属性时，sender.Tag 为 Nothing，会导致切换到页面 0
         '若使用 IsLoaded，则会导致模拟点击不被执行（模拟点击切换页面时，控件的 IsLoaded 为 False）
         If sender.Tag IsNot Nothing Then PageChange(Val(sender.Tag))
@@ -36,9 +49,15 @@
             Case FormMain.PageSubType.DownloadInstall
                 If FrmDownloadInstall Is Nothing Then FrmDownloadInstall = New PageDownloadInstall
                 Return FrmDownloadInstall
+            Case FormMain.PageSubType.DownloadHorizon
+                If FrmDownloadHorizon Is Nothing Then FrmDownloadHorizon = New PageDownloadInstall(True)
+                Return FrmDownloadHorizon
             Case FormMain.PageSubType.DownloadMod
                 If FrmDownloadMod Is Nothing Then FrmDownloadMod = New PageDownloadMod
                 Return FrmDownloadMod
+            Case FormMain.PageSubType.DownloadHorizonMod
+                If HorizonModPage Is Nothing Then HorizonModPage = New PageDownloadHorizonMod
+                Return HorizonModPage
             Case FormMain.PageSubType.DownloadPack
                 If FrmDownloadPack Is Nothing Then FrmDownloadPack = New PageDownloadPack
                 Return FrmDownloadPack
@@ -149,6 +168,12 @@
                 DlFabricApiLoader.Start(IsForceRestart:=True)
                 DlOptiFabricLoader.Start(IsForceRestart:=True)
                 ItemInstall.Checked = True
+            Case FormMain.PageSubType.DownloadHorizon
+                If FrmDownloadHorizon IsNot Nothing Then FrmDownloadHorizon.HorizonReload()
+                ItemHorizon.Checked = True
+            Case FormMain.PageSubType.DownloadHorizonMod
+                If HorizonModPage IsNot Nothing Then HorizonModPage.ReloadCatalog()
+                ItemHorizonMod.Checked = True
             Case FormMain.PageSubType.DownloadMod
                 If FrmDownloadMod IsNot Nothing Then
                     FrmDownloadMod.Content.Storage = New ResourceSearcher.SearchResult

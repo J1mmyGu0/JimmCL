@@ -884,6 +884,8 @@ Public Class FormMain
     Private Sub TriggerPageBack()
         If PageCurrent = PageType.Download AndAlso PageCurrentSub = PageSubType.DownloadInstall AndAlso FrmDownloadInstall.IsInSelectPage Then
             FrmDownloadInstall.ExitSelectPage()
+        ElseIf PageCurrent = PageType.Download AndAlso PageCurrentSub = PageSubType.DownloadHorizon AndAlso FrmDownloadHorizon IsNot Nothing AndAlso FrmDownloadHorizon.IsInSelectPage Then
+            FrmDownloadHorizon.ExitSelectPage()
         Else
             PageBack()
         End If
@@ -1255,6 +1257,8 @@ Public Class FormMain
         DownloadPlugin = 8
         DownloadSkin = 9
         DownloadLunar = 10
+        DownloadHorizon = 11
+        DownloadHorizonMod = 12
         SetupLaunch = 0
         SetupLink = 1
         SetupUI = 2

@@ -621,6 +621,11 @@ Finish:
             End Try
             Return
         End If
+        Dim horizon = HorizonIntegration.SelectedBuild()
+        If horizon IsNot Nothing Then
+            LaunchHorizonBuild(horizon)
+            Return
+        End If
         '愚人节处理
         If IsAprilEnabled AndAlso Not IsAprilGiveup Then
             ThemeUnlock(12, False, "隐藏主题 滑稽彩 已解锁！")
@@ -639,15 +644,38 @@ Finish:
             FrmMain.PageChange(FormMain.PageType.Download, FormMain.PageSubType.DownloadInstall)
         End If
     End Sub
+    Private Async Sub LaunchHorizonBuild(Build As HorizonStore.InstalledBuild)
+        If HorizonIntegration.LaunchBusy Then Return
+        HorizonIntegration.LaunchBusy = True
+        FrmLaunchLeft.BtnLaunch.IsEnabled = False
+        FrmLaunchLeft.BtnLaunch.Text = PageDownloadSkin.L("正在准备 Horizon…")
+        Try
+            Logger.Info($"开始启动 Horizon 版本：{Build.Tag}")
+            Hint(PageDownloadSkin.L("正在检查 Horizon 资源并启动……"))
+            Await Task.Run(Sub() HorizonIntegration.Store.Launch(Build))
+            Hint(PageDownloadSkin.L("Horizon 已启动！"), HintType.Green)
+        Catch ex As Exception
+            Logger.Error(ex, "启动 Horizon 失败")
+            MyMsgBox(PageDownloadSkin.L("无法启动 Horizon 版本：") & vbCrLf & ex.Message, PageDownloadSkin.L("Horizon 启动失败"))
+        Finally
+            HorizonIntegration.LaunchBusy = False
+            FrmLaunchLeft.BtnLaunch.Text = "启动游戏"
+            RefreshButtonsUI()
+        End Try
+    End Sub
     Private BtnLaunchState As Integer = 0
     Private BtnLaunchInstance As McInstance = Nothing
     Private BtnLunarId As Guid = Guid.Empty
+    Private BtnHorizonTag As String = ""
     Public Sub RefreshButtonsUI() Handles BtnLaunch.Loaded
         If Not BtnLaunch.IsLoaded Then Return
         '获取当前状态
         Dim CurrentState As Integer
         Dim lunar = LunarIntegration.SelectedProfile()
-        If lunar IsNot Nothing Then
+        Dim horizon = If(lunar Is Nothing, HorizonIntegration.SelectedBuild(), Nothing)
+        If horizon IsNot Nothing Then
+            CurrentState = 5
+        ElseIf lunar IsNot Nothing Then
             CurrentState = 4
         ElseIf (Not IsLoadFinished) OrElse McInstanceListLoader.State = LoadState.Loading OrElse McFolderListLoader.State = LoadState.Loading Then
             CurrentState = 0
@@ -664,9 +692,12 @@ Finish:
         End If
         '更新状态
         Dim lunarId = If(lunar?.Id, Guid.Empty)
+        Dim horizonTag = If(horizon?.Tag, "")
         If CurrentState = BtnLaunchState AndAlso lunarId = BtnLunarId AndAlso
+           horizonTag = BtnHorizonTag AndAlso
            If(McInstanceSelected Is Nothing, "", McInstanceSelected.PathVersion) = If(BtnLaunchInstance Is Nothing, "", BtnLaunchInstance.PathVersion) Then GoTo ExitRefresh
         BtnLunarId = lunarId
+        BtnHorizonTag = horizonTag
         BtnLaunchInstance = McInstanceSelected
         BtnLaunchState = CurrentState
         Select Case CurrentState
@@ -700,6 +731,14 @@ Finish:
                 FrmLaunchLeft.BtnLaunch.IsEnabled = True
                 FrmLaunchLeft.LabVersion.Tag = "JimmCL.UserData"
                 FrmLaunchLeft.LabVersion.Text = "Lunar · " & lunar.Name & " (" & lunar.GameVersion & ")"
+            Case 5
+                Logger.Info($"启动按钮：Horizon 版本：{horizon.Tag}")
+                FrmLaunchLeft.BtnLaunch.Text = "启动游戏"
+                FrmLaunchLeft.BtnVersion.IsEnabled = True
+                FrmLaunchLeft.BtnLaunch.IsEnabled = Not HorizonIntegration.LaunchBusy
+                FrmLaunchLeft.LabVersion.Tag = "JimmCL.UserData"
+                FrmLaunchLeft.LabVersion.Text = "Horizon · " & horizon.Name
+                FrmLaunchLeft.BtnMore.Visibility = Visibility.Collapsed
             Case 3
                 Logger.Info($"启动按钮：Minecraft 版本：{McInstanceSelected.PathVersion}")
                 FrmLaunchLeft.BtnLaunch.Text = "启动游戏"

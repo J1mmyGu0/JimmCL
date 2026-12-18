@@ -73,6 +73,8 @@
         End If
     End Sub
     Private Sub MyResourceItem_Click(sender As MyResourceItem, e As EventArgs) Handles Me.Click
+        'Horizon Mod 由独立的目录页处理，不能按其 Tag 为 ResourceProject 打开社区详情。
+        If TypeOf sender.Tag Is HorizonStore.ModProjectInfo Then Return
         '记录当前展开的卡片标题（#2712）
         Dim Titles As New List(Of String)
         If FrmMain.PageCurrent.Page = FormMain.PageType.ResourceDetail Then

@@ -1,0 +1,1234 @@
+﻿Imports System.Security.Cryptography
+Imports System.Net.Http
+
+''' <summary>
+''' Horizon 版本与 Horizon Mod 的隔离存储。
+''' 所有文件都位于 JimmCL 目录下的 .horizionminecraft，不读写普通 Java 版本的 versions、mods 或存档。
+''' </summary>
+Public NotInheritable Class HorizonStore
+
+    Public Const ReleasesAddress As String = "https://dl.playhorizon.dev/dist/releases.json"
+    Public Const RegistryAddress As String = "https://dl.playhorizon.dev/dist/registry.json"
+    Public Const ReleaseBaseAddress As String = "https://dl.playhorizon.dev/{tag}/{file}"
+    Public Const RegistryBaseAddress As String = "https://dl.playhorizon.dev/mods/{tag}/{file}"
+
+    Private Shared ReadOnly Client As New HttpClient With {.Timeout = TimeSpan.FromSeconds(90)}
+    Private Shared ReadOnly CacheFreshness As TimeSpan = TimeSpan.FromMinutes(10)
+
+    Public ReadOnly Root As String
+    Public ReadOnly VersionsDir As String
+    Public ReadOnly ResourcesDir As String
+    Public ReadOnly GameDir As String
+    Public ReadOnly CacheDir As String
+
+    Public Sub New(root As String)
+        If String.IsNullOrWhiteSpace(root) Then Throw New ArgumentException("Horizon root is required", NameOf(root))
+        Me.Root = Path.GetFullPath(root).TrimEnd("\"c)
+        VersionsDir = Path.Combine(Me.Root, "versions")
+        ResourcesDir = Path.Combine(Me.Root, "resources")
+        GameDir = Path.Combine(Me.Root, "game")
+        CacheDir = Path.Combine(Me.Root, "cache")
+    End Sub
+
+    Private Shared Function HText(text As String) As String
+        Try
+            Return LauncherPresentation.Translate(text, LauncherPresentation.CurrentLanguage())
+        Catch
+            Return text
+        End Try
+    End Function
+
+#Region "数据类型"
+
+    Public Class ReleaseInfo
+        Public Tag As String
+        Public Title As String
+        Public MinecraftVersion As String
+        Public FileName As String
+        Public DownloadUrl As String
+        Public Sha256 As String
+        Public Size As Long
+        Public IsLegacy As Boolean
+    End Class
+
+    Public Class ModFileInfo
+        Public Name As String
+        Public DownloadUrl As String
+        Public Sha256 As String
+        Public Size As Long
+    End Class
+
+    Public Class ModVersionInfo
+        Public Version As String
+        Public Published As String
+        Public Changelog As String
+        Public Api As String
+        Public Game As String
+        Public Side As String
+        Public IsNative As Boolean
+        Public Capabilities As New List(Of String)
+        Public File As ModFileInfo
+    End Class
+
+    Public Class ModProjectInfo
+        Public Id As String
+        Public Kind As String
+        Public Name As String
+        Public Summary As String
+        Public Description As String
+        Public Authors As New List(Of String)
+        Public Owners As New List(Of String)
+        Public License As String
+        Public Source As String
+        Public PageUrl As String
+        Public IconUrl As String
+        Public Categories As New List(Of String)
+        Public Tags As New List(Of String)
+        Public Versions As New List(Of ModVersionInfo)
+        Public Downloads As Long
+        Public Stars As Integer
+
+        Public ReadOnly Property IsNative As Boolean
+            Get
+                Return String.Equals(Kind, "native-mod", StringComparison.OrdinalIgnoreCase)
+            End Get
+        End Property
+
+        Public ReadOnly Property LatestVersion As ModVersionInfo
+            Get
+                Return If(Versions.Count = 0, Nothing, Versions(0))
+            End Get
+        End Property
+    End Class
+
+    Public Class InstalledBuild
+        Public Tag As String
+        Public Name As String
+        Public MinecraftVersion As String
+        Public InstalledAtUtc As DateTime
+        Public VersionDir As String
+    End Class
+
+    Public Class InstalledMod
+        Public Id As String
+        Public Name As String
+        Public Version As String
+        Public Sha256 As String
+        Public File As String
+        Public InstalledAtUtc As DateTime
+    End Class
+
+    Public Class LaunchPlan
+        Public Executable As String
+        Public Arguments As String
+        Public WorkingDirectory As String
+        Public ResourcesDirectory As String
+    End Class
+
+    Private Class PinnedInputs
+        Public LibrariesDir As String
+        Public AssetsDir As String
+        Public ClientJar As String
+    End Class
+
+#End Region
+
+#Region "网络与校验"
+
+    Friend Shared Function DecodeEnvelope(text As String) As JObject
+        If String.IsNullOrWhiteSpace(text) Then Throw New InvalidDataException("The Horizon list is empty.")
+        Dim envelope = JObject.Parse(text)
+        Dim payload = TryCast(envelope("payload"), JValue)
+        If payload Is Nothing OrElse Not TypeOf payload.Value Is String Then Throw New InvalidDataException("The Horizon list has no payload.")
+        Dim bytes As Byte()
+        Try
+            bytes = Convert.FromBase64String(CStr(payload.Value))
+        Catch ex As FormatException
+            Throw New InvalidDataException("The Horizon list payload is not base64.", ex)
+        End Try
+        Return JObject.Parse(Encoding.UTF8.GetString(bytes))
+    End Function
+
+    Private Shared Function FillAddress(baseAddress As String, tag As String, file As String) As String
+        If String.IsNullOrWhiteSpace(baseAddress) Then baseAddress = ReleaseBaseAddress
+        If Not baseAddress.Contains("{tag}") OrElse Not baseAddress.Contains("{file}") Then baseAddress = ReleaseBaseAddress
+        Dim result = baseAddress.Replace("{tag}", Uri.EscapeDataString(tag)).Replace("{file}", Uri.EscapeDataString(file))
+        Dim addressUri As New Uri(result, UriKind.Absolute)
+        If addressUri.Scheme <> Uri.UriSchemeHttps OrElse Not String.Equals(addressUri.Host, "dl.playhorizon.dev", StringComparison.OrdinalIgnoreCase) Then
+            Throw New InvalidDataException("Horizon list names an untrusted download host.")
+        End If
+        Return addressUri.AbsoluteUri
+    End Function
+
+    Private Shared Function ReadListBases(payload As JObject) As List(Of String)
+        Dim result As New List(Of String)
+        Dim bases = TryCast(payload("bases"), JArray)
+        If bases IsNot Nothing Then
+            For Each item In bases
+                Dim text = item.ToString.Trim
+                If text.StartsWith("https://", StringComparison.OrdinalIgnoreCase) Then result.Add(text)
+            Next
+        End If
+        If result.Count = 0 Then result.Add(ReleaseBaseAddress)
+        Return result
+    End Function
+
+    Private Shared Function GetText(client As HttpClient, address As String, maxBytes As Integer) As String
+        Using response = client.GetAsync(address, HttpCompletionOption.ResponseHeadersRead).GetAwaiter().GetResult()
+            response.EnsureSuccessStatusCode()
+            If response.Content.Headers.ContentLength.GetValueOrDefault() > maxBytes Then Throw New InvalidDataException("The Horizon response is too large.")
+            Using stream = response.Content.ReadAsStreamAsync().GetAwaiter().GetResult()
+                Using buffer As New IO.MemoryStream
+                    Dim chunk(16383) As Byte
+                    While True
+                        Dim read = stream.Read(chunk, 0, chunk.Length)
+                        If read = 0 Then Exit While
+                        If buffer.Length + read > maxBytes Then Throw New InvalidDataException("The Horizon response is too large.")
+                        buffer.Write(chunk, 0, read)
+                    End While
+                    Return Encoding.UTF8.GetString(buffer.ToArray())
+                End Using
+            End Using
+        End Using
+    End Function
+
+    Private Shared Function Sha256File(path As String) As String
+        Using stream As New IO.FileStream(ExtendedPath(path), IO.FileMode.Open, IO.FileAccess.Read, IO.FileShare.Read), hash = SHA256.Create()
+            Return BitConverter.ToString(hash.ComputeHash(stream)).Replace("-", "").ToLowerInvariant()
+        End Using
+    End Function
+
+    Private Shared Function Sha1File(path As String) As String
+        Using stream As New IO.FileStream(ExtendedPath(path), IO.FileMode.Open, IO.FileAccess.Read, IO.FileShare.Read), hash = SHA1.Create()
+            Return BitConverter.ToString(hash.ComputeHash(stream)).Replace("-", "").ToLowerInvariant()
+        End Using
+    End Function
+
+    ''' <summary>
+    ''' 下载到临时路径，长度和哈希全部吻合后才交给调用者。
+    ''' </summary>
+    Friend Shared Function DownloadVerified(client As HttpClient, address As String, destination As String, expectedSize As Long, expectedHash As String, hashName As String, Optional progress As Action(Of Long, Long) = Nothing) As Long
+        Dim addressUri As New Uri(address, UriKind.Absolute)
+        If addressUri.Scheme <> Uri.UriSchemeHttps AndAlso Not (addressUri.IsLoopback AndAlso addressUri.Scheme = Uri.UriSchemeHttp) Then Throw New InvalidDataException("Horizon downloads must use HTTPS.")
+        Directory.CreateDirectory(ExtendedPath(IO.Path.GetDirectoryName(destination)))
+        Dim part = destination & ".part"
+        Try
+            Dim total As Long = 0
+            Using response = client.GetAsync(address, HttpCompletionOption.ResponseHeadersRead).GetAwaiter().GetResult()
+                response.EnsureSuccessStatusCode()
+                Dim announced = response.Content.Headers.ContentLength
+                If announced.HasValue AndAlso expectedSize >= 0 AndAlso announced.Value <> expectedSize Then Throw New InvalidDataException("Horizon download size does not match the catalog.")
+                Using source = response.Content.ReadAsStreamAsync().GetAwaiter().GetResult(), output As New IO.FileStream(ExtendedPath(part), IO.FileMode.Create, IO.FileAccess.Write, IO.FileShare.None, 81920)
+                    Dim buffer(81919) As Byte
+                    While True
+                        Dim read = source.Read(buffer, 0, buffer.Length)
+                        If read = 0 Then Exit While
+                        total += read
+                        If expectedSize >= 0 AndAlso total > expectedSize Then Throw New InvalidDataException("Horizon download is larger than the catalog says.")
+                        output.Write(buffer, 0, read)
+                        progress?.Invoke(total, expectedSize)
+                    End While
+                End Using
+            End Using
+            If expectedSize >= 0 AndAlso total <> expectedSize Then Throw New InvalidDataException("Horizon download is incomplete.")
+            Dim actual = If(String.Equals(hashName, "SHA1", StringComparison.OrdinalIgnoreCase), Sha1File(part), Sha256File(part))
+            If Not String.Equals(actual, expectedHash, StringComparison.OrdinalIgnoreCase) Then Throw New InvalidDataException("Horizon download checksum mismatch.")
+            If IO.File.Exists(ExtendedPath(destination)) Then IO.File.Delete(ExtendedPath(destination))
+            IO.File.Move(ExtendedPath(part), ExtendedPath(destination))
+            Return total
+        Catch
+            Try
+                If IO.File.Exists(ExtendedPath(part)) Then IO.File.Delete(ExtendedPath(part))
+            Catch
+            End Try
+            Throw
+        End Try
+    End Function
+
+    Private Shared Sub WriteTextAtomic(path As String, text As String)
+        Directory.CreateDirectory(IO.Path.GetDirectoryName(path))
+        Dim part = path & ".tmp"
+        IO.File.WriteAllText(part, text, New UTF8Encoding(False))
+        If IO.File.Exists(path) Then IO.File.Delete(path)
+        IO.File.Move(part, path)
+    End Sub
+
+    Private Shared Function IsFresh(path As String) As Boolean
+        Try
+            Return IO.File.Exists(path) AndAlso Date.UtcNow - IO.File.GetLastWriteTimeUtc(path) < CacheFreshness
+        Catch
+            Return False
+        End Try
+    End Function
+
+#End Region
+
+#Region "版本目录"
+
+    Friend Shared Function ParseReleases(payload As JObject) As List(Of ReleaseInfo)
+        Dim result As New List(Of ReleaseInfo)
+        Dim bases = ReadListBases(payload)
+        Dim baseAddress = If(bases.FirstOrDefault(Function(value) value.Contains("{file}")), ReleaseBaseAddress)
+        Dim tags = TryCast(payload("tags"), JArray)
+        If tags Is Nothing Then Return result
+        For Each token In tags.OfType(Of JObject)()
+            Dim tag = CStr(token("tag"))
+            Dim minecraft = CStr(token("minecraft"))
+            If String.IsNullOrWhiteSpace(tag) OrElse String.IsNullOrWhiteSpace(minecraft) Then Continue For
+            Dim files = TryCast(token("files"), JArray)
+            If files Is Nothing Then Continue For
+            Dim archive = files.OfType(Of JObject)().FirstOrDefault(Function(file) String.Equals(CStr(file("name")), "horizon-windows-x64.zip", StringComparison.OrdinalIgnoreCase))
+            If archive Is Nothing Then Continue For
+            Dim sha = CStr(archive("sha256"))
+            Dim size = CLng(Val(archive("size")?.ToString))
+            If sha.Length <> 64 OrElse size <= 0 Then Continue For
+            Dim title = CStr(token("title"))
+            If String.IsNullOrWhiteSpace(title) Then title = tag
+            result.Add(New ReleaseInfo With {
+                .Tag = tag,
+                .Title = title,
+                .MinecraftVersion = minecraft,
+                .FileName = CStr(archive("name")),
+                .DownloadUrl = FillAddress(baseAddress, tag, CStr(archive("name"))),
+                .Sha256 = sha.ToLowerInvariant(),
+                .Size = size,
+                .IsLegacy = title.IndexOf("legacy", StringComparison.OrdinalIgnoreCase) >= 0
+            })
+        Next
+        Return result
+    End Function
+
+    Public Function FetchReleases(Optional force As Boolean = False) As List(Of ReleaseInfo)
+        Dim cache = Path.Combine(CacheDir, "horizon-releases.json")
+        If Not force AndAlso IsFresh(cache) Then
+            Try
+                Return ParseReleases(DecodeEnvelope(IO.File.ReadAllText(cache)))
+            Catch
+            End Try
+        End If
+        Try
+            Dim text = GetText(Client, ReleasesAddress, 1024 * 1024)
+            Dim result = ParseReleases(DecodeEnvelope(text))
+            If result.Count = 0 Then Throw New InvalidDataException("Horizon did not publish any Windows x64 builds.")
+            WriteTextAtomic(cache, text)
+            Return result
+        Catch ex As Exception
+            If Not IO.File.Exists(cache) Then Throw
+            Return ParseReleases(DecodeEnvelope(IO.File.ReadAllText(cache)))
+        End Try
+    End Function
+
+    Private Shared Function ValidTag(tag As String) As Boolean
+        If String.IsNullOrWhiteSpace(tag) OrElse tag.Length > 96 OrElse tag = "." OrElse tag = ".." Then Return False
+        Return tag.All(Function(ch) Char.IsLetterOrDigit(ch) OrElse ch = "."c OrElse ch = "_"c OrElse ch = "-"c)
+    End Function
+
+    Private Shared Function ExtendedPath(value As String) As String
+        Dim full = Path.GetFullPath(value)
+        If Environment.OSVersion.Platform <> PlatformID.Win32NT Then Return full
+        If full.StartsWith("\\?\", StringComparison.Ordinal) Then Return full
+        If full.StartsWith("\\", StringComparison.Ordinal) Then Return "\\?\UNC\" & full.Substring(2)
+        Return "\\?\" & full
+    End Function
+
+    Public Function GetInstalledBuilds() As List(Of InstalledBuild)
+        Dim result As New List(Of InstalledBuild)
+        If Not Directory.Exists(VersionsDir) Then Return result
+        For Each folder In Directory.GetDirectories(VersionsDir)
+            Dim tag = Path.GetFileName(folder)
+            If Not ValidTag(tag) Then Continue For
+            If Not IO.File.Exists(Path.Combine(folder, "horizon-client.exe")) OrElse Not IO.File.Exists(Path.Combine(folder, "horizon-prepare.exe")) Then Continue For
+            If Not IO.File.Exists(Path.Combine(folder, "research-lock.json")) Then Continue For
+            result.Add(ReadInstalledBuild(folder))
+        Next
+        Return result.OrderByDescending(Function(build) build.InstalledAtUtc).ThenBy(Function(build) build.Tag, StringComparer.OrdinalIgnoreCase).ToList()
+    End Function
+
+    Public Function GetInstalledBuild(tag As String) As InstalledBuild
+        If Not ValidTag(tag) Then Return Nothing
+        return GetInstalledBuilds().FirstOrDefault(Function(build) String.Equals(build.Tag, tag, StringComparison.OrdinalIgnoreCase))
+    End Function
+
+    Private Shared Function ReadInstalledBuild(folder As String) As InstalledBuild
+        Dim tag = Path.GetFileName(folder)
+        Dim name = tag
+        Dim minecraft = Nothing
+        Dim installed = Directory.GetCreationTimeUtc(folder)
+        Try
+            Dim metaPath = Path.Combine(folder, "jimm-horizon.json")
+            If IO.File.Exists(metaPath) Then
+                Dim meta = JObject.Parse(IO.File.ReadAllText(metaPath))
+                If Not String.IsNullOrWhiteSpace(CStr(meta("name"))) Then name = CStr(meta("name"))
+                If Not String.IsNullOrWhiteSpace(CStr(meta("minecraft"))) Then minecraft = CStr(meta("minecraft"))
+                Dim ticks As Long
+                If Long.TryParse(CStr(meta("installedAtUtcTicks")), ticks) AndAlso ticks > 0 Then installed = New Date(ticks, DateTimeKind.Utc)
+            End If
+        Catch
+        End Try
+        If String.IsNullOrWhiteSpace(minecraft) Then
+            Try
+                minecraft = CStr(JObject.Parse(IO.File.ReadAllText(Path.Combine(folder, "research-lock.json")))("minecraft")("version"))
+            Catch
+            End Try
+        End If
+        Return New InstalledBuild With {.Tag = tag, .Name = name, .MinecraftVersion = If(minecraft, ""), .InstalledAtUtc = installed, .VersionDir = folder}
+    End Function
+
+    Public Function SetDisplayName(tag As String, displayName As String) As InstalledBuild
+        Dim build = GetInstalledBuild(tag)
+        If build Is Nothing Then Throw New InvalidOperationException("The Horizon build is not installed.")
+        displayName = If(String.IsNullOrWhiteSpace(displayName), build.Name, displayName.Trim)
+        If displayName.Length > 120 Then displayName = displayName.Substring(0, 120)
+        Dim metaPath = Path.Combine(build.VersionDir, "jimm-horizon.json")
+        Dim meta = If(IO.File.Exists(metaPath), JObject.Parse(IO.File.ReadAllText(metaPath)), New JObject())
+        meta("name") = displayName
+        meta("tag") = build.Tag
+        meta("minecraft") = build.MinecraftVersion
+        meta("installedAtUtcTicks") = CStr(build.InstalledAtUtc.Ticks)
+        WriteTextAtomic(metaPath, meta.ToString(Newtonsoft.Json.Formatting.Indented))
+        build.Name = displayName
+        Return build
+    End Function
+
+    Public Function InstallRelease(release As ReleaseInfo, Optional displayName As String = Nothing, Optional progress As Action(Of Long, Long) = Nothing) As InstalledBuild
+        If release Is Nothing OrElse Not ValidTag(release.Tag) Then Throw New ArgumentException("Invalid Horizon release tag.", NameOf(release))
+        Dim finalDir = Path.Combine(VersionsDir, release.Tag)
+        Dim existing = GetInstalledBuild(release.Tag)
+        If existing IsNot Nothing Then
+            If Not String.IsNullOrWhiteSpace(displayName) Then existing = SetDisplayName(existing.Tag, displayName)
+            Return existing
+        End If
+        Directory.CreateDirectory(CacheDir)
+        Dim downloads = Path.Combine(CacheDir, "downloads")
+        Directory.CreateDirectory(downloads)
+        Dim archive = Path.Combine(downloads, release.Tag & "-" & release.Sha256.Substring(0, 12) & ".zip")
+        Dim archiveOk = IO.File.Exists(archive) AndAlso New IO.FileInfo(archive).Length = release.Size AndAlso String.Equals(Sha256File(archive), release.Sha256, StringComparison.OrdinalIgnoreCase)
+        If Not archiveOk Then
+            If IO.File.Exists(archive) Then IO.File.Delete(archive)
+            DownloadVerified(Client, release.DownloadUrl, archive, release.Size, release.Sha256, "SHA256", progress)
+        End If
+        Directory.CreateDirectory(VersionsDir)
+        Dim staging = Path.Combine(VersionsDir, ".installing-" & Guid.NewGuid().ToString("N"))
+        Try
+            Directory.CreateDirectory(staging)
+            Dim rootFull = Path.GetFullPath(staging).TrimEnd("\"c) & "\"
+            Using zip = IO.Compression.ZipFile.OpenRead(archive)
+                For Each entry In zip.Entries
+                    Dim name = entry.FullName.Replace("/"c, "\"c)
+                    If String.IsNullOrEmpty(name) Then Continue For
+                    If IO.Path.IsPathRooted(name) OrElse name.Split("\"c).Any(Function(part) part = "..") Then Throw New InvalidDataException("The Horizon archive contains an unsafe path.")
+                    Dim target = IO.Path.GetFullPath(IO.Path.Combine(rootFull, name))
+                    If Not target.StartsWith(rootFull, StringComparison.OrdinalIgnoreCase) Then Throw New InvalidDataException("The Horizon archive contains an unsafe path.")
+                Next
+                ' .NET Framework's ZipFile.ExtractToDirectory stops at MAX_PATH. Horizon's
+                ' exporter tree goes deeper, so extract through extended-length paths.
+                For Each entry In zip.Entries
+                    Dim name = entry.FullName.Replace("/"c, "\"c)
+                    If String.IsNullOrEmpty(name) Then Continue For
+                    Dim target = IO.Path.GetFullPath(IO.Path.Combine(rootFull, name))
+                    If name.EndsWith("\"c) Then
+                        Directory.CreateDirectory(ExtendedPath(target))
+                        Continue For
+                    End If
+                    Directory.CreateDirectory(ExtendedPath(IO.Path.GetDirectoryName(target)))
+                    Using input = entry.Open(), output As New IO.FileStream(ExtendedPath(target), IO.FileMode.Create, IO.FileAccess.Write, IO.FileShare.None, 81920)
+                        input.CopyTo(output)
+                    End Using
+                Next
+            End Using
+            Dim source = staging
+            Dim children = Directory.GetFileSystemEntries(staging)
+            If children.Length = 1 AndAlso Directory.Exists(children(0)) Then source = children(0)
+            If Not IO.File.Exists(Path.Combine(source, "horizon-client.exe")) OrElse Not IO.File.Exists(Path.Combine(source, "horizon-prepare.exe")) OrElse Not IO.File.Exists(Path.Combine(source, "research-lock.json")) Then
+                Throw New InvalidDataException("The Horizon archive does not contain a complete Windows x64 build.")
+            End If
+            If Directory.Exists(finalDir) Then Throw New IOException("The Horizon build folder already exists.")
+            Directory.Move(source, finalDir)
+            If Directory.Exists(staging) Then Directory.Delete(ExtendedPath(staging), True)
+            Dim meta As New JObject From {
+                {"tag", release.Tag}, {"name", If(String.IsNullOrWhiteSpace(displayName), release.Title, displayName.Trim)},
+                {"minecraft", release.MinecraftVersion}, {"sha256", release.Sha256}, {"archive", release.FileName},
+                {"installedAtUtcTicks", CStr(Date.UtcNow.Ticks)}
+            }
+            WriteTextAtomic(Path.Combine(finalDir, "jimm-horizon.json"), meta.ToString(Newtonsoft.Json.Formatting.Indented))
+            Return ReadInstalledBuild(finalDir)
+        Catch
+            Try
+                If Directory.Exists(staging) Then Directory.Delete(ExtendedPath(staging), True)
+            Catch
+            End Try
+            Throw
+        End Try
+    End Function
+
+#End Region
+
+#Region "Mod 目录"
+
+    Friend Shared Function ParseModCatalog(text As String, Optional revoked As JArray = Nothing) As List(Of ModProjectInfo)
+        Dim root = JObject.Parse(text)
+        If revoked Is Nothing Then revoked = TryCast(root("revoked"), JArray)
+        Dim revokedShas As New Dictionary(Of String, HashSet(Of String))(StringComparer.OrdinalIgnoreCase)
+        Dim fullyRevoked As New HashSet(Of String)(StringComparer.OrdinalIgnoreCase)
+        If revoked IsNot Nothing Then
+            For Each item In revoked.OfType(Of JObject)()
+                Dim id = CStr(item("id"))
+                Dim sha = CStr(item("sha256"))
+                If String.IsNullOrWhiteSpace(id) Then Continue For
+                If String.IsNullOrWhiteSpace(sha) Then
+                    fullyRevoked.Add(id)
+                Else
+                    If Not revokedShas.ContainsKey(id) Then revokedShas(id) = New HashSet(Of String)(StringComparer.OrdinalIgnoreCase)
+                    revokedShas(id).Add(sha)
+                End If
+            Next
+        End If
+        Dim result As New List(Of ModProjectInfo)
+        Dim projects = TryCast(root("projects"), JArray)
+        If projects Is Nothing Then Return result
+        For Each token In projects.OfType(Of JObject)()
+            Dim kind = CStr(token("kind"))
+            If Not String.Equals(kind, "mod", StringComparison.OrdinalIgnoreCase) AndAlso Not String.Equals(kind, "native-mod", StringComparison.OrdinalIgnoreCase) Then Continue For
+            Dim id = CStr(token("id"))
+            If String.IsNullOrWhiteSpace(id) OrElse fullyRevoked.Contains(id) Then Continue For
+            Dim project As New ModProjectInfo With {
+                .Id = id, .Kind = kind, .Name = CStr(token("name")), .Summary = CStr(token("summary")),
+                .Description = CStr(token("description")), .License = CStr(token("license")),
+                .Source = CStr(token("source")), .IconUrl = CStr(token("icon")), .PageUrl = "https://playhorizon.dev/mods/" & id,
+                .Downloads = CLng(Val(token("downloads")?.ToString)), .Stars = CInt(Val(token("stars")?.ToString))
+            }
+            For Each field In {"authors", "owners", "categories", "tags"}
+                Dim array = TryCast(token(field), JArray)
+                If array Is Nothing Then Continue For
+                Dim target = If(field = "authors", project.Authors, If(field = "owners", project.Owners, If(field = "categories", project.Categories, project.Tags)))
+                For Each value In array
+                    Dim textValue = value.ToString
+                    If Not String.IsNullOrWhiteSpace(textValue) Then target.Add(textValue)
+                Next
+            Next
+            Dim versions = TryCast(token("versions"), JArray)
+            If versions IsNot Nothing Then
+                For Each versionToken In versions.OfType(Of JObject)()
+                    Dim fileToken = TryCast(versionToken("file"), JObject)
+                    If fileToken Is Nothing Then Continue For
+                    Dim sha = CStr(fileToken("sha256")).ToLowerInvariant()
+                    If revokedShas.ContainsKey(id) AndAlso revokedShas(id).Contains(sha) Then Continue For
+                    Dim size = CLng(Val(fileToken("size")?.ToString))
+                    Dim url = CStr(fileToken("url"))
+                    If sha.Length <> 64 OrElse size <= 0 OrElse String.IsNullOrWhiteSpace(url) Then Continue For
+                    Dim game = CStr(versionToken("game"))
+                    If Not String.IsNullOrWhiteSpace(game) AndAlso game <> "26.3" Then Continue For
+                    Dim api = CStr(versionToken("api"))
+                    Dim capabilities As New List(Of String)
+                    Dim capabilityTokens = TryCast(versionToken("capabilities"), JArray)
+                    If capabilityTokens IsNot Nothing Then
+                        For Each capabilityToken In capabilityTokens
+                            Dim capability = capabilityToken.ToString
+                            If Not String.IsNullOrWhiteSpace(capability) Then capabilities.Add(capability)
+                        Next
+                    End If
+                    Dim versionInfo As New ModVersionInfo With {
+                        .Version = CStr(versionToken("version")), .Published = CStr(versionToken("published")),
+                        .Changelog = CStr(versionToken("changelog")), .Api = api, .Game = If(String.IsNullOrWhiteSpace(game), "26.3", game),
+                        .Side = CStr(versionToken("side")), .IsNative = String.Equals(kind, "native-mod", StringComparison.OrdinalIgnoreCase) OrElse api.StartsWith("native-1/", StringComparison.OrdinalIgnoreCase),
+                        .File = New ModFileInfo With {.Name = CStr(fileToken("name")), .DownloadUrl = url, .Sha256 = sha, .Size = size}
+                    }
+                    versionInfo.Capabilities.AddRange(capabilities)
+                    If Not versionInfo.IsNative AndAlso capabilities.Any(Function(capability) Not String.Equals(capability, "registries", StringComparison.OrdinalIgnoreCase)) Then Continue For
+                    project.Versions.Add(versionInfo)
+                Next
+            End If
+            If project.Versions.Count > 0 AndAlso Not String.IsNullOrWhiteSpace(project.Name) Then result.Add(project)
+        Next
+        Return result
+    End Function
+
+    Public Function FetchModCatalog(Optional force As Boolean = False) As List(Of ModProjectInfo)
+        Dim cache = Path.Combine(CacheDir, "horizon-mods-index.json")
+        If Not force AndAlso IsFresh(cache) Then
+            Try
+                Return ParseModCatalog(IO.File.ReadAllText(cache))
+            Catch
+            End Try
+        End If
+        Try
+            Dim registryText = GetText(Client, RegistryAddress, 1024 * 1024)
+            Dim registry = DecodeEnvelope(registryText)
+            Dim index = registry("index")
+            Dim sha = CStr(index("sha256"))
+            Dim size = CLng(Val(index("size")?.ToString))
+            If sha.Length <> 64 OrElse size <= 0 OrElse size > 16 * 1024 * 1024 Then Throw New InvalidDataException("Horizon registry index pin is invalid.")
+            Dim bases = ReadListBases(registry)
+            Dim baseAddress = If(bases.FirstOrDefault(Function(value) value.Contains("{file}")), RegistryBaseAddress)
+            Dim address = FillAddress(baseAddress, "objects", sha)
+            ' The registry's own base is https://dl.playhorizon.dev/mods/{tag}/{file}; FillAddress keeps that path.
+            If Not address.Contains("/mods/objects/") Then
+                address = FillAddress(RegistryBaseAddress, "objects", sha)
+            End If
+            Using response = Client.GetAsync(address, HttpCompletionOption.ResponseHeadersRead).GetAwaiter().GetResult()
+                response.EnsureSuccessStatusCode()
+                If response.Content.Headers.ContentLength.HasValue AndAlso response.Content.Headers.ContentLength.Value <> size Then Throw New InvalidDataException("Horizon registry index size mismatch.")
+                Using source = response.Content.ReadAsStreamAsync().GetAwaiter().GetResult(), memory As New IO.MemoryStream
+                    Dim buffer(81919) As Byte
+                    While True
+                        Dim read = source.Read(buffer, 0, buffer.Length)
+                        If read = 0 Then Exit While
+                        If memory.Length + read > size Then Throw New InvalidDataException("Horizon registry index is larger than pinned.")
+                        memory.Write(buffer, 0, read)
+                    End While
+                    Dim bytes = memory.ToArray()
+                    If bytes.Length <> size Then Throw New InvalidDataException("Horizon registry index size mismatch.")
+                    Using hasher = SHA256.Create()
+                        Dim actual = BitConverter.ToString(hasher.ComputeHash(bytes)).Replace("-", "").ToLowerInvariant()
+                        If Not String.Equals(actual, sha, StringComparison.OrdinalIgnoreCase) Then Throw New InvalidDataException("Horizon registry index checksum mismatch.")
+                    End Using
+                    Dim text = Encoding.UTF8.GetString(bytes)
+                    Dim projects = ParseModCatalog(text)
+                    WriteTextAtomic(cache, text)
+                    Return projects
+                End Using
+            End Using
+        Catch ex As Exception
+            If Not IO.File.Exists(cache) Then Throw
+            Return ParseModCatalog(IO.File.ReadAllText(cache))
+        End Try
+    End Function
+
+    Private Function InstalledModsPath() As String
+        Return Path.Combine(Root, "installed-mods.json")
+    End Function
+
+    Public Function GetInstalledMods() As Dictionary(Of String, InstalledMod)
+        Dim result As New Dictionary(Of String, InstalledMod)(StringComparer.OrdinalIgnoreCase)
+        Try
+            If Not IO.File.Exists(InstalledModsPath()) Then Return result
+            Dim root = JObject.Parse(IO.File.ReadAllText(InstalledModsPath()))
+            Dim mods = TryCast(root("mods"), JObject)
+            If mods Is Nothing Then Return result
+            For Each propertyToken In mods.Properties
+                Dim item = TryCast(propertyToken.Value, JObject)
+                If item Is Nothing Then Continue For
+                Dim installed As New InstalledMod With {
+                    .Id = propertyToken.Name, .Name = CStr(item("name")), .Version = CStr(item("version")),
+                    .Sha256 = CStr(item("sha256")), .File = CStr(item("file"))
+                }
+                Dim ticks As Long
+                If Long.TryParse(CStr(item("installedAtUtcTicks")), ticks) AndAlso ticks > 0 Then installed.InstalledAtUtc = New Date(ticks, DateTimeKind.Utc)
+                result(installed.Id) = installed
+            Next
+        Catch
+        End Try
+        Return result
+    End Function
+
+    Public Function IsModInstalled(projectId As String, version As String, sha256 As String) As Boolean
+        Dim item As InstalledMod = Nothing
+        If Not GetInstalledMods().TryGetValue(projectId, item) Then Return False
+        If Not String.Equals(item.Version, version, StringComparison.OrdinalIgnoreCase) Then Return False
+        If Not String.Equals(item.Sha256, sha256, StringComparison.OrdinalIgnoreCase) Then Return False
+        Return IO.File.Exists(Path.Combine(GameDir, item.File))
+    End Function
+
+    Private Shared Sub EnsureTrustedModUrl(address As String)
+        Dim addressUri As New Uri(address, UriKind.Absolute)
+        If addressUri.Scheme <> Uri.UriSchemeHttps Then Throw New InvalidDataException("Horizon mod downloads must use HTTPS.")
+        Select Case addressUri.Host.ToLowerInvariant()
+            Case "github.com"
+                If Not addressUri.AbsolutePath.StartsWith("/horizon-rust/horizon-mods/releases/download/", StringComparison.OrdinalIgnoreCase) Then Throw New InvalidDataException("Untrusted Horizon mod download host.")
+            Case "objects.githubusercontent.com", "release-assets.githubusercontent.com", "dl.playhorizon.dev"
+            Case Else
+                Throw New InvalidDataException("Untrusted Horizon mod download host.")
+        End Select
+    End Sub
+
+    Private Shared Function ValidateModArchive(packagePath As String, project As ModProjectInfo, version As ModVersionInfo) As String
+        Try
+            Using archive = IO.Compression.ZipFile.OpenRead(packagePath)
+                Dim manifestEntry = archive.Entries.FirstOrDefault(Function(packageEntry) String.Equals(packageEntry.FullName, "horizon-mod.toml", StringComparison.OrdinalIgnoreCase))
+                If manifestEntry Is Nothing OrElse manifestEntry.Length > 1024 * 1024 Then Throw New InvalidDataException("The downloaded file is not a Horizon mod package.")
+                Dim manifest As String
+                Using reader As New IO.StreamReader(manifestEntry.Open(), Encoding.UTF8, True)
+                    manifest = reader.ReadToEnd()
+                End Using
+                Dim idMatch = System.Text.RegularExpressions.Regex.Match(manifest, "(?m)^\s*id\s*=\s*""([^""]+)""")
+                Dim versionMatch = System.Text.RegularExpressions.Regex.Match(manifest, "(?m)^\s*version\s*=\s*""([^""]+)""")
+                If Not idMatch.Success OrElse Not String.Equals(idMatch.Groups(1).Value, project.Id, StringComparison.OrdinalIgnoreCase) Then Throw New InvalidDataException("The Horizon mod manifest does not match the registry id.")
+                If versionMatch.Success AndAlso Not String.Equals(versionMatch.Groups(1).Value, version.Version, StringComparison.OrdinalIgnoreCase) Then Throw New InvalidDataException("The Horizon mod manifest does not match the registry version.")
+                Return "Unsigned"
+            End Using
+        Catch ex As InvalidDataException
+            Throw
+        Catch ex As Exception
+            Throw New InvalidDataException("The downloaded file is not a valid Horizon mod package.", ex)
+        End Try
+    End Function
+
+    Private Sub UpdateModBrowserRecord(project As ModProjectInfo, version As ModVersionInfo, relativeFile As String, verdict As String)
+        Dim recordPath = Path.Combine(GameDir, "mod-browser.json")
+        Dim document As JObject
+        Dim entries As JArray
+        If IO.File.Exists(recordPath) Then
+            document = JObject.Parse(IO.File.ReadAllText(recordPath))
+            entries = TryCast(document("entries"), JArray)
+            If entries Is Nothing Then entries = New JArray()
+        Else
+            document = New JObject()
+            entries = New JArray()
+        End If
+        Dim kept As New JArray
+        For Each item In entries
+            Dim token = TryCast(item, JObject)
+            If token Is Nothing Then
+                kept.Add(item)
+                Continue For
+            End If
+            If String.Equals(CStr(token("source")), "horizon", StringComparison.OrdinalIgnoreCase) AndAlso String.Equals(CStr(token("project")), project.Id, StringComparison.OrdinalIgnoreCase) Then Continue For
+            kept.Add(item)
+        Next
+        kept.Add(New JObject From {
+            {"source", "horizon"}, {"project", project.Id}, {"slug", project.Id}, {"title", project.Name},
+            {"kind", "mod"}, {"version", version.Version}, {"number", version.Version}, {"file", relativeFile},
+            {"checksum", "SHA-256:" & version.File.Sha256}, {"page", project.PageUrl}, {"dependency", False},
+            {"verdict", verdict}, {"skipped", New JArray()}, {"namespaces", New JArray()}, {"required_deps", New JArray()}
+        })
+        document("entries") = kept
+        WriteTextAtomic(recordPath, document.ToString(Newtonsoft.Json.Formatting.Indented))
+    End Sub
+
+    Private Shared Function ActivateMod(gameDir As String, id As String) As String
+        Directory.CreateDirectory(gameDir)
+        Dim listPath = Path.Combine(gameDir, "horizon-mods.txt")
+        Dim lines As New List(Of String)
+        If IO.File.Exists(listPath) Then
+            For Each line In IO.File.ReadAllLines(listPath)
+                If line.TrimStart.StartsWith("mod." & id & ":", StringComparison.OrdinalIgnoreCase) Then Continue For
+                lines.Add(line)
+            Next
+        End If
+        lines.Add("mod." & id & ":true")
+        WriteTextAtomic(listPath, String.Join(vbLf, lines) & vbLf)
+        Return listPath
+    End Function
+
+    Public Function InstallMod(project As ModProjectInfo, version As ModVersionInfo, Optional progress As Action(Of Long, Long) = Nothing) As InstalledMod
+        If project Is Nothing OrElse version Is Nothing OrElse version.File Is Nothing Then Throw New ArgumentNullException(NameOf(project))
+        If project.IsNative OrElse version.IsNative Then Throw New NotSupportedException("Horizon native mods require Horizon Launcher's Rust build toolchain.")
+        If Not String.Equals(project.Kind, "mod", StringComparison.OrdinalIgnoreCase) Then Throw New NotSupportedException("Only Horizon content mods can be installed here.")
+        If Not System.Text.RegularExpressions.Regex.IsMatch(project.Id, "^[A-Za-z0-9][A-Za-z0-9._-]{0,95}$") Then Throw New InvalidDataException("Invalid Horizon mod id.")
+        If version.File.Name.IndexOfAny(IO.Path.GetInvalidFileNameChars()) >= 0 OrElse version.File.Name.Contains("/") OrElse version.File.Name.Contains("\") Then Throw New InvalidDataException("Invalid Horizon mod file name.")
+        EnsureTrustedModUrl(version.File.DownloadUrl)
+        Dim modsFolder = Path.Combine(GameDir, "horizon-mods")
+        Directory.CreateDirectory(modsFolder)
+        Dim relativeFile = "horizon-mods/" & project.Id & ".hmod"
+        Dim target = Path.Combine(GameDir, "horizon-mods", project.Id & ".hmod")
+        Dim installed = GetInstalledMods()
+        Dim existing As InstalledMod = Nothing
+        installed.TryGetValue(project.Id, existing)
+        If IO.File.Exists(target) AndAlso existing Is Nothing Then Throw New IOException("A mod with this id already exists in horizon-mods. Move it away first.")
+        Dim downloads = Path.Combine(CacheDir, "downloads")
+        Directory.CreateDirectory(downloads)
+        Dim cached = Path.Combine(downloads, version.File.Sha256 & ".hmod")
+        If Not IO.File.Exists(cached) OrElse New IO.FileInfo(cached).Length <> version.File.Size OrElse Not String.Equals(Sha256File(cached), version.File.Sha256, StringComparison.OrdinalIgnoreCase) Then
+            If IO.File.Exists(cached) Then IO.File.Delete(cached)
+            DownloadVerified(Client, version.File.DownloadUrl, cached, version.File.Size, version.File.Sha256, "SHA256", progress)
+        End If
+        Dim verdict = ValidateModArchive(cached, project, version)
+        Dim targetPart = target & ".part"
+        If IO.File.Exists(targetPart) Then IO.File.Delete(targetPart)
+        IO.File.Copy(cached, targetPart)
+        If IO.File.Exists(target) Then IO.File.Replace(targetPart, target, Nothing) Else IO.File.Move(targetPart, target)
+        ActivateMod(GameDir, project.Id)
+        UpdateModBrowserRecord(project, version, relativeFile, verdict)
+        Dim entry As New InstalledMod With {
+            .Id = project.Id, .Name = project.Name, .Version = version.Version, .Sha256 = version.File.Sha256,
+            .File = relativeFile, .InstalledAtUtc = Date.UtcNow
+        }
+        installed(project.Id) = entry
+        Dim modsObject As New JObject
+        For Each pair In installed
+            modsObject(pair.Key) = New JObject From {
+                {"name", pair.Value.Name}, {"version", pair.Value.Version}, {"sha256", pair.Value.Sha256},
+                {"file", pair.Value.File}, {"installedAtUtcTicks", CStr(pair.Value.InstalledAtUtc.Ticks)}
+            }
+        Next
+        Dim document As New JObject From {{"mods", modsObject}}
+        WriteTextAtomic(InstalledModsPath(), document.ToString(Newtonsoft.Json.Formatting.Indented))
+        Return entry
+    End Function
+
+#End Region
+
+#Region "准备与启动"
+
+    Public Shared Function QuoteArgument(value As String) As String
+        If value Is Nothing Then value = ""
+        Dim result As New Text.StringBuilder
+        result.Append(""""c)
+        Dim slashes As Integer = 0
+        For Each ch In value
+            If ch = "\"c Then
+                slashes += 1
+            ElseIf ch = """"c Then
+                result.Append("\"c, slashes * 2 + 1)
+                result.Append(""""c)
+                slashes = 0
+            Else
+                If slashes > 0 Then result.Append("\"c, slashes)
+                result.Append(ch)
+                slashes = 0
+            End If
+        Next
+        If slashes > 0 Then result.Append("\"c, slashes * 2)
+        result.Append(""""c)
+        Return result.ToString()
+    End Function
+
+    Public Shared Function BuildLaunchArguments(resourcesDir As String, gameDir As String, playerName As String) As String
+        Return "--resources " & QuoteArgument(resourcesDir) & " --game-dir " & QuoteArgument(gameDir) &
+            " --home " & QuoteArgument(gameDir) & " --name " & QuoteArgument(If(String.IsNullOrWhiteSpace(playerName), "Player", playerName.Trim))
+    End Function
+
+    Public Shared Function FindMinecraftBase(requiredVersion As String, Optional extraCandidates As IEnumerable(Of String) = Nothing, Optional acceptedManifestSha1s As IEnumerable(Of String) = Nothing) As String
+        Dim candidates As New List(Of String)
+        If extraCandidates IsNot Nothing Then candidates.AddRange(extraCandidates.Where(Function(value) Not String.IsNullOrWhiteSpace(value)))
+        Try
+            If Not String.IsNullOrWhiteSpace(McFolderSelected) Then candidates.Add(McFolderSelected)
+        Catch
+        End Try
+        Try
+            candidates.Add(Path.Combine(Paths.Base, ".minecraft"))
+        Catch
+        End Try
+        Try
+            candidates.Add(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), ".minecraft"))
+        Catch
+        End Try
+        Try
+            For Each folder In McFolderList
+                If folder IsNot Nothing AndAlso Not String.IsNullOrWhiteSpace(folder.Location) Then candidates.Add(folder.Location)
+            Next
+        Catch
+        End Try
+        Try
+            candidates.Add(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "horizon-launcher", "minecraft"))
+        Catch
+        End Try
+        Dim found As New List(Of Tuple(Of String, Integer))
+        Dim seen As New HashSet(Of String)(StringComparer.OrdinalIgnoreCase)
+        Dim accepted As New HashSet(Of String)(If(acceptedManifestSha1s, Enumerable.Empty(Of String)()), StringComparer.OrdinalIgnoreCase)
+        For Each candidate In candidates
+            Try
+                If String.IsNullOrWhiteSpace(candidate) Then Continue For
+                Dim full = Path.GetFullPath(candidate)
+                If Not seen.Add(full) Then Continue For
+                Dim manifest = Path.Combine(full, "versions", requiredVersion, requiredVersion & ".json")
+                If Not IO.File.Exists(manifest) Then Continue For
+                If accepted.Count > 0 AndAlso Not accepted.Contains(Sha1File(manifest)) Then Continue For
+                Dim score = 1
+                If Directory.Exists(Path.Combine(full, "libraries")) Then score += 2
+                If Directory.Exists(Path.Combine(full, "assets")) Then score += 2
+                If IO.File.Exists(Path.Combine(full, "versions", requiredVersion, requiredVersion & ".jar")) Then score += 1
+                found.Add(Tuple.Create(full, score))
+            Catch
+            End Try
+        Next
+        Return found.OrderByDescending(Function(item) item.Item2).Select(Function(item) item.Item1).FirstOrDefault()
+    End Function
+
+    Public Shared Function FindJavaHome(requiredMajor As Integer) As String
+        Try
+            Dim javas = Configs.JavaList.Get()
+            If javas IsNot Nothing Then
+                Dim chosen = javas.FirstOrDefault(Function(java) java.Version IsNot Nothing AndAlso java.Version.Major = requiredMajor AndAlso IO.File.Exists(java.JavaExePath))
+                If chosen Is Nothing Then chosen = javas.FirstOrDefault(Function(java) java.Version IsNot Nothing AndAlso java.Version.Major >= requiredMajor AndAlso IO.File.Exists(java.JavaExePath))
+                If chosen IsNot Nothing Then
+                    Dim parent = IO.Directory.GetParent(chosen.Folder.TrimEnd("\"c))
+                    If parent IsNot Nothing AndAlso IO.File.Exists(Path.Combine(parent.FullName, "bin", "java.exe")) Then Return parent.FullName
+                End If
+            End If
+        Catch
+        End Try
+        Return Nothing
+    End Function
+
+    Private Shared Function RunProcess(executable As String, arguments As String, workingDirectory As String, timeoutMilliseconds As Integer) As Tuple(Of Integer, String, String)
+        Dim info As New ProcessStartInfo(executable, arguments) With {
+            .UseShellExecute = False, .CreateNoWindow = True, .WorkingDirectory = workingDirectory,
+            .RedirectStandardOutput = True, .RedirectStandardError = True
+        }
+        Using process As Process = Process.Start(info)
+            Dim outputTask = process.StandardOutput.ReadToEndAsync()
+            Dim errorTask = process.StandardError.ReadToEndAsync()
+            If Not process.WaitForExit(timeoutMilliseconds) Then
+                Try
+                    process.Kill()
+                Catch
+                End Try
+                Throw New TimeoutException(HText("Horizon 进程执行超时：") & IO.Path.GetFileName(executable))
+            End If
+            Dim exitCode As Integer = process.ExitCode
+            Dim output As String = outputTask.GetAwaiter().GetResult()
+            Dim errors As String = errorTask.GetAwaiter().GetResult()
+            Return New Tuple(Of Integer, String, String)(exitCode, output, errors)
+        End Using
+    End Function
+
+    Private Function EnsurePinnedManifest(minecraftVersion As String, lockMinecraft As JObject) As String
+        Dim sha = CStr(lockMinecraft("manifest_sha1")).ToLowerInvariant()
+        If sha.Length <> 40 Then Return Nothing
+        Dim folder = Path.Combine(CacheDir, "minecraft", minecraftVersion)
+        Dim target = Path.Combine(folder, sha & ".json")
+        If IO.File.Exists(target) AndAlso String.Equals(Sha1File(target), sha, StringComparison.OrdinalIgnoreCase) Then Return target
+        If IO.File.Exists(target) Then IO.File.Delete(target)
+        Dim known = Path.Combine(minecraftVersion, minecraftVersion & ".json")
+        Try
+            Dim candidate = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "horizon-launcher", "minecraft", "versions", known)
+            If IO.File.Exists(candidate) AndAlso String.Equals(Sha1File(candidate), sha, StringComparison.OrdinalIgnoreCase) Then
+                Directory.CreateDirectory(folder)
+                IO.File.Copy(candidate, target, True)
+                Return target
+            End If
+        Catch
+        End Try
+        Dim address = "https://piston-meta.mojang.com/v1/packages/" & sha & "/" & minecraftVersion & ".json"
+        DownloadVerified(Client, address, target, -1, sha, "SHA1", Nothing)
+        Return target
+    End Function
+
+    <Runtime.InteropServices.DllImport("kernel32.dll", CharSet:=Runtime.InteropServices.CharSet.Unicode, SetLastError:=True)>
+    Private Shared Function CreateHardLinkW(newName As String, existingName As String, security As IntPtr) As Boolean
+    End Function
+
+    Private Shared Function PlaceVerifiedFile(source As String, target As String, sha1 As String, size As Long) As Boolean
+        Try
+            If IO.File.Exists(ExtendedPath(target)) AndAlso New IO.FileInfo(ExtendedPath(target)).Length = size AndAlso String.Equals(Sha1File(target), sha1, StringComparison.OrdinalIgnoreCase) Then Return True
+            If IO.File.Exists(ExtendedPath(target)) Then IO.File.Delete(ExtendedPath(target))
+            If Not IO.File.Exists(ExtendedPath(source)) OrElse New IO.FileInfo(ExtendedPath(source)).Length <> size Then Return False
+            If Not String.Equals(Sha1File(source), sha1, StringComparison.OrdinalIgnoreCase) Then Return False
+            Directory.CreateDirectory(ExtendedPath(IO.Path.GetDirectoryName(target)))
+            Try
+                If CreateHardLinkW(ExtendedPath(target), ExtendedPath(source), IntPtr.Zero) Then Return True
+            Catch
+            End Try
+            IO.File.Copy(ExtendedPath(source), ExtendedPath(target), True)
+            Return True
+        Catch
+            Return False
+        End Try
+    End Function
+
+    Private Shared Function KnownMinecraftFolders(candidateBase As String, Optional onlyCandidate As Boolean = False) As List(Of String)
+        Dim candidates As New List(Of String)
+        If Not String.IsNullOrWhiteSpace(candidateBase) Then candidates.Add(candidateBase)
+        If onlyCandidate Then
+            Dim only As New List(Of String)
+            If Not String.IsNullOrWhiteSpace(candidateBase) Then only.Add(IO.Path.GetFullPath(candidateBase))
+            Return only
+        End If
+        Try
+            If Not String.IsNullOrWhiteSpace(McFolderSelected) Then candidates.Add(McFolderSelected)
+        Catch
+        End Try
+        Try
+            candidates.Add(IO.Path.Combine(Paths.Base, ".minecraft"))
+        Catch
+        End Try
+        Try
+            candidates.Add(IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), ".minecraft"))
+        Catch
+        End Try
+        Try
+            For Each folder In McFolderList
+                If folder IsNot Nothing AndAlso Not String.IsNullOrWhiteSpace(folder.Location) Then candidates.Add(folder.Location)
+            Next
+        Catch
+        End Try
+        Try
+            candidates.Add(IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "horizon-launcher", "minecraft"))
+        Catch
+        End Try
+        Dim result As New List(Of String)
+        Dim seen As New HashSet(Of String)(StringComparer.OrdinalIgnoreCase)
+        For Each candidate In candidates
+            Try
+                If String.IsNullOrWhiteSpace(candidate) Then Continue For
+                Dim full = IO.Path.GetFullPath(candidate)
+                If seen.Add(full) Then result.Add(full)
+            Catch
+            End Try
+        Next
+        Return result
+    End Function
+
+    Private Function EnsurePinnedFile(roots As List(Of String), relativePaths As String(), target As String, sha1 As String, size As Long, address As String) As String
+        If IO.File.Exists(ExtendedPath(target)) AndAlso New IO.FileInfo(ExtendedPath(target)).Length = size AndAlso String.Equals(Sha1File(target), sha1, StringComparison.OrdinalIgnoreCase) Then Return target
+        For Each baseFolder In roots
+            For Each relative In relativePaths
+                Dim source = IO.Path.Combine(baseFolder, relative)
+                Try
+                    If String.Equals(IO.Path.GetFullPath(source), IO.Path.GetFullPath(target), StringComparison.OrdinalIgnoreCase) Then Continue For
+                    If PlaceVerifiedFile(source, target, sha1, size) Then Return target
+                Catch
+                End Try
+            Next
+        Next
+        DownloadVerified(Client, address, target, size, sha1, "SHA1", Nothing)
+        Return target
+    End Function
+
+    Private Function PreparePinnedInputs(minecraftVersion As String, manifestPath As String, candidateBase As String, progress As Action(Of String), Optional onlyCandidate As Boolean = False) As PinnedInputs
+        Dim manifest = JObject.Parse(IO.File.ReadAllText(manifestPath))
+        Dim baseInputs = IO.Path.Combine(CacheDir, "minecraft", minecraftVersion)
+        Dim libraries = IO.Path.Combine(baseInputs, "libraries")
+        Dim assets = IO.Path.Combine(baseInputs, "assets")
+        Dim clientJar = IO.Path.Combine(baseInputs, "client.jar")
+        Directory.CreateDirectory(libraries)
+        Directory.CreateDirectory(IO.Path.Combine(assets, "indexes"))
+        Directory.CreateDirectory(IO.Path.Combine(assets, "objects"))
+        Dim roots = KnownMinecraftFolders(candidateBase, onlyCandidate)
+        Dim client = TryCast(manifest("downloads")?("client"), JObject)
+        If client Is Nothing Then Throw New InvalidDataException("Minecraft " & minecraftVersion & " manifest has no client jar.")
+        progress?.Invoke(HText("正在整理 Minecraft ") & minecraftVersion & HText(" 的客户端文件……"))
+        Dim clientPaths = New String() {IO.Path.Combine("versions", minecraftVersion, minecraftVersion & ".jar")}
+        EnsurePinnedFile(roots, clientPaths, clientJar, CStr(client("sha1")).ToLowerInvariant(), CLng(Val(client("size")?.ToString)), CStr(client("url")))
+        progress?.Invoke(HText("正在整理 Minecraft ") & minecraftVersion & HText(" 的游戏支持库（缺失项可能从 Mojang 下载）……"))
+        Dim libraryTokens = TryCast(manifest("libraries"), JArray)
+        If libraryTokens IsNot Nothing Then
+            For Each library In libraryTokens.OfType(Of JObject)()
+                Dim artifact = TryCast(library("downloads")?("artifact"), JObject)
+                If artifact Is Nothing Then Continue For
+                Dim rel = CStr(artifact("path")).Replace("/"c, "\"c)
+                If String.IsNullOrWhiteSpace(rel) OrElse IO.Path.IsPathRooted(rel) OrElse rel.Split("\"c).Any(Function(part) part = "..") Then Continue For
+                Dim target = IO.Path.Combine(libraries, rel)
+                Dim candidates = New String() {IO.Path.Combine("libraries", rel)}
+                EnsurePinnedFile(roots, candidates, target, CStr(artifact("sha1")).ToLowerInvariant(), CLng(Val(artifact("size")?.ToString)), CStr(artifact("url")))
+            Next
+        End If
+        Dim assetIndex = TryCast(manifest("assetIndex"), JObject)
+        If assetIndex Is Nothing Then Throw New InvalidDataException("Minecraft " & minecraftVersion & " manifest has no asset index.")
+        Dim assetId = CStr(assetIndex("id"))
+        Dim assetRel = assetId & ".json"
+        Dim assetIndexPath = IO.Path.Combine(assets, "indexes", assetRel)
+        EnsurePinnedFile(roots, New String() {IO.Path.Combine("assets", "indexes", assetRel)}, assetIndexPath,
+            CStr(assetIndex("sha1")).ToLowerInvariant(), CLng(Val(assetIndex("size")?.ToString)), CStr(assetIndex("url")))
+        Dim assetDocument = JObject.Parse(IO.File.ReadAllText(assetIndexPath))
+        Dim objects = TryCast(assetDocument("objects"), JObject)
+        If objects IsNot Nothing Then
+            progress?.Invoke(HText("正在整理 Minecraft 资源文件（首次会复用已有文件并下载缺失项）……"))
+            For Each propertyToken In objects.Properties
+                Dim value = TryCast(propertyToken.Value, JObject)
+                If value Is Nothing Then Continue For
+                Dim hash = CStr(value("hash")).ToLowerInvariant()
+                Dim size = CLng(Val(value("size")?.ToString))
+                If hash.Length <> 40 OrElse size < 0 OrElse Not hash.All(Function(ch) Uri.IsHexDigit(ch)) Then Continue For
+                Dim rel = IO.Path.Combine(hash.Substring(0, 2), hash)
+                Dim target = IO.Path.Combine(assets, "objects", rel)
+                Dim address = "https://resources.download.minecraft.net/" & hash.Substring(0, 2) & "/" & hash
+                EnsurePinnedFile(roots, New String() {IO.Path.Combine("assets", "objects", rel)}, target, hash, size, address)
+            Next
+        End If
+        Return New PinnedInputs With {.LibrariesDir = libraries, .AssetsDir = assets, .ClientJar = clientJar}
+    End Function
+
+    Private Function EnsureServerJar(minecraftBase As String, minecraftVersion As String, Optional manifestOverride As String = Nothing, Optional progress As Action(Of String) = Nothing) As String
+        Dim manifestPath = If(String.IsNullOrWhiteSpace(manifestOverride), Path.Combine(minecraftBase, "versions", minecraftVersion, minecraftVersion & ".json"), manifestOverride)
+        Dim manifest = JObject.Parse(IO.File.ReadAllText(manifestPath))
+        Dim server = TryCast(manifest("downloads")?("server"), JObject)
+        If server Is Nothing Then Throw New InvalidDataException("Minecraft " & minecraftVersion & " does not provide a server jar.")
+        Dim url = CStr(server("url"))
+        Dim sha1 = CStr(server("sha1")).ToLowerInvariant()
+        Dim size = CLng(Val(server("size")?.ToString))
+        Dim folder = Path.Combine(CacheDir, "server-jars")
+        Directory.CreateDirectory(folder)
+        Dim target = Path.Combine(folder, minecraftVersion & ".jar")
+        If IO.File.Exists(target) AndAlso String.Equals(Sha1File(target), sha1, StringComparison.OrdinalIgnoreCase) Then Return target
+        If IO.File.Exists(target) Then IO.File.Delete(target)
+        Dim known As New List(Of String)
+        Try
+            known.Add(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "horizon-launcher", "server-jars", minecraftVersion & ".jar"))
+        Catch
+        End Try
+        For Each candidate In known
+            If IO.File.Exists(candidate) AndAlso String.Equals(Sha1File(candidate), sha1, StringComparison.OrdinalIgnoreCase) Then
+                IO.File.Copy(candidate, target, True)
+                Return target
+            End If
+        Next
+        progress?.Invoke(HText("正在下载 Minecraft ") & minecraftVersion & HText(" 服务端文件……"))
+        DownloadVerified(Client, url, target, size, sha1, "SHA1", Nothing)
+        Return target
+    End Function
+
+    Private Function CheckResources(versionDir As String, resourcesDir As String) As Tuple(Of Integer, String, String)
+        Dim binary = Path.Combine(versionDir, "horizon-prepare.exe")
+        If Not IO.File.Exists(binary) Then Throw New FileNotFoundException(HText("Horizon 的 horizon-prepare.exe 不存在。"), binary)
+        Return RunProcess(binary, "--check --root " & QuoteArgument(versionDir) & " --output " & QuoteArgument(resourcesDir), versionDir, 120000)
+    End Function
+
+    Public Function PrepareResources(build As InstalledBuild, Optional minecraftBaseOverride As String = Nothing, Optional javaHomeOverride As String = Nothing, Optional progress As Action(Of String) = Nothing, Optional onlyCandidateBase As Boolean = False) As String
+        If build Is Nothing Then Throw New ArgumentNullException(NameOf(build))
+        Dim installed = GetInstalledBuild(build.Tag)
+        If installed Is Nothing Then Throw New InvalidOperationException(HText("Horizon 版本尚未安装：") & build.Tag)
+        Dim versionDir = installed.VersionDir
+        Dim resources = Path.Combine(ResourcesDir, installed.Tag)
+        Dim check = CheckResources(versionDir, resources)
+        If check.Item1 = 0 Then Return resources
+        Dim minecraftVersion = installed.MinecraftVersion
+        If String.IsNullOrWhiteSpace(minecraftVersion) Then minecraftVersion = "26.3"
+        Dim lock = JObject.Parse(IO.File.ReadAllText(Path.Combine(versionDir, "research-lock.json")))
+        Dim acceptedManifests As New List(Of String)
+        Dim lockMinecraft = TryCast(lock("minecraft"), JObject)
+        If lockMinecraft IsNot Nothing Then
+            Dim primary = CStr(lockMinecraft("manifest_sha1"))
+            If Not String.IsNullOrWhiteSpace(primary) Then acceptedManifests.Add(primary)
+            Dim acceptedTokens = TryCast(lockMinecraft("accepted_manifest_sha1"), JArray)
+            If acceptedTokens IsNot Nothing Then
+                For Each item In acceptedTokens
+                    Dim value = item.ToString
+                    If Not String.IsNullOrWhiteSpace(value) Then acceptedManifests.Add(value)
+                Next
+            End If
+        End If
+        Dim minecraftBase = If(String.IsNullOrWhiteSpace(minecraftBaseOverride), FindMinecraftBase(minecraftVersion, Nothing, acceptedManifests), minecraftBaseOverride)
+        If String.IsNullOrWhiteSpace(minecraftBase) Then minecraftBase = FindMinecraftBase(minecraftVersion)
+        If String.IsNullOrWhiteSpace(minecraftBase) OrElse Not IO.File.Exists(Path.Combine(minecraftBase, "versions", minecraftVersion, minecraftVersion & ".json")) Then
+            Throw New InvalidOperationException(HText("准备 Horizon 需要 Minecraft ") & minecraftVersion & HText(" 的官方游戏文件。请先通过资源页的原版游戏安装该版本，并确保已安装 Java 运行时。"))
+        End If
+        Dim candidateManifest = Path.Combine(minecraftBase, "versions", minecraftVersion, minecraftVersion & ".json")
+        Dim manifestOverride As String = Nothing
+        If acceptedManifests.Count > 0 AndAlso Not acceptedManifests.Contains(Sha1File(candidateManifest), StringComparer.OrdinalIgnoreCase) Then
+            manifestOverride = EnsurePinnedManifest(minecraftVersion, lockMinecraft)
+        End If
+        Dim requiredJava As Integer = CInt(Val(lock("minecraft")?("java_major")?.ToString))
+        If requiredJava <= 0 Then requiredJava = 25
+        Dim javaHome = If(String.IsNullOrWhiteSpace(javaHomeOverride), FindJavaHome(requiredJava), javaHomeOverride)
+        progress?.Invoke(HText("正在准备 Minecraft ") & minecraftVersion & HText(" 的游戏资源……"))
+        Dim pinnedInputs As PinnedInputs = Nothing
+        If Not String.IsNullOrWhiteSpace(manifestOverride) Then
+            pinnedInputs = PreparePinnedInputs(minecraftVersion, manifestOverride, minecraftBase, progress, onlyCandidateBase)
+        End If
+        Dim jar = EnsureServerJar(minecraftBase, minecraftVersion, manifestOverride, progress)
+        Dim arguments = "--prepare --complete --root " & QuoteArgument(versionDir) & " --output " & QuoteArgument(resources) &
+            " --minecraft-dir " & QuoteArgument(minecraftBase) & " --server-jar " & QuoteArgument(jar) & " --progress json"
+        If Not String.IsNullOrWhiteSpace(manifestOverride) Then arguments &= " --version-json " & QuoteArgument(manifestOverride)
+        If pinnedInputs IsNot Nothing Then
+            arguments &= " --client-jar " & QuoteArgument(pinnedInputs.ClientJar) &
+                " --libraries-dir " & QuoteArgument(pinnedInputs.LibrariesDir) &
+                " --assets-dir " & QuoteArgument(pinnedInputs.AssetsDir)
+        End If
+        If Not String.IsNullOrWhiteSpace(javaHome) Then arguments &= " --java-home " & QuoteArgument(javaHome)
+        Dim run = RunProcess(Path.Combine(versionDir, "horizon-prepare.exe"), arguments, versionDir, 15 * 60 * 1000)
+        If run.Item1 <> 0 Then
+            Dim detail = (run.Item2.Trim & vbCrLf & run.Item3.Trim).Trim
+            If detail.Length > 1800 Then detail = detail.Substring(detail.Length - 1800)
+            Throw New InvalidOperationException(HText("准备 Horizon 资源失败（退出码 ") & run.Item1 & "）：" & detail)
+        End If
+        Dim verify = CheckResources(versionDir, resources)
+        If verify.Item1 <> 0 Then Throw New InvalidOperationException(HText("Horizon 资源准备后仍未通过检查：") & verify.Item2.Trim)
+        Return resources
+    End Function
+
+    Private Shared Function CurrentPlayerName() As String
+        Try
+            Dim name = McLoginName()
+            If Not String.IsNullOrWhiteSpace(name) Then Return name.Trim
+        Catch
+        End Try
+        Return "Player"
+    End Function
+
+    Public Function Launch(build As InstalledBuild, Optional minecraftBaseOverride As String = Nothing, Optional javaHomeOverride As String = Nothing, Optional playerNameOverride As String = Nothing, Optional startProcess As Boolean = True) As LaunchPlan
+        Dim installed = If(build Is Nothing, Nothing, GetInstalledBuild(build.Tag))
+        If installed Is Nothing Then Throw New InvalidOperationException(HText("Horizon 版本尚未安装。"))
+        Dim resources = PrepareResources(installed, minecraftBaseOverride, javaHomeOverride)
+        Directory.CreateDirectory(GameDir)
+        Dim playerName = If(String.IsNullOrWhiteSpace(playerNameOverride), CurrentPlayerName(), playerNameOverride.Trim)
+        Dim arguments = BuildLaunchArguments(resources, GameDir, playerName)
+        Dim plan As New LaunchPlan With {
+            .Executable = Path.Combine(installed.VersionDir, "horizon-client.exe"),
+            .Arguments = arguments, .WorkingDirectory = GameDir, .ResourcesDirectory = resources
+        }
+        If Not IO.File.Exists(plan.Executable) Then Throw New FileNotFoundException(HText("Horizon 客户端不存在。"), plan.Executable)
+        If startProcess Then
+            Dim info As New ProcessStartInfo(plan.Executable, plan.Arguments) With {
+                .UseShellExecute = False, .WorkingDirectory = GameDir, .CreateNoWindow = True
+            }
+            info.EnvironmentVariables("HORIZON_HOME") = GameDir
+            Process.Start(info)?.Dispose()
+        End If
+        Return plan
+    End Function
+
+#End Region
+
+End Class
+
+''' <summary>
+''' 启动页与资源页共用的 Horizon 入口。
+''' </summary>
+Public NotInheritable Class HorizonIntegration
+    Public Const RootFolderName As String = ".horizionminecraft"
+    Private Const SelectionKey As String = "SystemJimmHorizonVersion"
+    Private Shared ReadOnly StoreLazy As New Lazy(Of HorizonStore)(Function() New HorizonStore(IO.Path.Combine(Paths.Base, RootFolderName)))
+    Private Shared _selected As HorizonStore.InstalledBuild
+    Private Shared _selectionLoaded As Boolean
+    Private Shared _launchBusy As Boolean
+    Private Shared ReadOnly Gate As New Object
+
+    Public Shared ReadOnly Property Store As HorizonStore
+        Get
+            Return StoreLazy.Value
+        End Get
+    End Property
+
+    Public Shared Function InstalledBuilds() As List(Of HorizonStore.InstalledBuild)
+        Return Store.GetInstalledBuilds()
+    End Function
+
+    Public Shared Function SelectedBuild() As HorizonStore.InstalledBuild
+        SyncLock Gate
+            If _selectionLoaded Then Return _selected
+            _selectionLoaded = True
+            Try
+                Dim saved = Settings.Get(Of String)(SelectionKey)
+                If Not String.IsNullOrWhiteSpace(saved) Then _selected = Store.GetInstalledBuilds().FirstOrDefault(Function(build) String.Equals(build.Tag, saved, StringComparison.OrdinalIgnoreCase))
+            Catch
+                _selectionLoaded = False
+            End Try
+            Return _selected
+        End SyncLock
+    End Function
+
+    Public Shared Sub SelectBuild(tag As String)
+        Dim found = If(String.IsNullOrWhiteSpace(tag), Nothing, Store.GetInstalledBuild(tag))
+        SyncLock Gate
+            _selected = found
+            _selectionLoaded = True
+        End SyncLock
+        Settings.Set(SelectionKey, If(found, ""))
+        If found IsNot Nothing Then LunarIntegration.SelectProfile(Nothing)
+    End Sub
+
+    Public Shared Sub Invalidate()
+        SyncLock Gate
+            _selected = Nothing
+            _selectionLoaded = False
+        End SyncLock
+    End Sub
+
+    Public Shared Property LaunchBusy As Boolean
+        Get
+            Return _launchBusy
+        End Get
+        Set(value As Boolean)
+            _launchBusy = value
+        End Set
+    End Property
+
+    Public Shared ReadOnly Property HorizonLogo As String
+        Get
+            Return PathImage & "Blocks/Grass.png"
+        End Get
+    End Property
+
+End Class

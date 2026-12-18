@@ -190,6 +190,7 @@ Public Class LunarVersionList
         row.Buttons = {star, manage}
         AddHandler row.Click, Sub()
                                   LunarIntegration.SelectProfile(profile)
+                                  HorizonIntegration.SelectBuild(Nothing)
                                   FrmLaunchLeft?.RefreshButtonsUI()
                                   FrmMain.PageBack()
                               End Sub

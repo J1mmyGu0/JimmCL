@@ -59,7 +59,7 @@ static class EnglishCoverage
         ((InlineCollection)userCheck.GetType().GetProperty("Inlines").GetValue(userCheck)).Add(new Run("下载"));apply(userCheck);
         var userLabel=(TextBlock)userCheck.FindName("LabText");
         check(new TextRange(userLabel.ContentStart,userLabel.ContentEnd).Text=="下载","export world folder names matching UI captions remain user content: "+new TextRange(userLabel.ContentStart,userLabel.ContentEnd).Text);
-        foreach(var name in new[]{"PageInstanceSetup","PageSetupSystem","PageSetupLaunch","PageSetupUI","PageSetupLeft","PageDownloadLeft","PageInstanceExport","PageInstanceMod","PageInstanceOverall","PageInstanceLeft","PageLoginMsSkin","PageLoginLegacy","PageLoginAuth","PageLoginNide","PageOtherLeft","PageOtherTest"}){
+        foreach(var name in new[]{"PageInstanceSetup","PageSetupSystem","PageSetupLaunch","PageSetupUI","PageSetupLeft","PageDownloadLeft","PageDownloadHorizonMod","PageInstanceExport","PageInstanceMod","PageInstanceOverall","PageInstanceLeft","PageLoginMsSkin","PageLoginLegacy","PageLoginAuth","PageLoginNide","PageOtherLeft","PageOtherTest"}){
             var page=(FrameworkElement)Activator.CreateInstance(asm.GetType("PCL."+name));apply(page);
             if(name=="PageInstanceExport"){
                 var input=(FrameworkElement)page.FindName("TextExportName");input.GetType().GetProperty("HintText").SetValue(input,"下载");apply(page);

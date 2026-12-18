@@ -1,6 +1,7 @@
 Public Class PageSelectRight
 
     Private LunarList As LunarVersionList
+    Private HorizonList As HorizonVersionList
 
     Public Sub ShowLunarVersions()
         If LunarList Is Nothing Then
@@ -9,11 +10,24 @@ Public Class PageSelectRight
         End If
         PanMinecraft.Visibility = Visibility.Collapsed
         PanLunar.Visibility = Visibility.Visible
+        PanHorizon.Visibility = Visibility.Collapsed
         LunarList.ReloadProfiles()
+    End Sub
+
+    Public Sub ShowHorizonVersions()
+        If HorizonList Is Nothing Then
+            HorizonList = New HorizonVersionList
+            PanHorizon.Content = HorizonList
+        End If
+        PanMinecraft.Visibility = Visibility.Collapsed
+        PanLunar.Visibility = Visibility.Collapsed
+        PanHorizon.Visibility = Visibility.Visible
+        HorizonList.ReloadBuilds()
     End Sub
 
     Public Sub ShowMinecraftVersions()
         PanLunar.Visibility = Visibility.Collapsed
+        PanHorizon.Visibility = Visibility.Collapsed
         PanMinecraft.Visibility = Visibility.Visible
     End Sub
 
@@ -194,6 +208,7 @@ Public Class PageSelectRight
         If New McInstance(Instance.PathVersion).Check Then
             '正常版本
             LunarIntegration.SelectProfile(Nothing)
+            HorizonIntegration.SelectBuild(Nothing)
             McInstanceSelected = Instance
             FrmLaunchLeft?.RefreshButtonsUI()
             FrmMain.PageBack()
