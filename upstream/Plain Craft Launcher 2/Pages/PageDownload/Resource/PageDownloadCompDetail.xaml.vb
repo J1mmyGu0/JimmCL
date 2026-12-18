@@ -398,7 +398,7 @@ GroupDone:
                     End If
                     Dim choices As New List(Of IMyRadio)
                     For Each instance In instances
-                        choices.Add(New MyRadioBox With {.Text = instance.Name})
+                        choices.Add(New MyRadioBox With {.Tag = "JimmCL.UserData", .Text = instance.Name})
                     Next
                     Dim selected = MyMsgBoxSelect(choices, "选择安装世界的游戏版本", "安装世界", "取消")
                     If Not selected.HasValue Then Return
@@ -420,7 +420,15 @@ GroupDone:
                     }
                     Dim job As New LoaderCombo(Of Integer)("安装世界：" & worldName, steps) With {.OnStateChanged =
                         Sub(loader)
-                            LoaderStateChangedHintOnly(loader)
+                            Select Case loader.State
+                                Case LoadState.Finished
+                                    Hint($"世界 {worldName} 已安装。", HintType.Green)
+                                Case LoadState.Failed
+                                    Dim reason = LauncherPresentation.Translate(loader.Error.GetDisplay(False), LauncherPresentation.CurrentLanguage())
+                                    Hint($"安装世界失败：{reason}", HintType.Red)
+                                Case LoadState.Canceled
+                                    Hint("已取消安装世界。", HintType.Blue)
+                            End Select
                             If loader.State = LoadState.Finished OrElse loader.State = LoadState.Failed OrElse loader.State = LoadState.Canceled Then
                                 DeleteWorldArchive(archivePath)
                             End If
