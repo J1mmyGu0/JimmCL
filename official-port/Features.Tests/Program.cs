@@ -68,7 +68,10 @@ class Program
             Check(sidebarIcon.Source is System.Windows.Media.Imaging.BitmapSource && sidebarIcon.Width >= 22,
                   "Lunar sidebar uses a visible full-size icon from the installed client");
             var menu = (Panel)lunarItem.Parent;
-            Check(menu.Children.IndexOf(lunarItem) == menu.Children.IndexOf(minecraft) + 1, "Lunar follows Minecraft in Resources");
+            var horizonItem = (FrameworkElement)sidebar.FindName("ItemHorizon");
+            Check(menu.Children.IndexOf(horizonItem) == menu.Children.IndexOf(minecraft) + 1 &&
+                  menu.Children.IndexOf(lunarItem) == menu.Children.IndexOf(horizonItem) + 1,
+                  "Horizon sits directly under Minecraft and Lunar follows it in Resources");
             var sub = asm.GetType("PCL.FormMain+PageSubType");
             var resourceNavItem = sidebar.GetType().GetMethod("ResourceNavItem", F);
             Check(ReferenceEquals(resourceNavItem.Invoke(sidebar, new object[]{Enum.Parse(sub, "DownloadMod")}), sidebar.FindName("ItemMod")),
@@ -243,10 +246,10 @@ class Program
             return 0;
         }
         var product=asm.GetType("PCL.JimmBranding");
-        Check((string)product.GetField("ProductName").GetRawConstantValue()=="Jimm Craft Launcher"&&(string)product.GetField("ProductVersion").GetRawConstantValue()=="1.2.0","JimmCL product identity and version embedded");
-        Check((string)product.GetField("VersionLabel").GetRawConstantValue()=="1.2.0 (PCL 2.99.1.1)","product version displays upstream version separately");
+        Check((string)product.GetField("ProductName").GetRawConstantValue()=="Jimm Craft Launcher"&&(string)product.GetField("ProductVersion").GetRawConstantValue()=="1.2.2","JimmCL product identity and version embedded");
+        Check((string)product.GetField("VersionLabel").GetRawConstantValue()=="1.2.2 (PCL 2.99.1.1)","product version displays upstream version separately");
         var fileInfo=System.Diagnostics.FileVersionInfo.GetVersionInfo(Path.GetFullPath(args[0]));
-        Check(fileInfo.ProductName=="Jimm Craft Launcher"&&fileInfo.FileVersion=="1.2.0.0"&&fileInfo.ProductVersion=="1.2.0","Windows EXE metadata matches the release");
+        Check(fileInfo.ProductName=="Jimm Craft Launcher"&&fileInfo.FileVersion=="1.2.2.0"&&fileInfo.ProductVersion=="1.2.2","Windows EXE metadata matches the release");
         var about=(FrameworkElement)Activator.CreateInstance(asm.GetType("PCL.PageOtherAbout"));
         about.GetType().GetMethod("PageOtherAbout_Loaded",F).Invoke(about,new object[]{about,new RoutedEventArgs()});
         var author=about.FindName("ItemAboutJimmAuthor");
@@ -254,7 +257,7 @@ class Program
         var ownAvatar=(Image)about.FindName("ImageAboutJimmAuthor");
         Check(((System.Windows.Media.Imaging.BitmapSource)ownAvatar.Source).PixelWidth==1080,"supplied developer avatar loads from embedded resources");
         var aboutVersion=(TextBlock)about.FindName("LabAboutVersion");
-        Check(aboutVersion.Text.Contains("1.2.0 (PCL 2.99.1.1)"),"live about page resolves correct product and base versions");
+        Check(aboutVersion.Text.Contains("1.2.2 (PCL 2.99.1.1)"),"live about page resolves correct product and base versions");
         Check(Descendants(about).Any(e=>e.GetType().Name=="MyListItem"&&(string)e.GetType().GetProperty("Title").GetValue(e)=="龙腾猫跃"),"original author attribution remains visible");
         using(var icon=Application.GetResourceStream(new Uri("pack://application:,,,/Plain Craft Launcher 2;component/Images/Branding/JimmCL.ico")).Stream){var header=new byte[6];icon.Read(header,0,6);Check(header[2]==1&&header[4]==7,"new J icon embeds seven Windows icon resolutions");}
         if(args.Contains("--preview")){
@@ -428,5 +431,4 @@ class Program
     static int ReadVar(Stream stream){int result=0;for(int i=0;i<5;i++){int b=stream.ReadByte();if(b<0)throw new EndOfStreamException();result|=(b&127)<<(i*7);if((b&128)==0)return result;}throw new InvalidDataException();}
     static IEnumerable<DependencyObject> Descendants(DependencyObject node){yield return node;foreach(var child in LogicalTreeHelper.GetChildren(node).OfType<DependencyObject>())foreach(var value in Descendants(child))yield return value;}
 }
-
 

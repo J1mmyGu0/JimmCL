@@ -80,6 +80,14 @@ static class EnglishCoverage
                 check(!string.IsNullOrWhiteSpace(logo),id+" has a native sidebar vector icon");
             }
         }
+        var horizonStoreType=asm.GetType("PCL.HorizonStore");
+        var horizonBuild=Activator.CreateInstance(horizonStoreType.GetNestedType("InstalledBuild",BindingFlags.Public));
+        horizonStoreType.GetNestedType("InstalledBuild",BindingFlags.Public).GetField("Tag").SetValue(horizonBuild,"nightly-english-preview");
+        horizonStoreType.GetNestedType("InstalledBuild",BindingFlags.Public).GetField("Name").SetValue(horizonBuild,"Nightly English preview");
+        horizonStoreType.GetNestedType("InstalledBuild",BindingFlags.Public).GetField("MinecraftVersion").SetValue(horizonBuild,"26.3");
+        var horizonManage=(FrameworkElement)Activator.CreateInstance(asm.GetType("PCL.PageHorizonManage"),new[]{horizonBuild});apply(horizonManage);
+        var leakedHorizonManage=Tree(horizonManage).OfType<TextBlock>().Select(t=>t.Text).Where(Chinese).ToArray();
+        check(leakedHorizonManage.Length==0,"English compiled PageHorizonManage labels: "+string.Join("; ",leakedHorizonManage.Take(12)));
         var native=(FrameworkElement)Activator.CreateInstance(asm.GetType("PCL.MyExtraTextButton"));native.GetType().GetProperty("Text").SetValue(native,"开始修改");
         check((string)native.GetType().GetProperty("Text").GetValue(native)=="Modify","floating action caption uses native localization setter");
         // A message-only native host exercises WPF's real Loaded sequence and

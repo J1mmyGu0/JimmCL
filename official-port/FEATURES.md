@@ -1,15 +1,15 @@
 # Jimm Craft Launcher 功能说明
 
-JimmCL 1.2.0（PCL 2.99.1.1）以原版 PCL VB 源码为基础，面向个人使用习惯扩展功能。原版 Mod 管理器与既有启动 / 下载功能保留，不使用 CE Core 或 CE Mod 管理器。
+JimmCL 1.2.2（PCL 2.99.1.1）以原版 PCL VB 源码为基础，面向个人使用习惯扩展功能。原版 Mod 管理器与既有启动 / 下载功能保留，不使用 CE Core 或 CE Mod 管理器。
 
-## Horizon 版本与 Horizion Mod（1.2.0）
+## Horizon 版本与 Horizion Mod（1.2.2）
 
-- 资源 → 社区资源前新增 Horizon 入口，位于原版游戏与 Lunar 之后。页面复用原版游戏的安装与选择界面，列出 Horizon 官方清单中的 Windows x64 nightly 版本；下载后核对清单大小与 SHA-256，解压到启动器目录的 `.horizionminecraft\versions\<tag>`，不会写入普通 Java 版本的 versions、mods 或存档。
-- 启动页的版本选择新增 Horizon 版本。启动按钮直接运行版本自带的 `horizon-client.exe`，游戏目录与 home 都指向 `.horizionminecraft\game`，资源来自 `.horizionminecraft\resources\<tag>`。首次启动会在 `.horizionminecraft` 内用 Minecraft 26.3 官方文件和 Java 25 调用 `horizon-prepare --complete`；当前 Minecraft 的 26.3 JSON 被 Mojang 重新发布而不被 Horizon 锁定时，会保留锁定清单并复用或从 Mojang 下载缺失的支持库与资源对象，不修改现有 Minecraft 目录。
-- 资源 → 社区资源新增 Horizion Mod。搜索、分类、分页、项目详情和安装按钮沿用 PCL 原生控件，来源只有 Horizon 官方 Mod 索引。内容 Mod 会先校验索引登记的大小与 SHA-256，再核对包内 manifest 的 id/version，原样写入 `.horizionminecraft\game\horizon-mods\<id>.hmod`，并同步 `horizon-mods.txt` 和 `mod-browser.json`；原生 Mod 可浏览和查看版本，但仍需 Horizon Launcher 的 Rust 构建工具，本版不直接安装。原版 Mod 管理器保持不变。
+- 资源侧栏的 Horizon 入口位于原版游戏之下、Lunar 之上（社区资源之前）。页面复用原版游戏的安装与选择界面，列出 Horizon 官方清单中的 Windows x64 nightly 版本；下载后核对清单大小与 SHA-256，解压到启动器目录的 `.horizionminecraft\versions\<tag>`，不会写入普通 Java 版本的 versions、mods 或存档。版本下载与安装使用 JimmCL 原生的 LoaderDownload / LoaderTask 任务链，右下角显示圆形任务入口与进度，可在任务管理页查看或取消。已安装版本可在资源页 Horizon 列表、版本选择或 Horizon 版本设置中删除；删除会清理版本文件、已准备资源与下载缓存，并保留 `.horizionminecraft\game` 中的共享存档和 Mod。
+- 启动页的版本选择新增 Horizon 版本。启动时沿用原版 PCL 的“正在启动游戏”页面：显示加载动画、版本名、当前步骤、进度条与取消按钮；窗口出现后返回启动页并恢复启动按钮。实际进程直接运行版本自带的 `horizon-client.exe`，游戏目录与 home 都指向 `.horizionminecraft\game`，资源来自 `.horizionminecraft\resources\<tag>`。首次启动会在 `.horizionminecraft` 内用 Minecraft 26.3 官方文件和 Java 25 调用 `horizon-prepare --complete`；当前 Minecraft 的 26.3 JSON 被 Mojang 重新发布而不被 Horizon 锁定时，会保留锁定清单并复用或从 Mojang 下载缺失的支持库与资源对象，不修改现有 Minecraft 目录。
+- 资源 → 社区资源新增 Horizion Mod。搜索、分类、分页、项目详情和安装按钮沿用 PCL 原生控件，来源只有 Horizon 官方 Mod 索引。内容 Mod 的下载使用原生 LoaderDownload 任务链，右下角显示圆形任务入口、速度与进度，不再受旧版 90 秒 HttpClient 下载超时影响；校验索引登记的大小与 SHA-256 后，再核对包内 manifest 的 id/version，原样写入 `.horizionminecraft\game\horizon-mods\<id>.hmod`，并同步 `horizon-mods.txt` 和 `mod-browser.json`。启动页的“版本设置”对 Horizon 版本提供概览和 Mod 管理：可打开文件夹、启用 / 禁用或删除已安装 Mod，并可从管理页前往浏览更多 Horizion Mod。原生 Mod 可浏览和查看版本，但仍需 Horizon Launcher 的 Rust 构建工具，本版不直接安装。原版 Mod 管理器保持不变。
 - Horizon 的微软账号会话尚未接入。JimmCL 以当前玩家名直接启动（单人和离线服务器可用），在线模式服务器仍需在 Horizon Launcher 登录后加入。
 
-验证覆盖版本目录解析、大小与 SHA-256 核验、路径穿越拒绝、真实 Horizon nightly 的下载/解压与 26.3 资源准备、对 Mojang 重新发布 26.3 清单的回退、Horizon Mod 索引过滤、`.hmod` 安装与启用、原生 Mod 拒绝，以及启动参数隔离。没有在自动检查中打开游戏窗口；测试不登录账号、不写入普通 Java 版本目录。
+验证覆盖版本目录解析、大小与 SHA-256 核验、路径穿越拒绝、真实 Horizon nightly 的下载/解压与 26.3 资源准备、对 Mojang 重新发布 26.3 清单的回退、Horizon Mod 索引过滤、原生 LoaderDownload 的 GitHub `.hmod` 下载、`.hmod` 安装与启用 / 禁用 / 删除、Horizon 版本管理页面，以及启动参数隔离。没有在自动检查中打开游戏窗口；测试不登录账号、不写入普通 Java 版本目录。
 
 ## 功能
 
@@ -119,6 +119,5 @@ PCL 基线：827f9a387edb6b54df53ed1edc0c1e07504c7b93；MeloongCore：173423655a
 ServiceComposer 仅在本地保留固定原版 EXE 现有服务配置，不写入源码，不打印值。仓库和发布包不包含用户运行配置、登录数据、日志或游戏存档。历史 CE 研究目录与草稿不作为产品输入。
 
 原作者龙腾猫跃，JimmCL 开发者叶满径。保留上游图标参考、依赖署名与全部原始许可。
-
 
 

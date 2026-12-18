@@ -3,6 +3,7 @@ Public Class PageDownloadInstall
     Private ReadOnly _HorizonMode As Boolean
     Private _HorizonRelease As HorizonStore.ReleaseInfo
     Private _HorizonInstalling As Boolean
+    Private _HorizonInstallJob As LoaderCombo(Of Object)
     Private ReadOnly HorizonReleaseLoader As New LoaderTask(Of Boolean, List(Of HorizonStore.ReleaseInfo))("Horizon Release List", AddressOf HorizonReleaseLoad)
     Private ReadOnly HorizonReleases As New List(Of HorizonStore.ReleaseInfo)
 
@@ -530,9 +531,37 @@ Public Class PageDownloadInstall
                     .Info = Info, .Height = 46, .Type = MyListItem.CheckType.Clickable, .Tag = Release
                 }
                 AddHandler Item.Click, Sub(Sender, Args) HorizonSelected(Item, Args)
+                If Installed IsNot Nothing Then
+                    Item.MinPaddingRight = 55
+                    Dim DeleteButton As New MyIconButton With {
+                        .Logo = Logo.IconButtonDelete, .ToolTip = PageDownloadSkin.L("删除版本"), .LogoScale = 1.0
+                    }
+                    AddHandler DeleteButton.Click, Sub() DeleteInstalledHorizonRelease(Installed)
+                    Item.Buttons = {DeleteButton}
+                End If
                 Return Item
             End Function) With {.Height = 46}
     End Function
+
+    Private Sub DeleteInstalledHorizonRelease(Installed As HorizonStore.InstalledBuild)
+        Dim Caption = PageDownloadSkin.L("确定要删除此 Horizon 版本吗？") & vbCrLf & Installed.Name & vbCrLf &
+            PageDownloadSkin.L("版本文件和已准备的资源会被删除，存档与 Horizon Mod 会保留。")
+        If MyMsgBox(Caption, PageDownloadSkin.L("删除 Horizon 版本"), PageDownloadSkin.L("删除"),
+                    PageDownloadSkin.L("取消"), IsWarn:=True) <> 1 Then Return
+        Try
+            HorizonIntegration.DeleteBuild(Installed.Tag)
+            Hint(PageDownloadSkin.L("Horizon 版本已删除。"), HintType.Green)
+            If _HorizonRelease IsNot Nothing AndAlso String.Equals(_HorizonRelease.Tag, Installed.Tag, StringComparison.OrdinalIgnoreCase) Then
+                _HorizonRelease = Nothing
+                If IsInSelectPage Then ExitSelectPage()
+            End If
+            HorizonReleaseLoader.Start(True, IsForceRestart:=True)
+            FrmLaunchLeft?.RefreshButtonsUI()
+        Catch ex As Exception
+            Logger.Error(ex, "删除 Horizon 版本失败")
+            Hint(PageDownloadSkin.L("删除 Horizon 版本失败：") & ex.Message, HintType.Red)
+        End Try
+    End Sub
 
     Private Sub ShowHorizonVersionList()
         ExitSelectPage()
@@ -1316,43 +1345,86 @@ Public Class PageDownloadInstall
         StartInstall(Request)
     End Sub
 
-    Private Async Sub HorizonStart()
+    Private Sub HorizonStart()
         If _HorizonRelease Is Nothing OrElse _HorizonInstalling OrElse Not BtnStart.IsEnabled Then Return
         Dim Store = HorizonIntegration.Store
         Dim Release = _HorizonRelease
         Dim DisplayName = TextSelectName.Text.Trim
         If String.IsNullOrWhiteSpace(DisplayName) Then DisplayName = Release.Title
+        Dim PreviousButtonText = BtnStart.Text
         Try
             _HorizonInstalling = True
             BtnStart.IsEnabled = False
             TextSelectName.IsEnabled = False
+            BtnStart.Text = PageDownloadSkin.L("下载中……")
             Dim Installed = Store.GetInstalledBuild(Release.Tag)
-            If Installed Is Nothing Then
-                Dim LastShown As Long = -1
-                Hint(PageDownloadSkin.L("正在下载 Horizon……") & " " & Release.Title)
-                Await Task.Run(Sub() Store.InstallRelease(Release, DisplayName, Sub(Done, Total)
-                                                                                     Dim Percent = If(Total > 0, CInt(Done * 100 / Total), 0)
-                                                                                     If Percent >= LastShown + 20 Then
-                                                                                         LastShown = Percent
-                                                                                         Logger.Info($"Horizon 下载进度：{Percent}%")
-                                                                                     End If
-                                                                                 End Sub))
-            ElseIf Not String.IsNullOrWhiteSpace(DisplayName) AndAlso DisplayName <> Installed.Name Then
-                Store.SetDisplayName(Installed.Tag, DisplayName)
+            If Installed IsNot Nothing Then
+                If Not String.IsNullOrWhiteSpace(DisplayName) AndAlso DisplayName <> Installed.Name Then Store.SetDisplayName(Installed.Tag, DisplayName)
+                _HorizonInstalling = False
+                BtnStart.IsEnabled = True
+                TextSelectName.IsEnabled = True
+                BtnStart.Text = PreviousButtonText
+                FinishHorizonInstall(Release, DisplayName)
+                Return
             End If
-            HorizonIntegration.SelectBuild(Release.Tag)
-            FrmLaunchLeft?.RefreshButtonsUI()
-            ExitSelectPage()
-            HorizonReleaseLoader.Start(True, IsForceRestart:=True)
-            Hint(DisplayName & " " & PageDownloadSkin.L("已就绪，可以在启动页选择并启动。"), HintType.Green)
+            Dim Archive = Store.ReleaseArchivePath(Release)
+            Dim Steps As New List(Of LoaderBase)
+            If Not Store.IsReleaseArchiveValid(Release, Archive) Then
+                Steps.Add(New LoaderDownload(PageDownloadSkin.L("下载 Horizon 版本 ") & Release.Title, New List(Of NetFile) From {
+                    New NetFile(New String() {Release.DownloadUrl}, Archive, New FileChecker With {.ActualSize = Release.Size, .Hash = Release.Sha256})
+                }) With {.ProgressWeight = 10})
+            End If
+            Dim InstalledResult As HorizonStore.InstalledBuild = Nothing
+            Steps.Add(New LoaderTask(Of Object, Object)(PageDownloadSkin.L("安装 Horizon 版本"), Sub(task)
+                                                                                   InstalledResult = Store.InstallReleaseFromArchive(Release, Archive, DisplayName)
+                                                                               End Sub) With {.ProgressWeight = 3})
+            Dim Job As New LoaderCombo(Of Object)(PageDownloadSkin.L("下载 Horizon 版本：") & Release.Title, Steps)
+            _HorizonInstallJob = Job
+            Job.OnStateChanged = Sub(loader)
+                                     If loader.State = LoadState.Loading Then Return
+                                     _HorizonInstalling = False
+                                     _HorizonInstallJob = Nothing
+                                     BtnStart.IsEnabled = True
+                                     TextSelectName.IsEnabled = True
+                                     BtnStart.Text = PreviousButtonText
+                                     Select Case loader.State
+                                         Case LoadState.Finished
+                                             Dim InstalledNow = If(InstalledResult, Store.GetInstalledBuild(Release.Tag))
+                                             If InstalledNow Is Nothing Then
+                                                 Hint(PageDownloadSkin.L("Horizon 版本安装失败：") & PageDownloadSkin.L("未找到已安装的文件。"), HintType.Red)
+                                             Else
+                                                 FinishHorizonInstall(Release, InstalledNow.Name)
+                                             End If
+                                         Case LoadState.Failed
+                                             Dim Reason = PageDownloadSkin.L(loader.Error.GetDisplay(False))
+                                             Logger.Error(loader.Error, "安装 Horizon 版本失败")
+                                             Hint(PageDownloadSkin.L("Horizon 版本下载或安装失败：") & Reason, HintType.Red)
+                                         Case LoadState.Canceled
+                                             Hint(PageDownloadSkin.L("已取消下载 Horizon 版本。"), HintType.Blue)
+                                     End Select
+                                 End Sub
+            Hint(PageDownloadSkin.L("正在下载 Horizon……") & " " & Release.Title)
+            Job.Start()
+            LoaderTaskbarAdd(Job)
+            FrmMain.BtnExtraDownload.ShowRefresh()
+            FrmMain.BtnExtraDownload.Ribble()
         Catch ex As Exception
+            _HorizonInstalling = False
+            _HorizonInstallJob = Nothing
+            BtnStart.IsEnabled = True
+            BtnStart.Text = PreviousButtonText
+            TextSelectName.IsEnabled = True
             Logger.Error(ex, "安装 Horizon 版本失败")
             Hint(PageDownloadSkin.L("Horizon 版本下载或安装失败：") & ex.Message, HintType.Red)
-        Finally
-            _HorizonInstalling = False
-            BtnStart.IsEnabled = True
-            TextSelectName.IsEnabled = True
         End Try
+    End Sub
+
+    Private Sub FinishHorizonInstall(Release As HorizonStore.ReleaseInfo, DisplayName As String)
+        HorizonIntegration.SelectBuild(Release.Tag)
+        FrmLaunchLeft?.RefreshButtonsUI()
+        ExitSelectPage()
+        HorizonReleaseLoader.Start(True, IsForceRestart:=True)
+        Hint(DisplayName & " " & PageDownloadSkin.L("已就绪，可以在启动页选择并启动。"), HintType.Green)
     End Sub
 
     Public Overridable Sub StartInstall(Request As McInstallRequest)

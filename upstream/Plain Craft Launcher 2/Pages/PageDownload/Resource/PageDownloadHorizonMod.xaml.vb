@@ -1,4 +1,4 @@
-﻿Public Class PageDownloadHorizonMod
+Public Class PageDownloadHorizonMod
     Implements IRefreshable
 
     Private Const PAGE_SIZE As Integer = 40
@@ -11,6 +11,7 @@
     Private _initialized As Boolean
     Private _detailProject As HorizonStore.ModProjectInfo
     Private _installing As Boolean
+    Private _installJob As LoaderCombo(Of Object)
 
     Private Shared ReadOnly CategoryNames As New Dictionary(Of String, String)(StringComparer.OrdinalIgnoreCase) From {
         {"utility", "实用"}, {"game-mechanics", "游戏机制"}, {"technology", "科技"}, {"adventure", "冒险"},
@@ -267,32 +268,65 @@
                 InstallButton.Text = PageDownloadSkin.L("安装")
                 InstallButton.ColorType = MyButton.ColorState.Highlight
                 Dim CurrentVersion = Version
-                AddHandler InstallButton.Click, Async Sub(sender, e) Await InstallVersion(Project, CurrentVersion, InstallButton)
+                AddHandler InstallButton.Click, Sub(sender, e) InstallVersion(Project, CurrentVersion, InstallButton)
             End If
             Row.Children.Add(InstallButton)
             PanDetailVersions.Children.Add(Row)
         Next
     End Sub
 
-    Private Async Function InstallVersion(Project As HorizonStore.ModProjectInfo, Version As HorizonStore.ModVersionInfo, Button As MyButton) As Task
+    Private Sub InstallVersion(Project As HorizonStore.ModProjectInfo, Version As HorizonStore.ModVersionInfo, Button As MyButton)
         If _installing Then Return
         _installing = True
+        Dim Store = HorizonIntegration.Store
         Dim PreviousText = Button.Text
         Button.IsEnabled = False
         Button.Text = PageDownloadSkin.L("安装中……")
         Try
-            Await Task.Run(Sub() HorizonIntegration.Store.InstallMod(Project, Version))
-            Hint(Project.Name & " " & Version.Version & " " & PageDownloadSkin.L("已安装并在 Horizon 中启用。"), HintType.Green)
-            ShowDetail(Project)
+            Dim Cached = Store.ModCachePath(Version)
+            Dim Steps As New List(Of LoaderBase)
+            If Not Store.IsModCacheValid(Version, Cached) Then
+                Steps.Add(New LoaderDownload(PageDownloadSkin.L("下载 Horizon Mod ") & Project.Name, New List(Of NetFile) From {
+                    New NetFile(New String() {Version.File.DownloadUrl}, Cached, New FileChecker With {.ActualSize = Version.File.Size, .Hash = Version.File.Sha256})
+                }) With {.ProgressWeight = 10})
+            End If
+            Steps.Add(New LoaderTask(Of Object, Object)(PageDownloadSkin.L("安装 Horizon Mod ") & Project.Name, Sub(task)
+                                                                                                   Store.InstallModFromArchive(Project, Version, Cached)
+                                                                                               End Sub) With {.ProgressWeight = 3})
+            Dim Job As New LoaderCombo(Of Object)(PageDownloadSkin.L("安装 Horizon Mod：") & Project.Name, Steps)
+            _installJob = Job
+            Job.OnStateChanged = Sub(loader)
+                                     If loader.State = LoadState.Loading Then Return
+                                     _installing = False
+                                     _installJob = Nothing
+                                     Select Case loader.State
+                                         Case LoadState.Finished
+                                             Hint(Project.Name & " " & Version.Version & " " & PageDownloadSkin.L("已安装并在 Horizon 中启用。"), HintType.Green)
+                                         Case LoadState.Failed
+                                             Logger.Error(loader.Error, "安装 Horizon Mod 失败")
+                                             Hint(PageDownloadSkin.L("安装 Horizon Mod 失败：") & loader.Error.GetDisplay(False), HintType.Red)
+                                         Case LoadState.Canceled
+                                             Hint(PageDownloadSkin.L("已取消安装 Horizon Mod。"), HintType.Blue)
+                                     End Select
+                                     If _detailProject Is Project AndAlso DetailScroll.Visibility = Visibility.Visible Then ShowDetail(Project)
+                                     If loader.State <> LoadState.Finished AndAlso Button.Parent IsNot Nothing Then
+                                         Button.Text = PreviousText
+                                         Button.IsEnabled = True
+                                     End If
+                                 End Sub
+            Job.Start()
+            LoaderTaskbarAdd(Job)
+            FrmMain.BtnExtraDownload.ShowRefresh()
+            FrmMain.BtnExtraDownload.Ribble()
         Catch ex As Exception
+            _installing = False
+            _installJob = Nothing
             Logger.Error(ex, "安装 Horizon Mod 失败")
             Hint(PageDownloadSkin.L("安装 Horizon Mod 失败：") & ex.Message, HintType.Red)
             Button.Text = PreviousText
             Button.IsEnabled = True
-        Finally
-            _installing = False
         End Try
-    End Function
+    End Sub
 
     Private Sub CloseDetail()
         DetailScroll.Visibility = Visibility.Collapsed

@@ -1,4 +1,5 @@
-﻿Imports System.Windows.Threading
+Imports System.Diagnostics
+Imports System.Windows.Threading
 
 Public Class PageLaunchLeft
 
@@ -122,6 +123,7 @@ Public Class PageLaunchLeft
     ''' 切换至启动中页面。
     ''' </summary>
     Public Sub PageChangeToLaunching()
+        Dim SelectedHorizon = HorizonIntegration.SelectedBuild()
         '修改登陆方式
         Select Case Settings.Get(Of McLoginType)("LoginType")
             Case McLoginType.Legacy
@@ -133,8 +135,10 @@ Public Class PageLaunchLeft
             Case McLoginType.Auth
                 LabLaunchingMethod.Text = "Authlib-Injector"
         End Select
+        If SelectedHorizon IsNot Nothing Then LabLaunchingMethod.Text = PageDownloadSkin.L("Horizon 离线启动")
         '初始化页面
-        LabLaunchingName.Text = McInstanceSelected.Name
+        LabLaunchingName.Text = If(SelectedHorizon IsNot Nothing, "Horizon · " & SelectedHorizon.Name,
+            If(McInstanceSelected Is Nothing, "Minecraft", McInstanceSelected.Name))
         LabLaunchingStage.Text = LauncherPresentation.Caption(LabLaunchingStage, "Text", "初始化")
         LabLaunchingTitle.Text = If(CurrentLaunchOptions?.SaveBatch Is Nothing, "正在启动游戏", "正在导出启动脚本")
         LabLaunchingProgress.Text = "0.00 %"
@@ -644,24 +648,123 @@ Finish:
             FrmMain.PageChange(FormMain.PageType.Download, FormMain.PageSubType.DownloadInstall)
         End If
     End Sub
-    Private Async Sub LaunchHorizonBuild(Build As HorizonStore.InstalledBuild)
+    Private HorizonLaunchLoader As LoaderTask(Of Object, Object)
+    Private HorizonLaunchReal As LoaderCombo(Of Object)
+    Private HorizonLaunchBuild As HorizonStore.InstalledBuild
+    Private HorizonLaunchPlan As HorizonStore.LaunchPlan
+    Private HorizonLaunchPreparedResources As String
+
+    Private Sub LaunchHorizonBuild(Build As HorizonStore.InstalledBuild)
         If HorizonIntegration.LaunchBusy Then Return
+        If McLaunchLoader.State = LoadState.Loading OrElse (HorizonLaunchLoader IsNot Nothing AndAlso HorizonLaunchLoader.State = LoadState.Loading) Then
+            Hint("已有游戏正在启动中！", HintType.Red)
+            Return
+        End If
+        Logger.Info($"开始启动 Horizon 版本：{Build.Tag}")
+        FrmMain.AprilGiveup()
+        FrmMain.PageStack = FrmMain.PageStack.Where(Function(p) p.Page <> FormMain.PageType.InstanceSelect).ToList
+        CurrentLaunchOptions = New McLaunchOptions
         HorizonIntegration.LaunchBusy = True
+        HorizonLaunchBuild = Build
+        HorizonLaunchPlan = Nothing
+        HorizonLaunchPreparedResources = Nothing
+        McLaunchProcess = Nothing
+        McLaunchWatcher = Nothing
         FrmLaunchLeft.BtnLaunch.IsEnabled = False
-        FrmLaunchLeft.BtnLaunch.Text = PageDownloadSkin.L("正在准备 Horizon…")
+        Dim PrepareLoader As New LoaderTask(Of Object, Object)("准备 Horizon 资源", AddressOf HorizonLaunchPrepare) With {.ProgressWeight = 9}
+        Dim StartLoader As New LoaderTask(Of Object, Object)("启动 Horizon 进程", AddressOf HorizonLaunchStart) With {.ProgressWeight = 1}
+        Dim WaitLoader As New LoaderTask(Of Object, Object)("等待游戏窗口出现", AddressOf HorizonLaunchWait) With {.ProgressWeight = 1}
+        HorizonLaunchReal = New LoaderCombo(Of Object)("Horizon 启动", New LoaderBase() {PrepareLoader, StartLoader, WaitLoader}) With {.Show = False}
+        McLaunchLoaderReal = HorizonLaunchReal
+        HorizonLaunchLoader = New LoaderTask(Of Object, Object)("Loader Launch (Horizon)", AddressOf HorizonLaunchWorker) With {.OnStateChanged = AddressOf HorizonLaunchState}
+        HorizonLaunchLoader.Start()
+    End Sub
+
+    Private Sub HorizonLaunchPrepare(Task As LoaderTask(Of Object, Object))
+        Dim Build = HorizonLaunchBuild
+        If Build Is Nothing Then Throw New InvalidOperationException("Horizon 启动上下文不存在。")
+        Dim StepIndex As Integer = 0
+        Dim Report As Action(Of String) = Sub(message)
+                                                         If String.IsNullOrWhiteSpace(message) Then Return
+                                                         StepIndex += 1
+                                                         Task.Progress = Math.Min(0.86, 0.08 + StepIndex * 0.08)
+                                                         Logger.Info("Horizon 启动：" & message)
+                                                     End Sub
+        HorizonLaunchPreparedResources = HorizonIntegration.Store.PrepareResources(Build, progress:=Report)
+        Task.Progress = 1
+    End Sub
+
+    Private Sub HorizonLaunchStart(Task As LoaderTask(Of Object, Object))
+        Dim Resources = HorizonLaunchPreparedResources
+        If String.IsNullOrWhiteSpace(Resources) Then Throw New InvalidOperationException("Horizon 游戏资源尚未准备完成。")
+        Dim Plan = HorizonIntegration.Store.Launch(HorizonLaunchBuild, startProcess:=True, preparedResources:=Resources)
+        If Plan.StartedProcess Is Nothing Then Throw New InvalidOperationException("未能启动 Horizon 客户端进程。")
+        HorizonLaunchPlan = Plan
+        McLaunchProcess = Plan.StartedProcess
+        Task.Output = Plan
+    End Sub
+
+    Private Sub HorizonLaunchWait(Task As LoaderTask(Of Object, Object))
+        Dim Plan = HorizonLaunchPlan
+        If Plan Is Nothing OrElse Plan.StartedProcess Is Nothing Then Return
+        Dim Process = Plan.StartedProcess
+        Dim Until = Date.UtcNow.AddSeconds(20)
+        While Date.UtcNow < Until AndAlso Not Task.IsCanceled
+            Try
+                If Process.HasExited Then
+                    If Process.ExitCode <> 0 Then Throw New Exception("Horizon 在游戏窗口出现前退出，退出码 " & Process.ExitCode)
+                    Exit While
+                End If
+                Process.Refresh()
+                If Process.MainWindowHandle <> IntPtr.Zero Then Exit While
+            Catch ex As InvalidOperationException
+                Exit While
+            Catch ex As System.ComponentModel.Win32Exception
+                Exit While
+            End Try
+            Thread.Sleep(150)
+        End While
+    End Sub
+
+    Private Sub HorizonLaunchWorker(Task As LoaderTask(Of Object, Object))
+        RunInUiWait(AddressOf FrmLaunchLeft.PageChangeToLaunching)
+        Dim Build = HorizonLaunchBuild
         Try
-            Logger.Info($"开始启动 Horizon 版本：{Build.Tag}")
-            Hint(PageDownloadSkin.L("正在检查 Horizon 资源并启动……"))
-            Await Task.Run(Sub() HorizonIntegration.Store.Launch(Build))
-            Hint(PageDownloadSkin.L("Horizon 已启动！"), HintType.Green)
+            HorizonLaunchReal.Start()
+            Do While HorizonLaunchReal.State = LoadState.Loading
+                FrmLaunchLeft.Dispatcher.Invoke(AddressOf FrmLaunchLeft.LaunchingRefresh)
+                Thread.Sleep(100)
+            Loop
+            FrmLaunchLeft.Dispatcher.Invoke(AddressOf FrmLaunchLeft.LaunchingRefresh)
+            Select Case HorizonLaunchReal.State
+                Case LoadState.Finished
+                    RunInUiWait(Sub() Hint(Build.Name & PageDownloadSkin.L(" 启动成功！"), HintType.Green))
+                Case LoadState.Canceled
+                    RunInUiWait(Sub() Hint(PageDownloadSkin.L("已取消启动！"), HintType.Blue))
+                Case LoadState.Failed
+                    Throw HorizonLaunchReal.Error
+                Case Else
+                    Throw New Exception("错误的状态改变：" & HorizonLaunchReal.State.ToString())
+            End Select
         Catch ex As Exception
+            If HorizonLaunchReal.State = LoadState.Canceled Then
+                RunInUiWait(Sub() Hint(PageDownloadSkin.L("已取消启动！"), HintType.Blue))
+                Return
+            End If
             Logger.Error(ex, "启动 Horizon 失败")
-            MyMsgBox(PageDownloadSkin.L("无法启动 Horizon 版本：") & vbCrLf & ex.Message, PageDownloadSkin.L("Horizon 启动失败"))
-        Finally
-            HorizonIntegration.LaunchBusy = False
-            FrmLaunchLeft.BtnLaunch.Text = "启动游戏"
-            RefreshButtonsUI()
+            RunInUiWait(Sub() MyMsgBox(PageDownloadSkin.L("无法启动 Horizon 版本：") & vbCrLf & ex.GetDisplay(False), PageDownloadSkin.L("Horizon 启动失败")))
+            Throw
         End Try
+    End Sub
+
+    Private Sub HorizonLaunchState(Loader As LoaderBase)
+        Select Case Loader.State
+            Case LoadState.Finished, LoadState.Failed, LoadState.Canceled
+                HorizonIntegration.LaunchBusy = False
+                FrmLaunchLeft.BtnLaunch.IsEnabled = True
+                FrmLaunchLeft.PageChangeToLogin()
+                FrmLaunchLeft.RefreshButtonsUI()
+        End Select
     End Sub
     Private BtnLaunchState As Integer = 0
     Private BtnLaunchInstance As McInstance = Nothing
@@ -693,6 +796,7 @@ Finish:
         '更新状态
         Dim lunarId = If(lunar?.Id, Guid.Empty)
         Dim horizonTag = If(horizon?.Tag, "")
+        If CurrentState = 5 Then FrmLaunchLeft.BtnLaunch.IsEnabled = Not HorizonIntegration.LaunchBusy
         If CurrentState = BtnLaunchState AndAlso lunarId = BtnLunarId AndAlso
            horizonTag = BtnHorizonTag AndAlso
            If(McInstanceSelected Is Nothing, "", McInstanceSelected.PathVersion) = If(BtnLaunchInstance Is Nothing, "", BtnLaunchInstance.PathVersion) Then GoTo ExitRefresh
@@ -738,7 +842,6 @@ Finish:
                 FrmLaunchLeft.BtnLaunch.IsEnabled = Not HorizonIntegration.LaunchBusy
                 FrmLaunchLeft.LabVersion.Tag = "JimmCL.UserData"
                 FrmLaunchLeft.LabVersion.Text = "Horizon · " & horizon.Name
-                FrmLaunchLeft.BtnMore.Visibility = Visibility.Collapsed
             Case 3
                 Logger.Info($"启动按钮：Minecraft 版本：{McInstanceSelected.PathVersion}")
                 FrmLaunchLeft.BtnLaunch.Text = "启动游戏"
@@ -751,7 +854,7 @@ Finish:
 ExitRefresh:
         '功能隐藏
         FrmLaunchLeft.BtnVersion.Visibility = If(Not PageSetupUI.HiddenForceShow AndAlso Settings.Get(Of Boolean)("UiHiddenFunctionSelect"), Visibility.Collapsed, Visibility.Visible)
-        If CurrentState = 3 OrElse CurrentState = 4 Then
+        If CurrentState = 3 OrElse CurrentState = 4 OrElse CurrentState = 5 Then
             FrmLaunchLeft.BtnMore.Visibility = FrmLaunchLeft.BtnVersion.Visibility
         End If
     End Sub
@@ -777,6 +880,11 @@ ExitRefresh:
         Dim lunar = LunarIntegration.SelectedProfile()
         If lunar IsNot Nothing Then
             PageLunarManage.Open(lunar)
+            Return
+        End If
+        Dim horizon = HorizonIntegration.SelectedBuild()
+        If horizon IsNot Nothing Then
+            PageHorizonManage.Open(horizon)
             Return
         End If
         If McInstanceSelected Is Nothing Then Return

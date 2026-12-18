@@ -1,5 +1,5 @@
 {
-  "tag": "v1.2.0",
+  "tag": "v1.2.2",
   "prerelease": false,
-  "notes": "Add Horizon Minecraft builds and Horizion Mod to Resources, with SHA-256-verified downloads, isolated .horizionminecraft storage and native launch from the version picker. Content Mods install directly; native Mods require Horizon Launcher, and online-mode servers still need a signed-in Horizon account.\n\n简体：资源页新增 Horizon 版本和 Horizion Mod，支持校验下载、独立存储与原生启动；内容 Mod 可直接安装，原生 Mod 需要 Horizon Launcher，在线模式服务器仍需登录 Horizon 账号喵\n\n繁體：資源頁新增 Horizon 版本和 Horizion Mod，支援校驗下載、獨立儲存與原生啟動；內容 Mod 可直接安裝，原生 Mod 需要 Horizon Launcher，線上模式伺服器仍需登入 Horizon 帳號喵\n\nRemoved Herobrine. / 移除了 Herobrine"
+  "notes": "Add Horizon Minecraft builds and Horizion Mod to Resources, with SHA-256-verified native downloads, isolated .horizionminecraft storage, a Java-style launch screen and version settings with Mod management. Native Mods still require Horizon Launcher, and online-mode servers need a signed-in Horizon account.\n\n简体：资源页新增 Horizon 版本和 Horizion Mod，支持校验下载、独立存储和原生启动；加入 Java 风格启动动画、版本设置与 Mod 管理，以及原生任务进度。原生 Mod 需要 Horizon Launcher，在线模式服务器仍需登录 Horizon 账号喵\n\n繁體：資源頁新增 Horizon 版本和 Horizion Mod，支援校驗下載、獨立儲存和原生啟動；加入 Java 風格啟動動畫、版本設定與 Mod 管理，以及原生任務進度。原生 Mod 需要 Horizon Launcher，線上模式伺服器仍需登入 Horizon 帳號喵\n\nRemoved Herobrine. / 移除了 Herobrine"
 }

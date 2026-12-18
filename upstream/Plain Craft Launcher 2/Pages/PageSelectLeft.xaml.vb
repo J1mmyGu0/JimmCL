@@ -1,4 +1,4 @@
-﻿Public Class PageSelectLeft
+Public Class PageSelectLeft
     Implements IRefreshable
 
     Private Sub PageSelectLeft_Initialized(sender As Object, e As EventArgs) Handles Me.Initialized
@@ -112,7 +112,7 @@
             Dim horizonItem As MyListItem = Nothing
             Dim horizonBuilds = HorizonIntegration.Store.GetInstalledBuilds()
             If horizonBuilds.Any() Then
-                horizonItem = New MyListItem With {.Type = MyListItem.CheckType.RadioBox, .Title = "Horizon 版本", .Info = "JimmCL 的 .horizionminecraft", .Height = 40,
+                horizonItem = New MyListItem With {.Type = MyListItem.CheckType.RadioBox, .Title = "Horizon 版本", .Info = "JimmCL/.horizionminecraft", .Height = 40,
                     .IsScaleAnimationEnabled = False, .Logo = HorizonIntegration.HorizonLogo}
                 AddHandler horizonItem.Check, Sub() FrmSelectRight?.ShowHorizonVersions()
                 FrmSelectLeft.PanList.Children.Add(horizonItem)
@@ -455,6 +455,7 @@
         End If
         '更换
         FrmSelectRight?.ShowMinecraftVersions()
+        LunarIntegration.SelectProfile(Nothing)
         HorizonIntegration.SelectBuild(Nothing)
         McFolderSelected = CType(sender.Tag, McFolder).Location
         McFolderListLoader.Start(IsForceRestart:=True)

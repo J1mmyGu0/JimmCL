@@ -1,4 +1,4 @@
-﻿Imports System.ComponentModel
+Imports System.ComponentModel
 Imports System.Windows.Interop
 
 Public Class FormMain
@@ -1240,6 +1240,7 @@ Public Class FormMain
         Wardrobe = 11
         WardrobeDetail = 12
         LunarManage = 13
+        HorizonManage = 14
     End Enum
     ''' <summary>
     ''' 次要页面种类。其数值必须与 StackPanel 中的下标一致。
@@ -1294,6 +1295,8 @@ Public Class FormMain
                 Return "衣柜"
             Case PageType.LunarManage
                 Return "Lunar · " & CType(Stack.Additional, PageLunarManage).Profile.Name
+            Case PageType.HorizonManage
+                Return "Horizon · " & CType(Stack.Additional, PageHorizonManage).Build.Name
             Case PageType.WardrobeDetail
                 Return CType(Stack.Additional, PageWardrobe).SkinTitle
             Case PageType.SkinDetail
@@ -1557,6 +1560,9 @@ Public Class FormMain
                 Case PageType.LunarManage
                     Dim lunarPage = CType(Stack.Additional, PageLunarManage)
                     PageChangeAnim(lunarPage.Sidebar, lunarPage)
+                Case PageType.HorizonManage
+                    Dim horizonPage = CType(Stack.Additional, PageHorizonManage)
+                    PageChangeAnim(horizonPage.Sidebar, horizonPage)
                 Case PageType.WardrobeDetail
                     PageChangeAnim(New MyPageLeft, CType(Stack.Additional, PageWardrobe))
                 Case PageType.Wardrobe
@@ -1796,4 +1802,3 @@ Public Class FormMain
     End Sub
 
 End Class
-

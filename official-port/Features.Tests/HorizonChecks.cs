@@ -1,6 +1,7 @@
 using System;
 using System.Collections;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.IO;
 using System.IO.Compression;
 using System.Linq;
@@ -10,7 +11,11 @@ using System.Net.Sockets;
 using System.Reflection;
 using System.Security.Cryptography;
 using System.Text;
+using System.Threading;
 using System.Threading.Tasks;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Threading;
 using Newtonsoft.Json.Linq;
 
 static class HorizonChecks
@@ -306,8 +311,146 @@ static class HorizonChecks
             try { installMod.Invoke(store, new object[] { demo, badVersion, null }); }
             catch (TargetInvocationException ex) { manifestRejected = ex.InnerException is InvalidDataException; }
             check(manifestRejected && File.ReadAllBytes(targetMod).SequenceEqual(modFile), "Horizon Mod install rejects a package whose manifest id does not match the registry");
+            var isModEnabled = storeType.GetMethod("IsModEnabled", F);
+            var setModEnabled = storeType.GetMethod("SetModEnabled", F);
+            check((bool)isModEnabled.Invoke(store, new object[] { "demo" }), "Horizon Mod manager reads installed Mods as enabled");
+            setModEnabled.Invoke(store, new object[] { "demo", false });
+            check(!(bool)isModEnabled.Invoke(store, new object[] { "demo" }) && File.ReadAllText(Path.Combine(gameDir, "horizon-mods.txt")).Contains("mod.demo:false") &&
+                  !File.ReadAllText(Path.Combine(gameDir, "horizon-mods.txt")).Contains("mod.demo:true"),
+                  "Horizon Mod manager disables a content Mod through horizon-mods.txt");
+            setModEnabled.Invoke(store, new object[] { "demo", true });
+            check((bool)isModEnabled.Invoke(store, new object[] { "demo" }), "Horizon Mod manager re-enables a content Mod");
 
-            // UI integration: resources navigation gets Horizon after Lunar and Horizion Mod after the original Mod tab.
+            // The version picker persists the Horizon selection through JimmCL's registered settings.
+            var settingsType = asm.GetType("PCL.Settings");
+            var settingsEntries = (IDictionary)settingsType.GetField("Entries", F).GetValue(null);
+            check(settingsEntries.Contains("SystemJimmHorizonVersion"), "Horizon selection is registered in JimmCL settings");
+            var setSetting = settingsType.GetMethods(F).First(m => m.Name == "Set" && !m.IsGenericMethod && m.GetParameters().Length == 3);
+            var getSetting = settingsType.GetMethods(F).First(m => m.Name == "Get" && m.IsGenericMethod && m.GetParameters().Length == 2).MakeGenericMethod(typeof(string));
+            setSetting.Invoke(null, new object[] { "SystemJimmHorizonVersion", "nightly-test", null });
+            check((string)getSetting.Invoke(null, new object[] { "SystemJimmHorizonVersion", null }) == "nightly-test", "Horizon selection can be saved without a KeyNotFoundException");
+            setSetting.Invoke(null, new object[] { "SystemJimmHorizonVersion", "", null });
+            var integrationType = asm.GetType("PCL.HorizonIntegration");
+            var selectBuild = integrationType.GetMethod("SelectBuild", F);
+            var selectionFailed = false;
+            var basePath = (string)AppDomain.CurrentDomain.GetAssemblies().Single(a => a.GetName().Name == "MeloongCore").GetType("MeloongCore.Paths").GetProperty("Base").GetValue(null, null);
+            var defaultVersion = Path.Combine(basePath, ".horizionminecraft", "versions", "nightly-select-test");
+            WriteFile(defaultVersion, "horizon-client.exe", new byte[] { 1 });
+            WriteFile(defaultVersion, "horizon-prepare.exe", new byte[] { 1 });
+            WriteFile(defaultVersion, "research-lock.json", Encoding.UTF8.GetBytes("{\"minecraft\":{\"version\":\"26.3\"}}"));
+            try
+            {
+                selectBuild.Invoke(null, new object[] { "nightly-select-test" });
+                var chosen = integrationType.GetMethod("SelectedBuild", F).Invoke(null, null);
+                check(chosen != null && Text(chosen, "Tag") == "nightly-select-test" && (string)getSetting.Invoke(null, new object[] { "SystemJimmHorizonVersion", null }) == "nightly-select-test",
+                      "selecting an installed Horizon build persists its string tag without InvalidCastException");
+                var versionListType = asm.GetType("PCL.HorizonVersionList");
+                var versionList = Activator.CreateInstance(versionListType);
+                versionListType.GetMethod("ReloadBuilds", F).Invoke(versionList, null);
+                var listRows = (System.Windows.Controls.StackPanel)versionListType.GetField("Rows", F).GetValue(versionList);
+                var rowButtons = listRows.Children.Count == 1 ? listRows.Children[0].GetType().GetProperty("Buttons", F).GetValue(listRows.Children[0]) : null;
+                check(rowButtons != null && ((IEnumerable)rowButtons).Cast<object>().Count() == 1,
+                      "Horizon version-picker rows expose a delete button");
+                var launchPageType = asm.GetType("PCL.PageLaunchLeft");
+                var launchPage = (FrameworkElement)Activator.CreateInstance(launchPageType);
+                var optionsField = asm.GetType("PCL.ModLaunch").GetField("CurrentLaunchOptions", F);
+                var oldOptions = optionsField.GetValue(null);
+                try
+                {
+                    var launchOptionsType = asm.GetType("PCL.ModLaunch").GetNestedType("McLaunchOptions", BindingFlags.Public) ??
+                                            asm.GetTypes().First(t => t.Name == "McLaunchOptions");
+                    optionsField.SetValue(null, Activator.CreateInstance(launchOptionsType));
+                    launchPageType.GetMethod("PageChangeToLaunching", F).Invoke(launchPage, null);
+                    check(((TextBlock)launchPage.FindName("LabLaunchingName")).Text == "Horizon · nightly-select-test" &&
+                          ((TextBlock)launchPage.FindName("LabLaunchingMethod")).Text == (string)asm.GetType("PCL.PageDownloadSkin").GetMethod("L", F).Invoke(null, new object[] { "Horizon 离线启动" }) &&
+                          ((FrameworkElement)launchPage.FindName("PanLaunching")).Visibility == Visibility.Visible,
+                          "Horizon launch uses the native launching page with its own name and offline mode");
+                }
+                finally { optionsField.SetValue(null, oldOptions); }
+                // Complete the real Horizon launch loader without starting the game GUI: cmd.exe
+                // stands in for horizon-prepare/horizon-client and exits successfully after launch.
+                var CommandInterpreter = Path.Combine(Environment.SystemDirectory, "cmd.exe");
+                File.Copy(CommandInterpreter, Path.Combine(defaultVersion, "horizon-client.exe"), true);
+                File.Copy(CommandInterpreter, Path.Combine(defaultVersion, "horizon-prepare.exe"), true);
+                using (var isolated = new IsolatedMainHost(asm))
+                {
+                    try
+                    {
+                        var liveLeft = (FrameworkElement)asm.GetType("PCL.ModMain").GetField("FrmLaunchLeft", F).GetValue(null);
+                        var pageCurrentField = liveLeft.GetType().GetField("PageCurrent", F);
+                        pageCurrentField.SetValue(liveLeft, Enum.Parse(pageCurrentField.FieldType, "Legacy"));
+                        liveLeft.GetType().GetMethod("LaunchHorizonBuild", F).Invoke(liveLeft, new object[] { chosen });
+                        Action pump = () =>
+                        {
+                            var frame = new DispatcherFrame();
+                            Dispatcher.CurrentDispatcher.BeginInvoke(DispatcherPriority.Background, new Action(() => frame.Continue = false));
+                            Dispatcher.PushFrame(frame);
+                        };
+                        var launchUntil = DateTime.UtcNow.AddSeconds(30);
+                        var launchBusyProperty = integrationType.GetProperty("LaunchBusy", F);
+                        while ((bool)launchBusyProperty.GetValue(null, null) && DateTime.UtcNow < launchUntil) { pump(); Thread.Sleep(30); }
+                        for (var settle = 0; settle < 8; settle++) { pump(); Thread.Sleep(30); }
+                        var launchLoader = liveLeft.GetType().GetField("HorizonLaunchLoader", F).GetValue(liveLeft);
+                        check(!(bool)launchBusyProperty.GetValue(null, null) && launchLoader.GetType().GetProperty("State").GetValue(launchLoader, null).ToString() == "Finished" &&
+                              (bool)liveLeft.FindName("BtnLaunch").GetType().GetProperty("IsEnabled").GetValue(liveLeft.FindName("BtnLaunch"), null) &&
+                              ((FrameworkElement)liveLeft.FindName("PanInput")).Visibility == Visibility.Visible,
+                              "Horizon launch finishes through the native launching lifecycle and restores the launch button");
+                    }
+                    finally
+                    {
+                        try
+                        {
+                            var launched = asm.GetType("PCL.ModLaunch").GetField("McLaunchProcess", F).GetValue(null) as Process;
+                            if (launched != null && !launched.HasExited) launched.Kill();
+                        }
+                        catch { }
+                    }
+                }
+                selectBuild.Invoke(null, new object[] { null });
+                selectBuild.Invoke(null, new object[] { "missing-build" });
+                check((string)getSetting.Invoke(null, new object[] { "SystemJimmHorizonVersion", null }) == "",
+                      "clearing Horizon selection from Lunar or folder selection never throws KeyNotFoundException");
+            }
+            catch (TargetInvocationException) { selectionFailed = true; }
+            finally
+            {
+                try { selectBuild.Invoke(null, new object[] { null }); } catch { }
+                try { if (Directory.Exists(defaultVersion)) Directory.Delete(defaultVersion, true); } catch { }
+            }
+            check(!selectionFailed, "Horizon selection helpers complete without exceptions for valid, missing and empty selections");
+
+            // Deleting an installed Horizon build removes its binaries, prepared resources and download cache,
+            // while leaving the shared Horizon game folder (saves and Mods) untouched.
+            var resourcesDir = Path.Combine(Text(store, "ResourcesDir"), tag);
+            WriteFile(resourcesDir, "prepared/horizon-resources.json", Encoding.UTF8.GetBytes("{}"));
+            var deleteBuild = storeType.GetMethod("DeleteBuild", F);
+            check((bool)deleteBuild.Invoke(store, new object[] { tag }), "Horizon installed build can be deleted");
+            check(!Directory.Exists(installedDir) && !Directory.Exists(resourcesDir) &&
+                  !Directory.GetFiles(Path.Combine(Text(store, "CacheDir"), "downloads"), tag + "-*.zip").Any() &&
+                  File.Exists(targetMod), "deleting a Horizon version removes its files, resources and archive but keeps saves and Mods");
+            check(!(bool)deleteBuild.Invoke(store, new object[] { tag }), "deleting an unknown Horizon version reports not installed");
+
+            var removeMod = storeType.GetMethod("RemoveMod", F);
+            check((bool)removeMod.Invoke(store, new object[] { "demo" }) && !File.Exists(targetMod) &&
+                  !File.ReadAllText(Path.Combine(gameDir, "horizon-mods.txt")).Contains("mod.demo:") &&
+                  File.ReadAllText(Path.Combine(gameDir, "horizon-mods.txt")).Contains("mod.keep:false") &&
+                  ((JArray)JObject.Parse(File.ReadAllText(Path.Combine(gameDir, "mod-browser.json")))["entries"]).Count == 1,
+                  "Horizon Mod manager removes the .hmod, activation line and browser record without touching other Mods");
+
+            var manageType = asm.GetType("PCL.PageHorizonManage");
+            var managePage = (System.Windows.FrameworkElement)Activator.CreateInstance(manageType, new[] { installed });
+            var manageSidebar = (System.Windows.Controls.Panel)manageType.GetField("Sidebar", F).GetValue(managePage);
+            var manageTabs = manageSidebar.Children.OfType<System.Windows.Controls.StackPanel>().First().Children.OfType<System.Windows.FrameworkElement>()
+                .Select(tab => PropText(tab, "Title")).ToArray();
+            var presentationType = asm.GetType("PCL.LauncherPresentation");
+            var currentLanguage = presentationType.GetMethod("CurrentLanguage", F).Invoke(null, null);
+            var translateText = presentationType.GetMethod("Translate", F);
+            var expectedTabs = new[] { "概览", "Mod 管理" }.Select(text => (string)translateText.Invoke(null, new object[] { text, currentLanguage })).ToArray();
+            check(manageTabs.SequenceEqual(expectedTabs), "Horizon version settings expose overview and native Mod management tabs: " + string.Join(",", manageTabs));
+            check(Enum.GetNames(asm.GetType("PCL.FormMain").GetNestedType("PageType")).Contains("HorizonManage"), "Horizon version settings is registered as a secondary page");
+
+            // UI integration: resources navigation gets Horizon directly below vanilla, before Lunar,
+            // and Horizion Mod after the original Mod tab.
             var sidebar = (System.Windows.FrameworkElement)Activator.CreateInstance(asm.GetType("PCL.PageDownloadLeft"));
             var itemInstall = (System.Windows.FrameworkElement)sidebar.FindName("ItemInstall");
             var itemLunar = (System.Windows.FrameworkElement)sidebar.FindName("ItemLunar");
@@ -317,8 +460,8 @@ static class HorizonChecks
             check(itemHorizon != null && itemHorizonMod != null && PropText(itemHorizon, "Title") == "Horizon" && PropText(itemHorizonMod, "Title") == "Horizion Mod",
                   "Resources navigation adds Horizon and Horizion Mod entries");
             var menu = (System.Windows.Controls.Panel)itemHorizon.Parent;
-            check(menu.Children.IndexOf(itemLunar) == menu.Children.IndexOf(itemInstall) + 1 && menu.Children.IndexOf(itemHorizon) == menu.Children.IndexOf(itemLunar) + 1 &&
-                  menu.Children.IndexOf(itemHorizonMod) == menu.Children.IndexOf(itemMod) + 1, "Horizon sits under vanilla and Horizion Mod sits beside the original Mod entry");
+            check(menu.Children.IndexOf(itemHorizon) == menu.Children.IndexOf(itemInstall) + 1 && menu.Children.IndexOf(itemLunar) == menu.Children.IndexOf(itemHorizon) + 1 &&
+                  menu.Children.IndexOf(itemHorizonMod) == menu.Children.IndexOf(itemMod) + 1, "Horizon sits directly under vanilla above Lunar and Horizion Mod sits beside the original Mod entry");
             var resourceNavItem = sidebar.GetType().GetMethod("ResourceNavItem", F);
             var subType = asm.GetType("PCL.FormMain+PageSubType");
             var horizonSub = Enum.Parse(subType, "DownloadHorizon");
@@ -359,6 +502,30 @@ static class HorizonChecks
                       "live Horizon registry index verifies size and SHA-256 and parses Mod entries");
                 check(liveMods.Any(p => Text(p, "Id") == "zoom" && Items(Get(p, "Versions")).All(v => Text(v, "Game") == "26.3")) && liveMods.All(p => Text(p, "PageUrl").StartsWith("https://playhorizon.dev/mods/")),
                       "live Horizon registry entries keep 26.3 versions and official project links");
+                // Exercise the same native LoaderDownload engine that the UI uses for GitHub-hosted .hmod files.
+                var zoomProject = liveMods.Single(p => Text(p, "Id") == "zoom");
+                var zoomVersion = Items(Get(zoomProject, "Versions")).First();
+                var zoomCache = (string)storeType.GetMethod("ModCachePath", F).Invoke(live, new object[] { zoomVersion });
+                if (File.Exists(zoomCache)) File.Delete(zoomCache);
+                var netFileType = asm.GetTypes().Single(t => t.Name == "NetFile");
+                var loaderDownloadType = asm.GetTypes().Single(t => t.Name == "LoaderDownload");
+                var checkerType = AppDomain.CurrentDomain.GetAssemblies().Select(a => a.GetType("MeloongCore.FileChecker")).First(t => t != null);
+                var checker = Activator.CreateInstance(checkerType);
+                Set(checker, "ActualSize", (long)Get(Get(zoomVersion, "File"), "Size"));
+                Set(checker, "Hash", Text(Get(zoomVersion, "File"), "Sha256"));
+                var netFile = netFileType.GetConstructor(new[] { typeof(IEnumerable<string>), typeof(string), checkerType, typeof(bool) })
+                    .Invoke(new object[] { new[] { Text(Get(zoomVersion, "File"), "DownloadUrl") }, zoomCache, checker, false });
+                var files = (IList)Activator.CreateInstance(typeof(List<>).MakeGenericType(netFileType));
+                files.Add(netFile);
+                var loaderDownload = loaderDownloadType.GetConstructors().Single(c => c.GetParameters().Length == 2)
+                    .Invoke(new object[] { "Horizon integration Mod download", files });
+                loaderDownloadType.GetMethod("Start").Invoke(loaderDownload, new object[] { null, false });
+                var stateProperty = loaderDownloadType.GetProperty("State");
+                var deadline = DateTime.UtcNow.AddSeconds(120);
+                while (stateProperty.GetValue(loaderDownload, null).ToString() == "Loading" && DateTime.UtcNow < deadline) System.Threading.Thread.Sleep(100);
+                check(stateProperty.GetValue(loaderDownload, null).ToString() == "Finished" && File.Exists(zoomCache) &&
+                      Hex(File.ReadAllBytes(zoomCache), "SHA256") == Text(Get(zoomVersion, "File"), "Sha256"),
+                      "native PCL LoaderDownload fetches a GitHub Horizon Mod and verifies its SHA-256");
                 check(File.Exists(Path.Combine(Text(live, "CacheDir"), "horizon-releases.json")) && File.Exists(Path.Combine(Text(live, "CacheDir"), "horizon-mods-index.json")),
                       "live Horizon lists are cached only inside .horizionminecraft/cache");
             }
@@ -382,7 +549,7 @@ static class HorizonChecks
                 check(Directory.Exists(resources) && File.Exists(Path.Combine(resources, "horizon-resources.json")) && Directory.GetFiles(resources, "*", SearchOption.AllDirectories).Length > 1000,
                       "integration: horizon-prepare creates complete game resources from the local Minecraft 26.3 files");
                 var launch = storeType.GetMethod("Launch", F);
-                var plan = launch.Invoke(live, new object[] { installed, null, null, "Integration Tester", false });
+                var plan = launch.Invoke(live, new object[] { installed, null, null, "Integration Tester", false, Type.Missing });
                 check(Text(plan, "WorkingDirectory") == Text(live, "GameDir") && Text(plan, "Arguments").Contains("--resources") && Text(plan, "Arguments").Contains(Text(live, "GameDir")) &&
                       !Text(plan, "Arguments").Contains("--session"), "integration: prepared Horizon build produces a direct isolated launch plan without starting the GUI");
             }
