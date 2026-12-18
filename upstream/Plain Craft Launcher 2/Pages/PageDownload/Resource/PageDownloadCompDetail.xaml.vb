@@ -387,7 +387,8 @@ GroupDone:
                 LoaderFolderRun(McInstanceListLoader, currentFolder, LoaderFolderRunType.RunOnUpdated, MaxDepth:=1, ExtraPath:="versions\", WaitForExit:=True)
                 If Not PathUtils.IsSame(currentFolder, McFolderSelected) Then Return
                 Dim instances = McInstanceList.Values.SelectMany(Function(group) group).
-                    Where(Function(instance) instance.State <> McInstance.McInstanceState.Error).ToList()
+                    Where(Function(instance) instance.State <> McInstance.McInstanceState.Error).
+                    OrderByDescending(Function(instance) instance.Equals(McInstanceSelected)).ToList()
                 RunInUiWait(
                 Sub()
                     If Not PathUtils.IsSame(currentFolder, McFolderSelected) Then Return
@@ -397,7 +398,7 @@ GroupDone:
                     End If
                     Dim choices As New List(Of IMyRadio)
                     For Each instance In instances
-                        choices.Add(New MyRadioBox With {.Text = instance.Name, .Checked = McInstanceSelected IsNot Nothing AndAlso PathUtils.IsSame(instance.PathVersion, McInstanceSelected.PathVersion)})
+                        choices.Add(New MyRadioBox With {.Text = instance.Name})
                     Next
                     Dim selected = MyMsgBoxSelect(choices, "选择安装世界的游戏版本", "安装世界", "取消")
                     If Not selected.HasValue Then Return
