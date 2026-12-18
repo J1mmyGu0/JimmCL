@@ -352,6 +352,7 @@ Public Class ResourceVersion
                 .Title = If(IsBadDisplay, FileName, Display).BeforeLastOfAny({".zip", ".jar", ".mrpack", ".litemod"}, True)
                 .Logo = $"{PathImage}ReleaseTypes/{ReleaseType}.png"
                 AddHandler .Click, ClickHandler
+                If ResourceType = ResourceTypes.Map AndAlso SaveAsButtonHandler IsNot Nothing Then .ToolTip = "安装世界"
                 '描述
                 .Info =
                 Iterator Function()

@@ -277,6 +277,8 @@ GroupDone:
         For Each Version In Versions
             If HasDeveloperKey AndAlso TargetResourceType = ResourceTypes.ModPack Then
                 Stack.Children.Add(Version.ToListItem(AddressOf Install_Click, AddressOf Save_Click, IsBadDisplay:=HasDuplicates))
+            ElseIf Version.ResourceType = ResourceTypes.Map Then
+                Stack.Children.Add(Version.ToListItem(AddressOf InstallWorld_Click, AddressOf Save_Click, IsBadDisplay:=HasDuplicates))
             Else
                 Stack.Children.Add(Version.ToListItem(AddressOf Save_Click, IsBadDisplay:=HasDuplicates))
             End If
@@ -376,6 +378,71 @@ GroupDone:
             Logger.Error(ex, "下载资源整合包失败")
         End Try
     End Sub
+    Private Sub InstallWorld_Click(sender As MyListItem, e As EventArgs)
+        Dim release As ResourceVersion = CType(sender.Tag, ResourceVersion)
+        Dim currentFolder As String = McFolderSelected
+        RunInNewThread(
+        Sub()
+            Try
+                LoaderFolderRun(McInstanceListLoader, currentFolder, LoaderFolderRunType.RunOnUpdated, MaxDepth:=1, ExtraPath:="versions\", WaitForExit:=True)
+                If Not PathUtils.IsSame(currentFolder, McFolderSelected) Then Return
+                Dim instances = McInstanceList.Values.SelectMany(Function(group) group).
+                    Where(Function(instance) instance.State <> McInstance.McInstanceState.Error).ToList()
+                RunInUiWait(
+                Sub()
+                    If Not PathUtils.IsSame(currentFolder, McFolderSelected) Then Return
+                    If instances.Count = 0 Then
+                        Hint("请先安装一个 Minecraft 版本，再安装世界。", HintType.Red)
+                        Return
+                    End If
+                    Dim choices As New List(Of IMyRadio)
+                    For Each instance In instances
+                        choices.Add(New MyRadioBox With {.Text = instance.Name, .Checked = McInstanceSelected IsNot Nothing AndAlso PathUtils.IsSame(instance.PathVersion, McInstanceSelected.PathVersion)})
+                    Next
+                    Dim selected = MyMsgBoxSelect(choices, "选择安装世界的游戏版本", "安装世界", "取消")
+                    If Not selected.HasValue Then Return
+                    Dim target = instances(selected.Value)
+                    Dim saves = Path.Combine(target.PathIndie, "saves")
+                    Dim archivePath = Path.Combine(PathTemp, "WorldInstall", Guid.NewGuid().ToString("N") & ".zip")
+                    Dim worldName = Path.GetFileNameWithoutExtension(release.FileName)
+                    Dim steps As LoaderBase() = {
+                        New LoaderDownload("下载世界压缩包", {release.ToNetFile(archivePath, ResourceVersion.DownloadReason.Standalone)}) With {.ProgressWeight = 6, .Block = True},
+                        New LoaderTask(Of Integer, Integer)("解压并安装世界",
+                            Sub(task)
+                                Try
+                                    If Not Directory.Exists(target.PathVersion) Then Throw New DirectoryNotFoundException("所选游戏版本已被移除。")
+                                    PageDownloadWorld.InstallArchive(archivePath, saves, worldName, task.CreateCancellationToken())
+                                Finally
+                                    DeleteWorldArchive(archivePath)
+                                End Try
+                            End Sub) With {.ProgressWeight = 3}
+                    }
+                    Dim job As New LoaderCombo(Of Integer)("安装世界：" & worldName, steps) With {.OnStateChanged =
+                        Sub(loader)
+                            LoaderStateChangedHintOnly(loader)
+                            If loader.State = LoadState.Finished OrElse loader.State = LoadState.Failed OrElse loader.State = LoadState.Canceled Then
+                                DeleteWorldArchive(archivePath)
+                            End If
+                        End Sub}
+                    job.Start(1)
+                    LoaderTaskbarAdd(job)
+                    FrmMain.BtnExtraDownload.ShowRefresh()
+                    FrmMain.BtnExtraDownload.Ribble()
+                End Sub)
+            Catch ex As Exception
+                Logger.Error(ex, "安装世界失败")
+            End Try
+        End Sub, "Install World")
+    End Sub
+
+    Private Shared Sub DeleteWorldArchive(archivePath As String)
+        Try
+            System.IO.File.Delete(archivePath)
+        Catch ex As Exception When TypeOf ex Is IOException OrElse TypeOf ex Is UnauthorizedAccessException
+            Logger.Warn(ex, "清理世界压缩包失败")
+        End Try
+    End Sub
+
     '资源下载；整合包另存为
     Public Shared CachedFolder As New Dictionary(Of ResourceTypes, String) '仅在本次缓存的下载文件夹
     Friend Shared Function LunarDownloadFolder(kind As ResourceTypes, profile As LunarIntegration.Profile) As String
@@ -410,6 +477,8 @@ GroupDone:
                         DefaultFolder = Nothing
                     End Try
                     If DefaultFolder Is Nothing Then Hint("无法打开此 Lunar 版本的 Mod 文件夹，请选择保存位置。", HintType.Red)
+                ElseIf File.ResourceType = ResourceTypes.Map Then
+                    DefaultFolder = Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments)
                 ElseIf File.ResourceType <> ResourceTypes.ModPack Then
                     Dim SubFolder As String = Nothing
                     Select Case File.ResourceType
@@ -417,7 +486,6 @@ GroupDone:
                         Case ResourceTypes.ResourcePack : SubFolder = "resourcepacks\"
                         Case ResourceTypes.Shader : SubFolder = "shaderpacks\"
                         Case ResourceTypes.DataPack : SubFolder = "" '导航到版本根目录
-                        Case ResourceTypes.Map : SubFolder = "saves\"
                         Case ResourceTypes.Plugin : SubFolder = "plugins\"
                     End Select
                     Dim IsInstanceSuitable As Func(Of McInstance, Boolean) = Nothing

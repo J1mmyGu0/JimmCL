@@ -1,11 +1,5 @@
 {
-  "tag": "v1.1.0",
+  "tag": "v1.1.1",
   "prerelease": false,
-  "notes": "Fixed untranslated folder deletion prompts.\n\n简体：修复删除文件夹时的英文翻译遗漏喵\n\n繁體：修復刪除資料夾時的英文翻譯遺漏喵\n\nRemoved Herobrine. / 移除了 Herobrine",
-  "replaceRelease": {
-    "id": 484105318,
-    "commit": "e0f7cab24bd4fd00c3b72c10c4aa2bc9227d23b4",
-    "sha256": "c54363afe77fc2fbd75358622751f37e6cf119e990797feb6240fd13efb276d9",
-    "prerelease": true
-  }
+  "notes": "Install Minecraft worlds directly from their ZIP archives. Existing worlds are preserved.\n\n简体：下载世界后自动解压并安装到所选实例，保留已有存档喵\n\n繁體：下載世界後自動解壓並安裝到所選實例，保留現有存檔喵\n\nRemoved Herobrine. / 移除了 Herobrine"
 }
