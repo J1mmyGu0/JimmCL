@@ -177,13 +177,26 @@ def mirror(tag, gh_token, gc_token):
         if not default_branch:
             raise MirrorError('GitCode did not provide the default branch for the release tag')
         try:
-            tag_data = api(API + '/tags/' + escaped, gc_headers, missing=True)
-            if tag_data is None:
-                tag_data = api(API + '/tags', gc_headers, method='POST',
-                               payload={'refs': default_branch, 'tag_name': tag})
-            if tag_data.get('name') != tag:
-                raise MirrorError('GitCode returned an unexpected release tag')
+            page = 1
+            while True:
+                tags = api(API + f'/tags?per_page=100&page={page}', gc_headers)
+                if any(item.get('name') == tag for item in tags):
+                    break
+                if len(tags) < 100:
+                    created = api(API + '/tags', gc_headers, method='POST',
+                                  payload={'refs': default_branch, 'tag_name': tag})
+                    if created.get('name') != tag:
+                        raise MirrorError('GitCode returned an unexpected release tag')
+                    break
+                page += 1
         except MirrorError as exc:
+            try:
+                mirror_config = api(API + '/repo_remote_mirror', gc_headers, missing=True)
+                enabled = (mirror_config or {}).get('mirroring_enabled')
+                if isinstance(enabled, bool):
+                    print(f'GitCode Pull mirror enabled: {enabled}')
+            except MirrorError as mirror_error:
+                print(f'Could not read GitCode Pull mirror status: {mirror_error}')
             raise MirrorError(f'GitCode release tag preparation failed: {exc}') from None
         try:
             existing = api(API + '/releases', gc_headers, method='POST',

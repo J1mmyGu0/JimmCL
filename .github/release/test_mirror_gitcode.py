@@ -20,8 +20,8 @@ class MirrorTests(unittest.TestCase):
                 self.assertTrue(url.endswith(f'/releases/tags/{tag}') or url.endswith('/releases/latest'))
                 return source
             if url == m.API:return {'default_branch':'downloads'}
-            if url == m.API + '/tags/' + tag:
-                return None
+            if url == m.API + '/tags?per_page=100&page=1':
+                return []
             if url == m.API + '/tags':
                 self.assertEqual(method,'POST')
                 self.assertEqual(payload,{'refs':'downloads','tag_name':tag})
