@@ -1,10 +1,11 @@
 {
-  "tag": "v1.0.18",
+  "tag": "v1.1.0",
   "prerelease": false,
-  "notes": "The Lunar page now links to NoMoreLunarPlus after a third-party notice. Install and skin notifications now use right edge of the launcher.\n\n简体：Lunar 页面加了 NoMoreLunarPlus 项目入口，安装和皮肤操作的提示统一贴齐右下角喵\n\n繁體：Lunar 頁面加了 NoMoreLunarPlus 專案入口，安裝和造型操作的提示統一貼齊右下角喵\n\nRemoved Herobrine. / 移除了 Herobrine",
+  "notes": "Fixed untranslated folder deletion prompts.\n\n简体：修复删除文件夹时的英文翻译遗漏喵\n\n繁體：修復刪除資料夾時的英文翻譯遺漏喵\n\nRemoved Herobrine. / 移除了 Herobrine",
   "replaceRelease": {
-    "id": 487084598,
-    "commit": "978e3866c1f8743c57aa874b98335a8216c2e4ce",
-    "sha256": "cb4bd6e828d379cc753307e210237c03d2d8f68966e4e09aee49f76081e40275"
+    "id": 484105318,
+    "commit": "e0f7cab24bd4fd00c3b72c10c4aa2bc9227d23b4",
+    "sha256": "c54363afe77fc2fbd75358622751f37e6cf119e990797feb6240fd13efb276d9",
+    "prerelease": true
   }
 }

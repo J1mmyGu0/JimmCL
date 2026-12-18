@@ -18,7 +18,7 @@ PCL, with a few extras I wanted.
 - **Your own space:** separate launcher data, plus an importer for PCL preferences and media.
 - **Updates:** background downloads install when you exit. Release notes appear before you confirm an update and after it installs.
 
-The 1.1 test build uses our own Microsoft app. Minecraft approval is still pending, so Microsoft game sign-in is currently unavailable.
+JimmCL has discontinued its standalone Microsoft app preview. Stable v1.1.0 uses the same Microsoft sign-in configuration as v1.0.18.
 
 Made by **叶满径**. Based on [PCL](https://github.com/Meloong-Git/PCL) by **龙腾猫跃**, with contributions from **HerobrineXia**. Independently maintained; please report JimmCL issues here.
 

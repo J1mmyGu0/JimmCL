@@ -21,6 +21,20 @@ static class PresentationRegression
         var combo=(FrameworkElement)Activator.CreateInstance(asm.GetType("PCL.MyComboBox"));
         combo.GetType().GetProperty("HintText").SetValue(combo,"游戏用户名");apply(combo);
         check((string)combo.GetType().GetProperty("HintText").GetValue(combo)=="Player name","offline username placeholder is localized");
+        var translate = presentation.GetMethod("Translate");
+        string English(string value) => (string)translate.Invoke(null, new object[] { value, "en-US" });
+        var folder = Path.Combine(fixture, "游戏目录");
+        var warning = "该文件夹中的游戏存档、游戏版本，以及 MC 之外的其他文件，都会永久丢失，不可恢复！";
+        var firstPrompt = English($"你确定要删除这个文件夹吗？\r\n目标文件夹：{folder}\r\n\r\n{warning}");
+        check(firstPrompt.StartsWith("Are you sure you want to delete this folder?") &&
+            firstPrompt.Contains("Target folder: " + folder) && firstPrompt.Contains("will be permanently lost"),
+            "folder deletion warning is translated and retains the exact folder path");
+        check(English("你确定要清空这个文件夹吗？") == "Are you sure you want to empty this folder?",
+            "folder emptying warning uses the correct action");
+        var secondPrompt = English($"{warning}\r\n目标文件夹：{folder}\r\n\r\n如果确实要删除，请在下面输入【Potato】这个单词以继续。");
+        check(secondPrompt.Contains("Target folder: " + folder) && secondPrompt.Contains("To continue, type Potato below.") &&
+            English("删除确认") == "Confirm deletion" && English("永久删除文件夹") == "Permanently delete folder" &&
+            English("请输入 “Potato”") == "Enter “Potato”", "typed deletion confirmation and validation are translated");
         var fool=(string)asm.GetType("PCL.ModMinecraft").GetMethod("GetMcFoolName").Invoke(null,new object[]{"26w14a"});
         check(fool.Contains("Who needs an inventory"),"April Fools descriptions use the selected language");
 

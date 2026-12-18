@@ -63,14 +63,16 @@ jobs:
             $release = Invoke-RestMethod $releaseUrl -Headers $headers
             $ref = Invoke-RestMethod $refUrl -Headers $headers
             $currentAsset = $release.assets | Where-Object name -eq $asset
-            if ($release.tag_name -ne $tag -or $release.prerelease -or $ref.object.type -ne 'commit' -or
+            $oldPrerelease = [bool]$replacement.prerelease
+            $newPrerelease = [bool]$manifest.prerelease
+            if ($release.tag_name -ne $tag -or $ref.object.type -ne 'commit' -or
                 $ref.object.sha -notin @($replacement.commit, $env:GITHUB_SHA)) { throw 'Release or tag changed concurrently' }
             $oldDigest = "sha256:$($replacement.sha256)"
             $newDigest = "sha256:$hash"
-            $alreadyPublished = -not $release.draft -and $ref.object.sha -eq $env:GITHUB_SHA -and $currentAsset.digest -eq $newDigest
+            $alreadyPublished = -not $release.draft -and $ref.object.sha -eq $env:GITHUB_SHA -and $currentAsset.digest -eq $newDigest -and $release.prerelease -eq $newPrerelease
             if (-not $alreadyPublished) {
               if (-not $release.draft) {
-                if ($currentAsset.digest -ne $oldDigest -or $ref.object.sha -ne $replacement.commit) { throw 'Existing public release does not match the approved replacement' }
+                if ($currentAsset.digest -ne $oldDigest -or $ref.object.sha -ne $replacement.commit -or $release.prerelease -ne $oldPrerelease) { throw 'Existing public release does not match the approved replacement' }
                 $release = Patch-ReleaseData $releaseUrl @{draft=$true; make_latest='false'}
               }
               if (-not $release.draft) { throw 'Could not withdraw the old release' }
@@ -85,10 +87,10 @@ jobs:
               }
               if ($ref.object.sha -ne $env:GITHUB_SHA) { throw 'Version tag did not move to the verified commit' }
               $release = Patch-ReleaseData $releaseUrl @{
-                draft=$false; make_latest='true'; target_commitish=$env:GITHUB_SHA
+                draft=$false; prerelease=$newPrerelease; make_latest=(!$newPrerelease).ToString().ToLowerInvariant(); target_commitish=$env:GITHUB_SHA
                 name=$tag; body=$manifest.notes
               }
-              if ($release.draft) { throw 'Replacement release is still a draft' }
+              if ($release.draft -or $release.prerelease -ne $newPrerelease) { throw 'Unexpected replacement release status' }
             }
           } else {
             gh release create $tag $asset SHA256SUMS.txt --target $env:GITHUB_SHA --title $tag --notes-file notes.txt --latest

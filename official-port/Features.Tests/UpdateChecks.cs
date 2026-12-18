@@ -40,7 +40,7 @@ static class UpdateChecks
               "missing notes and oversized notes have safe dialog handling");
         var embedded = updater.GetMethod("EmbeddedNotes", BindingFlags.NonPublic | BindingFlags.Static);
         string version = (string)runtime.GetType("ThemePort.Customization").GetField("CurrentTag").GetRawConstantValue();
-        check(NotesFor((string)embedded.Invoke(null, new object[] { version }), "en-US")?.Contains("NoMoreLunarPlus") == true &&
+        check(NotesFor((string)embedded.Invoke(null, new object[] { version }), "en-US")?.Contains("untranslated folder deletion prompts") == true &&
               embedded.Invoke(null, new object[] { "v0.0.0" }) == null,
               "installed update notes are embedded and tied to the running version without a network request");
         var mirror=Release();mirror["html_url"]=JValue.CreateNull();mirror["assets"][0]["browser_download_url"]="https://gitcode.com/J1mmyGu0/JimmCL/releases/download/v1.1.2/JimmCL-v1.1.2.exe";

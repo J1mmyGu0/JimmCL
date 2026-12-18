@@ -23,9 +23,9 @@
 - Keep all bundled tutorial metadata and prose localized. Use reviewed exact URL pairs for English documentation; when no verified English edition exists, provide local English guidance and explicitly label the Chinese source. Preserve API identifiers, original paths, contributor names, and user-authored help files.
 - JimmCL update settings are independent: SystemJimmUpdateMode 0 downloads stable own-repository releases in the background and installs after exit, 1 notifies only, 2 disables automatic checks. Verify size and SHA-256, preserve a rollback EXE, reject concurrent target changes, and never restore the original PCL update service.
 
-- Since 1.0.10 preview, Microsoft OAuth must use JimmCL's own public Client ID 6c7a72a2-eb07-4179-b567-bff878c9a4cb. ServiceComposer retains only CurseForge configuration and must not copy or fall back to PCL's OAuth identity. Scope login caches to the issuing client. Real testing reached Minecraft Services and received 403 Invalid app registration; do not claim Microsoft game login works or publish this preview as stable until approved and retested. Keep 1.0.9 as the stable release. Do not misrepresent shipped features in an application review.
+- The independent Microsoft OAuth Client ID preview has been discontinued. The stable line continues with the existing service configuration used in v1.0.18.
 
-- Final user direction: v1.1.0 is a prerelease test build, not stable. Keep stable latest at v1.0.9 until Minecraft application authorization and a full login retest succeed.
+- Stable JimmCL v1.1.0 replaces the withdrawn independent Microsoft OAuth preview previously published under the same tag.
 
 - Public copy: README.md is English, with reciprocal links to README.zh-CN.md and README.zh-TW.md. Keep it brief: extras over PCL, a light cat tone in Chinese only; plain English without cat persona, credits/licenses and material current limitations; no usage/build architecture essay. Preserve contributor names.
 - Release titles are only their version/tag. Notes are very short: one or two sentences for new features, otherwise “Fixed a few bugs.”, with Chinese equivalents and a “Removed Herobrine” easter egg. Keep material warnings such as unavailable Microsoft sign-in and withdrawn status explicit. Documentation/release-copy-only edits do not need a new binary version or duplicate release.
@@ -35,4 +35,4 @@
 
 - Standing user authorization: after each new JimmCL Release is verified, publish a brief Chinese release announcement to the owner's Xiaohongshu and Heybox accounts, using existing browser sessions. Follow SOCIAL-PUBLISHING.md for copy, deduplication, verification and blockers. No backfill or social post for documentation-only changes. Never put credentials/cookies/account data in source, logs, scripts or GitHub secrets.
 
-- User direction for the next stable update: base v1.0.11 on v1.0.9, excluding the v1.1 own-Microsoft-app changes. Keep those historical preview releases separate. Stable changes are regional update routing and localization fixes. Dual publish source and Releases to GitHub and GitCode; verify both independently before claiming completion.
+- Publish stable updates on GitHub and GitCode and verify both before claiming completion.
