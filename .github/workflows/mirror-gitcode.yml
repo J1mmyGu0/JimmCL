@@ -1,8 +1,5 @@
-name: Mirror release to GitCode
+name: Publish release to GitCode
 on:
-  push:
-    branches: [main]
-    paths: [.github/release/mirror-gitcode.py, .github/workflows/mirror-gitcode.yml]
   workflow_run:
     workflows: [Publish verified standalone EXE, Build and publish JimmCL]
     types: [completed]
@@ -19,8 +16,8 @@ concurrency:
   group: gitcode-release-mirror
   cancel-in-progress: false
 jobs:
-  mirror:
-    if: github.event_name == 'push' || github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
+  publish:
+    if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -41,7 +38,7 @@ jobs:
               with urllib.request.urlopen(urllib.request.Request(url, headers=headers), timeout=30) as response:
                   data = json.load(response)
               (root / ('release-manifest.json' if path == manifest else pathlib.Path(path).name)).write_bytes(base64.b64decode(data['content']))
-      - name: Mirror and verify downloadable EXE and checksums
+      - name: Publish and verify downloadable EXE and checksums
         env:
           GH_TOKEN: ${{ github.token }}
           GITCODE_TOKEN: ${{ secrets.GITCODE_TOKEN }}

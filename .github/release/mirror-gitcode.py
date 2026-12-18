@@ -1,12 +1,9 @@
-"""Mirror verified public JimmCL releases without browser cookies or local settings."""
-import base64
+"""Publish verified JimmCL attachments to GitCode."""
 import hashlib
 import json
 import os
 import re
-import subprocess
 import sys
-import tempfile
 import time
 import urllib.error
 import urllib.parse
@@ -127,46 +124,7 @@ def download_github(asset, repo):
     return data
 
 
-def push_source_refs(repo, tag, commit, gc_token, previous_commit=None):
-    """Try a normal atomic Git push when the pull mirror is behind."""
-    source = f'https://github.com/{repo}.git'
-    destination = f'https://gitcode.com/{DESTINATION}.git'
-    main_ref, tag_ref = 'refs/heads/main', f'refs/tags/{tag}'
-    auth = base64.b64encode(f'{DESTINATION.split("/")[0]}:{gc_token}'.encode()).decode()
-    env = {'PATH': os.environ['PATH'], 'GIT_TERMINAL_PROMPT': '0',
-           'GIT_CONFIG_NOSYSTEM': '1', 'GIT_CONFIG_GLOBAL': os.devnull}
-    push_env = dict(env, GIT_CONFIG_COUNT='2',
-                    GIT_CONFIG_KEY_0=f'http.{destination}.extraHeader',
-                    GIT_CONFIG_VALUE_0='Authorization: Basic ' + auth,
-                    GIT_CONFIG_KEY_1='http.followRedirects', GIT_CONFIG_VALUE_1='false')
-    with tempfile.TemporaryDirectory(prefix='jimmcl-mirror-') as path:
-        def git(*args, settings=env):
-            return subprocess.run(['git', *args], cwd=path, env=settings,
-                                  capture_output=True, text=True, timeout=120)
-        if git('init', '--bare').returncode or git(
-                'fetch', '--no-tags', source, f'{main_ref}:{main_ref}', f'{tag_ref}:{tag_ref}').returncode:
-            raise MirrorError('Could not fetch the approved GitHub refs')
-        fetched = git('rev-parse', f'{tag_ref}^{{commit}}')
-        if fetched.returncode or fetched.stdout.strip() != commit:
-            raise MirrorError('Fetched GitHub tag does not match the verified release')
-        if git('merge-base', '--is-ancestor', commit, main_ref).returncode:
-            raise MirrorError('Release commit is missing from GitHub main')
-        lease = [f'--force-with-lease={tag_ref}:{previous_commit}'] if previous_commit else []
-        result = git('push', '--atomic', *lease, destination, main_ref, tag_ref, settings=push_env)
-        if result.returncode:
-            detail = result.stderr.casefold()
-            if any(word in detail for word in ('read-only', 'mirror', '只读', '镜像')):
-                reason = 'the destination mirror is read-only'
-            elif any(word in detail for word in ('authentication', '403', '401', 'denied')):
-                reason = 'the release credential was denied Git write access'
-            else:
-                reason = 'the server rejected the atomic push'
-            print(f'::notice::GitCode source push unavailable: {reason}. Waiting for the pull mirror.')
-        else:
-            print('GitCode accepted the source and release refs.')
-
-
-def mirror(tag, gh_token, gc_token, replacement=None):
+def mirror(tag, gh_token, gc_token):
     gh_headers = {'Authorization': 'Bearer ' + gh_token, 'Accept': 'application/vnd.github+json'}
     gc_headers = {'PRIVATE-TOKEN': gc_token, 'Accept': 'application/json'}
     repo_info = api(f'https://api.github.com/repositories/{REPOSITORY_ID}', gh_headers)
@@ -186,33 +144,6 @@ def mirror(tag, gh_token, gc_token, replacement=None):
     if digest(content) != expected:
         raise MirrorError('Source EXE checksum mismatch')
 
-    gh_commit = api(f'https://api.github.com/repos/{repo}/commits/{escaped}', gh_headers)['sha']
-    previous_commit = None
-    if replacement and replacement.get('prerelease') is True and not source.get('prerelease'):
-        previous_commit = replacement.get('commit', '')
-        if not re.fullmatch(r'[a-f0-9]{40}', previous_commit):
-            raise MirrorError('Invalid replacement source commit')
-    attempts = 8 if previous_commit else 30
-    for attempt in range(attempts):
-        tags = api(API + '/tags?per_page=100&page=1', gc_headers)
-        tag_info = next((item for item in tags if item.get('name') == tag), None)
-        tag_commit = (tag_info or {}).get('commit', {})
-        destination_commit = tag_commit.get('id', tag_commit.get('sha'))
-        if destination_commit == gh_commit:
-            break
-        if tag_info and (not previous_commit or destination_commit != previous_commit):
-            raise MirrorError('GitCode tag points to a different source commit')
-        if attempt == 0 and not source.get('prerelease'):
-            latest = api(f'https://api.github.com/repos/{repo}/releases/latest', gh_headers)
-            if latest.get('tag_name') != tag:
-                raise MirrorError('Refusing to mirror an older stable release over GitHub latest')
-            push_source_refs(repo, tag, gh_commit, gc_token, previous_commit if tag_info else None)
-        if attempt == attempts - 1:
-            raise MirrorError('GitCode tag is not synchronized yet; rerun after source sync')
-        time.sleep(10)
-    if tag_info.get('commit', {}).get('id', tag_info.get('commit', {}).get('sha')) != gh_commit:
-        raise MirrorError('GitCode tag points to a different source commit')
-
     release_url = API + '/releases/' + escaped
     existing = api(release_url, gc_headers, missing=True)
     prerelease = bool(source.get('prerelease'))
@@ -228,7 +159,7 @@ def mirror(tag, gh_token, gc_token, replacement=None):
             raise MirrorError('Existing destination release has a different test/stable status')
     if not existing:
         existing = api(API + '/releases', gc_headers, method='POST',
-                       payload=dict(metadata, body=pending_body, release_status='pre', tag_name=tag, target_commitish=gh_commit))
+                       payload=dict(metadata, body=pending_body, release_status='pre', tag_name=tag))
     # Upload is idempotent; never overwrite an existing different binary.
     for name, data in ((exe_name, content), ('SHA256SUMS.txt', checksums)):
         found = one_asset(existing, name)
@@ -242,7 +173,7 @@ def mirror(tag, gh_token, gc_token, replacement=None):
             target, headers = upload_target(presigned)
             request(target, method='PUT', data=data, headers=headers)
         for attempt in range(12):
-            downloaded = request(download_url, headers=gc_headers, redirects=True, missing=True)
+            downloaded = request(download_url, redirects=True, missing=True)
             if downloaded is not None:
                 if len(downloaded) != len(data) or digest(downloaded) != digest(data):
                     raise MirrorError('Destination download failed size/SHA-256 verification')
@@ -260,8 +191,7 @@ def mirror(tag, gh_token, gc_token, replacement=None):
 def main():
     token = os.environ.get('GITCODE_TOKEN', '')
     if not token:
-        print('::notice::GitCode publishing is not configured: add the GITCODE_TOKEN repository secret.')
-        return
+        raise MirrorError('GitCode publishing is not configured: set the GITCODE_TOKEN repository secret.')
     with open(os.environ['MANIFEST_PATH'], encoding='utf-8-sig') as f:
         manifest = json.load(f)
     tag = os.environ.get('MIRROR_TAG', '')
@@ -270,8 +200,7 @@ def main():
             print('No release to mirror for a withdrawal-only manifest.')
             return
         tag = manifest['tag']
-    replacement = manifest.get('replaceRelease') if tag == manifest.get('tag') else None
-    mirror(tag, os.environ['GH_TOKEN'], token, replacement)
+    mirror(tag, os.environ['GH_TOKEN'], token)
 
 
 if __name__ == '__main__':

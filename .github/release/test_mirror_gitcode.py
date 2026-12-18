@@ -17,14 +17,16 @@ class MirrorTests(unittest.TestCase):
         def fake_api(url,headers,method='GET',payload=None,missing=False):
             if url.endswith('/repositories/1495679693'):return dict(id=1495679693,private=False,full_name='J1mmyGu0/JimmCL')
             if url.startswith('https://api.github.com/'):
-                if '/commits/' in url:return {'sha':'abc'}
+                self.assertTrue(url.endswith(f'/releases/tags/{tag}') or url.endswith('/releases/latest'))
                 return source
-            if '/tags?' in url:return [{'name':tag,'commit':{'id':'abc'}}]
+            self.assertNotIn('/tags', url)
             if '/upload_url?' in url:
                 n=m.urllib.parse.parse_qs(m.urllib.parse.urlsplit(url).query)['file_name'][0]
                 return {'url':'https://release.myhuaweicloud.com/'+n,'headers':{'Content-Type':'application/octet-stream'}}
             if method=='POST':
                 self.assertEqual(payload['release_status'],'pre')
+                self.assertEqual(payload['tag_name'],tag)
+                self.assertNotIn('target_commitish',payload)
                 state['release']=dict(tag_name=tag,prerelease=True,name=payload['name'],body=payload['body'],assets=[])
                 return state['release']
             if method=='PATCH':
@@ -38,7 +40,10 @@ class MirrorTests(unittest.TestCase):
             if method=='PUT':
                 self.assertNotIn('PRIVATE-TOKEN',headers)
                 state['files'][n]=data;state['uploads']+=1;return b''
-            n=m.urllib.parse.unquote(url.split('/')[-2]);return state['files'].get(n)
+            n=m.urllib.parse.unquote(url.split('/')[-2])
+            if headers is not None:
+                self.assertTrue(existing)
+            return state['files'].get(n)
         with patch.object(m,'api',fake_api),patch.object(m,'request',fake_request):
             if conflict:
                 with self.assertRaises(m.MirrorError):m.mirror(tag,'gh-secret','gc-secret')

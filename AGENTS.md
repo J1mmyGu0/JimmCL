@@ -35,4 +35,4 @@
 
 - Standing user authorization: after each new JimmCL Release is verified, publish a brief Chinese release announcement to the owner's Xiaohongshu and Heybox accounts, using existing browser sessions. Follow SOCIAL-PUBLISHING.md for copy, deduplication, verification and blockers. No backfill or social post for documentation-only changes. Never put credentials/cookies/account data in source, logs, scripts or GitHub secrets.
 
-- Publish stable updates on GitHub and GitCode and verify both before claiming completion.
+- GitHub is the source repository. Publish the same verified Release EXE, SHA-256 and notes to GitCode as an independent download channel. Use GitCode's existing local tag or let its Release API create one on the default branch. Do not synchronize source or require matching commits. Verify the public GitCode downloads separately. Publisher or documentation changes do not backfill older releases.
