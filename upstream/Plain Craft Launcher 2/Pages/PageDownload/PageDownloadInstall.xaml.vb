@@ -37,7 +37,7 @@ Public Class PageDownloadInstall
             LoadMinecraft.State = HorizonReleaseLoader
             CardMinecraft.Visibility = Visibility.Visible
             CardMinecraft.Title = "Horizon"
-            For Each HiddenCard In {CardOptiFine, CardLiteLoader, CardForge, CardNeoForge, CardFabric, CardFabricApi, CardOptiFabric}
+            For Each HiddenCard In {CardOptiFine, CardLiteLoader, CardForge, CardNeoForge, CardFabric, CardQuilt, CardLegacyFabric, CardCleanroom, CardFabricApi, CardOptiFabric}
                 HiddenCard.Visibility = Visibility.Collapsed
             Next
             For Each HiddenHint In {HintFabricAPI, HintOptiFabric, HintOptiFabricOld, HintModOptiFine}
@@ -51,6 +51,9 @@ Public Class PageDownloadInstall
         LoadFabricApi.State = DlFabricApiLoader
         LoadNeoForge.State = DlNeoForgeListLoader
         LoadOptiFabric.State = DlOptiFabricLoader
+        LoadQuilt.State = DlQuiltListLoader
+        LoadLegacyFabric.State = DlLegacyFabricListLoader
+        LoadCleanroom.State = DlCleanroomListLoader
 
         McDownloadForgeRecommendedRefresh()
     End Sub
@@ -84,6 +87,9 @@ Public Class PageDownloadInstall
         DlOptiFineListLoader.Start()
         DlLiteLoaderListLoader.Start()
         DlFabricListLoader.Start()
+        DlQuiltListLoader.Start()
+        DlLegacyFabricListLoader.Start()
+        DlCleanroomListLoader.Start()
         DlNeoForgeListLoader.Start()
 
         '重载预览
@@ -111,7 +117,7 @@ Public Class PageDownloadInstall
 
         DisabledPageAnimControls.Remove(BtnStart)
         BtnStart.Show = True
-        For Each Card In {CardOptiFine, CardLiteLoader, CardForge, CardNeoForge, CardFabric, CardFabricApi, CardOptiFabric}
+        For Each Card In {CardOptiFine, CardLiteLoader, CardForge, CardNeoForge, CardFabric, CardQuilt, CardLegacyFabric, CardCleanroom, CardFabricApi, CardOptiFabric}
             Card.IsSwapped = True
         Next
 
@@ -163,6 +169,9 @@ Public Class PageDownloadInstall
         Forge_Loaded()
         NeoForge_Loaded()
         Fabric_Loaded()
+        Quilt_Loaded()
+        LegacyFabric_Loaded()
+        Cleanroom_Loaded()
         FabricApi_Loaded()
         OptiFabric_Loaded()
         ReloadSelected()
@@ -224,13 +233,16 @@ Public Class PageDownloadInstall
     Public SelectedForge As DlForgeVersionEntry = Nothing
     Public SelectedNeoForge As DlNeoForgeListEntry = Nothing
     Public SelectedFabric As String = Nothing
+    Public SelectedQuilt As String = Nothing
+    Public SelectedLegacyFabric As String = Nothing
+    Public SelectedCleanroom As DlCleanroomListEntry = Nothing
     Public SelectedFabricApi As ResourceVersion = Nothing
     Public SelectedOptiFabric As ResourceVersion = Nothing
 
     ''' <summary>
     ''' 重载已选择的项目的显示。
     ''' </summary>
-    Public Overridable Sub ReloadSelected() Handles CardOptiFine.Swap, LoadOptiFine.StateChanged, CardForge.Swap, LoadForge.StateChanged, CardNeoForge.Swap, LoadNeoForge.StateChanged, CardFabric.Swap, LoadFabric.StateChanged, CardFabricApi.Swap, LoadFabricApi.StateChanged, CardOptiFabric.Swap, LoadOptiFabric.StateChanged, CardLiteLoader.Swap, LoadLiteLoader.StateChanged
+    Public Overridable Sub ReloadSelected() Handles CardOptiFine.Swap, LoadOptiFine.StateChanged, CardForge.Swap, LoadForge.StateChanged, CardNeoForge.Swap, LoadNeoForge.StateChanged, CardFabric.Swap, LoadFabric.StateChanged, CardQuilt.Swap, LoadQuilt.StateChanged, CardLegacyFabric.Swap, LoadLegacyFabric.StateChanged, CardCleanroom.Swap, LoadCleanroom.StateChanged, CardFabricApi.Swap, LoadFabricApi.StateChanged, CardOptiFabric.Swap, LoadOptiFabric.StateChanged, CardLiteLoader.Swap, LoadLiteLoader.StateChanged
         Static Ongoing As Boolean = False '#3742 中，LoadOptiFineGetError 会初始化 LoadOptiFine，触发事件 LoadOptiFine.StateChanged，导致再次调用 SelectReload
         If VanillaName Is Nothing OrElse Ongoing Then Return
         Ongoing = True
@@ -240,7 +252,7 @@ Public Class PageDownloadInstall
             ImgMinecraft.Source = VanillaIcon
             LabMinecraftVersion.Text = VanillaName
             CardMinecraft.Visibility = Visibility.Visible
-            For Each HiddenCard In {CardOptiFine, CardLiteLoader, CardForge, CardNeoForge, CardFabric, CardFabricApi, CardOptiFabric}
+            For Each HiddenCard In {CardOptiFine, CardLiteLoader, CardForge, CardNeoForge, CardFabric, CardQuilt, CardLegacyFabric, CardCleanroom, CardFabricApi, CardOptiFabric}
                 HiddenCard.Visibility = Visibility.Collapsed
             Next
             For Each HiddenHint In {HintFabricAPI, HintOptiFabric, HintOptiFabricOld, HintModOptiFine}
@@ -353,6 +365,57 @@ Public Class PageDownloadInstall
                 LabFabric.Foreground = ColorGray1
             End If
         End If
+        'Quilt
+        CardQuilt.Visibility = Visibility.Visible
+        Dim QuiltError As String = LoadQuiltGetError()
+        CardQuilt.MainSwap.Visibility = If(QuiltError Is Nothing, Visibility.Visible, Visibility.Collapsed)
+        If QuiltError IsNot Nothing Then CardQuilt.IsSwapped = True
+        SetPanelVisibility(PanQuiltInfo, CardQuilt.IsSwapped)
+        If SelectedQuilt Is Nothing Then
+            BtnQuiltClear.Visibility = Visibility.Collapsed
+            ImgQuilt.Visibility = Visibility.Collapsed
+            LabQuilt.Text = If(QuiltError, "可以添加")
+            LabQuilt.Foreground = ColorGray4
+        Else
+            BtnQuiltClear.Visibility = Visibility.Visible
+            ImgQuilt.Visibility = Visibility.Visible
+            LabQuilt.Text = SelectedQuilt
+            LabQuilt.Foreground = ColorGray1
+        End If
+        'LegacyFabric
+        CardLegacyFabric.Visibility = Visibility.Visible
+        Dim LegacyFabricError As String = LoadLegacyFabricGetError()
+        CardLegacyFabric.MainSwap.Visibility = If(LegacyFabricError Is Nothing, Visibility.Visible, Visibility.Collapsed)
+        If LegacyFabricError IsNot Nothing Then CardLegacyFabric.IsSwapped = True
+        SetPanelVisibility(PanLegacyFabricInfo, CardLegacyFabric.IsSwapped)
+        If SelectedLegacyFabric Is Nothing Then
+            BtnLegacyFabricClear.Visibility = Visibility.Collapsed
+            ImgLegacyFabric.Visibility = Visibility.Collapsed
+            LabLegacyFabric.Text = If(LegacyFabricError, "可以添加")
+            LabLegacyFabric.Foreground = ColorGray4
+        Else
+            BtnLegacyFabricClear.Visibility = Visibility.Visible
+            ImgLegacyFabric.Visibility = Visibility.Visible
+            LabLegacyFabric.Text = SelectedLegacyFabric
+            LabLegacyFabric.Foreground = ColorGray1
+        End If
+        'Cleanroom
+        CardCleanroom.Visibility = Visibility.Visible
+        Dim CleanroomError As String = LoadCleanroomGetError()
+        CardCleanroom.MainSwap.Visibility = If(CleanroomError Is Nothing, Visibility.Visible, Visibility.Collapsed)
+        If CleanroomError IsNot Nothing Then CardCleanroom.IsSwapped = True
+        SetPanelVisibility(PanCleanroomInfo, CardCleanroom.IsSwapped)
+        If SelectedCleanroom Is Nothing Then
+            BtnCleanroomClear.Visibility = Visibility.Collapsed
+            ImgCleanroom.Visibility = Visibility.Collapsed
+            LabCleanroom.Text = If(CleanroomError, "可以添加")
+            LabCleanroom.Foreground = ColorGray4
+        Else
+            BtnCleanroomClear.Visibility = Visibility.Visible
+            ImgCleanroom.Visibility = Visibility.Visible
+            LabCleanroom.Text = SelectedCleanroom.VersionName
+            LabCleanroom.Foreground = ColorGray1
+        End If
         'FabricApi
         If SelectedFabric Is Nothing Then
             CardFabricApi.Visibility = Visibility.Collapsed
@@ -434,10 +497,13 @@ Public Class PageDownloadInstall
         SelectedForge = Nothing
         SelectedNeoForge = Nothing
         SelectedFabric = Nothing
+        SelectedQuilt = Nothing
+        SelectedLegacyFabric = Nothing
+        SelectedCleanroom = Nothing
         SelectedFabricApi = Nothing
         SelectedOptiFabric = Nothing
         For Each ClearButton In {BtnOptiFineClear, BtnLiteLoaderClear, BtnForgeClear, BtnNeoForgeClear,
-                                 BtnFabricClear, BtnFabricApiClear, BtnOptiFabricClear}
+                                 BtnFabricClear, BtnQuiltClear, BtnLegacyFabricClear, BtnCleanroomClear, BtnFabricApiClear, BtnOptiFabricClear}
             ClearButton.Visibility = Visibility.Collapsed
         Next
     End Sub
@@ -1151,6 +1217,163 @@ Public Class PageDownloadInstall
 
 #End Region
 
+#Region "Quilt / Legacy Fabric / Cleanroom 列表"
+
+    ''' <summary>对加载器版本号做可比较的排序键（数字段左补零；预发布后缀置于正式版之后）。</summary>
+    Private Function LoaderVersionSortKey(VersionText As String) As String
+        Dim Key As String = ""
+        For Each Part In VersionText.BeforeFirst("-").Split("."c)
+            Dim Number As Integer = 0
+            Integer.TryParse(Part, Number)
+            Key &= Number.ToString("D6") & "."
+        Next
+        Return Key & If(VersionText.Contains("-"), "0" & VersionText.AfterFirst("-"), "1")
+    End Function
+
+    ''' <summary>给 Quilt / Legacy Fabric 的 loader 列表补充 stable 标记并按新到旧排序（正式版在前）。</summary>
+    Private Function LoaderEntryList(Versions As JArray) As List(Of JObject)
+        Dim Entries As New List(Of JObject)
+        For Each Version In Versions.OfType(Of JObject)()
+            Dim Entry = CType(Version.DeepClone(), JObject)
+            Dim Text As String = Entry("version").ToString()
+            If Entry("stable") Is Nothing Then
+                Entry("stable") = Not (Text.ContainsIgnoreCase("alpha") OrElse Text.ContainsIgnoreCase("beta") OrElse Text.ContainsIgnoreCase("rc"))
+            End If
+            Entries.Add(Entry)
+        Next
+        Return Entries.OrderByDescending(Function(Entry) Entry("stable").ToObject(Of Boolean)).
+                       ThenByDescending(Function(Entry) LoaderVersionSortKey(Entry("version").ToString())).ToList()
+    End Function
+
+    ' Quilt
+    Public Function LoadQuiltGetError() As String
+        If GetLoaderError(LoadQuilt) IsNot Nothing Then Return GetLoaderError(LoadQuilt)
+        If SelectedFabric IsNot Nothing Then Return "与 Fabric 不兼容"
+        If SelectedLegacyFabric IsNot Nothing Then Return "与 Legacy Fabric 不兼容"
+        If SelectedForge IsNot Nothing Then Return "与 Forge 不兼容"
+        If SelectedNeoForge IsNot Nothing Then Return "与 NeoForge 不兼容"
+        If SelectedCleanroom IsNot Nothing Then Return "与 Cleanroom 不兼容"
+        For Each Version As JObject In DlQuiltListLoader.Output.Value(Of JArray)("game")
+            If Version("version").ToString = VanillaName.Replace("∞", "infinite").Replace("Combat Test 7c", "1.16_combat-3") Then Return Nothing
+        Next
+        Return "无"
+    End Function
+
+    Private Sub CardQuilt_PreviewSwap(sender As Object, e As RouteEventArgs) Handles CardQuilt.PreviewSwap
+        If LoadQuiltGetError() IsNot Nothing Then e.Handled = True
+    End Sub
+
+    Private Sub Quilt_Loaded() Handles LoadQuilt.StateChanged
+        Try
+            If DlQuiltListLoader.State <> LoadState.Finished Then Return
+            Dim Versions As JArray = DlQuiltListLoader.Output("loader")
+            If Not Versions.Any() Then Return
+            PanQuilt.Children.Clear()
+            CardQuilt.SwapControl = PanQuilt
+            CardQuilt.SetContentBuilder(LoaderEntryList(Versions), Function(Version) FabricDownloadListItem(Version, AddressOf Quilt_Selected))
+            If Not CardQuilt.IsSwapped Then CardQuilt.BuildContent()
+        Catch ex As Exception
+            Logger.Error(ex, "可视化 Quilt 安装版本列表出错")
+        End Try
+    End Sub
+
+    Public Sub Quilt_Selected(sender As MyListItem, e As EventArgs)
+        SelectedQuilt = sender.Tag("version").ToString
+        CardQuilt.IsSwapped = True
+        ReloadSelected()
+    End Sub
+    Private Sub Quilt_Clear(sender As Object, e As RoutedEventArgs) Handles BtnQuiltClear.Click
+        SelectedQuilt = Nothing
+        CardQuilt.IsSwapped = True
+        ReloadSelected()
+    End Sub
+
+    ' Legacy Fabric
+    Public Function LoadLegacyFabricGetError() As String
+        If GetLoaderError(LoadLegacyFabric) IsNot Nothing Then Return GetLoaderError(LoadLegacyFabric)
+        If SelectedFabric IsNot Nothing Then Return "与 Fabric 不兼容"
+        If SelectedQuilt IsNot Nothing Then Return "与 Quilt 不兼容"
+        If SelectedForge IsNot Nothing Then Return "与 Forge 不兼容"
+        If SelectedNeoForge IsNot Nothing Then Return "与 NeoForge 不兼容"
+        If SelectedCleanroom IsNot Nothing Then Return "与 Cleanroom 不兼容"
+        For Each Version As JObject In DlLegacyFabricListLoader.Output.Value(Of JArray)("game")
+            If Version("version").ToString = VanillaName.Replace("∞", "infinite").Replace("Combat Test 7c", "1.16_combat-3") Then Return Nothing
+        Next
+        Return "无"
+    End Function
+
+    Private Sub CardLegacyFabric_PreviewSwap(sender As Object, e As RouteEventArgs) Handles CardLegacyFabric.PreviewSwap
+        If LoadLegacyFabricGetError() IsNot Nothing Then e.Handled = True
+    End Sub
+
+    Private Sub LegacyFabric_Loaded() Handles LoadLegacyFabric.StateChanged
+        Try
+            If DlLegacyFabricListLoader.State <> LoadState.Finished Then Return
+            Dim Versions As JArray = DlLegacyFabricListLoader.Output("loader")
+            If Not Versions.Any() Then Return
+            PanLegacyFabric.Children.Clear()
+            CardLegacyFabric.SwapControl = PanLegacyFabric
+            CardLegacyFabric.SetContentBuilder(LoaderEntryList(Versions), Function(Version) FabricDownloadListItem(Version, AddressOf LegacyFabric_Selected))
+            If Not CardLegacyFabric.IsSwapped Then CardLegacyFabric.BuildContent()
+        Catch ex As Exception
+            Logger.Error(ex, "可视化 Legacy Fabric 安装版本列表出错")
+        End Try
+    End Sub
+
+    Public Sub LegacyFabric_Selected(sender As MyListItem, e As EventArgs)
+        SelectedLegacyFabric = sender.Tag("version").ToString
+        CardLegacyFabric.IsSwapped = True
+        ReloadSelected()
+    End Sub
+    Private Sub LegacyFabric_Clear(sender As Object, e As RoutedEventArgs) Handles BtnLegacyFabricClear.Click
+        SelectedLegacyFabric = Nothing
+        CardLegacyFabric.IsSwapped = True
+        ReloadSelected()
+    End Sub
+
+    ' Cleanroom
+    Public Function LoadCleanroomGetError() As String
+        If VanillaName IsNot Nothing AndAlso VanillaName <> CleanroomMinecraftVersion Then Return "仅支持 " & CleanroomMinecraftVersion
+        If GetLoaderError(LoadCleanroom) IsNot Nothing Then Return GetLoaderError(LoadCleanroom)
+        If SelectedForge IsNot Nothing Then Return "与 Forge 不兼容"
+        If SelectedNeoForge IsNot Nothing Then Return "与 NeoForge 不兼容"
+        If SelectedFabric IsNot Nothing Then Return "与 Fabric 不兼容"
+        If SelectedQuilt IsNot Nothing Then Return "与 Quilt 不兼容"
+        If SelectedLegacyFabric IsNot Nothing Then Return "与 Legacy Fabric 不兼容"
+        Return Nothing
+    End Function
+
+    Private Sub CardCleanroom_PreviewSwap(sender As Object, e As RouteEventArgs) Handles CardCleanroom.PreviewSwap
+        If LoadCleanroomGetError() IsNot Nothing Then e.Handled = True
+    End Sub
+
+    Private Sub Cleanroom_Loaded() Handles LoadCleanroom.StateChanged
+        Try
+            If DlCleanroomListLoader.State <> LoadState.Finished Then Return
+            Dim Versions = DlCleanroomListLoader.Output
+            If Versions Is Nothing OrElse Not Versions.Any() Then Return
+            PanCleanroom.Children.Clear()
+            CardCleanroom.SwapControl = PanCleanroom
+            CardCleanroom.SetContentBuilder(Versions, Function(Entry) CleanroomDownloadListItem(Entry, AddressOf Cleanroom_Selected))
+            If Not CardCleanroom.IsSwapped Then CardCleanroom.BuildContent()
+        Catch ex As Exception
+            Logger.Error(ex, "可视化 Cleanroom 安装版本列表出错")
+        End Try
+    End Sub
+
+    Public Sub Cleanroom_Selected(sender As MyListItem, e As EventArgs)
+        SelectedCleanroom = CType(sender.Tag, DlCleanroomListEntry)
+        CardCleanroom.IsSwapped = True
+        ReloadSelected()
+    End Sub
+    Private Sub Cleanroom_Clear(sender As Object, e As RoutedEventArgs) Handles BtnCleanroomClear.Click
+        SelectedCleanroom = Nothing
+        CardCleanroom.IsSwapped = True
+        ReloadSelected()
+    End Sub
+
+#End Region
+
 #Region "Fabric API 列表"
 
     ''' <summary>
@@ -1364,7 +1587,7 @@ Public Class PageDownloadInstall
     ''' 获取当前选择的组件信息。
     ''' </summary>
     Public Function GetSelectedComponents() As McComponents
-        Return New McComponents(
+        Dim Components As New McComponents(
             minecraftVersion:=VanillaName,
             optiFineEntry:=If(SelectedOptiFine Is Nothing, Nothing, JObject.FromObject(SelectedOptiFine)),
             forgeVersion:=SelectedForge?.VersionName,
@@ -1373,6 +1596,10 @@ Public Class PageDownloadInstall
             fabricApiVersion:=If(SelectedFabricApi?.Version, If(SelectedFabricApi?.Id, SelectedFabricApi?.Display)),
             optiFabricVersion:=If(SelectedOptiFabric?.Version, If(SelectedOptiFabric?.Id, SelectedOptiFabric?.Display)),
             liteLoaderVersion:=SelectedLiteLoader?.JsonToken?("version").ToString())
+        If SelectedQuilt IsNot Nothing Then Components.ModLoaderVersions(ModLoaders.Quilt) = SelectedQuilt
+        If SelectedLegacyFabric IsNot Nothing Then Components.ModLoaderVersions(ModLoaders.LegacyFabric) = SelectedLegacyFabric
+        If SelectedCleanroom IsNot Nothing Then Components.ModLoaderVersions(ModLoaders.Cleanroom) = SelectedCleanroom.VersionName
+        Return Components
     End Function
 
     Private Sub TextSelectName_KeyDown(sender As Object, e As KeyEventArgs) Handles TextSelectName.KeyDown
