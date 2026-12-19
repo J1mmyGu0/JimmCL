@@ -345,22 +345,29 @@ Public NotInheritable Class HorizonStore
         Return "\\?\" & full
     End Function
 
+    Private Function InstalledFolders(Optional searchPattern As String = "*") As IEnumerable(Of String)
+        If Not Directory.Exists(VersionsDir) Then Return Enumerable.Empty(Of String)()
+        Return Directory.EnumerateDirectories(VersionsDir, searchPattern).
+            Where(Function(folder) ValidTag(Path.GetFileName(folder)) AndAlso
+                IO.File.Exists(Path.Combine(folder, "horizon-client.exe")) AndAlso
+                IO.File.Exists(Path.Combine(folder, "horizon-prepare.exe")) AndAlso
+                IO.File.Exists(Path.Combine(folder, "research-lock.json")))
+    End Function
+
+    Public Function HasInstalledBuild() As Boolean
+        Return InstalledFolders().Any()
+    End Function
+
     Public Function GetInstalledBuilds() As List(Of InstalledBuild)
-        Dim result As New List(Of InstalledBuild)
-        If Not Directory.Exists(VersionsDir) Then Return result
-        For Each folder In Directory.GetDirectories(VersionsDir)
-            Dim tag = Path.GetFileName(folder)
-            If Not ValidTag(tag) Then Continue For
-            If Not IO.File.Exists(Path.Combine(folder, "horizon-client.exe")) OrElse Not IO.File.Exists(Path.Combine(folder, "horizon-prepare.exe")) Then Continue For
-            If Not IO.File.Exists(Path.Combine(folder, "research-lock.json")) Then Continue For
-            result.Add(ReadInstalledBuild(folder))
-        Next
-        Return result.OrderByDescending(Function(build) build.InstalledAtUtc).ThenBy(Function(build) build.Tag, StringComparer.OrdinalIgnoreCase).ToList()
+        Return InstalledFolders().Select(AddressOf ReadInstalledBuild).
+            OrderByDescending(Function(build) build.InstalledAtUtc).ThenBy(Function(build) build.Tag, StringComparer.OrdinalIgnoreCase).ToList()
     End Function
 
     Public Function GetInstalledBuild(tag As String) As InstalledBuild
         If Not ValidTag(tag) Then Return Nothing
-        return GetInstalledBuilds().FirstOrDefault(Function(build) String.Equals(build.Tag, tag, StringComparison.OrdinalIgnoreCase))
+        Dim folder = InstalledFolders(tag).FirstOrDefault(
+            Function(candidate) String.Equals(Path.GetFileName(candidate), tag, StringComparison.OrdinalIgnoreCase))
+        Return If(folder Is Nothing, Nothing, ReadInstalledBuild(folder))
     End Function
 
     Public Function GetInstancesForRelease(buildTag As String) As List(Of InstalledBuild)
@@ -1662,7 +1669,7 @@ Public NotInheritable Class HorizonIntegration
             _selectionLoaded = True
             Try
                 Dim saved = Settings.Get(Of String)(SelectionKey)
-                If Not String.IsNullOrWhiteSpace(saved) Then _selected = Store.GetInstalledBuilds().FirstOrDefault(Function(build) String.Equals(build.Tag, saved, StringComparison.OrdinalIgnoreCase))
+                If Not String.IsNullOrWhiteSpace(saved) Then _selected = Store.GetInstalledBuild(saved)
             Catch
                 _selectionLoaded = False
             End Try

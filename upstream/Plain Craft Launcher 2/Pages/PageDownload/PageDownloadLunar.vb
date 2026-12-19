@@ -11,10 +11,20 @@
     Public Sub New()
         Dim panel As New StackPanel With {.Margin = New Thickness(25)}
         Dim header As New StackPanel
-        Dim icon As New Image With {.Source = ReadIcon(LunarIntegration.FindLauncher()), .Width = 46, .Height = 46, .HorizontalAlignment = HorizontalAlignment.Left, .Margin = New Thickness(0, 0, 0, 12)}
-        header.Children.Add(icon)
-        header.Children.Add(Note("Lunar Client 是面向 Minecraft Java 版的第三方客户端，内置游戏模组和个性化选项。"))
-        header.Children.Add(Note("安装后，在启动页的版本选择中打开 Lunar 版本。"))
+        Dim intro As New DockPanel With {.Margin = New Thickness(0, 0, 0, 12)}
+        Dim icon As New Image With {.Source = LunarMark, .Width = 36, .Height = 36,
+            .VerticalAlignment = VerticalAlignment.Top, .Margin = New Thickness(0, 2, 12, 0)}
+        DockPanel.SetDock(icon, Dock.Left)
+        intro.Children.Add(icon)
+        Dim text As New StackPanel
+        Dim description = Note("Lunar Client 是面向 Minecraft Java 版的第三方客户端，内置游戏模组和个性化选项。")
+        description.Margin = New Thickness(0, 0, 0, 4)
+        text.Children.Add(description)
+        Dim instructions = Note("安装后，在启动页的版本选择中打开 Lunar 版本。")
+        instructions.Margin = New Thickness(0)
+        text.Children.Add(instructions)
+        intro.Children.Add(text)
+        header.Children.Add(intro)
         header.Children.Add(Status)
         Dim actions As New WrapPanel
         DownloadButton.ColorType = MyButton.ColorState.Highlight
@@ -84,20 +94,19 @@
         Return New MyScrollViewer With {.Content = panel, .VerticalScrollBarVisibility = ScrollBarVisibility.Auto, .HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled}
     End Function
 
-    Friend Shared Function ReadIcon(exe As String) As ImageSource
-        If exe IsNot Nothing Then
-            Try
-                Using icon = Global.System.Drawing.Icon.ExtractAssociatedIcon(exe)
-                    If icon IsNot Nothing Then
-                        Dim bitmap = Interop.Imaging.CreateBitmapSourceFromHIcon(icon.Handle, Int32Rect.Empty, BitmapSizeOptions.FromWidthAndHeight(32, 32))
-                        bitmap.Freeze()
-                        Return bitmap
-                    End If
-                End Using
-            Catch
-            End Try
-        End If
-        Return New DrawingImage(New GeometryDrawing(Brushes.SlateBlue, Nothing, Geometry.Parse("M19,16.5 A8,8 0 1 1 9,4 A7,7 0 0 0 19,16.5 Z")))
+    Friend Const LunarBadgePath As String = "F0 M12,2 L22,8 L22,19 L14,22 L14,20 L20,17.6 L20,9.2 L12,4.3 L4,9.2 L4,18 L2,19 L2,8 Z"
+    Friend Shared ReadOnly LunarMark As ImageSource = CreateLunarMark()
+
+    Private Shared Function CreateLunarMark() As ImageSource
+        ' Lunar’s badge and crescent, with no square background.
+        Dim badge = Geometry.Parse(LunarBadgePath)
+        Dim crescent = Geometry.Parse("M11,6 C6,7 4,11 4,15 C4,17 3,19 1,20 C6,23 14,23 21,19 C17,19 13,17 11,14 C9,11 9.5,8 11,6 Z")
+        Dim mark As New DrawingGroup
+        mark.Children.Add(New GeometryDrawing(Brushes.Black, Nothing, badge))
+        mark.Children.Add(New GeometryDrawing(Brushes.Black, Nothing, crescent))
+        Dim image As New DrawingImage(mark)
+        image.Freeze()
+        Return image
     End Function
 End Class
 
@@ -157,7 +166,7 @@ Public Class LunarVersionList
         End If
         Status.Visibility = Visibility.Collapsed
         If favorites Is Nothing Then favorites = LunarIntegration.FavoriteIds()
-        Dim icon = PageDownloadLunar.ReadIcon(LunarIntegration.FindLauncher())
+        Dim icon = PageDownloadLunar.LunarMark
         For Each profile In versions
             Dim starred = favorites.Contains(profile.Id)
             Dim onFavorite As Action(Of Boolean) =
@@ -176,10 +185,9 @@ Public Class LunarVersionList
         Dim row As New MyListItem With {
             .Title = profile.Name, .Info = profile.GameVersion, .Tag = profile,
             .Type = MyListItem.CheckType.Clickable, .MinPaddingRight = 65,
-            .Height = 45, .IsScaleAnimationEnabled = False,
-            .Logo = "M19,16.5 A8,8 0 1 1 9,4 A7,7 0 0 0 19,16.5 Z"
+            .Height = 46, .IsScaleAnimationEnabled = False
         }
-        UseIcon(row, icon, 28)
+        UseIcon(row, icon, 23)
         Dim star As New MyIconButton With {
             .Logo = If(starred, Logo.IconButtonLikeFill, Logo.IconButtonLikeLine),
             .ToolTip = PageDownloadSkin.L(If(starred, "取消收藏", "收藏")), .LogoScale = 1.1
@@ -198,6 +206,7 @@ Public Class LunarVersionList
     End Function
 
     Friend Shared Sub UseIcon(item As MyListItem, source As ImageSource, size As Double)
+        If item.PathLogo Is Nothing Then item.Logo = PageDownloadLunar.LunarBadgePath
         Dim original = item.PathLogo
         Dim icon As New Image With {.Source = source, .Width = size, .Height = size, .Stretch = Stretch.Uniform,
             .HorizontalAlignment = HorizontalAlignment.Center, .VerticalAlignment = VerticalAlignment.Center, .IsHitTestVisible = False, .Tag = item}
@@ -253,7 +262,7 @@ Public Class PageLunarManage
         AddHandler modsTab.Check, Sub() ShowMods()
         OverviewScroll = PageDownloadLunar.Scroll(Body)
         Dim header As New DockPanel
-        Dim icon As New Image With {.Source = PageDownloadLunar.ReadIcon(LunarIntegration.FindLauncher()), .Width = 40, .Height = 40, .Margin = New Thickness(0, 0, 14, 0), .VerticalAlignment = VerticalAlignment.Center}
+        Dim icon As New Image With {.Source = PageDownloadLunar.LunarMark, .Width = 40, .Height = 40, .Margin = New Thickness(0, 0, 14, 0), .VerticalAlignment = VerticalAlignment.Center}
         DockPanel.SetDock(icon, Dock.Left)
         header.Children.Add(icon)
         Dim details As New StackPanel

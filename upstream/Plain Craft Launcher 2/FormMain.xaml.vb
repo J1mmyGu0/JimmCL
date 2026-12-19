@@ -1297,7 +1297,7 @@ Public Class FormMain
             Case PageType.LunarManage
                 Return "Lunar · " & CType(Stack.Additional, PageLunarManage).Profile.Name
             Case PageType.HorizonManage
-                Return "Horizon · " & CType(Stack.Additional, PageHorizonManage).Build.Name
+                Return "版本设置 - " & CType(Stack.Additional, PageHorizonManage).Build.Name
             Case PageType.HorizonModDetail
                 Return CType(Stack.Additional, PageHorizonModDetail).Project.Name
             Case PageType.WardrobeDetail

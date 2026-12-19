@@ -4,42 +4,21 @@ Public Class PageSelectLeft
     Private Sub PageSelectLeft_Initialized(sender As Object, e As EventArgs) Handles Me.Initialized
         AddHandler McFolderListLoader.PreviewFinish, Sub() If FrmSelectLeft IsNot Nothing Then RunInUiWait(AddressOf McFolderListUI)
     End Sub
-    Private IsFirstLoad As Boolean = True
     Private LastLunarPath As String
-    Private LastHorizonFingerprint As String
+    Private LastHorizonVisible As Boolean
     Private Sub PageSelectLeft_Loaded(sender As Object, e As RoutedEventArgs) Handles Me.Loaded
-        If IsFirstLoad OrElse LastLunarPath <> LunarIntegration.FindLauncher() OrElse LastHorizonFingerprint <> HorizonFingerprint() Then McFolderListUI() '若已经执行完成，触发首次加载
-        IsFirstLoad = False
+        McFolderListUI()
     End Sub
-
-    Private Shared Function HorizonFingerprint() As String
-        Try
-            Return String.Join("|", HorizonIntegration.Store.GetInstalledBuilds().Select(Function(build) build.Tag & ":" & build.Name))
-        Catch
-            Return ""
-        End Try
-    End Function
 
     Private Sub McFolderListUI()
         Try
-
             Dim lunarPath = LunarIntegration.FindLauncher()
-            Dim lunarChanged = LastLunarPath <> lunarPath
+            Dim horizonVisible = HorizonIntegration.Store.HasInstalledBuild()
+            If LastLunarPath = lunarPath AndAlso LastHorizonVisible = horizonVisible AndAlso
+                McFolderListLast IsNot Nothing AndAlso McFolderListLast.SequenceEqual(McFolderList) Then Return
+
             LastLunarPath = lunarPath
-            Dim currentHorizonFingerprint = HorizonFingerprint()
-            Dim horizonChanged = LastHorizonFingerprint <> currentHorizonFingerprint
-            LastHorizonFingerprint = currentHorizonFingerprint
-            '确认数据有变化
-            If Not lunarChanged AndAlso Not horizonChanged AndAlso McFolderListLast IsNot Nothing AndAlso McFolderListLast.SequenceEqual(McFolderList) Then
-                Dim IsEqual As Boolean = True
-                For i = 0 To McFolderListLast.Count - 1
-                    If Not McFolderListLast(i).Equals(McFolderList(i)) Then
-                        IsEqual = False
-                        Exit For
-                    End If
-                Next
-                If IsEqual Then Return
-            End If
+            LastHorizonVisible = horizonVisible
             McFolderListLast = McFolderList
 
             '创建 UI
@@ -104,14 +83,13 @@ Public Class PageSelectLeft
             Dim lunarItem As MyListItem = Nothing
             If lunarPath IsNot Nothing Then
                 lunarItem = New MyListItem With {.Type = MyListItem.CheckType.RadioBox, .Title = "Lunar 版本", .Height = 40,
-                    .IsScaleAnimationEnabled = False, .Logo = "M19,16.5 A8,8 0 1 1 9,4 A7,7 0 0 0 19,16.5 Z"}
-                LunarVersionList.UseIcon(lunarItem, PageDownloadLunar.ReadIcon(lunarPath), 22)
+                    .IsScaleAnimationEnabled = False}
+                LunarVersionList.UseIcon(lunarItem, PageDownloadLunar.LunarMark, 22)
                 AddHandler lunarItem.Check, Sub() FrmSelectRight?.ShowLunarVersions()
                 FrmSelectLeft.PanList.Children.Add(lunarItem)
             End If
             Dim horizonItem As MyListItem = Nothing
-            Dim horizonBuilds = HorizonIntegration.Store.GetInstalledBuilds()
-            If horizonBuilds.Any() Then
+            If horizonVisible Then
                 horizonItem = New MyListItem With {.Type = MyListItem.CheckType.RadioBox, .Title = "Horizon 版本", .Info = "JimmCL/.horizionminecraft", .Height = 40,
                     .IsScaleAnimationEnabled = False, .Logo = HorizonIntegration.HorizonLogo}
                 AddHandler horizonItem.Check, Sub() FrmSelectRight?.ShowHorizonVersions()

@@ -1,5 +1,5 @@
 ''' <summary>
-''' Horizon 版本设置：概览、正版登录与 Mod 管理，沿用 JimmCL 原生页面样式。
+''' Horizon 版本设置：概览与 Mod 管理，沿用 JimmCL 原生页面样式。
 ''' </summary>
 Public Class PageHorizonManage
     Inherits MyPageRight
@@ -7,7 +7,7 @@ Public Class PageHorizonManage
 
     Public ReadOnly Sidebar As New MyPageLeft
     Public ReadOnly Build As HorizonStore.InstalledBuild
-    Private ReadOnly OverviewPanel As New StackPanel With {.Margin = New Thickness(25)}
+    Private ReadOnly OverviewPanel As New StackPanel With {.Margin = New Thickness(25, 10, 25, 10)}
     Private ReadOnly ModsPanel As New StackPanel With {.Margin = New Thickness(25)}
     Private ReadOnly OverviewScroll As MyScrollViewer
     Private ReadOnly ModsScroll As MyScrollViewer
@@ -39,7 +39,7 @@ Public Class PageHorizonManage
         BuildModSelectBar()
         ModsHost.Children.Add(ModsScroll)
         ModsHost.Children.Add(ModSelectBar)
-        Sidebar.Width = 155
+        Sidebar.Width = 140
         Dim menu As New StackPanel With {.Margin = New Thickness(0, 12, 0, 0)}
         Sidebar.Children.Add(menu)
         Dim overviewTab = Tab(PageDownloadSkin.L("概览"), Logo.InstanceOverview)
@@ -115,48 +115,56 @@ Public Class PageHorizonManage
             OverviewPanel.Children.Add(PageDownloadLunar.Card(PageDownloadSkin.L("版本管理"), missing))
             Return
         End If
-        Dim header As New DockPanel With {.LastChildFill = True}
-        Dim icon As New Image With {
-            .Source = New System.Windows.Media.Imaging.BitmapImage(New Uri(HorizonIntegration.HorizonLogo)),
-            .Width = 42, .Height = 42, .Margin = New Thickness(0, 0, 14, 0), .VerticalAlignment = VerticalAlignment.Center
+        Dim description = "Horizon · Minecraft " & Current.MinecraftVersion
+        If Not String.Equals(Current.BuildTag, Current.Tag, StringComparison.OrdinalIgnoreCase) Then
+            description &= " · " & Current.BuildTag
+        End If
+        Dim display As New MyListItem With {
+            .Title = Current.Name, .Info = description, .Tag = Current,
+            .Logo = HorizonIntegration.HorizonLogo, .Height = 42,
+            .Type = MyListItem.CheckType.None, .IsScaleAnimationEnabled = False
         }
-        DockPanel.SetDock(icon, Dock.Left)
-        header.Children.Add(icon)
-        Dim details As New StackPanel
-        details.Children.Add(New TextBlock With {.Text = Current.Name, .FontSize = 17, .FontWeight = FontWeights.SemiBold, .TextTrimming = TextTrimming.CharacterEllipsis})
-        details.Children.Add(New TextBlock With {.Text = "Minecraft " & Current.MinecraftVersion & " · " & If(Current.BuildTag <> Current.Tag, Current.BuildTag, "JimmCL/.horizionminecraft"), .Opacity = 0.65, .Margin = New Thickness(0, 4, 0, 0)})
-        header.Children.Add(details)
-        Dim summary As New StackPanel
-        summary.Children.Add(header)
-        summary.Children.Add(PageDownloadLunar.Note(PageDownloadSkin.L("此实例的文件与已准备好的游戏资源保存在启动器旁的 .horizionminecraft 中，独立存档与 Mod 位于该实例的 game 文件夹；不通过 Java 启动。"), False))
-        OverviewPanel.Children.Add(PageDownloadLunar.Card(PageDownloadSkin.L("Horizon 版本"), summary))
+        Dim displayHolder As New Grid With {.Margin = New Thickness(10, 7, 10, 7)}
+        displayHolder.Children.Add(display)
+        Dim displayCard As New MyCard With {.Title = "", .Margin = New Thickness(0, 15, 0, 15)}
+        displayCard.Children.Add(displayHolder)
+        OverviewPanel.Children.Add(displayCard)
 
-        Dim actions As New WrapPanel
-        Dim renameButton = PageDownloadSkin.Button(PageDownloadSkin.L("修改版本名"), 150)
-        AddHandler renameButton.Click, Sub() RenameCurrentBuild(Current)
+        Dim personalization = AddOverviewActions("个性化")
+        AddOverviewButton(personalization, "修改版本名", Sub() RenameCurrentBuild(Current))
         Dim favorite = HorizonIntegration.IsFavorite(Current.Tag)
-        Dim favoriteButton = PageDownloadSkin.Button(PageDownloadSkin.L(If(favorite, "取消收藏", "收藏版本")), 140)
-        AddHandler favoriteButton.Click, Sub() ToggleFavorite(Current)
-        Dim openVersion = PageDownloadSkin.Button(PageDownloadSkin.L("打开版本文件夹"), 160)
-        AddHandler openVersion.Click, Sub() OpenExplorer(Current.VersionDir)
-        Dim openGame = PageDownloadSkin.Button(PageDownloadSkin.L("打开游戏文件夹"), 160)
-        AddHandler openGame.Click, Sub()
-                                       Directory.CreateDirectory(Current.GameDir)
-                                       OpenExplorer(Current.GameDir)
-                                   End Sub
-        Dim browse = PageDownloadSkin.Button(PageDownloadSkin.L("浏览 Horizion Mod"), 175)
-        AddHandler browse.Click, Sub() FrmMain.PageChange(FormMain.PageType.Download, FormMain.PageSubType.DownloadHorizonMod)
-        Dim deleteButton = PageDownloadSkin.Button(PageDownloadSkin.L("删除版本"), 130)
-        AddHandler deleteButton.Click, Sub() DeleteCurrentBuild(Current)
-        actions.Children.Add(renameButton)
-        actions.Children.Add(favoriteButton)
-        actions.Children.Add(openVersion)
-        actions.Children.Add(openGame)
-        actions.Children.Add(browse)
-        actions.Children.Add(deleteButton)
-        Dim actionContainer As New StackPanel
-        actionContainer.Children.Add(actions)
-        OverviewPanel.Children.Add(PageDownloadLunar.Card(PageDownloadSkin.L("操作"), actionContainer))
+        AddOverviewButton(personalization, If(favorite, "从收藏夹中移除", "加入收藏夹"), Sub() ToggleFavorite(Current))
+
+        Dim shortcuts = AddOverviewActions("快捷方式")
+        AddOverviewButton(shortcuts, "版本文件夹", Sub() OpenExplorer(Current.VersionDir))
+        AddOverviewButton(shortcuts, "打开游戏文件夹",
+                          Sub()
+                              Directory.CreateDirectory(Current.GameDir)
+                              OpenExplorer(Current.GameDir)
+                          End Sub)
+        AddOverviewButton(shortcuts, "浏览 Horizion Mod",
+                          Sub() FrmMain.PageChange(FormMain.PageType.Download, FormMain.PageSubType.DownloadHorizonMod))
+
+        Dim management = AddOverviewActions("高级管理")
+        AddOverviewButton(management, "删除版本", Sub() DeleteCurrentBuild(Current), True)
+    End Sub
+
+    Private Function AddOverviewActions(title As String) As WrapPanel
+        Dim actions As New WrapPanel With {.Margin = New Thickness(25, 30, 25, 20)}
+        Dim card As New MyCard With {.Title = PageDownloadSkin.L(title), .Margin = New Thickness(0, 0, 0, 15)}
+        card.Children.Add(actions)
+        OverviewPanel.Children.Add(card)
+        Return actions
+    End Function
+
+    Private Shared Sub AddOverviewButton(panel As WrapPanel, title As String, action As Action, Optional destructive As Boolean = False)
+        Dim button As New MyButton With {
+            .Text = PageDownloadSkin.L(title), .MinWidth = 140, .Height = 35,
+            .Margin = New Thickness(0, 13, 20, 0), .Padding = New Thickness(13, 0, 13, 0)
+        }
+        If destructive Then button.ColorType = MyButton.ColorState.Red
+        AddHandler button.Click, Sub() action()
+        panel.Children.Add(button)
     End Sub
 
     Private Sub RenameCurrentBuild(current As HorizonStore.InstalledBuild)

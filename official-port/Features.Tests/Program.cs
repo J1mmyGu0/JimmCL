@@ -65,8 +65,8 @@ class Program
             var lunarItem = (FrameworkElement)sidebar.FindName("ItemLunar");
             var minecraft = (FrameworkElement)sidebar.FindName("ItemInstall");
             var sidebarIcon = (Image)lunarItem.GetType().GetField("PathLogo").GetValue(lunarItem);
-            Check(sidebarIcon.Source is System.Windows.Media.Imaging.BitmapSource && sidebarIcon.Width >= 22,
-                  "Lunar sidebar uses a visible full-size icon from the installed client");
+            Check(sidebarIcon.Source is DrawingImage && sidebarIcon.Source.IsFrozen && sidebarIcon.Width >= 22,
+                  "Lunar sidebar uses the shared frozen Lunar mark");
             var menu = (Panel)lunarItem.Parent;
             var horizonItem = (FrameworkElement)sidebar.FindName("ItemHorizon");
             Check(menu.Children.IndexOf(horizonItem) == menu.Children.IndexOf(minecraft) + 1 &&
@@ -104,7 +104,7 @@ class Program
             lunarList.GetType().GetMethod("Render", F | BindingFlags.DeclaredOnly).Invoke(lunarList, new object[]{typed, null});
             var rows = (Panel)lunarList.GetType().GetField("Rows", F).GetValue(lunarList);
             Check(rows.Children.Count == profiles.Count && rows.Children.Cast<FrameworkElement>().All(row =>
-                  ((Image)row.GetType().GetField("PathLogo").GetValue(row)).Source is System.Windows.Media.Imaging.BitmapSource),
+                  ReferenceEquals(((Image)row.GetType().GetField("PathLogo").GetValue(row)).Source, sidebarIcon.Source)),
                   "Lunar version picker displays all local profiles with Lunar icons");
             var favoriteId = (Guid)known.GetType().GetField("Id").GetValue(known);
             var parseFavorites = lunar.GetMethod("ParseFavorites", F);

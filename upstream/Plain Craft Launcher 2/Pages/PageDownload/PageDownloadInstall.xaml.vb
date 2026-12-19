@@ -526,13 +526,14 @@ Public Class PageDownloadInstall
         ShowHorizonVersionList()
     End Sub
 
-    Private Function HorizonVersionItem(Release As HorizonStore.ReleaseInfo) As MyVirtualizingElement(Of MyListItem)
+    Private Function HorizonVersionItem(Release As HorizonStore.ReleaseInfo, Instances As ILookup(Of String, HorizonStore.InstalledBuild)) As MyVirtualizingElement(Of MyListItem)
         Return New MyVirtualizingElement(Of MyListItem)(
             Function()
-                Dim Instances = HorizonIntegration.Store.GetInstancesForRelease(Release.Tag)
-                Dim Installed = HorizonIntegration.Store.GetPrimaryInstanceForRelease(Release.Tag)
+                Dim Matches = Instances(Release.Tag)
+                Dim Installed = Matches.FirstOrDefault(Function(Build) String.Equals(Build.Tag, Release.Tag, StringComparison.OrdinalIgnoreCase))
+                If Installed Is Nothing Then Installed = Matches.FirstOrDefault()
                 Dim Info = "Minecraft " & Release.MinecraftVersion & " · " & Math.Round(Release.Size / 1048576, 1) & " MB"
-                If Installed IsNot Nothing Then Info = PageDownloadSkin.L("已安装") & If(Instances.Count > 1, " (" & Instances.Count & ")", "") & " · " & Info
+                If Installed IsNot Nothing Then Info = PageDownloadSkin.L("已安装") & If(Matches.Count() > 1, " (" & Matches.Count() & ")", "") & " · " & Info
                 Dim Item As New MyListItem With {
                     .Logo = HorizonIntegration.HorizonLogo, .SnapsToDevicePixels = True, .Title = Release.Title,
                     .Info = Info, .Height = 46, .Type = MyListItem.CheckType.Clickable, .Tag = Release
@@ -578,11 +579,13 @@ Public Class PageDownloadInstall
                 PanMinecraft.Children.Add(New MyHint With {.Text = "当前没有可用的 Horizon 版本。", .Theme = MyHint.Themes.Yellow, .Margin = New Thickness(0, 15, 0, 15)})
                 Return
             End If
+            Dim InstalledByRelease = HorizonIntegration.Store.GetInstalledBuilds().
+                ToLookup(Function(Build) Build.BuildTag, StringComparer.OrdinalIgnoreCase)
             Dim LatestCard As New MyCard With {.Title = "最新版本", .Margin = New Thickness(0, 15, 0, 15)}
             Dim LatestStack As New StackPanel With {.Margin = New Thickness(20, MyCard.SwapedHeight, 18, 0), .VerticalAlignment = VerticalAlignment.Top, .RenderTransform = New TranslateTransform(0, 0)}
             LatestCard.Children.Add(LatestStack)
             LatestCard.SwapControl = LatestStack
-            LatestCard.SetContentBuilder({HorizonReleases(0)}, Function(Release) HorizonVersionItem(Release))
+            LatestCard.SetContentBuilder({HorizonReleases(0)}, Function(Release) HorizonVersionItem(Release, InstalledByRelease))
             LatestCard.BuildContent()
             PanMinecraft.Children.Add(LatestCard)
             If HorizonReleases.Count > 1 Then
@@ -590,7 +593,7 @@ Public Class PageDownloadInstall
                 Dim OthersStack As New StackPanel With {.Margin = New Thickness(20, MyCard.SwapedHeight, 18, 0), .VerticalAlignment = VerticalAlignment.Top, .RenderTransform = New TranslateTransform(0, 0)}
                 OthersCard.Children.Add(OthersStack)
                 OthersCard.SwapControl = OthersStack
-                OthersCard.SetContentBuilder(HorizonReleases.Skip(1).ToList(), Function(Release) HorizonVersionItem(Release))
+                OthersCard.SetContentBuilder(HorizonReleases.Skip(1).ToList(), Function(Release) HorizonVersionItem(Release, InstalledByRelease))
                 OthersCard.IsSwapped = True
                 PanMinecraft.Children.Add(OthersCard)
             End If

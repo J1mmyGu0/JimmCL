@@ -4,7 +4,7 @@ on:
     branches: [main]
     paths: [.github/release/gitcode-request.json]
   workflow_run:
-    workflows: [Publish verified standalone EXE, Build and publish JimmCL]
+    workflows: [Publish verified standalone EXE]
     types: [completed]
     branches: [main]
   workflow_dispatch:

@@ -356,6 +356,39 @@ static class HorizonChecks
                 var rowButtons = listRows.Children.Count == 1 ? listRows.Children[0].GetType().GetProperty("Buttons", F).GetValue(listRows.Children[0]) : null;
                 check(rowButtons != null && ((IEnumerable)rowButtons).Cast<object>().Count() == 2,
                       "Horizon version-picker rows expose favorite and delete buttons");
+                var hiddenManageType = asm.GetType("PCL.PageHorizonManage");
+                var hiddenManagePage = (FrameworkElement)Activator.CreateInstance(hiddenManageType, new[] { chosen });
+                var overviewPanel = (StackPanel)hiddenManageType.GetField("OverviewPanel", F).GetValue(hiddenManagePage);
+                var translateCard = asm.GetType("PCL.PageDownloadSkin").GetMethod("L", F);
+                var removedTitles = new[] { "正版登录", "文件位置" }.Select(title => (string)translateCard.Invoke(null, new object[] { title })).ToArray();
+                var overviewTitles = overviewPanel.Children.Cast<object>().Select(card => card.GetType().GetProperty("Title", F)?.GetValue(card, null) as string).Where(title => title != null).ToArray();
+                check(!overviewTitles.Any(title => removedTitles.Contains(title)), "Horizon overview removes the unused sign-in and file-location cards");
+                var expectedOverviewTitles = new[] { "", "个性化", "快捷方式", "高级管理" }
+                    .Select(title => (string)translateCard.Invoke(null, new object[] { title }));
+                check(overviewTitles.SequenceEqual(expectedOverviewTitles),
+                    "Horizon overview uses the original version header, personalization, shortcuts and advanced management sections");
+                var overviewPreview = Environment.GetEnvironmentVariable("JIMMCL_HORIZON_OVERVIEW_PREVIEW");
+                if (!string.IsNullOrEmpty(overviewPreview))
+                {
+                    var width = 700;
+                    var height = 440;
+                    foreach (FrameworkElement card in overviewPanel.Children)
+                        card.RaiseEvent(new RoutedEventArgs(FrameworkElement.LoadedEvent));
+                    var surface = new Border {
+                        Background = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(222, 228, 244)),
+                        Child = hiddenManagePage
+                    };
+                    surface.Measure(new Size(width, height));
+                    surface.Arrange(new Rect(0, 0, width, height));
+                    surface.UpdateLayout();
+                    var image = new System.Windows.Media.Imaging.RenderTargetBitmap(width, height, 96, 96,
+                        System.Windows.Media.PixelFormats.Pbgra32);
+                    image.Render(surface);
+                    var encoder = new System.Windows.Media.Imaging.PngBitmapEncoder();
+                    encoder.Frames.Add(System.Windows.Media.Imaging.BitmapFrame.Create(image));
+                    using (var stream = File.Create(overviewPreview)) encoder.Save(stream);
+                    return;
+                }
                 var launchPageType = asm.GetType("PCL.PageLaunchLeft");
                 var launchPage = (FrameworkElement)Activator.CreateInstance(launchPageType);
                 var optionsField = asm.GetType("PCL.ModLaunch").GetField("CurrentLaunchOptions", F);
@@ -486,13 +519,6 @@ static class HorizonChecks
                 WriteFile(defaultRoot, "installed-mods.json", Encoding.UTF8.GetBytes("{\"mods\":{\"fps_overlay\":{\"name\":\"FPS Counter\",\"version\":\"3.0.2\",\"sha256\":\"098e7f2f7392d593bada2668be95ee1101d7c070dbf2632d520d7bca8b66f72f\",\"file\":\"horizon-mods/fps_overlay.hmod\",\"installedAtUtcTicks\":\"639332334450704157\"}}}"));
                 WriteFile(defaultGame, "horizon-mods.txt", Encoding.UTF8.GetBytes("mod.fps_overlay:true\n"));
                 WriteFile(defaultRoot, "cache/icons/fps_overlay.png", Convert.FromBase64String("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="));
-                var hiddenManageType = asm.GetType("PCL.PageHorizonManage");
-                var hiddenManagePage = (FrameworkElement)Activator.CreateInstance(hiddenManageType, new[] { chosen });
-                var overviewPanel = (StackPanel)hiddenManageType.GetField("OverviewPanel", F).GetValue(hiddenManagePage);
-                var translateCard = asm.GetType("PCL.PageDownloadSkin").GetMethod("L", F);
-                var removedTitles = new[] { "正版登录", "文件位置" }.Select(title => (string)translateCard.Invoke(null, new object[] { title })).ToArray();
-                var overviewTitles = overviewPanel.Children.Cast<object>().Select(card => card.GetType().GetProperty("Title", F)?.GetValue(card, null) as string).Where(title => title != null).ToArray();
-                check(!overviewTitles.Any(title => removedTitles.Contains(title)), "Horizon overview removes the unused sign-in and file-location cards");
                 hiddenManageType.GetMethod("ShowMods", F).Invoke(hiddenManagePage, null);
                 var migratedRegistry = Path.Combine(defaultGame, "installed-mods.json");
                 check(File.Exists(migratedRegistry) && !File.Exists(Path.Combine(defaultRoot, "installed-mods.json")),

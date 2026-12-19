@@ -1,5 +1,5 @@
 {
   "tag": "v1.2.4",
   "prerelease": false,
-  "notes": "Horizon Minecraft builds can be downloaded again into additional isolated instances, with Microsoft sign-in, version rename/favorites, a floating multi-select Mod bar and automatic Mod icons. Horizon Mod details use native page animations, and the Horizon resource card returns to the Horizon list.\n\n简体：已安装的 Horizon 版本现在仍可再次下载，自动新建独立实例并隔离存档与 Mod；同时支持微软正版登录、改名、收藏、Mod 底部多选栏和自动图标，Mod 详情恢复原生动画，Horizon 资源卡片可返回列表喵\n\n繁體：已安裝的 Horizon 版本現在仍可再次下載，自動新建獨立實例並隔離存檔與 Mod；同時支援 Microsoft 正版登入、改名、收藏、Mod 底部多選欄和自動圖示，Mod 詳情恢復原生動畫，Horizon 資源卡片可返回列表喵\n\nRemoved Herobrine. / 移除了 Herobrine"
+  "notes": "Add native Horizon version and Mod management, Microsoft sign-in, isolated instances, favorites and multi-select. Match the Horizon overview and resource list typography to the native launcher, refine the Lunar icon, and reduce repeated filesystem scans.\n\n简体：新增 Horizon 版本与 Mod 管理、正版登录、独立实例、收藏和多选。统一 Horizon 概览及资源列表排版，更新 Lunar 图标并减少重复文件扫描喵\n\n繁體：新增 Horizon 版本與 Mod 管理、正版登入、獨立實例、收藏和多選。統一 Horizon 概覽及資源列表排版，更新 Lunar 圖示並減少重複檔案掃描喵\n\nRemoved Herobrine. / 移除了 Herobrine"
 }

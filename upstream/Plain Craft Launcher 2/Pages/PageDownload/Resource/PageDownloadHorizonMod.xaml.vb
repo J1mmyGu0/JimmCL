@@ -160,7 +160,8 @@ Public Class PageDownloadHorizonMod
     Private Function CreateModRow(Project As HorizonStore.ModProjectInfo) As MyResourceItem
         Dim Item As New MyResourceItem With {.Tag = Project}
         Item.Title = Project.Name
-        Item.SubTitle = String.Join(" · ", Project.Authors.Take(2))
+        Dim authors = String.Join(" · ", Project.Authors.Where(Function(Author) Not String.IsNullOrWhiteSpace(Author)).Take(2))
+        Item.SubTitle = If(authors.Length = 0, "", "  |  " & authors)
         Item.Description = Project.Summary
         Dim DisplayTags As New List(Of String)
         For Each Category In Project.Categories.Take(3)
