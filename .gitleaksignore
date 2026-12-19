@@ -1,0 +1,3 @@
+# Public Microsoft OAuth client identifier from the discontinued 1.0.10 preview.
+# It is not a credential, and the field now reads its value from the environment.
+2f6602b84a653163293b9383c3a9674b90939486:upstream/Plain Craft Launcher 2/Modules/ModSecret.vb:generic-api-key:10

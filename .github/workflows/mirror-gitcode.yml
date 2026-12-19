@@ -1,18 +1,16 @@
 name: Publish release to GitCode
+
 on:
   push:
     branches: [main]
     paths: [.github/release/gitcode-request.json]
-  workflow_run:
-    workflows: [Publish verified standalone EXE]
-    types: [completed]
-    branches: [main]
   workflow_dispatch:
     inputs:
       tag:
         description: Published GitHub release tag (blank uses the release manifest)
         type: string
         required: false
+
 permissions:
   contents: read
 concurrency:
@@ -20,35 +18,25 @@ concurrency:
   cancel-in-progress: false
 jobs:
   publish:
-    if: github.event_name == 'push' || github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      - name: Fetch reviewed publishing script and manifest
-        env:
-          GH_TOKEN: ${{ github.token }}
-          SOURCE_REF: ${{ github.event.workflow_run.head_sha || github.sha }}
-          SOURCE_WORKFLOW: ${{ github.event.workflow_run.name }}
-        shell: python {0}
-        run: |
-          import base64, json, os, pathlib, urllib.request
-          assert os.environ['GITHUB_REPOSITORY_ID'] == '1495679693'
-          root = pathlib.Path(os.environ['RUNNER_TEMP'])
-          headers = {'Authorization': 'Bearer ' + os.environ['GH_TOKEN'], 'Accept': 'application/vnd.github+json'}
-          manifest = 'release-manifest.json' if os.environ.get('SOURCE_WORKFLOW') == 'Publish verified standalone EXE' else 'release-source.json'
-          if os.environ['GITHUB_EVENT_NAME'] == 'push':
-              manifest = '.github/release/gitcode-request.json'
-          for path in ('.github/release/mirror-gitcode.py', manifest):
-              url = 'https://api.github.com/repos/' + os.environ['GITHUB_REPOSITORY'] + '/contents/' + path + '?ref=' + os.environ['SOURCE_REF']
-              with urllib.request.urlopen(urllib.request.Request(url, headers=headers), timeout=30) as response:
-                  data = json.load(response)
-              (root / ('release-manifest.json' if path == manifest else pathlib.Path(path).name)).write_bytes(base64.b64decode(data['content']))
+      - name: Check out repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
       - name: Publish and verify downloadable EXE and checksums
         env:
           GH_TOKEN: ${{ github.token }}
           GITCODE_TOKEN: ${{ secrets.GITCODE_TOKEN }}
           MIRROR_TAG: ${{ inputs.tag }}
+          EVENT_NAME: ${{ github.event_name }}
         shell: bash
         run: |
-          export MANIFEST_PATH="$RUNNER_TEMP/release-manifest.json"
-          python "$RUNNER_TEMP/mirror-gitcode.py"
+          set -euo pipefail
+          if [ "$EVENT_NAME" = "push" ]; then
+            export MANIFEST_PATH=.github/release/gitcode-request.json
+          else
+            export MANIFEST_PATH=release-source.json
+          fi
+          python3 .github/release/mirror-gitcode.py
