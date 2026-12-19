@@ -1,5 +1,5 @@
 {
   "tag": "v1.2.4",
   "prerelease": false,
-  "notes": "Add native Horizon version and Mod management, Microsoft sign-in, isolated instances, favorites and multi-select. Match the Horizon overview and resource list typography to the native launcher, refine the Lunar icon, and reduce repeated filesystem scans.\n\n简体：新增 Horizon 版本与 Mod 管理、正版登录、独立实例、收藏和多选。统一 Horizon 概览及资源列表排版，更新 Lunar 图标并减少重复文件扫描喵\n\n繁體：新增 Horizon 版本與 Mod 管理、正版登入、獨立實例、收藏和多選。統一 Horizon 概覽及資源列表排版，更新 Lunar 圖示並減少重複檔案掃描喵\n\nRemoved Herobrine. / 移除了 Herobrine"
+  "notes": "Add native Horizon version and Mod management, Microsoft sign-in, isolated instances, favorites and multi-select. Match the Horizon overview and resource list typography to the native launcher, use a transparent black Lunar icon, and reduce repeated filesystem scans.\n\n简体：新增 Horizon 版本与 Mod 管理、正版登录、独立实例、收藏和多选。统一 Horizon 概览及资源列表排版，更新 Lunar 图标并减少重复文件扫描喵\n\n繁體：新增 Horizon 版本與 Mod 管理、正版登入、獨立實例、收藏和多選。統一 Horizon 概覽及資源列表排版，更新 Lunar 圖示並減少重複檔案掃描喵\n\nRemoved Herobrine. / 移除了 Herobrine"
 }
