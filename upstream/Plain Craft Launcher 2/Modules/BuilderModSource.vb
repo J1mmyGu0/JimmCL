@@ -60,10 +60,10 @@ Friend NotInheritable Class BuilderModSource
         If Not String.IsNullOrWhiteSpace(version) Then facets.Add(New JArray("versions:" & version))
         If loaders <> ModLoaders.None Then
             Dim loaderFilters As New JArray
-            For Each loader In loaders.Flags()
-                loaderFilters.Add("categories:" & loader.ToString().ToLowerInvariant())
+            For Each loaderName In Resource.GetModLoaderCategoryNames(loaders)
+                loaderFilters.Add("categories:" & loaderName)
             Next
-            facets.Add(loaderFilters)
+            If loaderFilters.Count > 0 Then facets.Add(loaderFilters)
         End If
         If Not String.IsNullOrWhiteSpace(category) Then facets.Add(New JArray("categories:" & category))
         Return CType(Await ReadJsonAsync($"v2/search?limit={limit}&offset={offset}" &
