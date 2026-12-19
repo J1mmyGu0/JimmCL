@@ -61,8 +61,52 @@ static class MoreLoadersChecks
         check(comboField != null, "resource page exposes its loader filter combo");
         var combo = (System.Windows.Controls.ComboBox)comboField.GetValue(page);
         var items = combo.Items.Cast<object>().ToList();
-        Func<object, string, bool> HasItem = (item, tag) => item.GetType().GetProperty("Content")?.GetValue(item)?.ToString() == "Quilt" && item.GetType().GetProperty("Tag")?.GetValue(item)?.ToString() == tag;
-        check(items.Any(i => HasItem(i, "8")), "mod search loader filter offers Quilt with the Quilt flag value");
+        Func<object, string, string, bool> HasItem = (item, name, tag) => item.GetType().GetProperty("Content")?.GetValue(item)?.ToString() == name && item.GetType().GetProperty("Tag")?.GetValue(item)?.ToString() == tag;
+        check(items.Any(i => HasItem(i, "Quilt", "8")), "mod search loader filter offers Quilt with the Quilt flag value");
+        check(items.Any(i => HasItem(i, "Legacy Fabric", "64")), "mod search loader filter offers Legacy Fabric with its flag value");
+        check(items.Any(i => HasItem(i, "Cleanroom", "32")), "mod search loader filter offers Cleanroom with its flag value");
         check(items.Any(i => i.GetType().GetProperty("Content")?.GetValue(i)?.ToString() == "Fabric") && items.Any(i => i.GetType().GetProperty("Content")?.GetValue(i)?.ToString() == "Forge"), "existing loader filter options remain");
+
+        var expand = resource.GetMethod("ExpandModLoaderFilter", BindingFlags.Public | BindingFlags.Static);
+        var categoryNames = resource.GetMethod("GetModLoaderCategoryNames", BindingFlags.Public | BindingFlags.Static);
+        var cfSearchType = resource.GetMethod("ToCurseForgeSearchModLoaderType", BindingFlags.Public | BindingFlags.Static);
+        object Combined(params string[] names) => Enum.ToObject(loaders, names.Aggregate(0, (acc, n) => acc | Bits(n)));
+        int ExpandOf(params string[] names) => Convert.ToInt32(expand.Invoke(null, new[] { Combined(names) }));
+        string CategoriesOf(params string[] names) => string.Join(",", ((IEnumerable)categoryNames.Invoke(null, new[] { Combined(names) })).Cast<string>());
+        int CfOf(params string[] names) => (int)cfSearchType.Invoke(null, new[] { Combined(names) });
+
+        check(ExpandOf("Quilt") == (Bits("Quilt") | Bits("Fabric")), "Quilt filter also fetches Fabric mods");
+        check(ExpandOf("LegacyFabric") == (Bits("LegacyFabric") | Bits("Fabric")), "Legacy Fabric filter fetches Fabric mods");
+        check(ExpandOf("Cleanroom") == (Bits("Cleanroom") | Bits("Forge")), "Cleanroom filter fetches Forge mods");
+        check(ExpandOf("Forge") == Bits("Forge") && ExpandOf("Fabric") == Bits("Fabric") && ExpandOf("NeoForge") == Bits("NeoForge"), "existing loader filters are not widened");
+        check(CategoriesOf("Quilt") == "fabric,quilt", "Quilt category filter includes both Fabric and Quilt categories");
+        check(CategoriesOf("LegacyFabric") == "fabric" && CategoriesOf("Cleanroom") == "forge", "Legacy Fabric and Cleanroom use the Fabric and Forge category names");
+        check(CfOf("Quilt") == 4 && CfOf("LegacyFabric") == 4 && CfOf("Cleanroom") == 1, "CurseForge searches Quilt/Legacy Fabric as Fabric and Cleanroom as Forge");
+        check(CfOf("Forge") == 1 && CfOf("Fabric") == 4 && CfOf("NeoForge") == 6 && CfOf("LiteLoader") == 3, "CurseForge existing loader mapping is unchanged");
+
+        var searcher = asm.GetType("PCL.ResourceSearcher");
+        var requestType = asm.GetType("PCL.ResourceSearcher+SearchRequest");
+        var resultType = asm.GetType("PCL.ResourceSearcher+SearchResult");
+        var resourceTypes = core.GetType("PCLCS.ResourceTypes");
+        var getModrinthAddress = requestType.GetMethod("GetModrinthAddress");
+        var getCurseForgeAddress = requestType.GetMethod("GetCurseForgeAddress");
+        object MakeRequest(string typeName, string loaderName, string gameVersion)
+        {
+            var request = Activator.CreateInstance(requestType, new[] { Enum.Parse(resourceTypes, typeName), Activator.CreateInstance(resultType), (object)40 });
+            requestType.GetField("ModLoaders").SetValue(request, loaderName == null ? Loader("None") : Loader(loaderName));
+            requestType.GetField("GameVersion").SetValue(request, gameVersion);
+            requestType.GetField("Tag").SetValue(request, "");
+            return request;
+        }
+        var modQuilt = MakeRequest("Mod", "Quilt", "1.20.1");
+        var modrinthUrl = (string)getModrinthAddress.Invoke(modQuilt, new object[] { "", false });
+        check(modrinthUrl.Contains("categories:fabric") && modrinthUrl.Contains("categories:quilt") && modrinthUrl.Contains("project_type:mod"), "Modrinth Quilt search asks for Fabric and Quilt mods together");
+        var curseUrl = (string)getCurseForgeAddress.Invoke(modQuilt, new object[] { "", false });
+        check(curseUrl.Contains("classId=6") && curseUrl.Contains("modLoaderType=4"), "CurseForge Quilt search includes Fabric mods");
+        var packCleanroom = MakeRequest("ModPack", "Cleanroom", "1.12.2");
+        var packUrl = (string)getModrinthAddress.Invoke(packCleanroom, new object[] { "", false });
+        var packCurseUrl = (string)getCurseForgeAddress.Invoke(packCleanroom, new object[] { "", false });
+        check(packUrl.Contains("project_type:modpack") && packUrl.Contains("categories:forge"), "Modpack search also applies the selected loader (Cleanroom reads Forge packs)");
+        check(packCurseUrl.Contains("classId=4471") && packCurseUrl.Contains("modLoaderType=1"), "CurseForge modpack search also passes the mapped loader type");
     }
 }
