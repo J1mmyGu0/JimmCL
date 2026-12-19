@@ -1,4 +1,4 @@
-﻿''' <summary>
+''' <summary>
 ''' 社区资源的项目信息。
 ''' </summary>
 Public Class ResourceProject
@@ -88,6 +88,7 @@ Public Class ResourceProject
             If Not LoadedDatabase Then
                 LoadedDatabase = True
                 If Types.HasFlagF(ResourceTypes.Mod) OrElse Types.HasFlagF(ResourceTypes.DataPack) Then
+                    If Platform = ResourcePlatforms.Builder Then Return Nothing
                     _WikiEntry = WikiEntry.All.Value.FirstOrDefault(Function(c) c.Slugs.GetOrDefault(Platform) = Slug)
                 End If
             End If
@@ -121,6 +122,10 @@ Public Class ResourceProject
     ''' 从工程 Json 中初始化实例。若出错会抛出异常。
     ''' </summary>
     Public Sub New(Data As JObject)
+        Me.New(Data, Nothing)
+    End Sub
+
+    Friend Sub New(Data As JObject, source As ResourcePlatforms?)
         If Data.ContainsKey("Tags") Then
 #Region "缓存 JSON"
             Platform = Data("Platform").ToObject(Of Integer)
@@ -143,7 +148,7 @@ Public Class ResourceProject
             End If
 #End Region
         Else
-            Platform = If(Data.ContainsKey("summary"), ResourcePlatforms.CurseForge, ResourcePlatforms.Modrinth)
+            Platform = If(source, If(Data.ContainsKey("summary"), ResourcePlatforms.CurseForge, ResourcePlatforms.Modrinth))
             If Platform = ResourcePlatforms.CurseForge Then
 #Region "CurseForge"
                 '简单信息
@@ -288,7 +293,12 @@ Public Class ResourceProject
                 DownloadCount = Data("downloads")
                 LogoUrl = Data("icon_url")
                 If LogoUrl = "" Then LogoUrl = Nothing
-                Website = $"https://modrinth.com/{Data("project_type")}/{Slug}"
+                If Platform = ResourcePlatforms.Builder Then
+                    Id = "builder:" & Id
+                    Website = BuilderModSource.Website
+                Else
+                    Website = $"https://modrinth.com/{Data("project_type")}/{Slug}"
+                End If
                 'GameVersions
                 '搜索结果的键为 versions，获取特定工程的键为 game_versions
                 UnsafeGameVersions = If(CType(If(Data("game_versions"), Data("versions")), JArray), New JArray).Select(Function(v) v.ToString).Distinct.ToList
@@ -398,6 +408,8 @@ Public Class ResourceProject
         If Not Platform.Flags.IsSingle Then Throw New ArgumentException($"必须指定单一平台，当前值为 {Platform}")
         If Cache.ContainsKey(ProjectId) Then '存在缓存
             Return Cache(ProjectId)
+        ElseIf Platform = ResourcePlatforms.Builder Then
+            Return New ResourceProject(BuilderModSource.GetProject(ProjectId), Platform)
         ElseIf Platform = ResourcePlatforms.CurseForge Then 'CurseForge
             Return New ResourceProject(DlModRequest("https://api.curseforge.com/v1/mods/" & ProjectId)("data"))
         Else 'Modrinth
@@ -555,7 +567,7 @@ Public Class ResourceProject
                 '仅显示 Mod 加载器
                 NewItem.LabVersion.Text = ModLoaderDescriptionFull
             End If
-            NewItem.LabSource.Text = Platform.ToString
+            NewItem.LabSource.Text = SourceName
             NewItem.LabTime.Text = If(LauncherPresentation.CurrentLanguage() = "en-US", LastUpdate.ToString("yyyy-MM-dd", Globalization.CultureInfo.InvariantCulture), StringUtils.FormatTimeSpan(LastUpdate - Date.Now, True))
             NewItem.LabDownload.Text =
                 If(LauncherPresentation.CurrentLanguage() = "en-US", DownloadCount.ToString("N0", Globalization.CultureInfo.GetCultureInfo("en-US")),
@@ -660,8 +672,15 @@ NoSubtitle:
     ''' <summary>
     ''' 检查是否与某个 Project 是相同的工程，只是在不同的网站。
     ''' </summary>
+    Friend ReadOnly Property SourceName As String
+        Get
+            Return If(Platform = ResourcePlatforms.Builder, "构筑者", Platform.ToString())
+        End Get
+    End Property
+
     Public Function IsLike(Project As ResourceProject) As Boolean
         If Id = Project.Id Then Return True '相同实例
+        If Platform = ResourcePlatforms.Builder OrElse Project.Platform = ResourcePlatforms.Builder Then Return False
         '提取字符串中的字母和数字
         Dim GetRaw =
         Function(Data As String) As String

@@ -32,6 +32,7 @@ public enum ResourceTypes {
 public enum ResourcePlatforms {
     CurseForge = 1,
     Modrinth = 2,
+    Builder = 4,
     Any = CurseForge | Modrinth,
 }
 

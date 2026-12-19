@@ -1,4 +1,4 @@
-﻿Imports System.Windows.Markup
+Imports System.Windows.Markup
 
 <ContentProperty("SearchTags")>
 Public Class PageResource
@@ -56,6 +56,9 @@ Public Class PageResource
             If _Type = Value Then Return
             _Type = Value
             BtnSearchInstallModPack.Visibility = If(Value = ResourceTypes.ModPack, Visibility.Visible, Visibility.Collapsed)
+            If Value = ResourceTypes.Mod Then
+                ComboSearchSource.Items.Add(New MyComboBoxItem With {.Content = "构筑者", .Tag = CInt(ResourcePlatforms.Builder)})
+            End If
             If Value = ResourceTypes.Map Then
                 ComboSearchSource.SelectedIndex = 1
                 ComboSearchSource.IsEnabled = False
@@ -151,6 +154,7 @@ Public Class PageResource
             .Tag = ComboSearchTag.SelectedItem.Tag
             .ModLoaders = If(PageType = ResourceTypes.Mod, Val(ComboSearchLoader.SelectedItem.Tag), ModLoaders.None)
             .Sources = CType(Val(ComboSearchSource.SelectedItem.Tag), ResourcePlatforms)
+            If PageType = ResourceTypes.Mod AndAlso .Sources = ResourcePlatforms.Any Then .Sources = .Sources Or ResourcePlatforms.Builder
             If PageType = ResourceTypes.Map Then .Sources = ResourcePlatforms.CurseForge
         End With
         Return Request
@@ -171,7 +175,7 @@ Public Class PageResource
             Logger.Info($"开始可视化{TypeNameSpaced}列表，已储藏 {Storage.Results.Count} 个结果，当前在第 {Page + 1} 页")
             '列表项
             PanProjects.Children.Clear()
-            Dim Index As Integer = Math.Min(Page * PAGE_SIZE, Storage.Results.Count - 1)
+            Dim Index As Integer = If(Storage.Results.Count = 0, 0, Math.Min(Page * PAGE_SIZE, ((Storage.Results.Count - 1) \ PAGE_SIZE) * PAGE_SIZE))
             For Each Result In Storage.Results.GetRange(Index, Math.Min(Storage.Results.Count - Index, PAGE_SIZE))
                 PanProjects.Children.Add(Result.ToResourceItem(
                     ShowMcVersionDesc:=Loader.Input.GameVersion Is Nothing,
@@ -180,7 +184,7 @@ Public Class PageResource
             Next
             '页码
             CardPages.Visibility = If(Storage.Results.Count > 40 OrElse
-                                      Storage.CurseForgeOffset < Storage.CurseForgeTotal OrElse Storage.ModrinthOffset < Storage.ModrinthTotal,
+                                      Storage.HasMoreResults,
                                       Visibility.Visible, Visibility.Collapsed)
             LabPage.Text = Page + 1
             BtnPageFirst.IsEnabled = Page > 1
@@ -189,7 +193,7 @@ Public Class PageResource
             BtnPageLeft.Opacity = If(Page > 0, 1, 0.2)
             Dim IsRightEnabled As Boolean = '由于 WPF 的未知 bug，读取到的 IsEnabled 可能是错误的值（#3319）
                 Storage.Results.Count > PAGE_SIZE * (Page + 1) OrElse
-                Storage.CurseForgeOffset < Storage.CurseForgeTotal OrElse Storage.ModrinthOffset < Storage.ModrinthTotal
+                Storage.HasMoreResults
             BtnPageRight.IsEnabled = IsRightEnabled
             BtnPageRight.Opacity = If(IsRightEnabled, 1, 0.2)
             '错误信息

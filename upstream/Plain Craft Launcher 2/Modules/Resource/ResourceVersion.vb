@@ -113,6 +113,10 @@ Public Class ResourceVersion
     ''' 从平台 API 返回的 JSON 中初始化实例。若出错会抛出异常。
     ''' </summary>
     Public Shared Function FromPlatformJson(Data As JObject, ExpectedResourceType As ResourceTypes) As ResourceVersion
+        Return FromPlatformJson(Data, ExpectedResourceType, False)
+    End Function
+
+    Private Shared Function FromPlatformJson(Data As JObject, ExpectedResourceType As ResourceTypes, builder As Boolean) As ResourceVersion
         Dim Result As New ResourceVersion
         With Result
             .ResourceType = ExpectedResourceType
@@ -169,13 +173,29 @@ Public Class ResourceVersion
                 .Id = Data("id")
                 .Display = Data("name").ToString.Replace("	", "").Trim(" ")
                 .Version = Data("version_number")
-                .ReleaseDate = Data("date_published")
+                If Not builder OrElse Data("date_published") IsNot Nothing Then .ReleaseDate = Data("date_published")
                 .ReleaseType = If(Data("version_type").ToString = "release", ReleaseTypes.Release, If(Data("version_type").ToString = "beta", ReleaseTypes.Beta, ReleaseTypes.Alpha))
-                .DownloadCount = Data("downloads")
+                .DownloadCount = If(CType(Data("downloads"), Integer?), 0)
                 If CType(Data("files"), JArray).Any() Then '可能为空
-                    Dim File As JToken = Data("files")(0)
+                    Dim File As JObject = CType(Data("files")(0), JObject)
+                    If builder Then File = Data("files").OfType(Of JObject)().FirstOrDefault(
+                        Function(item) If(CType(item("primary"), Boolean?), False))
+                    If File Is Nothing Then File = CType(Data("files")(0), JObject)
                     .FileName = File("filename")
-                    .DownloadUrls = New List(Of String) From {File("url"), DlSourceModGet(File("url"))}.Distinct.ToList '同时添加了镜像源
+                    If builder Then
+                        Dim hash = CStr(File("hashes")?("sha1"))
+                        If String.IsNullOrWhiteSpace(.FileName) OrElse .FileName.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0 OrElse
+                            Not .FileName.EndsWith(".jar", StringComparison.OrdinalIgnoreCase) OrElse
+                            If(CType(File("size"), Long?), 0) <= 0 OrElse
+                            Not System.Text.RegularExpressions.Regex.IsMatch(If(hash, ""), "\A[0-9a-fA-F]{40}\z") Then Return Result
+                        Try
+                            .DownloadUrls = New List(Of String) From {BuilderModSource.DownloadUri(File).AbsoluteUri}
+                        Catch ex As InvalidDataException
+                            Return Result
+                        End Try
+                    Else
+                        .DownloadUrls = New List(Of String) From {File("url"), DlSourceModGet(File("url"))}.Distinct.ToList
+                    End If
                     .Size = File("size")
                     .Hash = File("hashes")("sha1")?.ToString.Lower()
                 End If
@@ -253,15 +273,17 @@ Public Class ResourceVersion
                         Throw New Exception("CurseForge 返回的资源版本列表存在缺失")
                     End If
                 Next
+            ElseIf Platform = ResourcePlatforms.Builder Then
+                ResultJsonArray = BuilderModSource.VersionsAsync(ProjectId).GetAwaiter().GetResult()
             Else 'Modrinth
                 ResultJsonArray = DlModRequest($"https://api.modrinth.com/v2/project/{ProjectId}/version?include_changelog=false")
             End If
-            ProjectFilesCache(ProjectId) = ResultJsonArray.Select(Function(a) FromPlatformJson(a, TargetProject.Types)).
+            ProjectFilesCache(ProjectId) = ResultJsonArray.Select(Function(a) FromPlatformJson(a, TargetProject.Types, Platform = ResourcePlatforms.Builder)).
                 Where(Function(a) a.DownloadAvailable).
                 DistinctBy(Function(a) a.Id).ToList 'CurseForge 可能会重复返回相同项（#1330）
         End If
         Dim Result As List(Of ResourceVersion) = ProjectFilesCache(ProjectId)
-        If Not LoadDependencies Then Return Result
+        If Not LoadDependencies OrElse Platform = ResourcePlatforms.Builder Then Return Result
         '加载前置信息
         Dim Dependencies As List(Of String) = Result.SelectMany(Function(f) f.RawDependencies).Distinct().ToList
         If Dependencies.Any Then
@@ -361,7 +383,7 @@ Public Class ResourceVersion
                     If Dependencies.Any Then Yield $"{Dependencies.Count} 项前置"
                     If GameVersions.All(Function(v) Not v.Contains(".") OrElse {"w", "snapshot", "rc", "pre", "experimental", "-"}.Any(Function(s) v.ContainsIgnoreCase(s))) Then Yield $"游戏版本 {GameVersions.Join("、"c)}"
                     If DownloadCount > 0 Then Yield $"下载 {If(DownloadCount > 100000, Math.Round(DownloadCount / 10000) & " 万", DownloadCount.ToString() + " ")}次" 'CurseForge 的下载次数经常错误地返回 0
-                    Yield $"更新于 {StringUtils.FormatTimeSpan(ReleaseDate - Date.Now, False)}"
+                    If ReleaseDate <> Date.MinValue Then Yield $"更新于 {StringUtils.FormatTimeSpan(ReleaseDate - Date.Now, False)}"
                     If ReleaseType <> ReleaseTypes.Release Then Yield ReleaseTypeDisplay
                 End Function().Join("，"c)
 

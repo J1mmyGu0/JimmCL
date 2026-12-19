@@ -18,12 +18,20 @@ Public Class ResourceSearcher
         ''' <summary>
         ''' 根据加载位置记录，是否还可以继续获取内容。
         ''' </summary>
+        Friend ReadOnly Property IncludesBuilder As Boolean
+            Get
+                Return Type = ResourceTypes.Mod AndAlso Sources.HasFlagF(ResourcePlatforms.Builder) AndAlso
+                    Not Tag.EndsWithF("/") AndAlso (Sources = ResourcePlatforms.Builder OrElse BuilderModSource.HasConfiguredKey())
+            End Get
+        End Property
+
         Public ReadOnly Property CanContinue As Boolean
             Get
                 If Tag.StartsWithF("/") OrElse Not Sources.HasFlagF(ResourcePlatforms.CurseForge) Then Storage.CurseForgeTotal = 0
                 If Tag.EndsWithF("/") OrElse Not Sources.HasFlagF(ResourcePlatforms.Modrinth) Then Storage.ModrinthTotal = 0
-                If Storage.CurseForgeTotal = -1 OrElse Storage.ModrinthTotal = -1 Then Return True
-                Return Storage.CurseForgeOffset < Storage.CurseForgeTotal OrElse Storage.ModrinthOffset < Storage.ModrinthTotal
+                If Not IncludesBuilder Then Storage.BuilderTotal = 0
+                Return Storage.CurseForgeTotal = -1 OrElse Storage.ModrinthTotal = -1 OrElse
+                    Storage.BuilderTotal = -1 OrElse Storage.HasMoreResults
             End Get
         End Property
 
@@ -145,6 +153,14 @@ Public Class ResourceSearcher
 
         Public ModrinthOffset As Integer = 0
         Public ModrinthTotal As Integer = -1
+        Friend BuilderOffset As Integer
+        Friend BuilderTotal As Integer = -1
+
+        Friend ReadOnly Property HasMoreResults As Boolean
+            Get
+                Return CurseForgeOffset < CurseForgeTotal OrElse ModrinthOffset < ModrinthTotal OrElse BuilderOffset < BuilderTotal
+            End Get
+        End Property
 
         '结果列表
 
@@ -288,7 +304,7 @@ Public Class ResourceSearcher
                 End If
             End If
             '结束
-            If String.IsNullOrEmpty(CurseForgeAltSearchText) AndAlso String.IsNullOrEmpty(ModrinthAltSearchText) AndAlso Not ModrinthSlugs.Any Then
+            If String.IsNullOrEmpty(CurseForgeAltSearchText) AndAlso String.IsNullOrEmpty(ModrinthAltSearchText) AndAlso Not ModrinthSlugs.Any AndAlso Not Request.IncludesBuilder Then
                 Throw New Exception("无搜索结果，请尝试搜索其英文名称")
             End If
             If String.IsNullOrEmpty(CurseForgeAltSearchText) Then Storage.CurseForgeTotal = 0
@@ -313,6 +329,25 @@ NextPage:
         Dim IgnoreModLoaderFilter = Request.ModLoaders = ModLoaders.Forge AndAlso McVersion.VersionToDrop(Request.GameVersion) < 140
         Dim SearchResults As New ConcurrentBag(Of ResourceProject)
         Try
+
+            If Request.IncludesBuilder AndAlso (Storage.BuilderTotal < 0 OrElse Storage.BuilderOffset < Storage.BuilderTotal) Then
+                WorkThreads.Add(RunInNewThread(
+                Sub()
+                    Try
+                        Dim response = BuilderModSource.SearchAsync(RawSearchText, Storage.BuilderOffset, RESULT_PAGE_SIZE,
+                            Request.GameVersion, Request.ModLoaders, Request.Tag.AfterLast("/")).GetAwaiter().GetResult()
+                        Dim hits = CType(response("hits"), JArray)
+                        Dim projects = hits.Select(Function(hit) New ResourceProject(CType(hit, JObject), ResourcePlatforms.Builder)).ToList()
+                        projects.ForEach(Sub(project) SearchResults.Add(project))
+                        Storage.BuilderOffset += hits.Count
+                        Storage.BuilderTotal = If(hits.Count = 0, Storage.BuilderOffset, CInt(response("total_hits")))
+                    Catch ex As Exception
+                        Storage.BuilderTotal = -1
+                        Errors.Add((ex, ResourcePlatforms.Builder))
+                        Logger.Warn(ex, "构筑者搜索失败")
+                    End Try
+                End Sub, "Builder Mod Search"))
+            End If
 
             'CurseForge 搜索
             If Request.Sources.HasFlagF(ResourcePlatforms.CurseForge) AndAlso
@@ -470,6 +505,8 @@ NextPage:
                         Throw New Exception("没有搜索结果")
                     End If
                 End If
+            ElseIf Errors.Any() AndAlso Request.Sources.HasFlagF(ResourcePlatforms.Builder) Then
+                If Errors.Any(Function(e) e.Source <> ResourcePlatforms.Builder) Then Storage.ErrorMessage = "部分资源来源暂时无法访问，搜索结果可能不全。"
             ElseIf Errors.Any() Then
                 '有结果但是有错误
                 If Errors.Any(Function(e) e.Source = ResourcePlatforms.CurseForge) Then
