@@ -409,6 +409,7 @@ class Program
         ModifyMetadataChecks.Run(asm,Check);
         ExportLifecycle.Run(asm,Check);
         PresentationRegression.Run(asm,Set,Check,args.Contains("--preview"));
+        HotReloadChecks.Run(asm,Set,Check);
         TitleBarLayout.Run(asm,Set,Check,args.Contains("--preview"));
         DistributionChecks.Run(asm,args[0],Set,Check,args.Contains("--preview"));
         WorldInstallation.Run(asm, Check);
