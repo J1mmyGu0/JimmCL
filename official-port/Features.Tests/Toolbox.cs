@@ -28,6 +28,7 @@ static class Toolbox
         var messages=(string[])Call(service,"GetCaveMessages");check(messages.Length>=700&&messages.All(s=>!string.IsNullOrWhiteSpace(s)),"original PCL echo corpus restored with attribution");
         var livePage=asm.GetType("PCL.PageOtherTest");
         check(!string.IsNullOrWhiteSpace((string)Call(livePage,"GetRandomCave"))&&!((string)Call(livePage,"GetRandomPresetHint")).Contains("开源内容中不包含"),"live echo and launch hint consumers return restored content");
+        VerifyCave(page,asm,check);
         var day=new DateTime(2026,12,14);int fortune=(int)Call(service,"Fortune",day,"synthetic-test-user");
         check(fortune>=0&&fortune<=100&&fortune==(int)Call(service,"Fortune",day.AddHours(15),"synthetic-test-user"),"daily fortune stable within one day and within 0-100");
         var culture=Thread.CurrentThread.CurrentCulture;try{Thread.CurrentThread.CurrentCulture=new System.Globalization.CultureInfo("ar-SA");check((int)Call(service,"Fortune",day,"synthetic-test-user")==fortune,"daily fortune independent of selected regional format");}finally{Thread.CurrentThread.CurrentCulture=culture;}
@@ -53,6 +54,36 @@ static class Toolbox
         Download(service,folder,check);
         check(!Nodes((FrameworkElement)Activator.CreateInstance(asm.GetType("PCL.PageOtherAbout"))).Any(n=>n.GetType().Name=="MyCard"&&(string)n.GetType().GetProperty("Title").GetValue(n)=="法律信息"),"requested legal information card removed");
         if(preview){var surface=new Border{Background=Brushes.White,Child=page};surface.Measure(new Size(950,850));surface.Arrange(new Rect(0,0,950,850));surface.UpdateLayout();var bitmap=new RenderTargetBitmap(950,850,96,96,PixelFormats.Pbgra32);bitmap.Render(surface);var encoder=new PngBitmapEncoder();encoder.Frames.Add(BitmapFrame.Create(bitmap));using(var output=File.Create("evidence/jimmcl-toolbox-preview.png"))encoder.Save(output);check(true,"toolbox page rendered offscreen using PCL controls");}
+    }
+    static void VerifyCave(FrameworkElement page,Assembly asm,Action<bool,string> check)
+    {
+        var label=(TextBlock)page.FindName("LabCave");
+        var initial=label.Text;
+        var click=page.GetType().GetMethod("CaveClick",Flags);
+        var busy=page.GetType().GetField("CaveAnimating",Flags);
+        var name=(string)page.GetType().GetField("CaveAnimationName",Flags).GetValue(page);
+        var animation=asm.GetType("PCL.ModAnimation");
+        var tick=animation.GetMethod("AniTimer",Flags);
+        var lastTick=animation.GetField("AniLastTick",Flags);
+        var previousTick=lastTick.GetValue(null);
+        var args=new System.Windows.Input.MouseButtonEventArgs(System.Windows.Input.Mouse.PrimaryDevice,0,System.Windows.Input.MouseButton.Left);
+        try
+        {
+            click.Invoke(page,new object[]{null,args});
+            check((bool)busy.GetValue(page)&&label.Text==initial,"echo text waits for the first animation phase");
+            lastTick.SetValue(null,Convert.ChangeType(1e14,lastTick.FieldType));
+            for(int frame=0;frame<10;frame++)tick.Invoke(null,new object[]{16d});
+            check((bool)busy.GetValue(page)&&label.Text==initial,"echo keeps prior text during flicker");
+            for(int frame=0;frame<1600&&(bool)busy.GetValue(page);frame++)tick.Invoke(null,new object[]{16d});
+            check(!(bool)busy.GetValue(page)&&label.Opacity==1&&label.Text!=initial&&!string.IsNullOrEmpty(label.Text),"echo reveals the new message and unlocks clicking");
+            click.Invoke(page,new object[]{null,args});
+            check((bool)busy.GetValue(page),"echo accepts another click after typing finishes");
+        }
+        finally
+        {
+            animation.GetMethod("AniStop",Flags).Invoke(null,new object[]{name});
+            lastTick.SetValue(null,previousTick);
+        }
     }
     static void Cleanup(Type service,string folder,Action<bool,string> check)
     {

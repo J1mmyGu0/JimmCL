@@ -227,6 +227,10 @@ Public Class PageLaunchRight
     ''' <summary>
     ''' 清空主页缓存信息。
     ''' </summary>
+    Friend Sub InvalidateImportedHome()
+        ClearCache()
+    End Sub
+
     Private Sub ClearCache()
         LoadedContentHash = Nothing
         OnlineLoader.Input = ("", True)

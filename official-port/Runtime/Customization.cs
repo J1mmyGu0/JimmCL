@@ -11,7 +11,7 @@ namespace ThemePort
 {
     public static class Customization
     {
-        public const string CurrentTag="v1.2.6";
+        public const string CurrentTag="v1.2.7";
 #if JIMMCL_LOCAL_LUNAR
         public static readonly bool IsLocalPreview=true;
 #else

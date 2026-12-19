@@ -1,5 +1,5 @@
 {
-  "tag": "v1.2.6",
+  "tag": "v1.2.7",
   "prerelease": false,
-  "notes": "The Builder Mod catalog works out of the box. Builder results use the standard Mod search, sorting, pagination, and version detail page. The catalog website may require verification before downloading.\n\n简体：构筑者模组库开箱即用。在「资源 → Mod」选择「全部」或「构筑者」即可搜索，沿用普通 Mod 的排序、分页和版本详情。下载时站点可能要求浏览器验证喵\n\n繁體：構築者模組庫開箱即用。在「資源 → Mod」選擇「全部」或「構築者」即可搜尋，沿用一般 Mod 的排序、分頁和版本詳細資料。下載時網站可能要求瀏覽器驗證喵"
+  "notes": "Restore the Cave typing animation and improve PCL migration. Import the selected Minecraft folder path, optionally move .minecraft directly into JimmCL/Minecraft on the same drive, and apply imported settings without restarting. Existing game data is preserved if the destination is occupied.\n\n简体：恢复回声洞的闪烁与逐字动画。PCL 迁移可导入游戏目录路径，勾选并确认后可在同一盘内直接移动 .minecraft 到 JimmCL/Minecraft。目标已有游戏数据时会跳过移动。导入后即时刷新设置和游戏目录，未能即时生效时会提示喵\n\n繁體：恢復回聲洞的閃爍與逐字動畫。PCL 遷移可匯入遊戲資料夾路徑，勾選並確認後可在同一磁碟內直接移動 .minecraft 至 JimmCL/Minecraft。目標已有遊戲資料時會跳過移動。匯入後即時重新載入設定與遊戲資料夾，未能即時生效時會提示喵\n\nRelated issues: #2, #3, #6."
 }

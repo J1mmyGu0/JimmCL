@@ -31,6 +31,7 @@ Public Module LauncherData
         Public Copied As Integer
         Public Preserved As Integer
         Public Rejected As Integer
+        Friend ReadOnly PreferenceKeys As New List(Of String)
     End Class
     Private Function IsLink(file As String) As Boolean
         Return (System.IO.File.GetAttributes(file) And FileAttributes.ReparsePoint) <> 0
@@ -54,6 +55,7 @@ Public Module LauncherData
         Dim existing = ReadPreferences(Path.Combine(target, "Setup.ini"))
         Dim additions = ReadPreferences(Path.Combine(source, "Setup.ini")).Where(Function(p) Not existing.ContainsKey(p.Key)).ToArray()
         report.Copied += additions.Length
+        report.PreferenceKeys.AddRange(additions.Select(Function(pair) pair.Key))
         If Not preview AndAlso additions.Length > 0 Then
             Directory.CreateDirectory(target)
             Dim iniPath = Path.Combine(target, "Setup.ini")
@@ -178,4 +180,198 @@ Public Module LauncherData
         End Try
         System.IO.File.WriteAllText(marker, "JimmCL stores accounts independently. Sign in again; PCL data is unchanged.")
     End Sub
+End Module
+
+Friend Module GameFolderMigration
+    Friend Class Result
+        Friend Selected As String
+        Friend ReadOnly Folders As New List(Of KeyValuePair(Of String, String))
+        Friend ReadOnly Skipped As New List(Of String)
+        Friend MoveSource As String
+        Friend Moved As Boolean
+    End Class
+
+    Private Function ResolvePath(value As String, programFolder As String) As String
+        If String.IsNullOrWhiteSpace(value) Then Return Nothing
+        Dim raw = value.Trim()
+        If raw.StartsWith("$", StringComparison.Ordinal) Then
+            raw = Path.Combine(programFolder, raw.Substring(1).TrimStart("\"c, "/"c))
+        ElseIf Not System.Text.RegularExpressions.Regex.IsMatch(raw, "\A(?:[A-Za-z]:[\\/]|\\\\)") Then
+            Return Nothing
+        End If
+        Try
+            Return PathUtils.AddSlashSuffix(PathUtils.ForCompare(raw))
+        Catch ex As ArgumentException
+            Return Nothing
+        Catch ex As IOException
+            Return Nothing
+        End Try
+    End Function
+
+    Friend Function Plan(source As String, localRegistryFolders As String) As Result
+        Dim result As New Result
+        Dim programFolder = Path.GetDirectoryName(Path.GetFullPath(source).TrimEnd("\"c, "/"c))
+        If programFolder Is Nothing Then Throw New IOException("请选择原 PCL 数据文件夹。")
+        Dim ini = Path.Combine(source, "Setup.ini")
+        If IO.File.Exists(ini) Then
+            For Each line In IO.File.ReadLines(ini)
+                Dim separator = line.IndexOfAny({":"c, "="c})
+                If separator < 0 OrElse Not String.Equals(line.Substring(0, separator).Trim(), "LaunchFolderSelect", StringComparison.OrdinalIgnoreCase) Then Continue For
+                Dim raw = line.Substring(separator + 1)
+                result.Selected = ResolvePath(raw, programFolder)
+                If result.Selected Is Nothing OrElse Not Directory.Exists(result.Selected) Then
+                    If Not String.IsNullOrWhiteSpace(raw) Then result.Skipped.Add(raw.Trim())
+                    result.Selected = Nothing
+                End If
+                Exit For
+            Next
+        End If
+        For Each entry In If(localRegistryFolders, "").Split("|"c)
+            Dim separator = entry.IndexOf(">"c)
+            If separator <= 0 Then Continue For
+            Dim name = entry.Substring(0, separator).Trim()
+            Dim folder = ResolvePath(entry.Substring(separator + 1), programFolder)
+            If folder IsNot Nothing AndAlso Directory.Exists(folder) Then
+                If Not result.Folders.Any(Function(item) PathUtils.IsSame(item.Value, folder)) Then
+                    result.Folders.Add(New KeyValuePair(Of String, String)(name, folder))
+                End If
+            Else
+                result.Skipped.Add(entry.Substring(separator + 1))
+            End If
+        Next
+        Dim sibling = Path.Combine(programFolder, ".minecraft")
+        If result.Selected IsNot Nothing AndAlso String.Equals(Path.GetFileName(result.Selected.TrimEnd("\"c)), ".minecraft", StringComparison.OrdinalIgnoreCase) Then
+            result.MoveSource = result.Selected.TrimEnd("\"c)
+        ElseIf Directory.Exists(sibling) Then
+            result.MoveSource = sibling
+            If result.Selected Is Nothing Then result.Selected = PathUtils.AddSlashSuffix(sibling)
+        End If
+        Return result
+    End Function
+
+    Private Sub RequireOrdinaryAncestors(path As String)
+        Dim current = path
+        While current IsNot Nothing
+            If Directory.Exists(current) AndAlso (IO.File.GetAttributes(current) And FileAttributes.ReparsePoint) <> 0 Then
+                Throw New IOException("不能移动符号链接、目录联接或其中的游戏文件夹。")
+            End If
+            current = IO.Path.GetDirectoryName(current)
+        End While
+    End Sub
+
+    Friend Sub MoveMinecraft(result As Result, destination As String, preview As Boolean)
+        If result.MoveSource Is Nothing Then Throw New IOException("未找到原 PCL 的 .minecraft 文件夹。")
+        Dim source = Path.GetFullPath(result.MoveSource).TrimEnd("\"c)
+        destination = Path.GetFullPath(destination).TrimEnd("\"c)
+        If PathUtils.IsSame(source, destination) Then Return
+        If destination.StartsWith(source & "\", StringComparison.OrdinalIgnoreCase) OrElse
+           source.StartsWith(destination & "\", StringComparison.OrdinalIgnoreCase) Then Throw New IOException("源游戏目录和目标游戏目录不能互相包含。")
+        If Not PathUtils.IsSame(Path.GetPathRoot(source), Path.GetPathRoot(destination)) Then
+            Throw New IOException("源目录和目标目录不在同一个盘，无法直接移动。已保留原游戏目录。")
+        End If
+        RequireOrdinaryAncestors(source)
+        RequireOrdinaryAncestors(destination)
+        If Not Directory.Exists(source) Then Throw New DirectoryNotFoundException(source)
+        If IO.File.Exists(destination) Then Throw New IOException("目标位置已有文件，已跳过移动。")
+        Dim placeholder = Path.Combine(destination, "versions")
+        Dim profile = Path.Combine(destination, "launcher_profiles.json")
+        Dim hasDefaultProfile As Boolean
+        If Directory.Exists(destination) Then
+            hasDefaultProfile = IO.File.Exists(profile) AndAlso IsDefaultProfile(profile)
+            If Directory.EnumerateFileSystemEntries(destination).Any(Function(entry) Not PathUtils.IsSame(entry, placeholder) AndAlso
+                    Not (hasDefaultProfile AndAlso PathUtils.IsSame(entry, profile))) OrElse
+               (IO.File.Exists(placeholder)) OrElse
+               (Directory.Exists(placeholder) AndAlso ((IO.File.GetAttributes(placeholder) And FileAttributes.ReparsePoint) <> 0 OrElse
+                   Directory.EnumerateFileSystemEntries(placeholder).Any())) Then
+                Throw New IOException("JimmCL/Minecraft 已有游戏数据，已保留两边的文件。")
+            End If
+        End If
+        If preview Then Return
+        Directory.CreateDirectory(Path.GetDirectoryName(destination))
+        Dim staging = destination & ".empty-" & Guid.NewGuid().ToString("N")
+        Dim staged As Boolean
+        If Directory.Exists(destination) Then
+            Directory.Move(destination, staging)
+            staged = True
+        End If
+        Try
+            If staged Then
+                Dim stagedVersions = Path.Combine(staging, "versions")
+                Dim stagedProfile = Path.Combine(staging, "launcher_profiles.json")
+                If Directory.EnumerateFileSystemEntries(staging).Any(Function(entry) Not PathUtils.IsSame(entry, stagedVersions) AndAlso
+                        Not (hasDefaultProfile AndAlso PathUtils.IsSame(entry, stagedProfile))) OrElse
+                    (IO.File.Exists(stagedVersions)) OrElse
+                    (Directory.Exists(stagedVersions) AndAlso ((IO.File.GetAttributes(stagedVersions) And FileAttributes.ReparsePoint) <> 0 OrElse Directory.EnumerateFileSystemEntries(stagedVersions).Any())) OrElse
+                    (hasDefaultProfile AndAlso IO.File.Exists(stagedProfile) AndAlso Not IsDefaultProfile(stagedProfile)) Then
+                    Throw New IOException("JimmCL/Minecraft 在移动前发生了变化，已停止。")
+                End If
+            End If
+            Directory.Move(source, destination)
+        Catch
+            If staged AndAlso Not Directory.Exists(destination) AndAlso Not IO.File.Exists(destination) Then Directory.Move(staging, destination)
+            Throw
+        End Try
+        result.Moved = True
+        result.Selected = PathUtils.AddSlashSuffix(destination)
+        If staged Then
+            Try
+                Dim emptyVersions = Path.Combine(staging, "versions")
+                If Directory.Exists(emptyVersions) Then Directory.Delete(emptyVersions)
+                Dim oldProfile = Path.Combine(staging, "launcher_profiles.json")
+                If hasDefaultProfile AndAlso IO.File.Exists(oldProfile) AndAlso IsDefaultProfile(oldProfile) Then IO.File.Delete(oldProfile)
+                Directory.Delete(staging)
+            Catch ex As IOException
+                Logger.Warn(ex, "已保留迁移期间有变化的占位目录")
+            Catch ex As UnauthorizedAccessException
+                Logger.Warn(ex, "无法清理旧占位目录")
+            End Try
+        End If
+    End Sub
+
+    Private Function IsDefaultProfile(path As String) As Boolean
+        If (IO.File.GetAttributes(path) And FileAttributes.ReparsePoint) <> 0 OrElse New FileInfo(path).Length > 4096 Then Return False
+        Try
+            Dim json = Newtonsoft.Json.Linq.JObject.Parse(IO.File.ReadAllText(path))
+            Dim profiles = TryCast(json("profiles"), Newtonsoft.Json.Linq.JObject)
+            Dim profile = TryCast(profiles?("JimmCL"), Newtonsoft.Json.Linq.JObject)
+            Return profiles IsNot Nothing AndAlso profiles.Count = 1 AndAlso profile IsNot Nothing AndAlso
+                profile("name")?.ToString() = "JimmCL" AndAlso
+                profile("type")?.ToString() = "latest-release" AndAlso profile("lastVersionId")?.ToString() = "latest-release" AndAlso
+                json("clientToken")?.ToString() = "23323323323323323323323323323333" AndAlso
+                profile.Properties().All(Function(field) {"name", "type", "created", "lastUsed", "lastVersionId", "icon"}.Contains(field.Name)) AndAlso
+                json.Properties().All(Function(field) {"profiles", "selectedProfile", "clientToken"}.Contains(field.Name))
+        Catch ex As Newtonsoft.Json.JsonException
+            Return False
+        End Try
+    End Function
+
+    Friend Function ApplyFolders(result As Result) As Boolean
+        Dim entries = Settings.Get(Of String)("LaunchFolders").Split(New Char() {"|"c}, StringSplitOptions.RemoveEmptyEntries).ToList()
+        If result.Moved Then
+            entries.RemoveAll(Function(entry) PathUtils.IsSame(ResolvePath(entry.AfterFirst(">"), Paths.Base), result.MoveSource))
+        End If
+        Dim ownGame = Path.Combine(LauncherData.DataDirectory, "Minecraft")
+        Dim selected = result.Selected
+        Dim folders = New List(Of KeyValuePair(Of String, String))(result.Folders)
+        If selected IsNot Nothing Then folders.Add(New KeyValuePair(Of String, String)("PCL", selected))
+        For Each folder In folders
+            If PathUtils.IsSame(folder.Value, ownGame) OrElse
+               (result.Moved AndAlso PathUtils.IsSame(folder.Value, result.MoveSource)) OrElse
+               entries.Any(Function(entry) PathUtils.IsSame(ResolvePath(entry.AfterFirst(">"), Paths.Base), folder.Value)) Then Continue For
+            Try
+                CheckPermissionWithException(folder.Value)
+                entries.Add(folder.Key & ">" & folder.Value)
+            Catch ex As Exception
+                result.Skipped.Add(folder.Value)
+                If PathUtils.IsSame(selected, folder.Value) Then selected = Nothing
+            End Try
+        Next
+        Settings.Set("LaunchFolders", String.Join("|", entries))
+        If selected IsNot Nothing Then
+            HorizonIntegration.SelectBuild(Nothing)
+            LunarIntegration.SelectProfile(Nothing)
+            McFolderSelected = selected
+        End If
+        Return selected IsNot Nothing
+    End Function
 End Module

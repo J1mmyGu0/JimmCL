@@ -381,6 +381,37 @@ Public Class Settings
         End Try
         Return Entry.GetCache(Instance)
     End Function
+    Friend Shared Function ReloadImportedPreferences(keys As IEnumerable(Of String)) As Boolean
+        IniClearCache("Setup")
+        Dim callbacks As New List(Of Action)
+        Dim succeeded = True
+        For Each key In keys.Distinct(StringComparer.Ordinal)
+            Dim setting As Setting = Nothing
+            If Not Entries.TryGetValue(key, setting) OrElse setting.Source <> Sources.Normal Then Continue For
+            Try
+                Dim previous = setting.GetCache(Nothing)
+                setting.ValueCache.Clear()
+                Dim current = [Get](key)
+                If setting.OnChanged IsNot Nothing AndAlso Not Object.Equals(previous, current) Then
+                    Dim callback = setting.OnChanged
+                    Dim value = current
+                    callbacks.Add(Sub() callback.Invoke(value))
+                End If
+            Catch ex As Exception
+                succeeded = False
+                Logger.Warn(ex, $"刷新导入的设置 {key} 失败")
+            End Try
+        Next
+        For Each callback In callbacks
+            Try
+                callback()
+            Catch ex As Exception
+                succeeded = False
+                Logger.Warn(ex, "应用导入的设置失败")
+            End Try
+        Next
+        Return succeeded
+    End Function
     Public Shared Function [Get](Of T)(Key As String, Optional Instance As McInstance = Nothing) As T
         Return [Get](Key, Instance)
     End Function

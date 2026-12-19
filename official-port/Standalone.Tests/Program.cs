@@ -29,6 +29,30 @@ class Program
             var refresh=secret.GetMethod("ThemeRefresh",flags);
             var settings=assembly.GetType("PCL.Settings",true);
             var getSetting=settings.GetMethods(flags).Single(m=>m.Name=="Get"&&m.IsGenericMethodDefinition&&m.GetParameters().Length==2).MakeGenericMethod(typeof(int));
+            if(args.Length==2 && args[1]=="--migration-settings")
+            {
+                var data=assembly.GetType("PCL.LauncherData",true);
+                var target=(string)data.GetProperty("DataDirectory").GetValue(null);
+                Directory.CreateDirectory(target);
+                var ini=Path.Combine(target,"Setup.ini");
+                var source=Path.Combine(Path.GetDirectoryName(target),"PCL-migration-fixture");
+                Directory.CreateDirectory(source);
+                File.WriteAllText(ini,"UiLauncherTheme:0\nUiGlobalFont:Consolas\n");
+                File.WriteAllText(Path.Combine(source,"Setup.ini"),"UiLauncherTheme:42\nUiLogoText:Migrated\n");
+                var rawGet=settings.GetMethods(flags).Single(m=>m.Name=="Get"&&!m.IsGenericMethod);
+                object Value(string key)=>rawGet.Invoke(null,new object[]{key,null});
+                var oldLogo=(string)Value("UiLogoText");
+                var importer=data.GetMethod("Import");
+                importer.Invoke(null,new object[]{source,target,true});
+                Check((string)Value("UiLogoText")==oldLogo&&!File.ReadAllText(ini).Contains("Migrated"),"preview leaves live settings and files unchanged");
+                var report=importer.Invoke(null,new object[]{source,target,false});
+                Check((string)Value("UiLogoText")==oldLogo,"running launcher retains original cached value before refresh");
+                var keys=report.GetType().GetField("PreferenceKeys",BindingFlags.Instance|BindingFlags.NonPublic).GetValue(report);
+                Check((bool)settings.GetMethod("ReloadImportedPreferences",flags).Invoke(null,new[]{keys}),"import refresh completes");
+                Check((string)Value("UiLogoText")=="Migrated"&&(int)Value("UiLauncherTheme")==0&&(string)Value("UiGlobalFont")=="Consolas","new preference applies without restarting and existing appearance is preserved");
+                Console.WriteLine("MIGRATION SETTINGS PASS: "+checks);
+                app.Shutdown();Environment.Exit(0);return 0;
+            }
             if(args.Length==2 && args[1]=="--fresh-default"){
                 Check(!(bool)settings.GetMethod("HasSaved",flags).Invoke(null,new object[]{"UiLauncherTheme",null}),"fresh isolated host has no saved theme choice");
                 Check((int)getSetting.Invoke(null,new object[]{"UiLauncherTheme",null})==42,"first run chooses star blue theme 42");

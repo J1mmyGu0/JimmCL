@@ -1,4 +1,4 @@
-﻿Imports System.IO
+Imports System.IO
 Imports System.Threading
 Imports System.Threading.Tasks
 Imports System.Windows.Threading
@@ -155,10 +155,29 @@ Public Class PageOtherTest
                      End Try
                  End Sub)
     End Sub
+    Private CaveAnimating As Boolean
+    Private ReadOnly CaveAnimationName As String = "Cave " & GetUuid()
+
     Private Sub CaveClick(sender As Object, e As MouseButtonEventArgs) Handles CardCave.MouseLeftButtonUp
-        If e.Handled Then Return
-        LabCave.Tag = "JimmCL.UserData"
+        If e.Handled OrElse CaveAnimating Then Return
+        Dim previousText = LabCave.Text
         LabCave.Text = GetRandomCave()
+        CaveAnimating = True
+        Dim fades As Double() = {-1, 1, -1, 0.9, -1, 0.8, -1, 0.7, -1, 0.5, -1}
+        Dim delays As Integer() = {0, 30, 70, 85, 125, 145, 165, 195, 210, 235, 250}
+        Dim steps As New List(Of AniData)
+        For i = 0 To fades.Length - 1
+            steps.Add(AaOpacity(LabCave, fades(i), 5, delays(i)))
+        Next
+        steps.Add(AaOpacity(LabCave, 1, 1, 400, After:=True))
+        steps.Add(AaTextAppear(LabCave, Hide:=False, TimePerText:=True, Time:=60, Delay:=400))
+        steps.Add(AaCode(Sub()
+                             LabCave.Opacity = 1
+                             CaveAnimating = False
+                         End Sub, After:=True))
+        LabCave.Text = previousText
+        LabCave.Tag = "JimmCL.UserData"
+        AniStart(steps, CaveAnimationName, False)
     End Sub
     Public Shared Function GetRandomCave() As String
         Return RandomOne(ToolboxServices.GetCaveMessages()).Replace("\n", vbCrLf)

@@ -96,6 +96,30 @@ static class PresentationRegression
         data.GetMethod("Import").Invoke(null,new object[]{source,target,false});
         var settings=File.ReadAllText(Path.Combine(target,"Setup.ini"));check(settings.Contains("UiLauncherTheme:6")&&settings.Contains("UiPresentationLanguage:en-US")&&!settings.Contains("synthetic-token")&&!settings.Contains("private")&&!settings.Contains("do-not-run"),"migration preserves preferences and excludes accounts, paths and commands");
         check(File.Exists(Path.Combine(target,"Pictures","test.png"))&&!File.Exists(Path.Combine(target,"Pictures","test.exe"))&&!File.Exists(Path.Combine(target,"accounts.json"))&&File.ReadAllText(Path.Combine(source,"Setup.ini"))==original,"migration copies permitted media and leaves original data unchanged");
+        var folderMigration=asm.GetType("PCL.GameFolderMigration");
+        var oldGame=Path.Combine(fixture,".minecraft");
+        var saveFile=Path.Combine(oldGame,"saves","World","level.dat");
+        Directory.CreateDirectory(Path.GetDirectoryName(saveFile));
+        File.WriteAllText(saveFile,"world fixture");
+        File.AppendAllText(Path.Combine(source,"Setup.ini"),"LaunchFolderSelect:$.minecraft\\\n");
+        var folders=folderMigration.GetMethod("Plan",F).Invoke(null,new object[]{source,null});
+        var move=folderMigration.GetMethod("MoveMinecraft",F);
+        var newGame=Path.Combine(target,"Minecraft");
+        Directory.CreateDirectory(Path.Combine(newGame,"versions"));
+        asm.GetType("PCL.ModMinecraft").GetMethod("McFolderLauncherProfilesJsonCreate").Invoke(null,new object[]{newGame+"\\"});
+        move.Invoke(null,new[]{folders,newGame,(object)true});
+        check(File.Exists(saveFile)&&!Directory.Exists(Path.Combine(newGame,"saves")),"Minecraft move preview keeps both folders unchanged");
+        var occupied=Path.Combine(newGame,"keep.txt");
+        File.WriteAllText(occupied,"keep");
+        bool moveBlocked=false;
+        try{move.Invoke(null,new[]{folders,newGame,(object)false});}
+        catch(TargetInvocationException ex){moveBlocked=ex.InnerException is IOException;}
+        check(moveBlocked&&File.Exists(saveFile)&&File.ReadAllText(occupied)=="keep","Minecraft move preserves both folders when destination holds data");
+        File.Delete(occupied);
+        move.Invoke(null,new[]{folders,newGame,(object)false});
+        check(!Directory.Exists(oldGame)&&File.ReadAllText(Path.Combine(newGame,"saves","World","level.dat"))=="world fixture","Minecraft directory was moved with save contents and no separate copy");
+        check((bool)folders.GetType().GetField("Moved",F).GetValue(folders)&&
+              (string)folders.GetType().GetField("Selected",F).GetValue(folders)==newGame+"\\","successful move selects JimmCL game directory");
         var oldInstance=Path.Combine(fixture,"legacy-instance");Directory.CreateDirectory(Path.Combine(oldInstance,"PCL"));
         File.WriteAllText(Path.Combine(oldInstance,"PCL","Setup.ini"),"IsStar:True\nCustomInfo:My description\nVersionRamCustom:4\nVersionServerAuthServer:private\nVersionAdvanceRun:do-not-run\n");
         File.WriteAllText(Path.Combine(oldInstance,"PCL","config.json"),"{\"MinecraftInstallManifest\":{},\"LoginAccounts\":\"synthetic-private-data\"}");
