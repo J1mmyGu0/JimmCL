@@ -227,6 +227,16 @@ static class HorizonChecks
                   args.Contains("--home \"C:\\Games\\My Horizon\\game\"") && args.Contains("--name \"Alex\""), "Horizon direct launch passes resources, isolated game/home and player name");
             check(!args.Contains("--session") && !args.Contains("-Xmx") && !args.Contains("--developer-single-player"), "Horizon launch does not require Java heap flags or the nonstandard offline switch");
 
+            // Managed Java runtime paths accept normal manifest entries and reject traversal or invalid Windows names.
+            var runtimeFilePath = storeType.GetMethod("RuntimeFilePath", F);
+            var runtimeFixture = Path.Combine(Path.GetTempPath(), "jimmcl-java-fixture");
+            check((string)runtimeFilePath.Invoke(null, new object[] { runtimeFixture, "bin/java.exe" }) == Path.Combine(runtimeFixture, "bin", "java.exe"),
+                  "Horizon managed Java runtime resolves manifest file paths under its isolated runtime folder");
+            var runtimeTraversalRejected = false;
+            try { runtimeFilePath.Invoke(null, new object[] { runtimeFixture, "../outside.exe" }); }
+            catch (TargetInvocationException ex) { runtimeTraversalRejected = ex.InnerException is InvalidDataException; }
+            check(runtimeTraversalRejected, "Horizon managed Java runtime rejects path traversal in Mojang manifests");
+
             var baseRoot = Path.Combine(Path.GetTempPath(), "jimmcl-horizon-mc-" + Guid.NewGuid().ToString("N"));
             try
             {
@@ -403,6 +413,11 @@ static class HorizonChecks
                           ((TextBlock)launchPage.FindName("LabLaunchingMethod")).Text == (string)asm.GetType("PCL.PageDownloadSkin").GetMethod("L", F).Invoke(null, new object[] { "Horizon 离线启动" }) &&
                           ((FrameworkElement)launchPage.FindName("PanLaunching")).Visibility == Visibility.Visible,
                           "Horizon launch uses the native launching page with its own name and offline mode");
+                    var trimmedLaunchLabels = new[] { "LabLaunchingName", "LabLaunchingStage", "LabLaunchingMethod", "LabLaunchingProgress", "LabLaunchingDownload" }
+                        .Select(name => (TextBlock)launchPage.FindName(name)).ToArray();
+                    var launchInfo = (Grid)launchPage.FindName("PanLaunchingInfo");
+                    check(trimmedLaunchLabels.All(label => label.TextTrimming == TextTrimming.CharacterEllipsis) && launchInfo.Margin.Left == 30 && launchInfo.Margin.Right == 30,
+                          "long Horizon launch names and current steps use character ellipsis instead of overflowing the panel");
                 }
                 finally { optionsField.SetValue(null, oldOptions); }
                 // Complete the real Horizon launch loader without starting the game GUI: cmd.exe
@@ -658,6 +673,9 @@ static class HorizonChecks
                   "Horizon Mod resource tab exposes search, category filter, results and version detail controls");
 
             var translate = asm.GetType("PCL.LauncherPresentation").GetMethod("Translate", F);
+            var setupStageLabels = new[] { "正在下载 Horizon 所需的 Java 运行时……", "正在下载 Horizon 所需的 Minecraft 版本清单……", "正在生成 Horizon 游戏资源……" };
+            check(setupStageLabels.All(key => !string.Equals((string)translate.Invoke(null, new object[] { key, "en-US" }), key, StringComparison.Ordinal)),
+                  "new Horizon setup progress labels have English translations");
             check((string)translate.Invoke(null, new object[] { "搜索 Horizion Mod", "en-US" }) == "Search Horizion Mod" &&
                   ((string)translate.Invoke(null, new object[] { "尚未安装 Horizon 版本。请先在资源页的 Horizon 页面下载。", "en-US" })).Contains("No Horizon versions"),
                   "Horizon UI has English catalog entries");
@@ -727,7 +745,7 @@ static class HorizonChecks
                 var overrideBase = forceFallback ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), ".minecraft") : null;
                 var resources = (string)prepare.Invoke(live, new object[] { installed, overrideBase, null, null, forceFallback });
                 check(Directory.Exists(resources) && File.Exists(Path.Combine(resources, "horizon-resources.json")) && Directory.GetFiles(resources, "*", SearchOption.AllDirectories).Length > 1000,
-                      "integration: horizon-prepare creates complete game resources from the local Minecraft 26.3 files");
+                      "integration: horizon-prepare creates complete Minecraft 26.3 game resources, reusing local files when available");
                 var launch = storeType.GetMethod("Launch", F);
                 var plan = launch.Invoke(live, new object[] { installed, null, null, "Integration Tester", false, Type.Missing, Type.Missing });
                 check(Text(plan, "WorkingDirectory") == Text(installed, "GameDir") && Text(plan, "Arguments").Contains("--resources") && Text(plan, "Arguments").Contains(Text(installed, "GameDir")) &&

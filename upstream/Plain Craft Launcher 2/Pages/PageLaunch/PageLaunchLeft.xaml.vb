@@ -729,6 +729,8 @@ Finish:
         Dim StepIndex As Integer = 0
         Dim Report As Action(Of String) = Sub(message)
                                                          If String.IsNullOrWhiteSpace(message) Then Return
+                                                         If Task.IsCanceled Then Throw New OperationCanceledException()
+                                                         Task.Name = message
                                                          StepIndex += 1
                                                          Task.Progress = Math.Min(0.86, 0.08 + StepIndex * 0.08)
                                                          Logger.Info("Horizon 启动：" & message)

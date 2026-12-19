@@ -1,5 +1,5 @@
 {
-  "tag": "v1.2.7",
+  "tag": "v1.2.8",
   "prerelease": false,
-  "notes": "Restore the Cave typing animation and improve PCL migration. Import the selected Minecraft folder path, optionally move .minecraft directly into JimmCL/Minecraft on the same drive, and apply imported settings without restarting. Existing game data is preserved if the destination is occupied.\n\n简体：恢复回声洞的闪烁与逐字动画。PCL 迁移可导入游戏目录路径，勾选并确认后可在同一盘内直接移动 .minecraft 到 JimmCL/Minecraft。目标已有游戏数据时会跳过移动。导入后即时刷新设置和游戏目录，未能即时生效时会提示喵\n\n繁體：恢復回聲洞的閃爍與逐字動畫。PCL 遷移可匯入遊戲資料夾路徑，勾選並確認後可在同一磁碟內直接移動 .minecraft 至 JimmCL/Minecraft。目標已有遊戲資料時會跳過移動。匯入後即時重新載入設定與遊戲資料夾，未能即時生效時會提示喵\n\nRelated issues: #2, #3, #6."
+  "notes": "Horizon builds can now prepare a standalone setup by downloading Java 25 and the required Minecraft 26.3 manifest, client, libraries, assets, and server jar from Mojang when local files are unavailable. The launching page now shows the current setup step and trims overly long names and values with an ellipsis.\n\n简体：Horizon 首次启动无需先自备 Java 25 和 Minecraft 26.3 文件；缺少时会自动从 Mojang 下载并校验运行环境、版本清单、客户端、支持库、资源和服务端文件，已有的本地文件仍优先复用。启动页会显示当前实际步骤，过长的名称与步骤文字改用省略号显示喵\n\n繁體：Horizon 首次啟動無需先自備 Java 25 和 Minecraft 26.3 檔案；缺少時會自動從 Mojang 下載並校驗執行環境、版本清單、用戶端、支援庫、資源和伺服器檔案，既有的本機檔案仍優先重用。啟動頁會顯示目前實際步驟，過長的名稱與步驟文字改用省略號顯示喵"
 }

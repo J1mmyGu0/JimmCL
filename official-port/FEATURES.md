@@ -1,6 +1,14 @@
 # Jimm Craft Launcher 功能说明
 
-JimmCL 1.2.7（PCL 2.99.1.1）以原版 PCL VB 源码为基础，面向个人使用习惯扩展功能。原版 Mod 管理器与既有启动 / 下载功能保留，不使用 CE Core 或 CE Mod 管理器。
+JimmCL 1.2.8（PCL 2.99.1.1）以原版 PCL VB 源码为基础，面向个人使用习惯扩展功能。原版 Mod 管理器与既有启动 / 下载功能保留，不使用 CE Core 或 CE Mod 管理器。
+
+## Horizon 自动准备与启动页（1.2.8）
+
+- 首次启动 Horizon 时如果没有可用的 Java 25 运行环境，会从 Mojang 的 Windows x64 Java 运行库索引选择 Java 25，下载并校验完整运行目录到 `.horizionminecraft\runtime\java-25`；已配置且可运行的本机 Java 25 仍优先使用。运行时会执行 `java -version` 验证，准备标记只在验证通过后写入；启动器不会修改已有 Java 安装。
+- 如果找不到锁定版本的 Minecraft 26.3 文件，会自动下载锁定的版本清单、客户端 jar、支持库、资源索引与资源对象、服务端 jar；逐项校验 SHA-1 与大小，保存或复用 `.horizionminecraft\cache` 中的文件，再调用 `horizon-prepare --complete`。下载的客户端、支持库和资源不会写入普通 `.minecraft`，已有的兼容文件会优先通过硬链接或校验后复用；下载失败会有限重试，准备过程的阶段回报会检查取消状态，不留下半成品就绪标记。
+- 启动页的版本名、当前步骤、登录方式、进度与速度标签在面板宽度不足时以省略号截断；Horizon 准备过程中的实际阶段（如下载 Java、整理支持库、下载资源、生成资源）会显示在当前步骤栏，而不是始终只显示加载条。
+
+验证新增运行时清单路径穿越拒绝、启动页省略号布局与英文步骤词条检查，并继续用真实 Horizon nightly 验证下载、资源准备与启动计划。没有在自动检查中打开游戏窗口或使用真实 Microsoft 账号。
 
 ## Horizon 版本与 Horizion Mod（1.2.4）
 

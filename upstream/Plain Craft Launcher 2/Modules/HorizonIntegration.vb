@@ -1293,23 +1293,102 @@ Public NotInheritable Class HorizonStore
         End Using
     End Function
 
-    Private Function EnsurePinnedManifest(minecraftVersion As String, lockMinecraft As JObject) As String
-        Dim sha = CStr(lockMinecraft("manifest_sha1")).ToLowerInvariant()
-        If sha.Length <> 40 Then Return Nothing
+    Private Const MojangRuntimeIndex As String = "https://piston-meta.mojang.com/v1/products/java-runtime/2ec0cc96c44e5a76b9c8b7c39df7210883d12871/all.json"
+
+    Private Shared Function RuntimeFilePath(root As String, relative As String) As String
+        Dim segments = relative.Replace("/"c, "\"c).Split("\"c)
+        If segments.Any(Function(segment) segment.Length = 0 OrElse segment = "." OrElse segment = ".." OrElse
+                         segment.EndsWith(".") OrElse segment.EndsWith(" ") OrElse segment.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0) Then
+            Throw New InvalidDataException("Invalid Java runtime path: " & relative)
+        End If
+        Return Path.Combine(root, String.Join("\", segments))
+    End Function
+
+    Private Shared Function JavaRuns(home As String, major As Integer) As Boolean
+        Dim binary = Path.Combine(home, "bin", "java.exe")
+        If Not IO.File.Exists(binary) Then Return False
+        Try
+            Dim result = RunProcess(binary, "-version", home, 15000)
+            Return result.Item1 = 0 AndAlso System.Text.RegularExpressions.Regex.IsMatch(result.Item2 & result.Item3,
+                "(?im)^(?:openjdk|java) version """ & major.ToString(Globalization.CultureInfo.InvariantCulture) & "(?:[.\-+_""]|$)")
+        Catch ex As Exception When Not ex.IsCanceled()
+            Return False
+        End Try
+    End Function
+
+    Private Function EnsureManagedJava(major As Integer, component As String, progress As Action(Of String)) As String
+        Dim runtime = Path.Combine(Root, "runtime", "java-" & major.ToString(Globalization.CultureInfo.InvariantCulture))
+        Dim ready = Path.Combine(runtime, ".jimmcl-ready")
+        If IO.File.Exists(ready) AndAlso JavaRuns(runtime, major) Then Return runtime
+        progress?.Invoke(HText("正在下载 Horizon 所需的 Java 运行时……"))
+        Dim catalog = JObject.Parse(GetText(Client, MojangRuntimeIndex, 1024 * 1024))
+        Dim entries = CType(catalog("windows-x64"), JObject).Properties().
+            Where(Function(entry) entry.Name <> "minecraft-java-exe").
+            OrderByDescending(Function(entry) String.Equals(component, entry.Name, StringComparison.Ordinal)).
+            SelectMany(Function(entry) entry.Value.OfType(Of JObject)())
+        Dim versionPattern = "\A" & major.ToString(Globalization.CultureInfo.InvariantCulture) & "(?:[.\-+_]|\z)"
+        Dim selected = entries.FirstOrDefault(Function(entry) System.Text.RegularExpressions.Regex.IsMatch(
+            If(CStr(entry("version")?("name")), ""), versionPattern))
+        If selected Is Nothing Then Throw New InvalidOperationException("Mojang does not offer Java " & major & " for Windows x64.")
+        Dim info = CType(selected("manifest"), JObject)
+        Dim manifestHash = If(CStr(info("sha1")), "")
+        If manifestHash.Length <> 40 OrElse Not manifestHash.All(Function(ch) Uri.IsHexDigit(ch)) Then
+            Throw New InvalidDataException("Invalid Mojang Java runtime manifest checksum.")
+        End If
+        Dim manifest = Path.Combine(CacheDir, "java", manifestHash & ".json")
+        EnsureMojangDownload(info, manifest)
+        Dim files = CType(JObject.Parse(IO.File.ReadAllText(manifest))("files"), JObject)
+        Dim downloads As New List(Of KeyValuePair(Of String, JObject))
+        Dim paths As New HashSet(Of String)(StringComparer.OrdinalIgnoreCase)
+        For Each entry In files.Properties()
+            Dim destination = RuntimeFilePath(runtime, entry.Name)
+            If Not paths.Add(destination) Then Throw New InvalidDataException("Duplicate Java runtime path.")
+            Select Case CStr(entry.Value("type"))
+                Case "directory"
+                    Directory.CreateDirectory(ExtendedPath(destination))
+                Case "file"
+                    downloads.Add(New KeyValuePair(Of String, JObject)(destination, CType(entry.Value("downloads")("raw"), JObject)))
+                Case Else
+                    Throw New InvalidDataException("Unsupported entry in the Windows Java runtime manifest.")
+            End Select
+        Next
+        Threading.Tasks.Parallel.ForEach(downloads, New Threading.Tasks.ParallelOptions With {.MaxDegreeOfParallelism = 12},
+            Sub(download) EnsureMojangDownload(download.Value, download.Key))
+        If Not JavaRuns(runtime, major) Then Throw New InvalidOperationException("Downloaded Java " & major & " could not start.")
+        WriteTextAtomic(ready, CStr(info("sha1")))
+        Return runtime
+    End Function
+
+    Private Sub EnsureMojangDownload(info As JObject, destination As String)
+        Dim sha = CStr(info("sha1"))
+        Dim address As New Uri(CStr(info("url")), UriKind.Absolute)
+        Dim size = CLng(info("size"))
+        If address.Scheme <> Uri.UriSchemeHttps OrElse
+            (address.Host <> "piston-data.mojang.com" AndAlso address.Host <> "piston-meta.mojang.com" AndAlso address.Host <> "launcher.mojang.com") OrElse
+            sha Is Nothing OrElse sha.Length <> 40 OrElse Not sha.All(Function(ch) Uri.IsHexDigit(ch)) OrElse size < 0 Then
+            Throw New InvalidDataException("Invalid Mojang Java runtime download metadata.")
+        End If
+        EnsurePinnedFile(New List(Of String)(), New String() {}, destination, sha, size, address.AbsoluteUri)
+    End Sub
+    Private Function EnsurePinnedManifest(minecraftVersion As String, lockMinecraft As JObject, Optional onlyCandidate As Boolean = False) As String
+        Dim sha = If(CStr(lockMinecraft("manifest_sha1")), "").ToLowerInvariant()
+        If sha.Length <> 40 OrElse Not sha.All(Function(ch) Uri.IsHexDigit(ch)) Then Throw New InvalidDataException("Horizon does not specify a valid Minecraft manifest checksum.")
         Dim folder = Path.Combine(CacheDir, "minecraft", minecraftVersion)
         Dim target = Path.Combine(folder, sha & ".json")
         If IO.File.Exists(target) AndAlso String.Equals(Sha1File(target), sha, StringComparison.OrdinalIgnoreCase) Then Return target
         If IO.File.Exists(target) Then IO.File.Delete(target)
         Dim known = Path.Combine(minecraftVersion, minecraftVersion & ".json")
-        Try
-            Dim candidate = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "horizon-launcher", "minecraft", "versions", known)
-            If IO.File.Exists(candidate) AndAlso String.Equals(Sha1File(candidate), sha, StringComparison.OrdinalIgnoreCase) Then
-                Directory.CreateDirectory(folder)
-                IO.File.Copy(candidate, target, True)
-                Return target
-            End If
-        Catch
-        End Try
+        If Not onlyCandidate Then
+            Try
+                Dim candidate = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "horizon-launcher", "minecraft", "versions", known)
+                If IO.File.Exists(candidate) AndAlso String.Equals(Sha1File(candidate), sha, StringComparison.OrdinalIgnoreCase) Then
+                    Directory.CreateDirectory(folder)
+                    IO.File.Copy(candidate, target, True)
+                    Return target
+                End If
+            Catch
+            End Try
+        End If
         Dim address = "https://piston-meta.mojang.com/v1/packages/" & sha & "/" & minecraftVersion & ".json"
         DownloadVerified(Client, address, target, -1, sha, "SHA1", Nothing)
         Return target
@@ -1392,8 +1471,15 @@ Public NotInheritable Class HorizonStore
                 End Try
             Next
         Next
-        DownloadVerified(Client, address, target, size, sha1, "SHA1", Nothing)
-        Return target
+        For attempt = 1 To 3
+            Try
+                DownloadVerified(Client, address, target, size, sha1, "SHA1", Nothing)
+                Return target
+            Catch ex As Exception When attempt < 3 AndAlso (TypeOf ex Is HttpRequestException OrElse TypeOf ex Is Net.WebException OrElse TypeOf ex Is Threading.Tasks.TaskCanceledException)
+                Threading.Thread.Sleep(250 * attempt)
+            End Try
+        Next
+        Throw New IOException("Download failed: " & Path.GetFileName(target))
     End Function
 
     Private Function PreparePinnedInputs(minecraftVersion As String, manifestPath As String, candidateBase As String, progress As Action(Of String), Optional onlyCandidate As Boolean = False) As PinnedInputs
@@ -1414,15 +1500,18 @@ Public NotInheritable Class HorizonStore
         progress?.Invoke(HText("正在整理 Minecraft ") & minecraftVersion & HText(" 的游戏支持库（缺失项可能从 Mojang 下载）……"))
         Dim libraryTokens = TryCast(manifest("libraries"), JArray)
         If libraryTokens IsNot Nothing Then
-            For Each library In libraryTokens.OfType(Of JObject)()
-                Dim artifact = TryCast(library("downloads")?("artifact"), JObject)
-                If artifact Is Nothing Then Continue For
+            Dim artifacts = libraryTokens.OfType(Of JObject)().Select(Function(library) TryCast(library("downloads")?("artifact"), JObject)).
+                Where(Function(artifact) artifact IsNot Nothing).
+                GroupBy(Function(artifact) CStr(artifact("path")), StringComparer.OrdinalIgnoreCase).
+                Select(Function(group) group.First()).ToList()
+            Threading.Tasks.Parallel.ForEach(artifacts, New Threading.Tasks.ParallelOptions With {.MaxDegreeOfParallelism = 12},
+            Sub(artifact)
                 Dim rel = CStr(artifact("path")).Replace("/"c, "\"c)
-                If String.IsNullOrWhiteSpace(rel) OrElse IO.Path.IsPathRooted(rel) OrElse rel.Split("\"c).Any(Function(part) part = "..") Then Continue For
+                If String.IsNullOrWhiteSpace(rel) OrElse IO.Path.IsPathRooted(rel) OrElse rel.Split("\"c).Any(Function(part) part = "..") Then Throw New InvalidDataException("Invalid Minecraft library path.")
                 Dim target = IO.Path.Combine(libraries, rel)
                 Dim candidates = New String() {IO.Path.Combine("libraries", rel)}
                 EnsurePinnedFile(roots, candidates, target, CStr(artifact("sha1")).ToLowerInvariant(), CLng(Val(artifact("size")?.ToString)), CStr(artifact("url")))
-            Next
+            End Sub)
         End If
         Dim assetIndex = TryCast(manifest("assetIndex"), JObject)
         If assetIndex Is Nothing Then Throw New InvalidDataException("Minecraft " & minecraftVersion & " manifest has no asset index.")
@@ -1435,22 +1524,25 @@ Public NotInheritable Class HorizonStore
         Dim objects = TryCast(assetDocument("objects"), JObject)
         If objects IsNot Nothing Then
             progress?.Invoke(HText("正在整理 Minecraft 资源文件（首次会复用已有文件并下载缺失项）……"))
-            For Each propertyToken In objects.Properties
-                Dim value = TryCast(propertyToken.Value, JObject)
-                If value Is Nothing Then Continue For
-                Dim hash = CStr(value("hash")).ToLowerInvariant()
+            Dim uniqueObjects = objects.Properties().Select(Function(entry) TryCast(entry.Value, JObject)).
+                Where(Function(entry) entry IsNot Nothing).
+                GroupBy(Function(entry) CStr(entry("hash")), StringComparer.OrdinalIgnoreCase).
+                Select(Function(group) group.First()).ToList()
+            Threading.Tasks.Parallel.ForEach(uniqueObjects, New Threading.Tasks.ParallelOptions With {.MaxDegreeOfParallelism = 12},
+            Sub(value)
+                Dim hash = If(CStr(value("hash")), "").ToLowerInvariant()
                 Dim size = CLng(Val(value("size")?.ToString))
-                If hash.Length <> 40 OrElse size < 0 OrElse Not hash.All(Function(ch) Uri.IsHexDigit(ch)) Then Continue For
+                If hash.Length <> 40 OrElse size < 0 OrElse Not hash.All(Function(ch) Uri.IsHexDigit(ch)) Then Throw New InvalidDataException("Invalid Minecraft asset hash or size.")
                 Dim rel = IO.Path.Combine(hash.Substring(0, 2), hash)
                 Dim target = IO.Path.Combine(assets, "objects", rel)
                 Dim address = "https://resources.download.minecraft.net/" & hash.Substring(0, 2) & "/" & hash
                 EnsurePinnedFile(roots, New String() {IO.Path.Combine("assets", "objects", rel)}, target, hash, size, address)
-            Next
+            End Sub)
         End If
         Return New PinnedInputs With {.LibrariesDir = libraries, .AssetsDir = assets, .ClientJar = clientJar}
     End Function
 
-    Private Function EnsureServerJar(minecraftBase As String, minecraftVersion As String, Optional manifestOverride As String = Nothing, Optional progress As Action(Of String) = Nothing) As String
+    Private Function EnsureServerJar(minecraftBase As String, minecraftVersion As String, Optional manifestOverride As String = Nothing, Optional progress As Action(Of String) = Nothing, Optional onlyCandidate As Boolean = False) As String
         Dim manifestPath = If(String.IsNullOrWhiteSpace(manifestOverride), Path.Combine(minecraftBase, "versions", minecraftVersion, minecraftVersion & ".json"), manifestOverride)
         Dim manifest = JObject.Parse(IO.File.ReadAllText(manifestPath))
         Dim server = TryCast(manifest("downloads")?("server"), JObject)
@@ -1468,7 +1560,7 @@ Public NotInheritable Class HorizonStore
             known.Add(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "horizon-launcher", "server-jars", minecraftVersion & ".jar"))
         Catch
         End Try
-        For Each candidate In known
+        For Each candidate In If(onlyCandidate, Enumerable.Empty(Of String)(), known)
             If IO.File.Exists(candidate) AndAlso String.Equals(Sha1File(candidate), sha1, StringComparison.OrdinalIgnoreCase) Then
                 IO.File.Copy(candidate, target, True)
                 Return target
@@ -1509,34 +1601,42 @@ Public NotInheritable Class HorizonStore
                 Next
             End If
         End If
-        Dim minecraftBase = If(String.IsNullOrWhiteSpace(minecraftBaseOverride), FindMinecraftBase(minecraftVersion, Nothing, acceptedManifests), minecraftBaseOverride)
-        If String.IsNullOrWhiteSpace(minecraftBase) Then minecraftBase = FindMinecraftBase(minecraftVersion)
-        If String.IsNullOrWhiteSpace(minecraftBase) OrElse Not IO.File.Exists(Path.Combine(minecraftBase, "versions", minecraftVersion, minecraftVersion & ".json")) Then
-            Throw New InvalidOperationException(HText("准备 Horizon 需要 Minecraft ") & minecraftVersion & HText(" 的官方游戏文件。请先通过资源页的原版游戏安装该版本，并确保已安装 Java 运行时。"))
+        If Not ValidTag(minecraftVersion) OrElse lockMinecraft Is Nothing Then
+            Throw New InvalidDataException("The Horizon build does not identify its Minecraft dependencies.")
         End If
+        Dim minecraftBase = minecraftBaseOverride
+        If String.IsNullOrWhiteSpace(minecraftBase) AndAlso Not onlyCandidateBase Then minecraftBase = FindMinecraftBase(minecraftVersion, Nothing, acceptedManifests)
+        If String.IsNullOrWhiteSpace(minecraftBase) AndAlso Not onlyCandidateBase Then minecraftBase = FindMinecraftBase(minecraftVersion)
+        If String.IsNullOrWhiteSpace(minecraftBase) Then minecraftBase = Path.Combine(CacheDir, "minecraft", minecraftVersion)
+        Directory.CreateDirectory(minecraftBase)
         Dim candidateManifest = Path.Combine(minecraftBase, "versions", minecraftVersion, minecraftVersion & ".json")
-        Dim manifestOverride As String = Nothing
-        If acceptedManifests.Count > 0 AndAlso Not acceptedManifests.Contains(Sha1File(candidateManifest), StringComparer.OrdinalIgnoreCase) Then
-            manifestOverride = EnsurePinnedManifest(minecraftVersion, lockMinecraft)
+        Dim manifestPath As String
+        If IO.File.Exists(candidateManifest) AndAlso acceptedManifests.Contains(Sha1File(candidateManifest), StringComparer.OrdinalIgnoreCase) Then
+            manifestPath = candidateManifest
+        Else
+            progress?.Invoke(HText("正在下载 Horizon 所需的 Minecraft 版本清单……"))
+            manifestPath = EnsurePinnedManifest(minecraftVersion, lockMinecraft, onlyCandidateBase)
         End If
-        Dim requiredJava As Integer = CInt(Val(lock("minecraft")?("java_major")?.ToString))
+        Dim manifest = JObject.Parse(IO.File.ReadAllText(manifestPath))
+        Dim requiredJava = CInt(Val(lockMinecraft("java_major")?.ToString))
+        If requiredJava <= 0 Then requiredJava = CInt(Val(manifest("javaVersion")?("majorVersion")?.ToString))
         If requiredJava <= 0 Then requiredJava = 25
-        Dim javaHome = If(String.IsNullOrWhiteSpace(javaHomeOverride), FindJavaHome(requiredJava), javaHomeOverride)
-        progress?.Invoke(HText("正在准备 Minecraft ") & minecraftVersion & HText(" 的游戏资源……"))
-        Dim pinnedInputs As PinnedInputs = Nothing
-        If Not String.IsNullOrWhiteSpace(manifestOverride) Then
-            pinnedInputs = PreparePinnedInputs(minecraftVersion, manifestOverride, minecraftBase, progress, onlyCandidateBase)
+        Dim javaHome = javaHomeOverride
+        If String.IsNullOrWhiteSpace(javaHome) AndAlso Not onlyCandidateBase Then
+            Dim existingJava = FindJavaHome(requiredJava)
+            If Not String.IsNullOrWhiteSpace(existingJava) AndAlso JavaRuns(existingJava, requiredJava) Then javaHome = existingJava
         End If
-        Dim jar = EnsureServerJar(minecraftBase, minecraftVersion, manifestOverride, progress)
+        If String.IsNullOrWhiteSpace(javaHome) Then
+            javaHome = EnsureManagedJava(requiredJava, CStr(manifest("javaVersion")?("component")), progress)
+        End If
+        Dim pinnedInputs = PreparePinnedInputs(minecraftVersion, manifestPath, minecraftBase, progress, onlyCandidateBase)
+        Dim jar = EnsureServerJar(minecraftBase, minecraftVersion, manifestPath, progress, onlyCandidateBase)
+        progress?.Invoke(HText("正在生成 Horizon 游戏资源……"))
         Dim arguments = "--prepare --complete --root " & QuoteArgument(versionDir) & " --output " & QuoteArgument(resources) &
-            " --minecraft-dir " & QuoteArgument(minecraftBase) & " --server-jar " & QuoteArgument(jar) & " --progress json"
-        If Not String.IsNullOrWhiteSpace(manifestOverride) Then arguments &= " --version-json " & QuoteArgument(manifestOverride)
-        If pinnedInputs IsNot Nothing Then
-            arguments &= " --client-jar " & QuoteArgument(pinnedInputs.ClientJar) &
-                " --libraries-dir " & QuoteArgument(pinnedInputs.LibrariesDir) &
-                " --assets-dir " & QuoteArgument(pinnedInputs.AssetsDir)
-        End If
-        If Not String.IsNullOrWhiteSpace(javaHome) Then arguments &= " --java-home " & QuoteArgument(javaHome)
+            " --minecraft-dir " & QuoteArgument(minecraftBase) & " --server-jar " & QuoteArgument(jar) &
+            " --version-json " & QuoteArgument(manifestPath) & " --client-jar " & QuoteArgument(pinnedInputs.ClientJar) &
+            " --libraries-dir " & QuoteArgument(pinnedInputs.LibrariesDir) & " --assets-dir " & QuoteArgument(pinnedInputs.AssetsDir) &
+            " --java-home " & QuoteArgument(javaHome) & " --progress json"
         Dim run = RunProcess(Path.Combine(versionDir, "horizon-prepare.exe"), arguments, versionDir, 15 * 60 * 1000)
         If run.Item1 <> 0 Then
             Dim detail = (run.Item2.Trim & vbCrLf & run.Item3.Trim).Trim
