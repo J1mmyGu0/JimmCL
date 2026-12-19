@@ -3,3 +3,4 @@
   "prerelease": false,
   "notes": "Integrate the Builder Mod catalog into the standard Mod search, results, pagination, and detail pages. All sources includes Builder when a catalog key is configured. Set the JIMMCL_BUILDER_MOD_API_KEY environment variable to your own catalog key. The site may require browser verification for downloads.\n\n简体：资源 → Mod 新增「构筑者」来源，共用搜索、排序、分页和详情页。配置自己的目录密钥后，「全部」也会搜索构筑者。可通过环境变量 JIMMCL_BUILDER_MOD_API_KEY 配置密钥。站点可能要求在浏览器验证后下载喵\n\n繁體：資源 → Mod 新增「構築者」來源，共用搜尋、排序、分頁和詳細資料頁。設定自己的目錄金鑰後，「全部」也會搜尋構築者。可透過環境變數 JIMMCL_BUILDER_MOD_API_KEY 設定金鑰。網站可能要求在瀏覽器驗證後下載喵"
 }
+
