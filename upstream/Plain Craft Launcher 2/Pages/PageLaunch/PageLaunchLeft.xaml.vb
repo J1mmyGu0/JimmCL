@@ -135,7 +135,10 @@ Public Class PageLaunchLeft
             Case McLoginType.Auth
                 LabLaunchingMethod.Text = "Authlib-Injector"
         End Select
-        If SelectedHorizon IsNot Nothing Then LabLaunchingMethod.Text = PageDownloadSkin.L("Horizon 离线启动")
+        If SelectedHorizon IsNot Nothing Then
+            Dim horizonLoginType = Settings.Get(Of McLoginType)("LoginType")
+            LabLaunchingMethod.Text = PageDownloadSkin.L(If(horizonLoginType = McLoginType.Ms, "Horizon 正版登录", "Horizon 离线启动"))
+        End If
         '初始化页面
         LabLaunchingName.Text = If(SelectedHorizon IsNot Nothing, "Horizon · " & SelectedHorizon.Name,
             If(McInstanceSelected Is Nothing, "Minecraft", McInstanceSelected.Name))
@@ -653,6 +656,7 @@ Finish:
     Private HorizonLaunchBuild As HorizonStore.InstalledBuild
     Private HorizonLaunchPlan As HorizonStore.LaunchPlan
     Private HorizonLaunchPreparedResources As String
+    Private HorizonLaunchSession As HorizonStore.LaunchSession
 
     Private Sub LaunchHorizonBuild(Build As HorizonStore.InstalledBuild)
         If HorizonIntegration.LaunchBusy Then Return
@@ -668,16 +672,55 @@ Finish:
         HorizonLaunchBuild = Build
         HorizonLaunchPlan = Nothing
         HorizonLaunchPreparedResources = Nothing
+        HorizonLaunchSession = Nothing
         McLaunchProcess = Nothing
         McLaunchWatcher = Nothing
         FrmLaunchLeft.BtnLaunch.IsEnabled = False
+        Dim LoginLoader As New LoaderTask(Of Object, Object)("正版登录", AddressOf HorizonLaunchLogin) With {.ProgressWeight = 2}
         Dim PrepareLoader As New LoaderTask(Of Object, Object)("准备 Horizon 资源", AddressOf HorizonLaunchPrepare) With {.ProgressWeight = 9}
         Dim StartLoader As New LoaderTask(Of Object, Object)("启动 Horizon 进程", AddressOf HorizonLaunchStart) With {.ProgressWeight = 1}
         Dim WaitLoader As New LoaderTask(Of Object, Object)("等待游戏窗口出现", AddressOf HorizonLaunchWait) With {.ProgressWeight = 1}
-        HorizonLaunchReal = New LoaderCombo(Of Object)("Horizon 启动", New LoaderBase() {PrepareLoader, StartLoader, WaitLoader}) With {.Show = False}
+        HorizonLaunchReal = New LoaderCombo(Of Object)("Horizon 启动", New LoaderBase() {LoginLoader, PrepareLoader, StartLoader, WaitLoader}) With {.Show = False}
         McLaunchLoaderReal = HorizonLaunchReal
         HorizonLaunchLoader = New LoaderTask(Of Object, Object)("Loader Launch (Horizon)", AddressOf HorizonLaunchWorker) With {.OnStateChanged = AddressOf HorizonLaunchState}
         HorizonLaunchLoader.Start()
+    End Sub
+
+    Private Sub HorizonLaunchLogin(Task As LoaderTask(Of Object, Object))
+        HorizonLaunchSession = Nothing
+        Dim loginType As McLoginType = McLoginType.Legacy
+        Try
+            loginType = Settings.Get(Of McLoginType)("LoginType")
+        Catch
+        End Try
+        If loginType <> McLoginType.Ms Then Return
+        Try
+            If McLoginLoader.State <> LoadState.Loading Then McLoginLoader.Start()
+            Do While McLoginLoader.State = LoadState.Loading
+                If Task.IsCanceled Then
+                    McLoginLoader.Cancel()
+                    Throw New OperationCanceledException
+                End If
+                Task.Progress = Math.Min(0.95, 0.1 + McLoginLoader.Progress * 0.85)
+                Thread.Sleep(100)
+            Loop
+            If McLoginLoader.State = LoadState.Canceled Then Throw New OperationCanceledException
+            If McLoginLoader.State <> LoadState.Finished Then
+                If McLoginLoader.Error IsNot Nothing Then Throw McLoginLoader.Error
+                Throw New Exception("Microsoft 登录失败。")
+            End If
+            Dim result = McLoginLoader.Output
+            If String.IsNullOrWhiteSpace(result.AccessToken) OrElse String.IsNullOrWhiteSpace(result.Name) OrElse String.IsNullOrWhiteSpace(result.Uuid) Then
+                Throw New Exception("Microsoft 登录未返回完整的正版会话。")
+            End If
+            HorizonLaunchSession = New HorizonStore.LaunchSession With {
+                .Name = result.Name, .Uuid = result.Uuid, .AccessToken = result.AccessToken, .UserType = "msa"
+            }
+            Task.Progress = 1
+        Catch ex As Exception
+            If ex.IsCanceled Then Throw New OperationCanceledException
+            Throw
+        End Try
     End Sub
 
     Private Sub HorizonLaunchPrepare(Task As LoaderTask(Of Object, Object))
@@ -697,7 +740,7 @@ Finish:
     Private Sub HorizonLaunchStart(Task As LoaderTask(Of Object, Object))
         Dim Resources = HorizonLaunchPreparedResources
         If String.IsNullOrWhiteSpace(Resources) Then Throw New InvalidOperationException("Horizon 游戏资源尚未准备完成。")
-        Dim Plan = HorizonIntegration.Store.Launch(HorizonLaunchBuild, startProcess:=True, preparedResources:=Resources)
+        Dim Plan = HorizonIntegration.Store.Launch(HorizonLaunchBuild, startProcess:=True, preparedResources:=Resources, session:=HorizonLaunchSession)
         If Plan.StartedProcess Is Nothing Then Throw New InvalidOperationException("未能启动 Horizon 客户端进程。")
         HorizonLaunchPlan = Plan
         McLaunchProcess = Plan.StartedProcess

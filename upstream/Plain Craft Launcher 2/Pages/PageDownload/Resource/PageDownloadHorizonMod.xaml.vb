@@ -177,7 +177,7 @@ Public Class PageDownloadHorizonMod
             Item.PathLogo.Source = Project.IconUrl
             Item.PathLogo.FallbackSource = PathImage & "Icons/NoIcon.png"
         End If
-        AddHandler Item.Click, Sub(sender, e) ShowDetail(Project)
+        AddHandler Item.Click, Sub(sender, e) PageHorizonModDetail.Open(Project)
         Return Item
     End Function
 

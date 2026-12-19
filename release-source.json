@@ -1,5 +1,5 @@
 {
-  "tag": "v1.2.2",
+  "tag": "v1.2.3",
   "prerelease": false,
-  "notes": "Add Horizon Minecraft builds and Horizion Mod to Resources, with SHA-256-verified native downloads, isolated .horizionminecraft storage, a Java-style launch screen and version settings with Mod management. Native Mods still require Horizon Launcher, and online-mode servers need a signed-in Horizon account.\n\n简体：资源页新增 Horizon 版本和 Horizion Mod，支持校验下载、独立存储和原生启动；加入 Java 风格启动动画、版本设置与 Mod 管理，以及原生任务进度。原生 Mod 需要 Horizon Launcher，在线模式服务器仍需登录 Horizon 账号喵\n\n繁體：資源頁新增 Horizon 版本和 Horizion Mod，支援校驗下載、獨立儲存和原生啟動；加入 Java 風格啟動動畫、版本設定與 Mod 管理，以及原生任務進度。原生 Mod 需要 Horizon Launcher，線上模式伺服器仍需登入 Horizon 帳號喵\n\nRemoved Herobrine. / 移除了 Herobrine"
+  "notes": "Horizon Minecraft builds can now sign in with Microsoft, rename and favorite versions, create multiple isolated instances of one build, and manage Mods from a floating multi-select bar with automatic icons. Horizon Mod details use native page animations.\n\n简体：Horizon 版本支持微软正版登录、改名、收藏和同版本多实例隔离；Mod 管理新增底部多选操作栏与自动图标，Mod 详情恢复原生打开与返回动画，Horizon 资源选择页可点击卡片返回列表喵\n\n繁體：Horizon 版本支援 Microsoft 正版登入、改名、收藏和同版本多實例隔離；Mod 管理新增底部多選操作欄與自動圖示，Mod 詳情恢復原生開啟與返回動畫，Horizon 資源選擇頁可點擊卡片返回列表喵\n\nRemoved Herobrine. / 移除了 Herobrine"
 }

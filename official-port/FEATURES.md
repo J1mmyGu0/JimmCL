@@ -1,15 +1,16 @@
 # Jimm Craft Launcher 功能说明
 
-JimmCL 1.2.2（PCL 2.99.1.1）以原版 PCL VB 源码为基础，面向个人使用习惯扩展功能。原版 Mod 管理器与既有启动 / 下载功能保留，不使用 CE Core 或 CE Mod 管理器。
+JimmCL 1.2.3（PCL 2.99.1.1）以原版 PCL VB 源码为基础，面向个人使用习惯扩展功能。原版 Mod 管理器与既有启动 / 下载功能保留，不使用 CE Core 或 CE Mod 管理器。
 
-## Horizon 版本与 Horizion Mod（1.2.2）
+## Horizon 版本与 Horizion Mod（1.2.3）
 
-- 资源侧栏的 Horizon 入口位于原版游戏之下、Lunar 之上（社区资源之前）。页面复用原版游戏的安装与选择界面，列出 Horizon 官方清单中的 Windows x64 nightly 版本；下载后核对清单大小与 SHA-256，解压到启动器目录的 `.horizionminecraft\versions\<tag>`，不会写入普通 Java 版本的 versions、mods 或存档。版本下载与安装使用 JimmCL 原生的 LoaderDownload / LoaderTask 任务链，右下角显示圆形任务入口与进度，可在任务管理页查看或取消。已安装版本可在资源页 Horizon 列表、版本选择或 Horizon 版本设置中删除；删除会清理版本文件、已准备资源与下载缓存，并保留 `.horizionminecraft\game` 中的共享存档和 Mod。
-- 启动页的版本选择新增 Horizon 版本。启动时沿用原版 PCL 的“正在启动游戏”页面：显示加载动画、版本名、当前步骤、进度条与取消按钮；窗口出现后返回启动页并恢复启动按钮。实际进程直接运行版本自带的 `horizon-client.exe`，游戏目录与 home 都指向 `.horizionminecraft\game`，资源来自 `.horizionminecraft\resources\<tag>`。首次启动会在 `.horizionminecraft` 内用 Minecraft 26.3 官方文件和 Java 25 调用 `horizon-prepare --complete`；当前 Minecraft 的 26.3 JSON 被 Mojang 重新发布而不被 Horizon 锁定时，会保留锁定清单并复用或从 Mojang 下载缺失的支持库与资源对象，不修改现有 Minecraft 目录。
-- 资源 → 社区资源新增 Horizion Mod。搜索、分类、分页、项目详情和安装按钮沿用 PCL 原生控件，来源只有 Horizon 官方 Mod 索引。内容 Mod 的下载使用原生 LoaderDownload 任务链，右下角显示圆形任务入口、速度与进度，不再受旧版 90 秒 HttpClient 下载超时影响；校验索引登记的大小与 SHA-256 后，再核对包内 manifest 的 id/version，原样写入 `.horizionminecraft\game\horizon-mods\<id>.hmod`，并同步 `horizon-mods.txt` 和 `mod-browser.json`。启动页的“版本设置”对 Horizon 版本提供概览和 Mod 管理：可打开文件夹、启用 / 禁用或删除已安装 Mod，并可从管理页前往浏览更多 Horizion Mod。原生 Mod 可浏览和查看版本，但仍需 Horizon Launcher 的 Rust 构建工具，本版不直接安装。原版 Mod 管理器保持不变。
-- Horizon 的微软账号会话尚未接入。JimmCL 以当前玩家名直接启动（单人和离线服务器可用），在线模式服务器仍需在 Horizon Launcher 登录后加入。
+- 资源侧栏的 Horizon 入口位于原版游戏之下、Lunar 之上（社区资源之前）。页面复用原版游戏的安装与选择界面，列出 Horizon 官方清单中的 Windows x64 nightly 版本；下载后核对清单大小与 SHA-256，解压到启动器目录的 `.horizionminecraft\versions\<实例 ID>`，不会写入普通 Java 版本的 versions、mods 或存档。新安装的实例使用 `instances\<实例 ID>\game` 作为独立游戏目录，资源按构建标签共享在 `resources\<build tag>`；旧安装继续使用 `.horizionminecraft\game`，首次打开 Mod 管理时会把旧根目录的 `installed-mods.json` 迁入该目录。版本下载与安装使用 JimmCL 原生的 LoaderDownload / LoaderTask 任务链，右下角显示圆形任务入口与进度，可在任务管理页查看或取消。删除单个实例只移除该实例的版本文件并保留它的存档与 Mod；只有删除该构建的最后一个实例时才清理共享资源与下载缓存。
+- 启动页的版本选择会列出全部 Horizon 实例。启动时沿用原版 PCL 的“正在启动游戏”页面：显示加载动画、版本名、当前步骤、进度条与取消按钮；窗口出现后返回启动页并恢复启动按钮。实际进程直接运行版本自带的 `horizon-client.exe`，资源来自 `.horizionminecraft\resources\<build tag>`，游戏目录与 home 指向当前实例的 `GameDir`。首次启动会在 `.horizionminecraft` 内用 Minecraft 26.3 官方文件和 Java 25 调用 `horizon-prepare --complete`；当前 Minecraft 的 26.3 JSON 被 Mojang 重新发布而不被 Horizon 锁定时，会保留锁定清单并复用或从 Mojang 下载缺失的支持库与资源对象，不修改现有 Minecraft 目录。
+- 版本设置页提供概览、修改版本名、收藏 / 取消收藏、创建同版本实例、打开文件位置和正版登录入口；版本选择列表同样显示收藏夹与收藏、复制、删除按钮。创建同版本实例会复制版本文件树（优先硬链接，失败回退复制），新实例使用独立游戏目录，因此存档、配置与 Mod 彼此隔离。
+- 资源 → 社区资源新增 Horizion Mod。搜索、分类、分页、项目详情和安装按钮沿用 PCL 原生控件，来源只有 Horizon 官方 Mod 索引。内容 Mod 的下载使用原生 LoaderDownload 任务链，校验索引登记的大小与 SHA-256 后，再核对包内 manifest 的 id/version，原样写入目标实例的 `horizon-mods\<id>.hmod`，并同步该实例的 `horizon-mods.txt` 和 `mod-browser.json`。Mod 详情是独立原生子页面，拥有原生的打开 / 滑动动画和返回动画；多实例时可在详情页选择安装目标。安装会在安装时记录图标地址，旧记录和缺失图标会按索引自动缓存并显示。Mod 管理页使用复选列表和底部悬浮操作栏，支持全选、批量启用 / 禁用 / 删除 / 取消选择，所有操作只作用于当前实例。原生 Mod 可浏览和查看版本，但仍需 Horizon Launcher 的 Rust 构建工具，本版不直接安装。原版 Mod 管理器保持不变。
+- 正版登录沿用 JimmCL 的 Microsoft 账号缓存：在概览页可执行正版登录、切换账号、使用正版登录或改用离线启动。启动 Horizon 前会刷新会话，并通过 `--session-stdin` 把 `name`、`uuid`、`access_token`、`user_type` 以标准输入交给客户端，不把令牌写进命令行或日志；离线模式仍使用当前玩家名。自动检查覆盖会话 JSON、启动参数与账户路径，但真实 Microsoft 账号的在线服务器连接仍需用户在本机实测。
 
-验证覆盖版本目录解析、大小与 SHA-256 核验、路径穿越拒绝、真实 Horizon nightly 的下载/解压与 26.3 资源准备、对 Mojang 重新发布 26.3 清单的回退、Horizon Mod 索引过滤、原生 LoaderDownload 的 GitHub `.hmod` 下载、`.hmod` 安装与启用 / 禁用 / 删除、Horizon 版本管理页面，以及启动参数隔离。没有在自动检查中打开游戏窗口；测试不登录账号、不写入普通 Java 版本目录。
+验证覆盖版本目录解析、大小与 SHA-256 核验、路径穿越拒绝、同版本多实例与独立游戏目录、收藏与重命名、会话 JSON 与 `--session-stdin` 参数、真实 Horizon nightly 的下载/解压与 26.3 资源准备、对 Mojang 重新发布 26.3 清单的回退、Horizon Mod 索引过滤、原生 LoaderDownload 的 GitHub `.hmod` 下载、`.hmod` 安装与启用 / 禁用 / 删除、旧 Mod 注册表迁移、图标缓存、悬浮多选栏，以及原生 Mod 详情页与启动参数隔离。没有在自动检查中打开游戏窗口或使用真实 Microsoft 账号；测试不写入普通 Java 版本目录。
 
 ## 功能
 
@@ -119,5 +120,4 @@ PCL 基线：827f9a387edb6b54df53ed1edc0c1e07504c7b93；MeloongCore：173423655a
 ServiceComposer 仅在本地保留固定原版 EXE 现有服务配置，不写入源码，不打印值。仓库和发布包不包含用户运行配置、登录数据、日志或游戏存档。历史 CE 研究目录与草稿不作为产品输入。
 
 原作者龙腾猫跃，JimmCL 开发者叶满径。保留上游图标参考、依赖署名与全部原始许可。
-
 

@@ -44,6 +44,7 @@ Public Class Settings
         New Setting("SystemJimmLunarProfile", ""),
         New Setting("SystemJimmLunarFavorites", ""),
         New Setting("SystemJimmHorizonVersion", ""),
+        New Setting("SystemJimmHorizonFavorites", ""),
         New Setting("SystemSystemActivity", 0),
         New Setting("SystemSystemTelemetry", False, Source:=Sources.Registry),
         New Setting("CacheDrops", "", Source:=Sources.Registry),
@@ -497,4 +498,3 @@ Public Class Settings
 #End Region
 
 End Class
-

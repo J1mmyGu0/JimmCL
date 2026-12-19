@@ -1241,6 +1241,7 @@ Public Class FormMain
         WardrobeDetail = 12
         LunarManage = 13
         HorizonManage = 14
+        HorizonModDetail = 15
     End Enum
     ''' <summary>
     ''' 次要页面种类。其数值必须与 StackPanel 中的下标一致。
@@ -1297,6 +1298,8 @@ Public Class FormMain
                 Return "Lunar · " & CType(Stack.Additional, PageLunarManage).Profile.Name
             Case PageType.HorizonManage
                 Return "Horizon · " & CType(Stack.Additional, PageHorizonManage).Build.Name
+            Case PageType.HorizonModDetail
+                Return CType(Stack.Additional, PageHorizonModDetail).Project.Name
             Case PageType.WardrobeDetail
                 Return CType(Stack.Additional, PageWardrobe).SkinTitle
             Case PageType.SkinDetail
@@ -1563,6 +1566,8 @@ Public Class FormMain
                 Case PageType.HorizonManage
                     Dim horizonPage = CType(Stack.Additional, PageHorizonManage)
                     PageChangeAnim(horizonPage.Sidebar, horizonPage)
+                Case PageType.HorizonModDetail
+                    PageChangeAnim(New MyPageLeft, CType(Stack.Additional, PageHorizonModDetail))
                 Case PageType.WardrobeDetail
                     PageChangeAnim(New MyPageLeft, CType(Stack.Additional, PageWardrobe))
                 Case PageType.Wardrobe

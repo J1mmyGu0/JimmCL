@@ -1,4 +1,4 @@
-﻿Public Class PageDownloadLeft
+Public Class PageDownloadLeft
     Implements IRefreshable
 
 #Region "页面切换"
@@ -22,6 +22,9 @@
         ItemHorizonMod.LogoScale = ItemMod.LogoScale
         ItemHorizon.Buttons = {HorizonRefreshButton("11")}
         ItemHorizonMod.Buttons = {HorizonRefreshButton("12")}
+        AddHandler ItemHorizon.Click, Sub()
+                                          If PageID = FormMain.PageSubType.DownloadHorizon AndAlso FrmDownloadHorizon IsNot Nothing Then FrmDownloadHorizon.ExitSelectPage()
+                                      End Sub
     End Sub
 
     Private Function HorizonRefreshButton(Tag As String) As MyIconButton

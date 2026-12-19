@@ -2,6 +2,7 @@ Public Class PageDownloadInstall
 
     Private ReadOnly _HorizonMode As Boolean
     Private _HorizonRelease As HorizonStore.ReleaseInfo
+    Private _HorizonInstance As HorizonStore.InstalledBuild
     Private _HorizonInstalling As Boolean
     Private _HorizonInstallJob As LoaderCombo(Of Object)
     Private ReadOnly HorizonReleaseLoader As New LoaderTask(Of Boolean, List(Of HorizonStore.ReleaseInfo))("Horizon Release List", AddressOf HorizonReleaseLoad)
@@ -14,6 +15,13 @@ Public Class PageDownloadInstall
     Public Sub New(HorizonMode As Boolean)
         _HorizonMode = HorizonMode
         InitializeComponent()
+        If _HorizonMode Then
+            AddHandler PanMinecraftSelect.MouseLeftButtonUp, Sub(sender, e)
+                                                                 If Not IsInSelectPage Then Return
+                                                                 e.Handled = True
+                                                                 ExitSelectPage()
+                                                             End Sub
+        End If
     End Sub
 
     Private Sub HorizonReleaseLoad(Task As LoaderTask(Of Boolean, List(Of HorizonStore.ReleaseInfo)))
@@ -478,7 +486,8 @@ Public Class PageDownloadInstall
     Public Function GetSelectName() As String
         If _HorizonMode Then
             If _HorizonRelease Is Nothing Then Return ""
-            Dim installed = HorizonIntegration.Store.GetInstalledBuild(_HorizonRelease.Tag)
+            Dim installed = If(_HorizonInstance IsNot Nothing, HorizonIntegration.Store.GetInstalledBuild(_HorizonInstance.Tag), Nothing)
+            If installed Is Nothing Then installed = HorizonIntegration.Store.GetPrimaryInstanceForRelease(_HorizonRelease.Tag)
             Return If(installed?.Name, _HorizonRelease.Title)
         End If
         Dim Name As String = VanillaName
@@ -523,9 +532,10 @@ Public Class PageDownloadInstall
     Private Function HorizonVersionItem(Release As HorizonStore.ReleaseInfo) As MyVirtualizingElement(Of MyListItem)
         Return New MyVirtualizingElement(Of MyListItem)(
             Function()
-                Dim Installed = HorizonIntegration.Store.GetInstalledBuild(Release.Tag)
+                Dim Instances = HorizonIntegration.Store.GetInstancesForRelease(Release.Tag)
+                Dim Installed = HorizonIntegration.Store.GetPrimaryInstanceForRelease(Release.Tag)
                 Dim Info = "Minecraft " & Release.MinecraftVersion & " · " & Math.Round(Release.Size / 1048576, 1) & " MB"
-                If Installed IsNot Nothing Then Info = PageDownloadSkin.L("已安装") & " · " & Info
+                If Installed IsNot Nothing Then Info = PageDownloadSkin.L("已安装") & If(Instances.Count > 1, " (" & Instances.Count & ")", "") & " · " & Info
                 Dim Item As New MyListItem With {
                     .Logo = HorizonIntegration.HorizonLogo, .SnapsToDevicePixels = True, .Title = Release.Title,
                     .Info = Info, .Height = 46, .Type = MyListItem.CheckType.Clickable, .Tag = Release
@@ -595,6 +605,7 @@ Public Class PageDownloadInstall
     Private Sub HorizonSelected(sender As MyListItem, e As MouseButtonEventArgs)
         _HorizonRelease = TryCast(sender.Tag, HorizonStore.ReleaseInfo)
         If _HorizonRelease Is Nothing Then Return
+        _HorizonInstance = HorizonIntegration.Store.GetPrimaryInstanceForRelease(_HorizonRelease.Tag)
         VanillaName = _HorizonRelease.Title
         VanillaData = Nothing
         VanillaIcon = HorizonIntegration.HorizonLogo
@@ -607,9 +618,12 @@ Public Class PageDownloadInstall
         AutoSelectedFabricApi = False
         AutoSelectedOptiFabric = False
         PrepareSelectPage()
-        Dim Installed = HorizonIntegration.Store.GetInstalledBuild(_HorizonRelease.Tag)
+        Dim Installed = If(_HorizonInstance IsNot Nothing, HorizonIntegration.Store.GetInstalledBuild(_HorizonInstance.Tag), Nothing)
+        If Installed Is Nothing Then Installed = HorizonIntegration.Store.GetPrimaryInstanceForRelease(_HorizonRelease.Tag)
+        _HorizonInstance = Installed
         BtnStart.Text = PageDownloadSkin.L(If(Installed Is Nothing, "开始下载", "使用这个版本"))
         TextSelectName.Text = If(Installed?.Name, _HorizonRelease.Title)
+        PanMinecraftInfo.Margin = New Thickness(100, 11, 35, 0)
         IsSelectNameEdited = False
         ReloadSelected()
         AniStart({
@@ -1357,14 +1371,15 @@ Public Class PageDownloadInstall
             BtnStart.IsEnabled = False
             TextSelectName.IsEnabled = False
             BtnStart.Text = PageDownloadSkin.L("下载中……")
-            Dim Installed = Store.GetInstalledBuild(Release.Tag)
+            Dim Installed = If(_HorizonInstance IsNot Nothing, Store.GetInstalledBuild(_HorizonInstance.Tag), Nothing)
+            If Installed Is Nothing Then Installed = Store.GetPrimaryInstanceForRelease(Release.Tag)
             If Installed IsNot Nothing Then
                 If Not String.IsNullOrWhiteSpace(DisplayName) AndAlso DisplayName <> Installed.Name Then Store.SetDisplayName(Installed.Tag, DisplayName)
                 _HorizonInstalling = False
                 BtnStart.IsEnabled = True
                 TextSelectName.IsEnabled = True
                 BtnStart.Text = PreviousButtonText
-                FinishHorizonInstall(Release, DisplayName)
+                FinishHorizonInstall(Store.GetInstalledBuild(Installed.Tag), DisplayName)
                 Return
             End If
             Dim Archive = Store.ReleaseArchivePath(Release)
@@ -1393,7 +1408,7 @@ Public Class PageDownloadInstall
                                              If InstalledNow Is Nothing Then
                                                  Hint(PageDownloadSkin.L("Horizon 版本安装失败：") & PageDownloadSkin.L("未找到已安装的文件。"), HintType.Red)
                                              Else
-                                                 FinishHorizonInstall(Release, InstalledNow.Name)
+                                                 FinishHorizonInstall(InstalledNow, InstalledNow.Name)
                                              End If
                                          Case LoadState.Failed
                                              Dim Reason = PageDownloadSkin.L(loader.Error.GetDisplay(False))
@@ -1419,8 +1434,10 @@ Public Class PageDownloadInstall
         End Try
     End Sub
 
-    Private Sub FinishHorizonInstall(Release As HorizonStore.ReleaseInfo, DisplayName As String)
-        HorizonIntegration.SelectBuild(Release.Tag)
+    Private Sub FinishHorizonInstall(Installed As HorizonStore.InstalledBuild, DisplayName As String)
+        If Installed Is Nothing Then Return
+        HorizonIntegration.SelectBuild(Installed.Tag)
+        _HorizonInstance = Installed
         FrmLaunchLeft?.RefreshButtonsUI()
         ExitSelectPage()
         HorizonReleaseLoader.Start(True, IsForceRestart:=True)

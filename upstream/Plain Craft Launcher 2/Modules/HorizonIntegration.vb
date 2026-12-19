@@ -103,10 +103,14 @@ Public NotInheritable Class HorizonStore
 
     Public Class InstalledBuild
         Public Tag As String
+        ''' <summary>The release/build this instance was created from; resources are shared by this tag.</summary>
+        Public BuildTag As String
         Public Name As String
         Public MinecraftVersion As String
         Public InstalledAtUtc As DateTime
         Public VersionDir As String
+        ''' <summary>The isolated game, saves and Mod folder for this instance.</summary>
+        Public GameDir As String
     End Class
 
     Public Class InstalledMod
@@ -115,6 +119,7 @@ Public NotInheritable Class HorizonStore
         Public Version As String
         Public Sha256 As String
         Public File As String
+        Public IconUrl As String
         Public InstalledAtUtc As DateTime
     End Class
 
@@ -124,6 +129,14 @@ Public NotInheritable Class HorizonStore
         Public WorkingDirectory As String
         Public ResourcesDirectory As String
         Public StartedProcess As Process
+    End Class
+
+    Public Class LaunchSession
+        Public Name As String
+        Public Uuid As String
+        Public AccessToken As String
+        Public UserType As String = "msa"
+        Public Xuid As String
     End Class
 
     Private Class PinnedInputs
@@ -350,10 +363,30 @@ Public NotInheritable Class HorizonStore
         return GetInstalledBuilds().FirstOrDefault(Function(build) String.Equals(build.Tag, tag, StringComparison.OrdinalIgnoreCase))
     End Function
 
-    Private Shared Function ReadInstalledBuild(folder As String) As InstalledBuild
+    Public Function GetInstancesForRelease(buildTag As String) As List(Of InstalledBuild)
+        If String.IsNullOrWhiteSpace(buildTag) Then Return New List(Of InstalledBuild)
+        Return GetInstalledBuilds().Where(Function(build) String.Equals(build.BuildTag, buildTag, StringComparison.OrdinalIgnoreCase)).ToList()
+    End Function
+
+    Public Function GetPrimaryInstanceForRelease(buildTag As String) As InstalledBuild
+        Dim matches = GetInstancesForRelease(buildTag)
+        Dim primary = matches.FirstOrDefault(Function(build) String.Equals(build.Tag, buildTag, StringComparison.OrdinalIgnoreCase))
+        If primary IsNot Nothing Then Return primary
+        Return matches.OrderByDescending(Function(build) build.InstalledAtUtc).FirstOrDefault()
+    End Function
+
+    Private Function ResolveGameDir(value As String) As String
+        If String.IsNullOrWhiteSpace(value) Then Return GameDir
+        If IO.Path.IsPathRooted(value) Then Return value
+        Return Path.Combine(Root, value.Replace("/"c, "\"c))
+    End Function
+
+    Private Function ReadInstalledBuild(folder As String) As InstalledBuild
         Dim tag = Path.GetFileName(folder)
         Dim name = tag
         Dim minecraft = Nothing
+        Dim buildTag = tag
+        Dim gameDirValue As String = Nothing
         Dim installed = Directory.GetCreationTimeUtc(folder)
         Try
             Dim metaPath = Path.Combine(folder, "jimm-horizon.json")
@@ -361,18 +394,25 @@ Public NotInheritable Class HorizonStore
                 Dim meta = JObject.Parse(IO.File.ReadAllText(metaPath))
                 If Not String.IsNullOrWhiteSpace(CStr(meta("name"))) Then name = CStr(meta("name"))
                 If Not String.IsNullOrWhiteSpace(CStr(meta("minecraft"))) Then minecraft = CStr(meta("minecraft"))
+                Dim recordedBuildTag = CStr(meta("buildTag"))
+                If Not String.IsNullOrWhiteSpace(recordedBuildTag) Then buildTag = recordedBuildTag
+                gameDirValue = CStr(meta("gameDir"))
                 Dim ticks As Long
                 If Long.TryParse(CStr(meta("installedAtUtcTicks")), ticks) AndAlso ticks > 0 Then installed = New Date(ticks, DateTimeKind.Utc)
             End If
         Catch
         End Try
+        If Not ValidTag(buildTag) Then buildTag = tag
         If String.IsNullOrWhiteSpace(minecraft) Then
             Try
                 minecraft = CStr(JObject.Parse(IO.File.ReadAllText(Path.Combine(folder, "research-lock.json")))("minecraft")("version"))
             Catch
             End Try
         End If
-        Return New InstalledBuild With {.Tag = tag, .Name = name, .MinecraftVersion = If(minecraft, ""), .InstalledAtUtc = installed, .VersionDir = folder}
+        Return New InstalledBuild With {
+            .Tag = tag, .BuildTag = buildTag, .Name = name, .MinecraftVersion = If(minecraft, ""),
+            .InstalledAtUtc = installed, .VersionDir = folder, .GameDir = ResolveGameDir(gameDirValue)
+        }
     End Function
 
     Public Function SetDisplayName(tag As String, displayName As String) As InstalledBuild
@@ -389,6 +429,86 @@ Public NotInheritable Class HorizonStore
         WriteTextAtomic(metaPath, meta.ToString(Newtonsoft.Json.Formatting.Indented))
         build.Name = displayName
         Return build
+    End Function
+
+    Private Shared Sub CopyVersionTree(sourceDir As String, destDir As String)
+        Dim sourceRoot = ExtendedPath(sourceDir).TrimEnd("\"c)
+        Dim destRoot = ExtendedPath(destDir).TrimEnd("\"c)
+        Directory.CreateDirectory(destRoot)
+        Dim pending As New Stack(Of String)
+        pending.Push(sourceRoot)
+        While pending.Count > 0
+            Dim current = pending.Pop()
+            For Each entry In Directory.GetFileSystemEntries(current)
+                Dim name = entry.Substring(current.Length).TrimStart("\"c)
+                If String.IsNullOrEmpty(name) Then Continue For
+                If current = sourceRoot AndAlso (String.Equals(name, "game", StringComparison.OrdinalIgnoreCase) OrElse
+                                                 String.Equals(name, "jimm-horizon.json", StringComparison.OrdinalIgnoreCase)) Then Continue For
+                Dim target = destRoot & "\" & name
+                Dim attributes = IO.File.GetAttributes(entry)
+                If (attributes And IO.FileAttributes.Directory) = IO.FileAttributes.Directory Then
+                    Directory.CreateDirectory(target)
+                    pending.Push(entry)
+                Else
+                    If Not CreateHardLinkW(target, entry, IntPtr.Zero) Then IO.File.Copy(entry, target, True)
+                End If
+            Next
+        End While
+    End Sub
+
+    ''' <summary>
+    ''' Creates another instance of the same Horizon build. The binaries are hard-linked when possible,
+    ''' while saves, Mods and options get their own isolated game folder.
+    ''' </summary>
+    Public Function CreateInstance(source As InstalledBuild, Optional displayName As String = Nothing) As InstalledBuild
+        Dim origin = If(source Is Nothing, Nothing, GetInstalledBuild(source.Tag))
+        If origin Is Nothing Then Throw New InvalidOperationException("The Horizon build is not installed.")
+        Dim baseTag = origin.BuildTag
+        Dim prefix = If(baseTag.Length > 72, baseTag.Substring(0, 72), baseTag)
+        Dim index = 1
+        Dim newTag As String
+        Do
+            newTag = prefix & "-copy-" & index.ToString(Globalization.CultureInfo.InvariantCulture)
+            index += 1
+        Loop While Directory.Exists(Path.Combine(VersionsDir, newTag)) OrElse IO.File.Exists(Path.Combine(VersionsDir, newTag))
+        Dim existing = GetInstalledBuilds()
+        Dim chosenName = If(displayName, "").Trim
+        If chosenName = "" Then
+            Dim baseName = origin.Name.Trim
+            Dim suffix = 1
+            Do
+                chosenName = baseName & " 副本" & If(suffix > 1, " " & suffix.ToString(Globalization.CultureInfo.InvariantCulture), "")
+                suffix += 1
+            Loop While existing.Any(Function(build) String.Equals(build.Name, chosenName, StringComparison.OrdinalIgnoreCase))
+        End If
+        If chosenName.Length > 120 Then chosenName = chosenName.Substring(0, 120)
+        Dim dest = Path.Combine(VersionsDir, newTag)
+        Try
+            CopyVersionTree(origin.VersionDir, dest)
+            Dim sourceMeta As JObject = Nothing
+            Try
+                Dim sourceMetaPath = Path.Combine(origin.VersionDir, "jimm-horizon.json")
+                If IO.File.Exists(sourceMetaPath) Then sourceMeta = JObject.Parse(IO.File.ReadAllText(sourceMetaPath))
+            Catch
+            End Try
+            Dim gameRelative = "instances/" & newTag & "/game"
+            Directory.CreateDirectory(Path.Combine(Root, gameRelative.Replace("/"c, "\"c)))
+            Dim meta As New JObject From {
+                {"tag", newTag}, {"buildTag", baseTag}, {"name", chosenName},
+                {"minecraft", origin.MinecraftVersion}, {"sha256", If(sourceMeta IsNot Nothing, CStr(sourceMeta("sha256")), "")},
+                {"archive", If(sourceMeta IsNot Nothing, CStr(sourceMeta("archive")), "horizon-windows-x64.zip")},
+                {"gameDir", gameRelative}, {"installedAtUtcTicks", CStr(Date.UtcNow.Ticks)},
+                {"copyOf", origin.Tag}
+            }
+            WriteTextAtomic(Path.Combine(dest, "jimm-horizon.json"), meta.ToString(Newtonsoft.Json.Formatting.Indented))
+            Return ReadInstalledBuild(dest)
+        Catch
+            Try
+                If Directory.Exists(ExtendedPath(dest)) Then Directory.Delete(ExtendedPath(dest), True)
+            Catch
+            End Try
+            Throw
+        End Try
     End Function
 
     Public Function DeleteBuild(tag As String) As Boolean
@@ -411,24 +531,27 @@ Public NotInheritable Class HorizonStore
         Catch ex As Exception
             Logger.Warn(ex, "清理 Horizon 版本目录失败：" & staging)
         End Try
-        Try
-            Dim prepared = Path.Combine(ResourcesDir, build.Tag)
-            If Directory.Exists(ExtendedPath(prepared)) Then Directory.Delete(ExtendedPath(prepared), True)
-        Catch ex As Exception
-            Logger.Warn(ex, "清理 Horizon 资源目录失败：" & build.Tag)
-        End Try
-        Try
-            Dim downloads = Path.Combine(CacheDir, "downloads")
-            If Directory.Exists(downloads) Then
-                For Each archive In Directory.GetFiles(downloads, build.Tag & "-*.zip")
-                    Try
-                        IO.File.Delete(ExtendedPath(archive))
-                    Catch
-                    End Try
-                Next
-            End If
-        Catch
-        End Try
+        Dim remainingSiblings = GetInstancesForRelease(build.BuildTag)
+        If remainingSiblings.Count = 0 Then
+            Try
+                Dim prepared = Path.Combine(ResourcesDir, build.BuildTag)
+                If Directory.Exists(ExtendedPath(prepared)) Then Directory.Delete(ExtendedPath(prepared), True)
+            Catch ex As Exception
+                Logger.Warn(ex, "清理 Horizon 资源目录失败：" & build.BuildTag)
+            End Try
+            Try
+                Dim downloads = Path.Combine(CacheDir, "downloads")
+                If Directory.Exists(downloads) Then
+                    For Each archive In Directory.GetFiles(downloads, build.BuildTag & "-*.zip")
+                        Try
+                            IO.File.Delete(ExtendedPath(archive))
+                        Catch
+                        End Try
+                    Next
+                End If
+            Catch
+            End Try
+        End If
         Return True
     End Function
 
@@ -511,10 +634,12 @@ Public NotInheritable Class HorizonStore
             If Directory.Exists(finalDir) Then Throw New IOException("The Horizon build folder already exists.")
             Directory.Move(source, finalDir)
             If Directory.Exists(staging) Then Directory.Delete(ExtendedPath(staging), True)
+            Dim gameRelative = "instances/" & release.Tag & "/game"
+            Directory.CreateDirectory(Path.Combine(Root, gameRelative.Replace("/"c, "\"c)))
             Dim meta As New JObject From {
-                {"tag", release.Tag}, {"name", If(String.IsNullOrWhiteSpace(displayName), release.Title, displayName.Trim)},
+                {"tag", release.Tag}, {"buildTag", release.Tag}, {"name", If(String.IsNullOrWhiteSpace(displayName), release.Title, displayName.Trim)},
                 {"minecraft", release.MinecraftVersion}, {"sha256", release.Sha256}, {"archive", release.FileName},
-                {"installedAtUtcTicks", CStr(Date.UtcNow.Ticks)}
+                {"gameDir", gameRelative}, {"installedAtUtcTicks", CStr(Date.UtcNow.Ticks)}
             }
             WriteTextAtomic(Path.Combine(finalDir, "jimm-horizon.json"), meta.ToString(Newtonsoft.Json.Formatting.Indented))
             Return ReadInstalledBuild(finalDir)
@@ -660,15 +785,35 @@ Public NotInheritable Class HorizonStore
         End Try
     End Function
 
-    Private Function InstalledModsPath() As String
-        Return Path.Combine(Root, "installed-mods.json")
+    Private Function GameDirOf(Optional gameDir As String = Nothing) As String
+        If String.IsNullOrWhiteSpace(gameDir) Then Return Me.GameDir
+        Return Path.GetFullPath(gameDir)
     End Function
 
-    Public Function GetInstalledMods() As Dictionary(Of String, InstalledMod)
+    Private Sub MigrateLegacyModRegistryIfNeeded()
+        Try
+            Dim legacy = Path.Combine(Root, "installed-mods.json")
+            Dim current = Path.Combine(GameDir, "installed-mods.json")
+            If IO.File.Exists(legacy) AndAlso Not IO.File.Exists(current) Then
+                Directory.CreateDirectory(GameDir)
+                IO.File.Move(legacy, current)
+            End If
+        Catch ex As Exception
+            Logger.Warn(ex, "迁移旧版 Horizon Mod 记录失败")
+        End Try
+    End Sub
+
+    Private Function InstalledModsPath(Optional gameDir As String = Nothing) As String
+        Return Path.Combine(GameDirOf(gameDir), "installed-mods.json")
+    End Function
+
+    Public Function GetInstalledMods(Optional gameDir As String = Nothing) As Dictionary(Of String, InstalledMod)
+        MigrateLegacyModRegistryIfNeeded()
         Dim result As New Dictionary(Of String, InstalledMod)(StringComparer.OrdinalIgnoreCase)
         Try
-            If Not IO.File.Exists(InstalledModsPath()) Then Return result
-            Dim root = JObject.Parse(IO.File.ReadAllText(InstalledModsPath()))
+            Dim path = InstalledModsPath(gameDir)
+            If Not IO.File.Exists(path) Then Return result
+            Dim root = JObject.Parse(IO.File.ReadAllText(path))
             Dim mods = TryCast(root("mods"), JObject)
             If mods Is Nothing Then Return result
             For Each propertyToken In mods.Properties
@@ -676,7 +821,7 @@ Public NotInheritable Class HorizonStore
                 If item Is Nothing Then Continue For
                 Dim installed As New InstalledMod With {
                     .Id = propertyToken.Name, .Name = CStr(item("name")), .Version = CStr(item("version")),
-                    .Sha256 = CStr(item("sha256")), .File = CStr(item("file"))
+                    .Sha256 = CStr(item("sha256")), .File = CStr(item("file")), .IconUrl = CStr(item("icon"))
                 }
                 Dim ticks As Long
                 If Long.TryParse(CStr(item("installedAtUtcTicks")), ticks) AndAlso ticks > 0 Then installed.InstalledAtUtc = New Date(ticks, DateTimeKind.Utc)
@@ -687,12 +832,12 @@ Public NotInheritable Class HorizonStore
         Return result
     End Function
 
-    Public Function IsModInstalled(projectId As String, version As String, sha256 As String) As Boolean
+    Public Function IsModInstalled(projectId As String, version As String, sha256 As String, Optional gameDir As String = Nothing) As Boolean
         Dim item As InstalledMod = Nothing
-        If Not GetInstalledMods().TryGetValue(projectId, item) Then Return False
+        If Not GetInstalledMods(gameDir).TryGetValue(projectId, item) Then Return False
         If Not String.Equals(item.Version, version, StringComparison.OrdinalIgnoreCase) Then Return False
         If Not String.Equals(item.Sha256, sha256, StringComparison.OrdinalIgnoreCase) Then Return False
-        Return IO.File.Exists(Path.Combine(GameDir, item.File))
+        Return IO.File.Exists(Path.Combine(GameDirOf(gameDir), item.File))
     End Function
 
     Private Shared Sub EnsureTrustedModUrl(address As String)
@@ -729,8 +874,8 @@ Public NotInheritable Class HorizonStore
         End Try
     End Function
 
-    Private Sub UpdateModBrowserRecord(project As ModProjectInfo, version As ModVersionInfo, relativeFile As String, verdict As String)
-        Dim recordPath = Path.Combine(GameDir, "mod-browser.json")
+    Private Sub UpdateModBrowserRecord(project As ModProjectInfo, version As ModVersionInfo, relativeFile As String, verdict As String, Optional gameDir As String = Nothing)
+        Dim recordPath = Path.Combine(GameDirOf(gameDir), "mod-browser.json")
         Dim document As JObject
         Dim entries As JArray
         If IO.File.Exists(recordPath) Then
@@ -795,8 +940,8 @@ Public NotInheritable Class HorizonStore
         Return ModListPath(gameDir)
     End Function
 
-    Public Function IsModEnabled(id As String) As Boolean
-        Dim listPath = ModListPath(GameDir)
+    Public Function IsModEnabled(id As String, Optional gameDir As String = Nothing) As Boolean
+        Dim listPath = ModListPath(GameDirOf(gameDir))
         If Not IO.File.Exists(listPath) Then Return False
         For Each line In IO.File.ReadAllLines(listPath)
             Dim trimmed = line.TrimStart()
@@ -807,27 +952,27 @@ Public NotInheritable Class HorizonStore
         Return False
     End Function
 
-    Public Sub SetModEnabled(id As String, enabled As Boolean)
-        Dim installed = GetInstalledMods()
+    Public Sub SetModEnabled(id As String, enabled As Boolean, Optional gameDir As String = Nothing)
+        Dim installed = GetInstalledMods(gameDir)
         Dim entry As InstalledMod = Nothing
         If Not installed.TryGetValue(id, entry) Then Throw New InvalidOperationException("The Horizon mod is not installed.")
-        SetModActivation(GameDir, entry.Id, enabled)
+        SetModActivation(GameDirOf(gameDir), entry.Id, enabled)
     End Sub
 
-    Private Sub SaveInstalledMods(installed As Dictionary(Of String, InstalledMod))
+    Private Sub SaveInstalledMods(installed As Dictionary(Of String, InstalledMod), Optional gameDir As String = Nothing)
         Dim modsObject As New JObject
         For Each pair In installed
             modsObject(pair.Key) = New JObject From {
                 {"name", pair.Value.Name}, {"version", pair.Value.Version}, {"sha256", pair.Value.Sha256},
-                {"file", pair.Value.File}, {"installedAtUtcTicks", CStr(pair.Value.InstalledAtUtc.Ticks)}
+                {"file", pair.Value.File}, {"icon", pair.Value.IconUrl}, {"installedAtUtcTicks", CStr(pair.Value.InstalledAtUtc.Ticks)}
             }
         Next
         Dim document As New JObject From {{"mods", modsObject}}
-        WriteTextAtomic(InstalledModsPath(), document.ToString(Newtonsoft.Json.Formatting.Indented))
+        WriteTextAtomic(InstalledModsPath(gameDir), document.ToString(Newtonsoft.Json.Formatting.Indented))
     End Sub
 
-    Private Sub RemoveModBrowserRecord(id As String)
-        Dim recordPath = Path.Combine(GameDir, "mod-browser.json")
+    Private Sub RemoveModBrowserRecord(id As String, Optional gameDir As String = Nothing)
+        Dim recordPath = Path.Combine(GameDirOf(gameDir), "mod-browser.json")
         If Not IO.File.Exists(recordPath) Then Return
         Dim document As JObject
         Dim entries As JArray
@@ -849,18 +994,19 @@ Public NotInheritable Class HorizonStore
         WriteTextAtomic(recordPath, document.ToString(Newtonsoft.Json.Formatting.Indented))
     End Sub
 
-    Public Function RemoveMod(id As String) As Boolean
-        Dim installed = GetInstalledMods()
+    Public Function RemoveMod(id As String, Optional gameDir As String = Nothing) As Boolean
+        Dim installed = GetInstalledMods(gameDir)
         Dim entry As InstalledMod = Nothing
         If Not installed.TryGetValue(id, entry) Then Return False
-        Dim modsRoot = IO.Path.GetFullPath(Path.Combine(GameDir, "horizon-mods")).TrimEnd("\"c) & "\"
-        Dim target = IO.Path.GetFullPath(Path.Combine(GameDir, entry.File.Replace("/"c, "\"c)))
+        Dim targetGameDir = GameDirOf(gameDir)
+        Dim modsRoot = IO.Path.GetFullPath(Path.Combine(targetGameDir, "horizon-mods")).TrimEnd("\"c) & "\"
+        Dim target = IO.Path.GetFullPath(Path.Combine(targetGameDir, entry.File.Replace("/"c, "\"c)))
         If Not target.StartsWith(modsRoot, StringComparison.OrdinalIgnoreCase) Then Throw New InvalidDataException("Refusing to delete a Horizon mod outside the isolated mods folder.")
         If IO.File.Exists(ExtendedPath(target)) Then IO.File.Delete(ExtendedPath(target))
-        RemoveModActivation(GameDir, entry.Id)
-        RemoveModBrowserRecord(entry.Id)
+        RemoveModActivation(targetGameDir, entry.Id)
+        RemoveModBrowserRecord(entry.Id, targetGameDir)
         installed.Remove(entry.Id)
-        SaveInstalledMods(installed)
+        SaveInstalledMods(installed, targetGameDir)
         Return True
     End Function
 
@@ -868,6 +1014,58 @@ Public NotInheritable Class HorizonStore
         If version Is Nothing OrElse version.File Is Nothing Then Throw New ArgumentNullException(NameOf(version))
         If String.IsNullOrWhiteSpace(version.File.Sha256) OrElse version.File.Sha256.Length <> 64 Then Throw New ArgumentException("Invalid Horizon mod checksum.", NameOf(version))
         Return Path.Combine(CacheDir, "downloads", version.File.Sha256.ToLowerInvariant() & ".hmod")
+    End Function
+
+    Public Function CachedModIconPath(projectId As String) As String
+        If String.IsNullOrWhiteSpace(projectId) OrElse Not System.Text.RegularExpressions.Regex.IsMatch(projectId, "^[A-Za-z0-9][A-Za-z0-9._-]{0,95}$") Then Return Nothing
+        Dim iconPath = Path.Combine(CacheDir, "icons", projectId.ToLowerInvariant() & ".png")
+        Try
+            If IO.File.Exists(iconPath) AndAlso New IO.FileInfo(iconPath).Length > 0 Then Return iconPath
+        Catch
+        End Try
+        Return Nothing
+    End Function
+
+    Public Function FetchModIcon(projectId As String, address As String) As String
+        If String.IsNullOrWhiteSpace(projectId) OrElse Not System.Text.RegularExpressions.Regex.IsMatch(projectId, "^[A-Za-z0-9][A-Za-z0-9._-]{0,95}$") Then Return Nothing
+        Dim cached = CachedModIconPath(projectId)
+        If cached IsNot Nothing Then Return cached
+        If String.IsNullOrWhiteSpace(address) Then Return Nothing
+        Dim iconUri As New Uri(address, UriKind.Absolute)
+        If iconUri.Scheme <> Uri.UriSchemeHttps OrElse Not String.Equals(iconUri.Host, "horizon-rust.github.io", StringComparison.OrdinalIgnoreCase) OrElse
+           Not iconUri.AbsolutePath.StartsWith("/horizon-mods/icons/", StringComparison.OrdinalIgnoreCase) Then Return Nothing
+        Dim folder = Path.Combine(CacheDir, "icons")
+        Directory.CreateDirectory(folder)
+        Dim target = Path.Combine(folder, projectId.ToLowerInvariant() & ".png")
+        Dim part = target & ".part"
+        Try
+            Using response = Client.GetAsync(address, HttpCompletionOption.ResponseHeadersRead).GetAwaiter().GetResult()
+                response.EnsureSuccessStatusCode()
+                If response.Content.Headers.ContentLength.GetValueOrDefault() > 1024 * 1024 Then Throw New InvalidDataException("The Horizon Mod icon is too large.")
+                Using source = response.Content.ReadAsStreamAsync().GetAwaiter().GetResult(), output As New IO.FileStream(ExtendedPath(part), IO.FileMode.Create, IO.FileAccess.Write, IO.FileShare.None)
+                    Dim buffer(32767) As Byte
+                    Dim total As Integer = 0
+                    While True
+                        Dim read = source.Read(buffer, 0, buffer.Length)
+                        If read = 0 Then Exit While
+                        total += read
+                        If total > 1024 * 1024 Then Throw New InvalidDataException("The Horizon Mod icon is too large.")
+                        output.Write(buffer, 0, read)
+                    End While
+                    If total = 0 Then Throw New InvalidDataException("The Horizon Mod icon is empty.")
+                End Using
+            End Using
+            If IO.File.Exists(target) Then IO.File.Delete(target)
+            IO.File.Move(part, target)
+            Return target
+        Catch ex As Exception
+            Logger.Warn(ex, "获取 Horizon Mod 图标失败：" & projectId)
+            Try
+                If IO.File.Exists(part) Then IO.File.Delete(part)
+            Catch
+            End Try
+            Return Nothing
+        End Try
     End Function
 
     Public Function IsModCacheValid(version As ModVersionInfo, Optional cachedPath As String = Nothing) As Boolean
@@ -889,7 +1087,7 @@ Public NotInheritable Class HorizonStore
         EnsureTrustedModUrl(version.File.DownloadUrl)
     End Sub
 
-    Public Function InstallMod(project As ModProjectInfo, version As ModVersionInfo, Optional progress As Action(Of Long, Long) = Nothing) As InstalledMod
+    Public Function InstallMod(project As ModProjectInfo, version As ModVersionInfo, Optional progress As Action(Of Long, Long) = Nothing, Optional gameDir As String = Nothing) As InstalledMod
         ValidateModInstallInputs(project, version)
         Dim cached = ModCachePath(version)
         If Not IsModCacheValid(version, cached) Then
@@ -897,17 +1095,18 @@ Public NotInheritable Class HorizonStore
             Directory.CreateDirectory(IO.Path.GetDirectoryName(cached))
             DownloadVerified(Client, version.File.DownloadUrl, cached, version.File.Size, version.File.Sha256, "SHA256", progress)
         End If
-        Return InstallModFromArchive(project, version, cached)
+        Return InstallModFromArchive(project, version, cached, gameDir)
     End Function
 
-    Public Function InstallModFromArchive(project As ModProjectInfo, version As ModVersionInfo, cached As String) As InstalledMod
+    Public Function InstallModFromArchive(project As ModProjectInfo, version As ModVersionInfo, cached As String, Optional gameDir As String = Nothing) As InstalledMod
         ValidateModInstallInputs(project, version)
         If Not IsModCacheValid(version, cached) Then Throw New InvalidDataException(HText("Horizon Mod 安装包不存在或 SHA-256 校验失败。"))
-        Dim modsFolder = Path.Combine(GameDir, "horizon-mods")
+        Dim targetGameDir = GameDirOf(gameDir)
+        Dim modsFolder = Path.Combine(targetGameDir, "horizon-mods")
         Directory.CreateDirectory(modsFolder)
         Dim relativeFile = "horizon-mods/" & project.Id & ".hmod"
-        Dim target = Path.Combine(GameDir, "horizon-mods", project.Id & ".hmod")
-        Dim installed = GetInstalledMods()
+        Dim target = Path.Combine(targetGameDir, "horizon-mods", project.Id & ".hmod")
+        Dim installed = GetInstalledMods(targetGameDir)
         Dim existing As InstalledMod = Nothing
         installed.TryGetValue(project.Id, existing)
         If IO.File.Exists(target) AndAlso existing Is Nothing Then Throw New IOException("A mod with this id already exists in horizon-mods. Move it away first.")
@@ -916,14 +1115,14 @@ Public NotInheritable Class HorizonStore
         If IO.File.Exists(targetPart) Then IO.File.Delete(targetPart)
         IO.File.Copy(cached, targetPart)
         If IO.File.Exists(target) Then IO.File.Replace(targetPart, target, Nothing) Else IO.File.Move(targetPart, target)
-        ActivateMod(GameDir, project.Id)
-        UpdateModBrowserRecord(project, version, relativeFile, verdict)
+        ActivateMod(targetGameDir, project.Id)
+        UpdateModBrowserRecord(project, version, relativeFile, verdict, targetGameDir)
         Dim entry As New InstalledMod With {
             .Id = project.Id, .Name = project.Name, .Version = version.Version, .Sha256 = version.File.Sha256,
-            .File = relativeFile, .InstalledAtUtc = Date.UtcNow
+            .File = relativeFile, .IconUrl = project.IconUrl, .InstalledAtUtc = Date.UtcNow
         }
         installed(project.Id) = entry
-        SaveInstalledMods(installed)
+        SaveInstalledMods(installed, targetGameDir)
         Return entry
     End Function
 
@@ -1241,7 +1440,7 @@ Public NotInheritable Class HorizonStore
         Dim installed = GetInstalledBuild(build.Tag)
         If installed Is Nothing Then Throw New InvalidOperationException(HText("Horizon 版本尚未安装：") & build.Tag)
         Dim versionDir = installed.VersionDir
-        Dim resources = Path.Combine(ResourcesDir, installed.Tag)
+        Dim resources = Path.Combine(ResourcesDir, installed.BuildTag)
         Dim check = CheckResources(versionDir, resources)
         If check.Item1 = 0 Then Return resources
         Dim minecraftVersion = installed.MinecraftVersion
@@ -1308,24 +1507,58 @@ Public NotInheritable Class HorizonStore
         Return "Player"
     End Function
 
-    Public Function Launch(build As InstalledBuild, Optional minecraftBaseOverride As String = Nothing, Optional javaHomeOverride As String = Nothing, Optional playerNameOverride As String = Nothing, Optional startProcess As Boolean = True, Optional preparedResources As String = Nothing) As LaunchPlan
+    Public Shared Function BuildSessionJson(session As LaunchSession) As String
+        If session Is Nothing Then Throw New ArgumentNullException(NameOf(session))
+        If String.IsNullOrWhiteSpace(session.Name) OrElse String.IsNullOrWhiteSpace(session.Uuid) OrElse
+           String.IsNullOrWhiteSpace(session.AccessToken) Then
+            Throw New ArgumentException("A Horizon Microsoft session needs a name, UUID and access token.")
+        End If
+        Dim value As New JObject From {
+            {"name", session.Name.Trim()},
+            {"uuid", session.Uuid.Replace("-", "").Trim()},
+            {"access_token", session.AccessToken.Trim()},
+            {"user_type", If(String.IsNullOrWhiteSpace(session.UserType), "msa", session.UserType)}
+        }
+        If Not String.IsNullOrWhiteSpace(session.Xuid) Then value("xuid") = session.Xuid.Trim()
+        Return value.ToString(Newtonsoft.Json.Formatting.None)
+    End Function
+
+    Public Function Launch(build As InstalledBuild, Optional minecraftBaseOverride As String = Nothing, Optional javaHomeOverride As String = Nothing, Optional playerNameOverride As String = Nothing, Optional startProcess As Boolean = True, Optional preparedResources As String = Nothing, Optional session As LaunchSession = Nothing) As LaunchPlan
         Dim installed = If(build Is Nothing, Nothing, GetInstalledBuild(build.Tag))
         If installed Is Nothing Then Throw New InvalidOperationException(HText("Horizon 版本尚未安装。"))
         Dim resources = If(String.IsNullOrWhiteSpace(preparedResources), PrepareResources(installed, minecraftBaseOverride, javaHomeOverride), preparedResources)
-        Directory.CreateDirectory(GameDir)
-        Dim playerName = If(String.IsNullOrWhiteSpace(playerNameOverride), CurrentPlayerName(), playerNameOverride.Trim)
-        Dim arguments = BuildLaunchArguments(resources, GameDir, playerName)
+        Dim instanceGameDir = installed.GameDir
+        Directory.CreateDirectory(instanceGameDir)
+        Dim playerName = If(session IsNot Nothing AndAlso Not String.IsNullOrWhiteSpace(session.Name), session.Name.Trim(),
+            If(String.IsNullOrWhiteSpace(playerNameOverride), CurrentPlayerName(), playerNameOverride.Trim))
+        Dim arguments = BuildLaunchArguments(resources, instanceGameDir, playerName)
+        If session IsNot Nothing Then arguments &= " --session-stdin"
         Dim plan As New LaunchPlan With {
             .Executable = Path.Combine(installed.VersionDir, "horizon-client.exe"),
-            .Arguments = arguments, .WorkingDirectory = GameDir, .ResourcesDirectory = resources
+            .Arguments = arguments, .WorkingDirectory = instanceGameDir, .ResourcesDirectory = resources
         }
         If Not IO.File.Exists(plan.Executable) Then Throw New FileNotFoundException(HText("Horizon 客户端不存在。"), plan.Executable)
         If startProcess Then
             Dim info As New ProcessStartInfo(plan.Executable, plan.Arguments) With {
-                .UseShellExecute = False, .WorkingDirectory = GameDir, .CreateNoWindow = True
+                .UseShellExecute = False, .WorkingDirectory = instanceGameDir, .CreateNoWindow = True,
+                .RedirectStandardInput = session IsNot Nothing
             }
-            info.EnvironmentVariables("HORIZON_HOME") = GameDir
+            info.EnvironmentVariables("HORIZON_HOME") = instanceGameDir
             plan.StartedProcess = Process.Start(info)
+            If session IsNot Nothing Then
+                Try
+                    Using writer = plan.StartedProcess.StandardInput
+                        writer.Write(BuildSessionJson(session))
+                        writer.Close()
+                    End Using
+                Catch
+                    Try
+                        If plan.StartedProcess IsNot Nothing AndAlso Not plan.StartedProcess.HasExited Then plan.StartedProcess.Kill()
+                    Catch
+                    End Try
+                    Throw
+                End Try
+            End If
         End If
         Return plan
     End Function
@@ -1340,6 +1573,7 @@ End Class
 Public NotInheritable Class HorizonIntegration
     Public Const RootFolderName As String = ".horizionminecraft"
     Private Const SelectionKey As String = "SystemJimmHorizonVersion"
+    Private Const FavoritesKey As String = "SystemJimmHorizonFavorites"
     Private Shared ReadOnly StoreLazy As New Lazy(Of HorizonStore)(Function() New HorizonStore(IO.Path.Combine(Paths.Base, RootFolderName)))
     Private Shared _selected As HorizonStore.InstalledBuild
     Private Shared _selectionLoaded As Boolean
@@ -1355,6 +1589,29 @@ Public NotInheritable Class HorizonIntegration
     Public Shared Function InstalledBuilds() As List(Of HorizonStore.InstalledBuild)
         Return Store.GetInstalledBuilds()
     End Function
+
+    Public Shared Function FavoriteIds() As HashSet(Of String)
+        Dim result As New HashSet(Of String)(StringComparer.OrdinalIgnoreCase)
+        Try
+            For Each value In Settings.Get(Of String)(FavoritesKey).Split("|"c)
+                Dim tag = value.Trim
+                If tag <> "" Then result.Add(tag)
+            Next
+        Catch
+        End Try
+        Return result
+    End Function
+
+    Public Shared Function IsFavorite(tag As String) As Boolean
+        Return Not String.IsNullOrWhiteSpace(tag) AndAlso FavoriteIds().Contains(tag)
+    End Function
+
+    Public Shared Sub SetFavorite(tag As String, favorite As Boolean)
+        If String.IsNullOrWhiteSpace(tag) Then Return
+        Dim favorites = FavoriteIds()
+        If favorite Then favorites.Add(tag) Else favorites.Remove(tag)
+        Settings.Set(FavoritesKey, String.Join("|", favorites.OrderBy(Function(value) value, StringComparer.OrdinalIgnoreCase)))
+    End Sub
 
     Public Shared Function SelectedBuild() As HorizonStore.InstalledBuild
         SyncLock Gate
@@ -1392,6 +1649,7 @@ Public NotInheritable Class HorizonIntegration
         Dim wasSelected = selected IsNot Nothing AndAlso String.Equals(selected.Tag, tag, StringComparison.OrdinalIgnoreCase)
         Dim deleted = Store.DeleteBuild(tag)
         If Not deleted Then Return False
+        SetFavorite(tag, False)
         SyncLock Gate
             _selected = Nothing
             _selectionLoaded = False
