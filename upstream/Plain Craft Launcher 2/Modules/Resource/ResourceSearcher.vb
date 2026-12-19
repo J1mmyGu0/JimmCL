@@ -96,7 +96,8 @@ Public Class ResourceSearcher
             End Select
             If Tag <> "" Then Address += "&categoryId=" & Tag.BeforeFirst("/")
             If ModLoaders <> ModLoaders.None AndAlso Not IgnoreModLoaderFilter Then
-                Address += "&modLoaderType=" & Resource.ToCurseForgeSearchModLoaderType(ModLoaders)
+                Dim CurseForgeLoader = Resource.ToCurseForgeSearchModLoaderType(ModLoaders)
+                If CurseForgeLoader > 0 Then Address += "&modLoaderType=" & CurseForgeLoader
             End If
             If Not String.IsNullOrEmpty(GameVersion) Then Address += "&gameVersion=" & GameVersion
             If Not String.IsNullOrEmpty(SearchText) Then Address += "&searchFilter=" & StringUtils.UrlEscape(SearchText)
@@ -192,6 +193,10 @@ Public Class ResourceSearcher
     Private Shared Sub Run(Task As LoaderTask(Of SearchRequest, Integer))
         Dim Request As SearchRequest = Task.Input
         Dim Storage = Request.Storage '避免其他线程对 Request.Storage 重新进行了赋值
+
+        'CurseForge 不支持 Legacy Fabric、Cleanroom 等加载器的筛选，此时不检索 CurseForge 来源
+        Dim CanSearchCurseForge As Boolean = Request.ModLoaders = ModLoaders.None OrElse Resource.ToCurseForgeSearchModLoaderType(Request.ModLoaders) > 0
+        If Request.Sources.HasFlagF(ResourcePlatforms.CurseForge) AndAlso Not CanSearchCurseForge Then Storage.CurseForgeTotal = 0
 
 #Region "前置检查"
 
@@ -330,8 +335,6 @@ NextPage:
         '在 1.14-，部分老 Mod 没有设置支持的加载器，因此添加 Forge 筛选就会出现遗漏
         '所以，在发起请求时不筛选加载器，然后在返回的结果中自行筛除不是 Forge 的 Mod
         Dim IgnoreModLoaderFilter = Request.ModLoaders = ModLoaders.Forge AndAlso McVersion.VersionToDrop(Request.GameVersion) < 140
-        '实际可加载的加载器集合（例如选 Quilt 时也要取到 Fabric 的 Mod）
-        Dim EffectiveLoaders = Resource.ExpandModLoaderFilter(Request.ModLoaders)
         Dim SearchResults As New ConcurrentBag(Of ResourceProject)
         Try
 
@@ -355,7 +358,7 @@ NextPage:
             End If
 
             'CurseForge 搜索
-            If Request.Sources.HasFlagF(ResourcePlatforms.CurseForge) AndAlso
+            If Request.Sources.HasFlagF(ResourcePlatforms.CurseForge) AndAlso CanSearchCurseForge AndAlso
                Not (Storage.CurseForgeTotal > -1 AndAlso Storage.CurseForgeTotal <= Storage.CurseForgeOffset) AndAlso '剩余的未显示的搜索结果不足
                (Not IsChineseSearch OrElse (IsChineseSearch AndAlso Not String.IsNullOrEmpty(CurseForgeAltSearchText))) Then '如果是中文搜索，就只在有对应搜索关键词的时候才继续
                 WorkThreads.Add(RunInNewThread(
@@ -428,7 +431,7 @@ NextPage:
                             If Not String.IsNullOrEmpty(Request.Tag) AndAlso
                                 Not JsonEntry("categories").Any(Function(c) c.ToString = Request.Tag.AfterLast("/")) Then Continue For 'Project.Tags 已经转换成中文了，只能从 json 判
                             If Request.ModLoaders <> ModLoaders.None AndAlso Not IgnoreModLoaderFilter AndAlso
-                                Not Project.ModLoaders.Flags.Intersect(EffectiveLoaders.Flags).Any() Then Continue For
+                                Not Project.ModLoaders.Flags.Intersect(Request.ModLoaders.Flags).Any() Then Continue For
                             If Not String.IsNullOrEmpty(Request.GameVersion) AndAlso
                                 Not Project.UnsafeGameVersions.Any(Function(d) d = Request.GameVersion) Then Continue For
                             ProjectList.Add(Project)
@@ -472,7 +475,7 @@ NextPage:
                         Dim FilteredLoaders = EnumUtils.GetAllFlags(Of ModLoaders)().Where(Function(l) Loaders.Contains(l.ToString.Lower)).
                             Aggregate(ModLoaders.None, Function(result, loader) result Or loader)
                         Storage.ProjectModLoaders(p.Id) = FilteredLoaders
-                        Return Request.ModLoaders = ModLoaders.None OrElse IgnoreModLoaderFilter OrElse (FilteredLoaders And EffectiveLoaders) <> ModLoaders.None
+                        Return Request.ModLoaders = ModLoaders.None OrElse IgnoreModLoaderFilter OrElse (FilteredLoaders And Request.ModLoaders) <> ModLoaders.None
                     End Function)
                 End If
             Catch ex As Exception

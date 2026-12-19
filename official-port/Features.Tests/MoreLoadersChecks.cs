@@ -67,21 +67,18 @@ static class MoreLoadersChecks
         check(items.Any(i => HasItem(i, "Cleanroom", "32")), "mod search loader filter offers Cleanroom with its flag value");
         check(items.Any(i => i.GetType().GetProperty("Content")?.GetValue(i)?.ToString() == "Fabric") && items.Any(i => i.GetType().GetProperty("Content")?.GetValue(i)?.ToString() == "Forge"), "existing loader filter options remain");
 
-        var expand = resource.GetMethod("ExpandModLoaderFilter", BindingFlags.Public | BindingFlags.Static);
         var categoryNames = resource.GetMethod("GetModLoaderCategoryNames", BindingFlags.Public | BindingFlags.Static);
         var cfSearchType = resource.GetMethod("ToCurseForgeSearchModLoaderType", BindingFlags.Public | BindingFlags.Static);
         object Combined(params string[] names) => Enum.ToObject(loaders, names.Aggregate(0, (acc, n) => acc | Bits(n)));
-        int ExpandOf(params string[] names) => Convert.ToInt32(expand.Invoke(null, new[] { Combined(names) }));
         string CategoriesOf(params string[] names) => string.Join(",", ((IEnumerable)categoryNames.Invoke(null, new[] { Combined(names) })).Cast<string>());
         int CfOf(params string[] names) => (int)cfSearchType.Invoke(null, new[] { Combined(names) });
 
-        check(ExpandOf("Quilt") == (Bits("Quilt") | Bits("Fabric")), "Quilt filter also fetches Fabric mods");
-        check(ExpandOf("LegacyFabric") == (Bits("LegacyFabric") | Bits("Fabric")), "Legacy Fabric filter fetches Fabric mods");
-        check(ExpandOf("Cleanroom") == (Bits("Cleanroom") | Bits("Forge")), "Cleanroom filter fetches Forge mods");
-        check(ExpandOf("Forge") == Bits("Forge") && ExpandOf("Fabric") == Bits("Fabric") && ExpandOf("NeoForge") == Bits("NeoForge"), "existing loader filters are not widened");
-        check(CategoriesOf("Quilt") == "fabric,quilt", "Quilt category filter includes both Fabric and Quilt categories");
-        check(CategoriesOf("LegacyFabric") == "fabric" && CategoriesOf("Cleanroom") == "forge", "Legacy Fabric and Cleanroom use the Fabric and Forge category names");
-        check(CfOf("Quilt") == 4 && CfOf("LegacyFabric") == 4 && CfOf("Cleanroom") == 1, "CurseForge searches Quilt/Legacy Fabric as Fabric and Cleanroom as Forge");
+        check(CategoriesOf("Quilt") == "quilt", "Quilt maps to the Modrinth quilt category only");
+        check(CategoriesOf("LegacyFabric") == "legacy-fabric", "Legacy Fabric maps to the Modrinth legacy-fabric category");
+        check(CategoriesOf("Cleanroom") == "cleanroom", "Cleanroom uses its own lower-case category name");
+        check(CategoriesOf("Forge") == "forge" && CategoriesOf("Fabric") == "fabric" && CategoriesOf("NeoForge") == "neoforge" && CategoriesOf("LiteLoader") == "liteloader", "existing loader category names are unchanged");
+        check(CfOf("Quilt") == 5, "CurseForge Quilt filter maps to modLoaderType 5");
+        check(CfOf("LegacyFabric") == 0 && CfOf("Cleanroom") == 0, "CurseForge has no type for Legacy Fabric or Cleanroom, so those sources are skipped");
         check(CfOf("Forge") == 1 && CfOf("Fabric") == 4 && CfOf("NeoForge") == 6 && CfOf("LiteLoader") == 3, "CurseForge existing loader mapping is unchanged");
 
         var searcher = asm.GetType("PCL.ResourceSearcher");
@@ -100,14 +97,19 @@ static class MoreLoadersChecks
         }
         var modQuilt = MakeRequest("Mod", "Quilt", "1.20.1");
         var modrinthUrl = (string)getModrinthAddress.Invoke(modQuilt, new object[] { "", false });
-        check(modrinthUrl.Contains("categories:fabric") && modrinthUrl.Contains("categories:quilt") && modrinthUrl.Contains("project_type:mod"), "Modrinth Quilt search asks for Fabric and Quilt mods together");
+        check(modrinthUrl.Contains("categories:quilt") && !modrinthUrl.Contains("categories:fabric") && modrinthUrl.Contains("project_type:mod"), "Modrinth Quilt filter asks for Quilt mods only");
         var curseUrl = (string)getCurseForgeAddress.Invoke(modQuilt, new object[] { "", false });
-        check(curseUrl.Contains("classId=6") && curseUrl.Contains("modLoaderType=4"), "CurseForge Quilt search includes Fabric mods");
+        check(curseUrl.Contains("classId=6") && curseUrl.Contains("modLoaderType=5"), "CurseForge Quilt filter uses modLoaderType 5");
+        var modLegacyFabric = MakeRequest("Mod", "LegacyFabric", "1.8.9");
+        var legacyFabricUrl = (string)getModrinthAddress.Invoke(modLegacyFabric, new object[] { "", false });
+        check(legacyFabricUrl.Contains("categories:legacy-fabric") && legacyFabricUrl.Contains("versions:'1.8.9'"), "Modrinth Legacy Fabric filter asks for legacy-fabric mods only");
+        var legacyFabricCurseUrl = (string)getCurseForgeAddress.Invoke(modLegacyFabric, new object[] { "", false });
+        check(!legacyFabricCurseUrl.Contains("modLoaderType"), "CurseForge URL for Legacy Fabric carries no loader type because that source is skipped");
         var packCleanroom = MakeRequest("ModPack", "Cleanroom", "1.12.2");
         var packUrl = (string)getModrinthAddress.Invoke(packCleanroom, new object[] { "", false });
         var packCurseUrl = (string)getCurseForgeAddress.Invoke(packCleanroom, new object[] { "", false });
-        check(packUrl.Contains("project_type:modpack") && packUrl.Contains("categories:forge"), "Modpack search also applies the selected loader (Cleanroom reads Forge packs)");
-        check(packCurseUrl.Contains("classId=4471") && packCurseUrl.Contains("modLoaderType=1"), "CurseForge modpack search also passes the mapped loader type");
+        check(packUrl.Contains("project_type:modpack") && packUrl.Contains("categories:cleanroom") && packUrl.Contains("versions:'1.12.2'"), "Modpack search applies the selected loader filter (Cleanroom)");
+        check(packCurseUrl.Contains("classId=4471") && !packCurseUrl.Contains("modLoaderType"), "CurseForge modpack URL for Cleanroom carries no loader type because that source is skipped");
 
         // 来源下拉：Mod / 整合包页加入加载器作为来源选项
         var pageFields = resourcePage.GetFields(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.Static);
