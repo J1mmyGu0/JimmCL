@@ -134,6 +134,14 @@ Public Class PageResource
                 ComboSearchLoader.SelectedItem = GetTargetItemByName("Forge")
             ElseIf loaders.HasFlagF(ModLoaders.Fabric) Then
                 ComboSearchLoader.SelectedItem = GetTargetItemByName("Fabric")
+            ElseIf loaders.HasFlagF(ModLoaders.Quilt) Then
+                ComboSearchLoader.SelectedItem = GetTargetItemByName("Quilt")
+            ElseIf loaders.HasFlagF(ModLoaders.LegacyFabric) Then
+                ' Legacy Fabric 运行的是 Fabric Mod，没有独立的下载源筛选项
+                ComboSearchLoader.SelectedItem = GetTargetItemByName("Fabric")
+            ElseIf loaders.HasFlagF(ModLoaders.Cleanroom) Then
+                ' Cleanroom 运行的是 Forge 1.12.2 Mod，没有独立的下载源筛选项
+                ComboSearchLoader.SelectedItem = GetTargetItemByName("Forge")
             ElseIf loaders.HasFlagF(ModLoaders.NeoForge) Then
                 ComboSearchLoader.SelectedItem = GetTargetItemByName("NeoForge")
             End If
