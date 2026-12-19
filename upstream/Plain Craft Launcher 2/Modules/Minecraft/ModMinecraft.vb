@@ -232,6 +232,9 @@ Public Module ModMinecraft
             NeoForge
             LiteLoader
             Fabric
+            Quilt
+            LegacyFabric
+            Cleanroom
         End Enum
 
         ''' <summary>
@@ -657,9 +660,15 @@ Recheck:
                         If Version.ModLoaders.HasFlagF(ModLoaders.LiteLoader) Then
                             State = McInstanceState.LiteLoader
                         End If
-                        'Fabric、Forge、NeoForge
+                        'Fabric、Quilt、Legacy Fabric、Cleanroom、Forge、NeoForge
                         If Version.ModLoaders.HasFlagF(ModLoaders.Fabric) Then
                             State = McInstanceState.Fabric
+                        ElseIf Version.ModLoaders.HasFlagF(ModLoaders.Quilt) Then
+                            State = McInstanceState.Quilt
+                        ElseIf Version.ModLoaders.HasFlagF(ModLoaders.LegacyFabric) Then
+                            State = McInstanceState.LegacyFabric
+                        ElseIf Version.ModLoaders.HasFlagF(ModLoaders.Cleanroom) Then
+                            State = McInstanceState.Cleanroom
                         ElseIf Version.ModLoaders.HasFlagF(ModLoaders.Forge) Then
                             State = McInstanceState.Forge
                         ElseIf Version.ModLoaders.HasFlagF(ModLoaders.NeoForge) Then
@@ -684,6 +693,12 @@ ExitDataLoad:
                             Logo = PathImage & "Blocks/NeoForge.png"
                         Case McInstanceState.Fabric
                             Logo = PathImage & "Blocks/Fabric.png"
+                        Case McInstanceState.Quilt
+                            Logo = PathImage & "Blocks/Fabric.png"
+                        Case McInstanceState.LegacyFabric
+                            Logo = PathImage & "Blocks/Fabric.png"
+                        Case McInstanceState.Cleanroom
+                            Logo = PathImage & "Blocks/Anvil.png"
                         Case McInstanceState.OptiFine
                             Logo = PathImage & "Blocks/GrassPath.png"
                         Case McInstanceState.LiteLoader
@@ -766,12 +781,15 @@ ExitDataLoad:
             If Version.ModLoaders.HasFlagF(ModLoaders.Forge) Then ModLoaderInfo += ", Forge" & If(Version.ModLoaderVersions(ModLoaders.Forge) = "未知版本", "", " " & Version.ModLoaderVersions(ModLoaders.Forge))
             If Version.ModLoaders.HasFlagF(ModLoaders.NeoForge) Then ModLoaderInfo += ", NeoForge" & If(Version.ModLoaderVersions(ModLoaders.NeoForge) = "未知版本", "", " " & Version.ModLoaderVersions(ModLoaders.NeoForge))
             If Version.ModLoaders.HasFlagF(ModLoaders.Fabric) Then ModLoaderInfo += ", Fabric" & If(Version.ModLoaderVersions(ModLoaders.Fabric) = "未知版本", "", " " & Version.ModLoaderVersions(ModLoaders.Fabric))
+            If Version.ModLoaders.HasFlagF(ModLoaders.Quilt) Then ModLoaderInfo += ", Quilt" & If(Version.ModLoaderVersions(ModLoaders.Quilt) = "未知版本", "", " " & Version.ModLoaderVersions(ModLoaders.Quilt))
+            If Version.ModLoaders.HasFlagF(ModLoaders.LegacyFabric) Then ModLoaderInfo += ", Legacy Fabric" & If(Version.ModLoaderVersions(ModLoaders.LegacyFabric) = "未知版本", "", " " & Version.ModLoaderVersions(ModLoaders.LegacyFabric))
+            If Version.ModLoaders.HasFlagF(ModLoaders.Cleanroom) Then ModLoaderInfo += ", Cleanroom" & If(Version.ModLoaderVersions(ModLoaders.Cleanroom) = "未知版本", "", " " & Version.ModLoaderVersions(ModLoaders.Cleanroom))
             If Version.HasOptiFine Then ModLoaderInfo += ", OptiFine" & If(Version.OptiFine = "未知版本", "", " " & Version.OptiFine.Replace("-", " ").Replace("_", " "))
             If Version.ModLoaders.HasFlagF(ModLoaders.LiteLoader) Then ModLoaderInfo += ", LiteLoader"
             '基础信息
             Dim Info As String
             Select Case State
-                Case McInstanceState.Snapshot, McInstanceState.Original, McInstanceState.Forge, McInstanceState.NeoForge, McInstanceState.Fabric, McInstanceState.OptiFine, McInstanceState.LiteLoader
+                Case McInstanceState.Snapshot, McInstanceState.Original, McInstanceState.Forge, McInstanceState.NeoForge, McInstanceState.Fabric, McInstanceState.Quilt, McInstanceState.LegacyFabric, McInstanceState.Cleanroom, McInstanceState.OptiFine, McInstanceState.LiteLoader
                     If Version.VanillaName.ContainsIgnoreCase("pre") Then
                         Info = "预发布版 " & Version.VanillaName
                     ElseIf Version.VanillaName.ContainsIgnoreCase("rc") Then
@@ -1104,7 +1122,7 @@ OnLoaded:
                                     Return If(Value = "", Nothing, Value) '对老版本 Setup.ini 的空值兼容
                                 End Function
                                 Version = New McVersion(CachedVanillaName) With {.OptiFine = ReadCachedInfo("VersionOptiFine")}
-                                For Each Loader In {ModLoaders.Fabric, ModLoaders.Forge, ModLoaders.NeoForge}
+                                For Each Loader In {ModLoaders.Fabric, ModLoaders.Quilt, ModLoaders.LegacyFabric, ModLoaders.Cleanroom, ModLoaders.Forge, ModLoaders.NeoForge}
                                     Dim CachedVersion = ReadCachedInfo($"Version{Loader}")
                                     If CachedVersion IsNot Nothing Then Version.ModLoaderVersions(Loader) = CachedVersion
                                 Next
@@ -1211,7 +1229,7 @@ OnLoaded:
             McInstanceFilter(InstanceList, InstanceListOriginal, {McInstance.McInstanceState.Fool}, McInstanceCardType.Fool)
 
             '筛选 API 版本
-            McInstanceFilter(InstanceList, InstanceListOriginal, {McInstance.McInstanceState.Forge, McInstance.McInstanceState.NeoForge, McInstance.McInstanceState.LiteLoader, McInstance.McInstanceState.Fabric}, McInstanceCardType.API)
+            McInstanceFilter(InstanceList, InstanceListOriginal, {McInstance.McInstanceState.Forge, McInstance.McInstanceState.NeoForge, McInstance.McInstanceState.LiteLoader, McInstance.McInstanceState.Fabric, McInstance.McInstanceState.Quilt, McInstance.McInstanceState.LegacyFabric, McInstance.McInstanceState.Cleanroom}, McInstanceCardType.API)
 
             '将老版本预先分类入不常用，只剩余原版、快照、OptiFine
             Dim InstanceUseful As New List(Of McInstance)
