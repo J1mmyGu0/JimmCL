@@ -95,7 +95,10 @@ Public Class ResourceSearcher
                     Address += "&classId=5"
             End Select
             If Tag <> "" Then Address += "&categoryId=" & Tag.BeforeFirst("/")
-            If ModLoaders <> ModLoaders.None AndAlso Not IgnoreModLoaderFilter Then Address += "&modLoaderType=" & Resource.ToCurseForgeModLoaderType(ModLoaders.Flags.First)
+            If ModLoaders <> ModLoaders.None AndAlso Not IgnoreModLoaderFilter Then
+                Dim CurseForgeLoader = Resource.ToCurseForgeSearchModLoaderType(ModLoaders)
+                If CurseForgeLoader > 0 Then Address += "&modLoaderType=" & CurseForgeLoader
+            End If
             If Not String.IsNullOrEmpty(GameVersion) Then Address += "&gameVersion=" & GameVersion
             If Not String.IsNullOrEmpty(SearchText) Then Address += "&searchFilter=" & StringUtils.UrlEscape(SearchText)
             If Storage.CurseForgeOffset > 0 Then Address += "&index=" & Storage.CurseForgeOffset
@@ -116,7 +119,8 @@ Public Class ResourceSearcher
             If Type = ResourceTypes.Plugin Then Facets.Add("[""categories:paper"",""categories:spigot"",""categories:bukkit"",""categories:purpur"",""categories:folia""]")
             If Not String.IsNullOrEmpty(Tag) Then Facets.Add($"[""categories:'{Tag.AfterLast("/")}'""]")
             If ModLoaders <> ModLoaders.None AndAlso Not IgnoreModLoaderFilter Then
-                Facets.Add($"[""categories:{ModLoaders.Flags.Select(Function(f) f.ToString.Lower).Join(""",""categories:")}""]")
+                Dim LoaderNames = Resource.GetModLoaderCategoryNames(ModLoaders)
+                If LoaderNames.Any() Then Facets.Add($"[""categories:{LoaderNames.Join(""",""categories:")}""]")
             End If
             If Not String.IsNullOrEmpty(GameVersion) Then Facets.Add($"[""versions:'{GameVersion}'""]")
             Address += "&facets=[" & String.Join(",", Facets) & "]"
@@ -189,6 +193,10 @@ Public Class ResourceSearcher
     Private Shared Sub Run(Task As LoaderTask(Of SearchRequest, Integer))
         Dim Request As SearchRequest = Task.Input
         Dim Storage = Request.Storage '避免其他线程对 Request.Storage 重新进行了赋值
+
+        'CurseForge 不支持 Legacy Fabric、Cleanroom 等加载器的筛选，此时不检索 CurseForge 来源
+        Dim CanSearchCurseForge As Boolean = Request.ModLoaders = ModLoaders.None OrElse Resource.ToCurseForgeSearchModLoaderType(Request.ModLoaders) > 0
+        If Request.Sources.HasFlagF(ResourcePlatforms.CurseForge) AndAlso Not CanSearchCurseForge Then Storage.CurseForgeTotal = 0
 
 #Region "前置检查"
 
@@ -350,7 +358,7 @@ NextPage:
             End If
 
             'CurseForge 搜索
-            If Request.Sources.HasFlagF(ResourcePlatforms.CurseForge) AndAlso
+            If Request.Sources.HasFlagF(ResourcePlatforms.CurseForge) AndAlso CanSearchCurseForge AndAlso
                Not (Storage.CurseForgeTotal > -1 AndAlso Storage.CurseForgeTotal <= Storage.CurseForgeOffset) AndAlso '剩余的未显示的搜索结果不足
                (Not IsChineseSearch OrElse (IsChineseSearch AndAlso Not String.IsNullOrEmpty(CurseForgeAltSearchText))) Then '如果是中文搜索，就只在有对应搜索关键词的时候才继续
                 WorkThreads.Add(RunInNewThread(
