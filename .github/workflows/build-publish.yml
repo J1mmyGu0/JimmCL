@@ -1,65 +1,150 @@
 name: Build and publish JimmCL
+
 on:
   push:
     branches: [main]
     paths: [release-source.json]
+
 permissions:
-  contents: write
-  id-token: write
-  attestations: write
+  contents: read
+
 concurrency:
   group: publish-verified-release
-  cancel-in-progress: true
+  cancel-in-progress: false
+
 jobs:
-  publish:
+  build:
+    name: Build and validate
     runs-on: windows-latest
-    timeout-minutes: 20
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    outputs:
+      sha256: ${{ steps.verify.outputs.sha256 }}
+      tag: ${{ steps.verify.outputs.tag }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-dotnet@v4
+      - name: Check out repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - name: Set up .NET 10 SDK
+        uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4.3.1
         with:
           dotnet-version: '10.0.x'
-      - name: Build and validate standalone launcher
+      - name: Build launcher and audit dependencies
         shell: pwsh
         run: |
-          Invoke-WebRequest 'https://raw.githubusercontent.com/Meloong-Git/PCL/2.99.1.1/%E6%9C%80%E6%96%B0%E6%AD%A3%E5%BC%8F%E7%89%88.zip' -OutFile 'upstream/最新正式版.zip'
-          Invoke-WebRequest 'https://raw.githubusercontent.com/Meloong-Git/PCL/2.99.1.1/Plain%20Craft%20Launcher%202/Resources/Help.zip' -OutFile 'upstream/Plain Craft Launcher 2/Resources/Help.zip'
-          $expectedInputs = @{
-            'upstream/最新正式版.zip' = '623C792932081849186E5CB36473127F9C5C29ED292D99D6F3EA8E23A4CC7D4D'
-            'upstream/Plain Craft Launcher 2/Resources/Help.zip' = '88DE9C0D7A981A3885B404BBDD6592C516B13219D81F2C5D77D72CB83B42DD9D'
+          $ErrorActionPreference = 'Stop'
+          ./bootstrap.ps1
+          if ($LASTEXITCODE) { throw 'Launcher build failed' }
+          ./official-port/audit-dependencies.ps1
+      - name: Build and run validation suites
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $exe = Join-Path $PWD '成品/JimmCL/JimmCL.exe'
+          $features = 'official-port/Features.Tests/bin/Release/net48/Features.Tests.exe'
+          $standalone = 'official-port/Standalone.Tests/bin/Release/net48/Standalone.Tests.exe'
+          $skins = 'official-port/Skins.Tests/bin/Release/net48/Skins.Tests.exe'
+          foreach ($project in @('official-port/Features.Tests', 'official-port/Standalone.Tests', 'official-port/Skins.Tests')) {
+            dotnet build $project -c Release -v:q
+            if ($LASTEXITCODE) { throw "Test build failed: $project" }
           }
-          foreach ($inputPath in $expectedInputs.Keys) {
-            if ((Get-FileHash -LiteralPath $inputPath -Algorithm SHA256).Hash -ne $expectedInputs[$inputPath]) {
-              throw "Upstream input checksum mismatch: $inputPath"
-            }
-          }
-          ./official-port/build.ps1
-          dotnet build official-port/Features.Tests -c Release -v:q
-          if ($LASTEXITCODE) { throw 'Test build failed' }
-          dotnet build official-port/Standalone.Tests -c Release -v:q
-          if ($LASTEXITCODE) { throw 'Test build failed' }
-          New-Item -ItemType Directory -Force evidence/toolbox-junction/root/versions, evidence/toolbox-junction/outside | Out-Null
-          'keep fixture' | Set-Content evidence/toolbox-junction/outside/private.log
-          New-Item -ItemType Junction -Path evidence/toolbox-junction/root/versions/Junction -Target "$PWD/evidence/toolbox-junction/outside" | Out-Null
-          & official-port/Features.Tests/bin/Release/net48/Features.Tests.exe "$PWD/成品/JimmCL/JimmCL.exe"
+          ./official-port/Features.Tests/Prepare-Fixtures.ps1
+          & $features $exe
           if ($LASTEXITCODE) { throw 'Feature validation failed' }
-          & official-port/Standalone.Tests/bin/Release/net48/Standalone.Tests.exe "$PWD/成品/JimmCL/JimmCL.exe"
+          & $standalone $exe
           if ($LASTEXITCODE) { throw 'Standalone validation failed' }
+          $renamed = Join-Path $PWD 'evidence/standalone-renamed'
+          New-Item -ItemType Directory -Force $renamed | Out-Null
+          Copy-Item -LiteralPath $exe -Destination (Join-Path $renamed 'Arbitrary Name.exe') -Force
+          & $standalone (Join-Path $renamed 'Arbitrary Name.exe')
+          if ($LASTEXITCODE) { throw 'Renamed standalone validation failed' }
+          $stale = Join-Path $PWD 'evidence/standalone-stale'
+          New-Item -ItemType Directory -Force $stale | Out-Null
+          Copy-Item -LiteralPath $exe -Destination (Join-Path $stale 'JimmCL.exe') -Force
+          Copy-Item -LiteralPath 'official-port/Runtime/bin/Release/net48/ThemePort.Runtime.dll' -Destination (Join-Path $stale 'ThemePort.Runtime.dll') -Force
+          & $standalone (Join-Path $stale 'JimmCL.exe') --stale-sidecar
+          if ($LASTEXITCODE) { throw 'Stale sidecar validation failed' }
+          Copy-Item -LiteralPath $exe -Destination 'official-port/Skins.Tests/bin/Release/net48/Plain Craft Launcher 2.exe' -Force
+          & $skins
+          if ($LASTEXITCODE) { throw 'Skin validation failed' }
+      - name: Verify release tag and executable hash
+        id: verify
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $exe = Join-Path $PWD '成品/JimmCL/JimmCL.exe'
+          $manifest = Get-Content release-source.json -Raw | ConvertFrom-Json
+          $tag = [string]$manifest.tag
+          if ($tag -notmatch '^v\d+\.\d+\.\d+$') { throw 'Invalid release tag' }
+          $version = (Get-Item -LiteralPath $exe).VersionInfo
+          if ($version.ProductName -ne 'Jimm Craft Launcher' -or $version.ProductVersion.Trim() -ne $tag.Substring(1)) {
+            throw "Built product does not match release tag $tag"
+          }
+          $hash = (Get-FileHash -LiteralPath $exe -Algorithm SHA256).Hash.ToLowerInvariant()
+          "sha256=$hash" | Add-Content -LiteralPath $env:GITHUB_OUTPUT -Encoding utf8
+          "tag=$tag" | Add-Content -LiteralPath $env:GITHUB_OUTPUT -Encoding utf8
+      - name: Upload verified executable
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: jimmcl-exe
+          path: 成品/JimmCL/JimmCL.exe
+          if-no-files-found: error
+          retention-days: 3
+
+  publish:
+    name: Publish GitHub release
+    needs: build
+    runs-on: windows-latest
+    timeout-minutes: 20
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - name: Download verified executable
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: jimmcl-exe
+          path: dist
+      - name: Verify downloaded executable
+        shell: pwsh
+        env:
+          BUILD_SHA256: ${{ needs.build.outputs.sha256 }}
+          BUILD_TAG: ${{ needs.build.outputs.tag }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if ($env:BUILD_TAG -notmatch '^v\d+\.\d+\.\d+$' -or $env:BUILD_SHA256 -notmatch '^[a-f0-9]{64}$') {
+            throw 'Invalid build verification outputs'
+          }
+          if ((Get-FileHash -LiteralPath 'dist/JimmCL.exe' -Algorithm SHA256).Hash.ToLowerInvariant() -ne $env:BUILD_SHA256) {
+            throw 'Built executable changed in transit'
+          }
+          $manifest = Get-Content release-source.json -Raw | ConvertFrom-Json
+          if ([string]$manifest.tag -ne $env:BUILD_TAG) { throw 'Release manifest changed between build and publish' }
       - name: Attest the verified executable
         uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4
         with:
-          subject-path: '成品/JimmCL/JimmCL.exe'
+          subject-path: 'dist/JimmCL.exe'
       - name: Publish verified build
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
+          BUILD_SHA256: ${{ needs.build.outputs.sha256 }}
+          BUILD_TAG: ${{ needs.build.outputs.tag }}
         run: |
           $manifest = Get-Content release-source.json -Raw | ConvertFrom-Json
           $tag = $manifest.tag
-          if ($tag -notmatch '^v\d+\.\d+\.\d+$') { throw 'Invalid tag' }
+          if ($tag -notmatch '^v\d+\.\d+\.\d+$' -or $tag -ne $env:BUILD_TAG) { throw 'Invalid tag' }
           $asset = "JimmCL-$tag.exe"
-          Copy-Item 成品/JimmCL/JimmCL.exe $asset
+          Copy-Item dist/JimmCL.exe $asset
           $hash = (Get-FileHash $asset -Algorithm SHA256).Hash.ToLowerInvariant()
+          if ($hash -ne $env:BUILD_SHA256) { throw 'Executable changed after verification' }
           "$hash  $asset" | Set-Content SHA256SUMS.txt -Encoding utf8NoBOM
           $manifest.notes | Set-Content notes.txt -Encoding utf8NoBOM
           if ($manifest.replaceRelease) {
@@ -113,3 +198,25 @@ jobs:
           New-Item -ItemType Directory verify | Out-Null
           gh release download $tag --pattern $asset --dir verify
           if ($LASTEXITCODE -or (Get-FileHash "verify/$asset" -Algorithm SHA256).Hash.ToLowerInvariant() -ne $hash) { throw 'Published download mismatch' }
+
+  mirror:
+    name: Mirror release to GitCode
+    needs: [build, publish]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - name: Publish and verify GitCode downloads
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GITCODE_TOKEN: ${{ secrets.GITCODE_TOKEN }}
+          MIRROR_TAG: ${{ needs.build.outputs.tag }}
+          MANIFEST_PATH: release-source.json
+        run: |
+          set -euo pipefail
+          python3 .github/release/mirror-gitcode.py

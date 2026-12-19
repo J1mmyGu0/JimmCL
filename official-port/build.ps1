@@ -1,4 +1,4 @@
-param([string]$Dotnet='dotnet', [string]$OutputDirectory, [switch]$EmbedBuilderKey)
+﻿param([string]$Dotnet='dotnet', [string]$OutputDirectory, [switch]$EmbedBuilderKey)
 $ErrorActionPreference='Stop'
 if ($EmbedBuilderKey -and [string]::IsNullOrWhiteSpace($OutputDirectory)) {
     throw 'Set a separate output directory for a build that includes the Builder catalog key.'

@@ -1,0 +1,117 @@
+name: Validate JimmCL
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: validate-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  workflow-security:
+    name: Workflow, secret and publisher checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Install workflow and secret scanners
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          curl -fsSL -o actionlint.tar.gz https://github.com/rhysd/actionlint/releases/download/v1.7.12/actionlint_1.7.12_linux_amd64.tar.gz
+          echo "8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8  actionlint.tar.gz" | sha256sum -c -
+          tar -xzf actionlint.tar.gz actionlint
+          sudo mv actionlint /usr/local/bin/actionlint
+          curl -fsSL -o gitleaks.tar.gz https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_linux_x64.tar.gz
+          echo "551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb  gitleaks.tar.gz" | sha256sum -c -
+          tar -xzf gitleaks.tar.gz gitleaks
+          sudo mv gitleaks /usr/local/bin/gitleaks
+          curl -fsSL -o zizmor.tar.gz https://github.com/zizmorcore/zizmor/releases/download/v1.21.0/zizmor-x86_64-unknown-linux-gnu.tar.gz
+          echo "23ad2dc14b87820abdfe0d8f2be189cc7bfb55ba8278ebce0d7a54220a7955d2  zizmor.tar.gz" | sha256sum -c -
+          tar -xzf zizmor.tar.gz ./zizmor
+          sudo mv zizmor /usr/local/bin/zizmor
+      - name: Lint GitHub Actions workflows
+        shell: bash
+        run: |
+          set -euo pipefail
+          mapfile -t workflows < <(find .github/workflows -maxdepth 1 -name '*.yml' -print | sort)
+          actionlint "${workflows[@]}"
+          zizmor --persona regular --format plain --no-progress .github/workflows
+      - name: Scan repository for committed secrets
+        shell: bash
+        run: |
+          set -euo pipefail
+          gitleaks dir . --redact --exit-code 1 --no-banner --config .gitleaks.toml
+          gitleaks git . --redact --exit-code 1 --no-banner --config .gitleaks.toml --log-opts="--all"
+      - name: Test GitCode publishing script
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -m py_compile .github/release/mirror-gitcode.py
+          python3 .github/release/test_mirror_gitcode.py
+
+  build-validate:
+    name: Build and validate launcher
+    runs-on: windows-latest
+    timeout-minutes: 30
+    env:
+      DOTNET_CLI_TELEMETRY_OPTOUT: '1'
+      DOTNET_NOLOGO: '1'
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - name: Set up .NET 10 SDK
+        uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4.3.1
+        with:
+          dotnet-version: '10.0.x'
+      - name: Build launcher and audit dependencies
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          ./bootstrap.ps1
+          if ($LASTEXITCODE) { throw 'Launcher build failed' }
+          ./official-port/audit-dependencies.ps1
+      - name: Build and run validation suites
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $exe = Join-Path $PWD '成品/JimmCL/JimmCL.exe'
+          $features = 'official-port/Features.Tests/bin/Release/net48/Features.Tests.exe'
+          $standalone = 'official-port/Standalone.Tests/bin/Release/net48/Standalone.Tests.exe'
+          $skins = 'official-port/Skins.Tests/bin/Release/net48/Skins.Tests.exe'
+          foreach ($project in @('official-port/Features.Tests', 'official-port/Standalone.Tests', 'official-port/Skins.Tests')) {
+            dotnet build $project -c Release -v:q
+            if ($LASTEXITCODE) { throw "Test build failed: $project" }
+          }
+          ./official-port/Features.Tests/Prepare-Fixtures.ps1
+          & $features $exe
+          if ($LASTEXITCODE) { throw 'Feature validation failed' }
+          & $standalone $exe
+          if ($LASTEXITCODE) { throw 'Standalone validation failed' }
+          $renamed = Join-Path $PWD 'evidence/standalone-renamed'
+          New-Item -ItemType Directory -Force $renamed | Out-Null
+          Copy-Item -LiteralPath $exe -Destination (Join-Path $renamed 'Arbitrary Name.exe') -Force
+          & $standalone (Join-Path $renamed 'Arbitrary Name.exe')
+          if ($LASTEXITCODE) { throw 'Renamed standalone validation failed' }
+          $stale = Join-Path $PWD 'evidence/standalone-stale'
+          New-Item -ItemType Directory -Force $stale | Out-Null
+          Copy-Item -LiteralPath $exe -Destination (Join-Path $stale 'JimmCL.exe') -Force
+          Copy-Item -LiteralPath 'official-port/Runtime/bin/Release/net48/ThemePort.Runtime.dll' -Destination (Join-Path $stale 'ThemePort.Runtime.dll') -Force
+          & $standalone (Join-Path $stale 'JimmCL.exe') --stale-sidecar
+          if ($LASTEXITCODE) { throw 'Stale sidecar validation failed' }
+          Copy-Item -LiteralPath $exe -Destination 'official-port/Skins.Tests/bin/Release/net48/Plain Craft Launcher 2.exe' -Force
+          & $skins
+          if ($LASTEXITCODE) { throw 'Skin validation failed' }

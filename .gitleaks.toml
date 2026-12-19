@@ -1,0 +1,14 @@
+title = "JimmCL secret scan"
+
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Local build outputs, downloaded tools and test evidence are not repository content"
+regexTarget = "match"
+paths = ['''(^|/)tools/''', '''(^|/)evidence/''', '''(^|/)official-base/''', '''(^|/)成品/''', '''(^|/)(bin|obj)/''', '''(^|/)\.git/''']
+
+[[allowlists]]
+description = "XAML SettingService.Key attributes bind settings identifiers; they are not API credentials"
+regexTarget = "match"
+regexes = ['''SettingService\.Key="[A-Za-z0-9_]+"''']
