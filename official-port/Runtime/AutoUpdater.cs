@@ -7,6 +7,7 @@ using System.Diagnostics;
 using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
+using System.Reflection;
 using System.Windows;
 using System.Windows.Threading;
 using Newtonsoft.Json.Linq;
@@ -99,25 +100,85 @@ namespace ThemePort
             return new Candidate{Version=tag,Url=url,Sha256=digest.Substring(7).ToLowerInvariant(),Size=size,Notes=(string)release["body"]};
         }
         public static string HashFile(string path){using(var stream=File.OpenRead(path))using(var sha=SHA256.Create())return BitConverter.ToString(sha.ComputeHash(stream)).Replace("-","").ToLowerInvariant();}
-        public static async Task Download(Candidate candidate,HttpClient client,string destination)
+        /// <summary>
+        /// Drives the existing VB taskbar entry created by PCL.JimmUpdateTaskbar without
+        /// adding a compile-time dependency on the (later embedded) runtime assembly.
+        /// </summary>
+        sealed class UpdateTaskBridge : IDisposable
+        {
+            readonly CancellationTokenSource cancel=new CancellationTokenSource();
+            object handle;
+            Action<long> report;
+            Action complete,dismiss;
+            Action<Exception> fail;
+            public CancellationToken Token=>cancel.Token;
+            public bool IsCanceled=>cancel.IsCancellationRequested;
+            static void LogBridgeFailure(Exception ex){try{Debug.WriteLine("JimmCL update taskbar: "+ex);}catch{}}
+            public static UpdateTaskBridge TryStart(string title,string detail,long totalBytes)
+            {
+                UpdateTaskBridge bridge=null;
+                try{
+                    var type=typeof(ModMain).Assembly.GetType("PCL.JimmUpdateTaskbar",false);
+                    var begin=type?.GetMethod("Start",BindingFlags.Public|BindingFlags.Static,null,new[]{typeof(string),typeof(string),typeof(long),typeof(Action)},null);
+                    if(begin==null)return null;
+                    bridge=new UpdateTaskBridge();
+                    object value=begin.Invoke(null,new object[]{title,detail,totalBytes,new Action(bridge.CancelFromLoader)});
+                    if(value==null||!bridge.Attach(value)){bridge.Dispose();return null;}
+                    return bridge;
+                }catch(Exception ex){LogBridgeFailure(ex);bridge?.Dispose();return null;}
+            }
+            bool Attach(object value)
+            {
+                try{
+                    var type=value.GetType();
+                    report=(Action<long>)Delegate.CreateDelegate(typeof(Action<long>),value,type.GetMethod("ReportProgress",new[]{typeof(long)}));
+                    complete=(Action)Delegate.CreateDelegate(typeof(Action),value,type.GetMethod("Complete",Type.EmptyTypes));
+                    dismiss=(Action)Delegate.CreateDelegate(typeof(Action),value,type.GetMethod("Dismiss",Type.EmptyTypes));
+                    fail=(Action<Exception>)Delegate.CreateDelegate(typeof(Action<Exception>),value,type.GetMethod("Fail",new[]{typeof(Exception)}));
+                    handle=value;
+                    return true;
+                }catch(Exception ex){LogBridgeFailure(ex);return false;}
+            }
+            void CancelFromLoader(){try{cancel.Cancel();}catch(ObjectDisposedException){}}
+            public void Report(long bytes){try{report?.Invoke(bytes<0?0:bytes);}catch(Exception ex){LogBridgeFailure(ex);}}
+            public void Complete(){try{complete?.Invoke();}catch(Exception ex){LogBridgeFailure(ex);}}
+            public void Dismiss(){try{dismiss?.Invoke();}catch(Exception ex){LogBridgeFailure(ex);}}
+            public void Fail(Exception error){try{fail?.Invoke(error??new Exception("Update failed"));}catch(Exception ex){LogBridgeFailure(ex);}}
+            public void Dispose(){try{cancel.Dispose();}catch{}report=null;complete=null;dismiss=null;fail=null;handle=null;}
+        }
+        static async Task DownloadCore(Candidate candidate,HttpClient client,string destination,Action<long> progress,CancellationToken cancel)
         {
             bool created=false;
             try{
                 using(var timeout=new CancellationTokenSource(TimeSpan.FromSeconds(120)))
-                using(var response=await client.GetAsync(candidate.Url,HttpCompletionOption.ResponseHeadersRead,timeout.Token).ConfigureAwait(false)){
+                using(var linked=CancellationTokenSource.CreateLinkedTokenSource(timeout.Token,cancel))
+                using(var response=await client.GetAsync(candidate.Url,HttpCompletionOption.ResponseHeadersRead,linked.Token).ConfigureAwait(false)){
                     response.EnsureSuccessStatusCode();
                     if(response.Content.Headers.ContentLength.HasValue&&response.Content.Headers.ContentLength.Value!=candidate.Size)throw new InvalidDataException("Update size mismatch");
                     using(var input=await response.Content.ReadAsStreamAsync().ConfigureAwait(false))
                     using(var output=new FileStream(destination,FileMode.CreateNew,FileAccess.Write,FileShare.None)){
                         created=true;
                         var buffer=new byte[65536];long total=0;int count;
-                        while((count=await input.ReadAsync(buffer,0,buffer.Length,timeout.Token).ConfigureAwait(false))>0){total+=count;if(total>candidate.Size)throw new InvalidDataException("Update is larger than advertised");await output.WriteAsync(buffer,0,count,timeout.Token).ConfigureAwait(false);}
+                        while((count=await input.ReadAsync(buffer,0,buffer.Length,linked.Token).ConfigureAwait(false))>0){total+=count;if(total>candidate.Size)throw new InvalidDataException("Update is larger than advertised");await output.WriteAsync(buffer,0,count,linked.Token).ConfigureAwait(false);progress?.Invoke(total);}
                         if(total!=candidate.Size)throw new InvalidDataException("Update is incomplete");
                     }
                 }
                 if(HashFile(destination)!=candidate.Sha256)throw new InvalidDataException("Update SHA-256 mismatch");
                 using(var file=File.OpenRead(destination)){if(file.ReadByte()!=77||file.ReadByte()!=90)throw new InvalidDataException("Update is not a Windows executable");}
             }catch{if(created&&File.Exists(destination))File.Delete(destination);throw;}
+        }
+        static async Task DownloadWithFallback(Candidate candidate,HttpClient client,string destination,UpdateSource source,Action<long> progress,CancellationToken cancel)
+        {
+            try { await DownloadCore(candidate,client,destination,progress,cancel).ConfigureAwait(false); }
+            catch when (source == UpdateSource.Automatic && !cancel.IsCancellationRequested) {
+                string alternate=candidate.Url.Contains("https://gitcode.com/")?candidate.Url.Replace("https://gitcode.com/","https://github.com/"):candidate.Url.Replace("https://github.com/","https://gitcode.com/");
+                progress?.Invoke(0);
+                await DownloadCore(new Candidate{Version=candidate.Version,Url=alternate,Sha256=candidate.Sha256,Size=candidate.Size},client,destination,progress,cancel).ConfigureAwait(false);
+            }
+        }
+        public static Task Download(Candidate candidate,HttpClient client,string destination)
+        {
+            return DownloadCore(candidate,client,destination,null,CancellationToken.None);
         }
         public static string InstallerScript(string staged,string target,string backup,string oldHash,string newHash,int ownerPid,long ownerStartTicks)
         {
@@ -266,6 +327,8 @@ try {
         {
             if(Customization.IsLocalPreview)return;
             if(Interlocked.Exchange(ref checking,1)!=0){if (manual) ModMain.Hint("正在检查或下载更新，请稍候。", ModMain.HintType.Blue, false);return;}
+            UpdateTaskBridge task=null;
+            string staged=null;
             try{
                 int mode=Settings.Get<int>("SystemJimmUpdateMode");
                 if(!manual&&(mode==2||Settings.Get<int>("SystemJimmTermsVersion")<1))return;
@@ -303,27 +366,38 @@ try {
                     }
                     string target=ModBase.PathExe;
                     string folder=Path.Combine(Path.GetDirectoryName(target),"JimmCL","Updates",Guid.NewGuid().ToString("N"));Directory.CreateDirectory(folder);
-                    string staged=Path.Combine(folder,"JimmCL-"+candidate.Version+".exe");
+                    staged=Path.Combine(folder,"JimmCL-"+candidate.Version+".exe");
                     string downloading = UpdateText("正在后台下载 JimmCL {0} 更新……", candidate.Version);
                     ReportStatus(downloading);
                     ModMain.Hint(downloading, ModMain.HintType.Blue, false);
-                    try { await Download(candidate,client,staged).ConfigureAwait(false); }
-                    catch when (source == UpdateSource.Automatic) {
-                        string alternate=candidate.Url.Contains("https://gitcode.com/")?candidate.Url.Replace("https://gitcode.com/","https://github.com/"):candidate.Url.Replace("https://github.com/","https://gitcode.com/");
-                        await Download(new Candidate{Version=candidate.Version,Url=alternate,Sha256=candidate.Sha256,Size=candidate.Size},client,staged).ConfigureAwait(false);
-                    }
+                    task=UpdateTaskBridge.TryStart(UpdateText("软件更新"),downloading,candidate.Size);
+                    CancellationToken cancel=task==null?CancellationToken.None:task.Token;
+                    Action<long> progress=task==null?null:new Action<long>(task.Report);
+                    await DownloadWithFallback(candidate,client,staged,source,progress,cancel).ConfigureAwait(false);
+                    cancel.ThrowIfCancellationRequested();
                     // Do not stage silent installation after the user turns it off.
-                    if(!ask&&Settings.Get<int>("SystemJimmUpdateMode")!=0){File.Delete(staged);return;}
+                    if(!ask&&Settings.Get<int>("SystemJimmUpdateMode")!=0){File.Delete(staged);task?.Dismiss();return;}
+                    cancel.ThrowIfCancellationRequested();
                     InstallAfterExit(candidate,staged,target);preparedTag=candidate.Version;
                     string ready = UpdateText("JimmCL {0} 已下载并校验，关闭后重新打开即可完成更新。", candidate.Version);
                     ReportStatus(ready);
                     ModMain.Hint(ready, ModMain.HintType.Green, false);
+                    task?.Complete();
                 }
             }catch(Exception ex){
-                ReportStatus("检查更新失败");
-                if (manual) ModMain.Hint(UpdateText("检查更新失败") + " · " + ex.Message, ModMain.HintType.Red, false);
+                if(task!=null&&task.IsCanceled)
+                {
+                    try{if(staged!=null&&File.Exists(staged))File.Delete(staged);}catch{}
+                    ReportStatus(UpdateText("文件下载已取消"));
+                }
+                else
+                {
+                    task?.Fail(ex);
+                    ReportStatus("检查更新失败");
+                    if (manual) ModMain.Hint(UpdateText("检查更新失败") + " · " + ex.Message, ModMain.HintType.Red, false);
+                }
             }
-            finally{Volatile.Write(ref checking,0);}
+            finally{task?.Dispose();Volatile.Write(ref checking,0);}
         }
         public static void Attach(FormMain main)
         {
