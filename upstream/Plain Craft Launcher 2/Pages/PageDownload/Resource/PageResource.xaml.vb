@@ -59,6 +59,12 @@ Public Class PageResource
             If Value = ResourceTypes.Mod Then
                 ComboSearchSource.Items.Add(New MyComboBoxItem With {.Content = "构筑者", .Tag = CInt(ResourcePlatforms.Builder)})
             End If
+            If Value = ResourceTypes.Mod OrElse Value = ResourceTypes.ModPack Then
+                ' 来源下拉中的加载器选项：从全部来源获取该加载器及其兼容加载器的内容
+                ComboSearchSource.Items.Add(New MyComboBoxItem With {.Content = "Quilt", .Tag = CInt(ModLoaders.Quilt)})
+                ComboSearchSource.Items.Add(New MyComboBoxItem With {.Content = "Legacy Fabric", .Tag = CInt(ModLoaders.LegacyFabric)})
+                ComboSearchSource.Items.Add(New MyComboBoxItem With {.Content = "Cleanroom", .Tag = CInt(ModLoaders.Cleanroom)})
+            End If
             If Value = ResourceTypes.Map Then
                 ComboSearchSource.SelectedIndex = 1
                 ComboSearchSource.IsEnabled = False
@@ -152,17 +158,39 @@ Public Class PageResource
             End If
         End If
     End Sub
+    ''' <summary>
+    ''' 来源下拉框中指定 Tag 对应的加载器选项；若不是加载器选项则返回 None。
+    ''' </summary>
+    Public Shared Function GetSourceLoader(Tag As Integer) As ModLoaders
+        Select Case Tag
+            Case CInt(ModLoaders.Quilt) : Return ModLoaders.Quilt
+            Case CInt(ModLoaders.LegacyFabric) : Return ModLoaders.LegacyFabric
+            Case CInt(ModLoaders.Cleanroom) : Return ModLoaders.Cleanroom
+        End Select
+        Return ModLoaders.None
+    End Function
+
     Private Function LoaderInput() As ResourceSearcher.SearchRequest
         Dim Request As New ResourceSearcher.SearchRequest(PageType, Storage, (Page + 1) * PAGE_SIZE)
         Dim GameVersion As String = If(TextSearchVersion.SelectedIndex = 0, Nothing,
             If(TextSearchVersion.Text.Contains(".") OrElse TextSearchVersion.Text.Contains("w"), TextSearchVersion.Text, Nothing))
+        Dim SourceTag As Integer = CInt(Val(ComboSearchSource.SelectedItem.Tag))
+        Dim SourceLoader As ModLoaders = GetSourceLoader(SourceTag)
+        Dim SelectedLoader As ModLoaders = If(PageType = ResourceTypes.Mod OrElse PageType = ResourceTypes.ModPack, CType(Val(ComboSearchLoader.SelectedItem.Tag), ModLoaders), ModLoaders.None)
         With Request
             .SearchText = TextSearchName.Text
             .GameVersion = GameVersion
             .Tag = ComboSearchTag.SelectedItem.Tag
-            .ModLoaders = If(PageType = ResourceTypes.Mod OrElse PageType = ResourceTypes.ModPack, CType(Val(ComboSearchLoader.SelectedItem.Tag), ModLoaders), ModLoaders.None)
-            .Sources = CType(Val(ComboSearchSource.SelectedItem.Tag), ResourcePlatforms)
-            If PageType = ResourceTypes.Mod AndAlso .Sources = ResourcePlatforms.Any Then .Sources = .Sources Or ResourcePlatforms.Builder
+            If SourceLoader <> ModLoaders.None Then
+                ' 来源下拉选择的是加载器：从全部来源获取该加载器及其兼容加载器的 Mod / 整合包
+                .ModLoaders = SourceLoader
+                .Sources = ResourcePlatforms.Any
+                If PageType = ResourceTypes.Mod Then .Sources = .Sources Or ResourcePlatforms.Builder
+            Else
+                .ModLoaders = SelectedLoader
+                .Sources = CType(SourceTag, ResourcePlatforms)
+                If PageType = ResourceTypes.Mod AndAlso .Sources = ResourcePlatforms.Any Then .Sources = .Sources Or ResourcePlatforms.Builder
+            End If
             If PageType = ResourceTypes.Map Then .Sources = ResourcePlatforms.CurseForge
         End With
         Return Request
