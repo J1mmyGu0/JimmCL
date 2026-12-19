@@ -354,8 +354,8 @@ static class HorizonChecks
                 versionListType.GetMethod("ReloadBuilds", F).Invoke(versionList, null);
                 var listRows = (System.Windows.Controls.StackPanel)versionListType.GetField("Rows", F).GetValue(versionList);
                 var rowButtons = listRows.Children.Count == 1 ? listRows.Children[0].GetType().GetProperty("Buttons", F).GetValue(listRows.Children[0]) : null;
-                check(rowButtons != null && ((IEnumerable)rowButtons).Cast<object>().Count() == 3,
-                      "Horizon version-picker rows expose favorite, same-version copy and delete buttons");
+                check(rowButtons != null && ((IEnumerable)rowButtons).Cast<object>().Count() == 2,
+                      "Horizon version-picker rows expose favorite and delete buttons");
                 var launchPageType = asm.GetType("PCL.PageLaunchLeft");
                 var launchPage = (FrameworkElement)Activator.CreateInstance(launchPageType);
                 var optionsField = asm.GetType("PCL.ModLaunch").GetField("CurrentLaunchOptions", F);
@@ -488,6 +488,11 @@ static class HorizonChecks
                 WriteFile(defaultRoot, "cache/icons/fps_overlay.png", Convert.FromBase64String("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="));
                 var hiddenManageType = asm.GetType("PCL.PageHorizonManage");
                 var hiddenManagePage = (FrameworkElement)Activator.CreateInstance(hiddenManageType, new[] { chosen });
+                var overviewPanel = (StackPanel)hiddenManageType.GetField("OverviewPanel", F).GetValue(hiddenManagePage);
+                var translateCard = asm.GetType("PCL.PageDownloadSkin").GetMethod("L", F);
+                var removedTitles = new[] { "正版登录", "文件位置" }.Select(title => (string)translateCard.Invoke(null, new object[] { title })).ToArray();
+                var overviewTitles = overviewPanel.Children.Cast<object>().Select(card => card.GetType().GetProperty("Title", F)?.GetValue(card, null) as string).Where(title => title != null).ToArray();
+                check(!overviewTitles.Any(title => removedTitles.Contains(title)), "Horizon overview removes the unused sign-in and file-location cards");
                 hiddenManageType.GetMethod("ShowMods", F).Invoke(hiddenManagePage, null);
                 var migratedRegistry = Path.Combine(defaultGame, "installed-mods.json");
                 check(File.Exists(migratedRegistry) && !File.Exists(Path.Combine(defaultRoot, "installed-mods.json")),
@@ -525,23 +530,28 @@ static class HorizonChecks
             }
             check(!selectionFailed, "Horizon selection helpers complete without exceptions for valid, missing and empty selections");
 
-            // A second instance of the same release shares the build files but gets its own game directory.
+            // Downloading the same release again creates a new instance instead of reusing the first one.
             var resourcesDir = Path.Combine(Text(store, "ResourcesDir"), tag);
             WriteFile(resourcesDir, "prepared/horizon-resources.json", Encoding.UTF8.GetBytes("{}"));
-            var createInstance = storeType.GetMethod("CreateInstance", F);
-            var copy = createInstance.Invoke(store, new object[] { installed, "Isolated Copy" });
-            var copyTag = Text(copy, "Tag");
-            var copyDir = Text(copy, "VersionDir");
-            var copyGameDir = Text(copy, "GameDir");
-            check(copyTag != tag && Text(copy, "BuildTag") == tag && Text(copy, "Name") == "Isolated Copy" &&
+            setDisplay.Invoke(store, new object[] { tag, Text(release, "Title") });
+            var suggestName = storeType.GetMethod("SuggestInstanceName", F);
+            var repeatName = (string)suggestName.Invoke(store, new object[] { release });
+            check(repeatName == "Nightly test (2)", "a repeated Horizon download suggests a distinct default name");
+            var installAnother = storeType.GetMethod("InstallAnotherReleaseInstance", F);
+            var repeatArchive = ReleaseArchive(storeType, store, tag, releaseArchive, releaseSha, releaseArchive.LongLength);
+            var second = installAnother.Invoke(store, new object[] { release, repeatArchive, repeatName });
+            var copyTag = Text(second, "Tag");
+            var copyDir = Text(second, "VersionDir");
+            var copyGameDir = Text(second, "GameDir");
+            check(copyTag == tag + "-2" && Text(second, "BuildTag") == tag && Text(second, "Name") == "Nightly test (2)" &&
                   Directory.Exists(copyGameDir) && copyGameDir != gameDir &&
                   File.Exists(Path.Combine(copyDir, "horizon-client.exe")) &&
                   !File.Exists(Path.Combine(copyGameDir, "horizon-mods", "demo.hmod")) &&
                   Items(storeType.GetMethod("GetInstancesForRelease", F).Invoke(store, new object[] { tag })).Count() == 2,
-                  "Horizon creates multiple instances of the same release with isolated game folders");
+                  "downloading the same Horizon release again creates a second isolated instance");
             check((bool)isInstalled.Invoke(store, new object[] { "demo", "1.0.0", modSha, gameDir }) &&
                   !(bool)isInstalled.Invoke(store, new object[] { "demo", "1.0.0", modSha, copyGameDir }),
-                  "same-release Horizon instances keep independent installed Mod state");
+                  "repeated Horizon downloads keep independent installed Mod state");
 
             // Favorites and Microsoft session JSON/launch plumbing.
             var setFavorite = integrationType.GetMethod("SetFavorite", F);
@@ -564,7 +574,7 @@ static class HorizonChecks
             setFavorite.Invoke(null, new object[] { copyTag, false });
             var deleteBuild = storeType.GetMethod("DeleteBuild", F);
             check((bool)deleteBuild.Invoke(store, new object[] { copyTag }) && !Directory.Exists(copyDir) && Directory.Exists(copyGameDir) && Directory.Exists(resourcesDir),
-                  "deleting one same-release instance keeps its game data and the shared build resources for the remaining instance");
+                  "deleting one repeated-download instance keeps its game data and shared build resources for the remaining instance");
 
             // Deleting an installed Horizon build removes its binaries, prepared resources and download cache,
             // while leaving the shared Horizon game folder (saves and Mods) untouched.

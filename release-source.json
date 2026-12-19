@@ -1,5 +1,5 @@
 {
-  "tag": "v1.2.3",
+  "tag": "v1.2.4",
   "prerelease": false,
-  "notes": "Horizon Minecraft builds can now sign in with Microsoft, rename and favorite versions, create multiple isolated instances of one build, and manage Mods from a floating multi-select bar with automatic icons. Horizon Mod details use native page animations.\n\n简体：Horizon 版本支持微软正版登录、改名、收藏和同版本多实例隔离；Mod 管理新增底部多选操作栏与自动图标，Mod 详情恢复原生打开与返回动画，Horizon 资源选择页可点击卡片返回列表喵\n\n繁體：Horizon 版本支援 Microsoft 正版登入、改名、收藏和同版本多實例隔離；Mod 管理新增底部多選操作欄與自動圖示，Mod 詳情恢復原生開啟與返回動畫，Horizon 資源選擇頁可點擊卡片返回列表喵\n\nRemoved Herobrine. / 移除了 Herobrine"
+  "notes": "Horizon Minecraft builds can be downloaded again into additional isolated instances, with Microsoft sign-in, version rename/favorites, a floating multi-select Mod bar and automatic Mod icons. Horizon Mod details use native page animations, and the Horizon resource card returns to the Horizon list.\n\n简体：已安装的 Horizon 版本现在仍可再次下载，自动新建独立实例并隔离存档与 Mod；同时支持微软正版登录、改名、收藏、Mod 底部多选栏和自动图标，Mod 详情恢复原生动画，Horizon 资源卡片可返回列表喵\n\n繁體：已安裝的 Horizon 版本現在仍可再次下載，自動新建獨立實例並隔離存檔與 Mod；同時支援 Microsoft 正版登入、改名、收藏、Mod 底部多選欄和自動圖示，Mod 詳情恢復原生動畫，Horizon 資源卡片可返回列表喵\n\nRemoved Herobrine. / 移除了 Herobrine"
 }

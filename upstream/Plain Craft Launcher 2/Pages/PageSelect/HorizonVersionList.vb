@@ -55,7 +55,7 @@ Public Class HorizonVersionList
         If Not String.Equals(Build.BuildTag, Build.Tag, StringComparison.OrdinalIgnoreCase) Then Info = "Minecraft " & Build.MinecraftVersion & " · " & PageDownloadSkin.L("同版本实例")
         Dim Row As New MyListItem With {
             .Title = Build.Name, .Info = Info,
-            .Tag = Build, .Type = MyListItem.CheckType.Clickable, .MinPaddingRight = 96, .Height = 46,
+            .Tag = Build, .Type = MyListItem.CheckType.Clickable, .MinPaddingRight = 72, .Height = 46,
             .IsScaleAnimationEnabled = False, .Logo = HorizonIntegration.HorizonLogo
         }
         AddHandler Row.Click, Sub(sender, e)
@@ -71,28 +71,13 @@ Public Class HorizonVersionList
                                          HorizonIntegration.SetFavorite(Build.Tag, Not Starred)
                                          ReloadBuilds()
                                      End Sub
-        Dim CopyButton As New MyIconButton With {
-            .Logo = Logo.IconButtonList, .ToolTip = PageDownloadSkin.L("创建同版本实例"), .LogoScale = 1.0
-        }
-        AddHandler CopyButton.Click, Sub() CreateSameVersion(Build)
         Dim DeleteButton As New MyIconButton With {
             .Logo = Logo.IconButtonDelete, .ToolTip = PageDownloadSkin.L("删除版本"), .LogoScale = 1.0
         }
         AddHandler DeleteButton.Click, Sub() ConfirmDelete(Build)
-        Row.Buttons = {StarButton, CopyButton, DeleteButton}
+        Row.Buttons = {StarButton, DeleteButton}
         Return Row
     End Function
-
-    Private Sub CreateSameVersion(Build As HorizonStore.InstalledBuild)
-        Try
-            Dim Created = HorizonIntegration.Store.CreateInstance(Build)
-            Hint(PageDownloadSkin.L("已创建同版本实例：") & Created.Name, HintType.Green)
-            ReloadBuilds()
-        Catch ex As Exception
-            Logger.Error(ex, "创建 Horizon 同版本实例失败")
-            Hint(PageDownloadSkin.L("创建同版本实例失败：") & ex.Message, HintType.Red)
-        End Try
-    End Sub
 
     Private Sub ConfirmDelete(Build As HorizonStore.InstalledBuild)
         Dim Caption = PageDownloadSkin.L("确定要删除此 Horizon 版本吗？") & vbCrLf & Build.Name & vbCrLf &

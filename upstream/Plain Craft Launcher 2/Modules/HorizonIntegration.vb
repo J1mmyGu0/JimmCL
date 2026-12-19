@@ -588,9 +588,52 @@ Public NotInheritable Class HorizonStore
     End Function
 
     Public Function InstallReleaseFromArchive(release As ReleaseInfo, archive As String, Optional displayName As String = Nothing) As InstalledBuild
+        If release Is Nothing Then Throw New ArgumentNullException(NameOf(release))
+        Return InstallReleaseArchiveCore(release, archive, displayName, release.Tag)
+    End Function
+
+    ''' <summary>
+    ''' Installs the selected release again as another isolated instance. The first instance keeps the release tag;
+    ''' repeated installations use &lt;tag&gt;-2, &lt;tag&gt;-3, ... and each gets its own game directory.
+    ''' </summary>
+    Public Function InstallAnotherReleaseInstance(release As ReleaseInfo, archive As String, Optional displayName As String = Nothing) As InstalledBuild
+        If release Is Nothing Then Throw New ArgumentNullException(NameOf(release))
+        If GetInstancesForRelease(release.Tag).Count = 0 Then Return InstallReleaseFromArchive(release, archive, displayName)
+        Return InstallReleaseArchiveCore(release, archive, displayName, AllocateInstanceTag(release.Tag))
+    End Function
+
+    Public Function SuggestInstanceName(release As ReleaseInfo) As String
+        If release Is Nothing Then Return ""
+        Dim baseName = If(String.IsNullOrWhiteSpace(release.Title), "Horizon", release.Title.Trim)
+        Dim existingNames As New HashSet(Of String)(GetInstancesForRelease(release.Tag).Select(Function(build) build.Name), StringComparer.OrdinalIgnoreCase)
+        If Not existingNames.Contains(baseName) Then Return baseName
+        Dim index = 2
+        Do
+            Dim suffix = " (" & index.ToString(Globalization.CultureInfo.InvariantCulture) & ")"
+            Dim prefix = baseName
+            If prefix.Length + suffix.Length > 70 Then prefix = prefix.Substring(0, Math.Max(1, 70 - suffix.Length)).TrimEnd()
+            Dim candidate = prefix & suffix
+            If Not existingNames.Contains(candidate) Then Return candidate
+            index += 1
+        Loop
+    End Function
+
+    Private Function AllocateInstanceTag(buildTag As String) As String
+        If Not ValidTag(buildTag) Then Throw New ArgumentException("Invalid Horizon release tag.", NameOf(buildTag))
+        Dim prefix = If(buildTag.Length > 84, buildTag.Substring(0, 84), buildTag)
+        Dim index = 2
+        Do
+            Dim candidate = prefix & "-" & index.ToString(Globalization.CultureInfo.InvariantCulture)
+            If Not Directory.Exists(Path.Combine(VersionsDir, candidate)) AndAlso Not IO.File.Exists(Path.Combine(VersionsDir, candidate)) Then Return candidate
+            index += 1
+        Loop
+    End Function
+
+    Private Function InstallReleaseArchiveCore(release As ReleaseInfo, archive As String, displayName As String, instanceTag As String) As InstalledBuild
         If release Is Nothing OrElse Not ValidTag(release.Tag) Then Throw New ArgumentException("Invalid Horizon release tag.", NameOf(release))
-        Dim finalDir = Path.Combine(VersionsDir, release.Tag)
-        Dim existing = GetInstalledBuild(release.Tag)
+        If Not ValidTag(instanceTag) Then Throw New ArgumentException("Invalid Horizon instance tag.", NameOf(instanceTag))
+        Dim finalDir = Path.Combine(VersionsDir, instanceTag)
+        Dim existing = GetInstalledBuild(instanceTag)
         If existing IsNot Nothing Then
             If Not String.IsNullOrWhiteSpace(displayName) Then existing = SetDisplayName(existing.Tag, displayName)
             Return existing
@@ -634,10 +677,10 @@ Public NotInheritable Class HorizonStore
             If Directory.Exists(finalDir) Then Throw New IOException("The Horizon build folder already exists.")
             Directory.Move(source, finalDir)
             If Directory.Exists(staging) Then Directory.Delete(ExtendedPath(staging), True)
-            Dim gameRelative = "instances/" & release.Tag & "/game"
+            Dim gameRelative = "instances/" & instanceTag & "/game"
             Directory.CreateDirectory(Path.Combine(Root, gameRelative.Replace("/"c, "\"c)))
             Dim meta As New JObject From {
-                {"tag", release.Tag}, {"buildTag", release.Tag}, {"name", If(String.IsNullOrWhiteSpace(displayName), release.Title, displayName.Trim)},
+                {"tag", instanceTag}, {"buildTag", release.Tag}, {"name", If(String.IsNullOrWhiteSpace(displayName), release.Title, displayName.Trim)},
                 {"minecraft", release.MinecraftVersion}, {"sha256", release.Sha256}, {"archive", release.FileName},
                 {"gameDir", gameRelative}, {"installedAtUtcTicks", CStr(Date.UtcNow.Ticks)}
             }

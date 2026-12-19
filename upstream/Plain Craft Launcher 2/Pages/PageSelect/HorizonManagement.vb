@@ -26,7 +26,6 @@ Public Class PageHorizonManage
     Private ReadOnly IconAttempted As New HashSet(Of String)(StringComparer.OrdinalIgnoreCase)
     Private _modsGameDir As String
     Private _iconFetching As Boolean
-    Private _loggingIn As Boolean
 
     Public Shared Sub Open(build As HorizonStore.InstalledBuild)
         If build Is Nothing Then Return
@@ -107,31 +106,6 @@ Public Class PageHorizonManage
         End If
     End Sub
 
-    Private Shared Function CachedMicrosoftName() As String
-        Try
-            If Settings.Get(Of String)("CacheMsV2Access") <> "" AndAlso Settings.Get(Of String)("CacheMsV2Name") <> "" Then Return Settings.Get(Of String)("CacheMsV2Name")
-        Catch
-        End Try
-        Return Nothing
-    End Function
-
-    Private Shared Function MicrosoftLoginEnabled() As Boolean
-        Try
-            Return Settings.Get(Of McLoginType)("LoginType") = McLoginType.Ms
-        Catch
-            Return False
-        End Try
-    End Function
-
-    Private Shared Function CurrentOfflineName() As String
-        Try
-            Dim name = McLoginName()
-            If Not String.IsNullOrWhiteSpace(name) Then Return name
-        Catch
-        End Try
-        Return "Player"
-    End Function
-
     Private Sub RefreshOverview()
         OverviewPanel.Children.Clear()
         Dim Current = HorizonIntegration.Store.GetInstalledBuild(Build.Tag)
@@ -157,61 +131,12 @@ Public Class PageHorizonManage
         summary.Children.Add(PageDownloadLunar.Note(PageDownloadSkin.L("此实例的文件与已准备好的游戏资源保存在启动器旁的 .horizionminecraft 中，独立存档与 Mod 位于该实例的 game 文件夹；不通过 Java 启动。"), False))
         OverviewPanel.Children.Add(PageDownloadLunar.Card(PageDownloadSkin.L("Horizon 版本"), summary))
 
-        ' Microsoft login card
-        Dim loginPanel As New StackPanel
-        Dim cachedMs = CachedMicrosoftName()
-        Dim msEnabled = MicrosoftLoginEnabled()
-        Dim statusText As String
-        If msEnabled AndAlso cachedMs IsNot Nothing Then
-            statusText = PageDownloadSkin.L("正版登录已启用：") & cachedMs & "。" & PageDownloadSkin.L("启动 Horizon 时会自动刷新 Microsoft 会话，并通过标准输入交给游戏。")
-        ElseIf cachedMs IsNot Nothing Then
-            statusText = PageDownloadSkin.L("当前为离线启动（") & CurrentOfflineName() & PageDownloadSkin.L("）。已保存 Microsoft 账号：") & cachedMs & "。"
-        Else
-            statusText = PageDownloadSkin.L("当前为离线启动（") & CurrentOfflineName() & PageDownloadSkin.L("）。尚未登录 Microsoft 账号。")
-        End If
-        loginPanel.Children.Add(PageDownloadLunar.Note(statusText, False))
-        Dim loginActions As New WrapPanel
-        If cachedMs Is Nothing Then
-            Dim loginButton = PageDownloadSkin.Button(PageDownloadSkin.L(If(_loggingIn, "正在登录……", "正版登录")), 150)
-            loginButton.ColorType = MyButton.ColorState.Highlight
-            loginButton.IsEnabled = Not _loggingIn
-            AddHandler loginButton.Click, Sub() StartMicrosoftLogin()
-            loginActions.Children.Add(loginButton)
-        ElseIf Not msEnabled Then
-            Dim useButton = PageDownloadSkin.Button(PageDownloadSkin.L("使用正版登录"), 165)
-            useButton.ColorType = MyButton.ColorState.Highlight
-            AddHandler useButton.Click, Sub() UseMicrosoftLogin()
-            loginActions.Children.Add(useButton)
-            Dim againButton = PageDownloadSkin.Button(PageDownloadSkin.L("切换 Microsoft 账号"), 185)
-            againButton.IsEnabled = Not _loggingIn
-            AddHandler againButton.Click, Sub() StartMicrosoftLogin()
-            loginActions.Children.Add(againButton)
-        Else
-            Dim againButton = PageDownloadSkin.Button(PageDownloadSkin.L(If(_loggingIn, "正在登录……", "重新登录")), 150)
-            againButton.IsEnabled = Not _loggingIn
-            AddHandler againButton.Click, Sub() StartMicrosoftLogin()
-            loginActions.Children.Add(againButton)
-            Dim offlineButton = PageDownloadSkin.Button(PageDownloadSkin.L("改用离线启动"), 150)
-            AddHandler offlineButton.Click, Sub() UseOfflineLogin()
-            loginActions.Children.Add(offlineButton)
-        End If
-        If loginActions.Children.Count > 0 Then loginPanel.Children.Add(loginActions)
-        OverviewPanel.Children.Add(PageDownloadLunar.Card(PageDownloadSkin.L("正版登录"), loginPanel))
-
-        Dim paths As New StackPanel
-        paths.Children.Add(PageDownloadLunar.Note(PageDownloadSkin.L("版本文件：") & Current.VersionDir, False))
-        paths.Children.Add(PageDownloadLunar.Note(PageDownloadSkin.L("游戏、存档与 Mod：") & Current.GameDir, False))
-        OverviewPanel.Children.Add(PageDownloadLunar.Card(PageDownloadSkin.L("文件位置"), paths))
-
         Dim actions As New WrapPanel
         Dim renameButton = PageDownloadSkin.Button(PageDownloadSkin.L("修改版本名"), 150)
         AddHandler renameButton.Click, Sub() RenameCurrentBuild(Current)
         Dim favorite = HorizonIntegration.IsFavorite(Current.Tag)
         Dim favoriteButton = PageDownloadSkin.Button(PageDownloadSkin.L(If(favorite, "取消收藏", "收藏版本")), 140)
         AddHandler favoriteButton.Click, Sub() ToggleFavorite(Current)
-        Dim createButton = PageDownloadSkin.Button(PageDownloadSkin.L("创建同版本实例"), 185)
-        createButton.ColorType = MyButton.ColorState.Highlight
-        AddHandler createButton.Click, Sub() CreateSameVersionInstance(Current)
         Dim openVersion = PageDownloadSkin.Button(PageDownloadSkin.L("打开版本文件夹"), 160)
         AddHandler openVersion.Click, Sub() OpenExplorer(Current.VersionDir)
         Dim openGame = PageDownloadSkin.Button(PageDownloadSkin.L("打开游戏文件夹"), 160)
@@ -225,7 +150,6 @@ Public Class PageHorizonManage
         AddHandler deleteButton.Click, Sub() DeleteCurrentBuild(Current)
         actions.Children.Add(renameButton)
         actions.Children.Add(favoriteButton)
-        actions.Children.Add(createButton)
         actions.Children.Add(openVersion)
         actions.Children.Add(openGame)
         actions.Children.Add(browse)
@@ -254,88 +178,6 @@ Public Class PageHorizonManage
     Private Sub ToggleFavorite(current As HorizonStore.InstalledBuild)
         HorizonIntegration.SetFavorite(current.Tag, Not HorizonIntegration.IsFavorite(current.Tag))
         RefreshOverview()
-    End Sub
-
-    Private Sub CreateSameVersionInstance(current As HorizonStore.InstalledBuild)
-        Try
-            Dim created = HorizonIntegration.Store.CreateInstance(current)
-            HorizonIntegration.SelectBuild(created.Tag)
-            FrmLaunchLeft?.RefreshButtonsUI()
-            Hint(PageDownloadSkin.L("已创建同版本实例：") & created.Name, HintType.Green)
-            FrmMain.PageStack.Clear()
-            PageHorizonManage.Open(created)
-        Catch ex As Exception
-            Logger.Error(ex, "创建 Horizon 同版本实例失败")
-            Hint(PageDownloadSkin.L("创建同版本实例失败：") & ex.Message, HintType.Red)
-        End Try
-    End Sub
-
-    Private Sub UseMicrosoftLogin()
-        Try
-            Settings.Set("LoginType", CInt(McLoginType.Ms))
-            If FrmLaunchLeft IsNot Nothing Then FrmLaunchLeft.RefreshPage(False, True)
-            FrmLaunchLeft?.RefreshButtonsUI()
-            Hint(PageDownloadSkin.L("Horizon 将使用 Microsoft 正版账号启动。"), HintType.Green)
-            RefreshOverview()
-        Catch ex As Exception
-            Logger.Error(ex, "切换 Horizon 正版登录失败")
-            Hint(PageDownloadSkin.L("切换正版登录失败：") & ex.Message, HintType.Red)
-        End Try
-    End Sub
-
-    Private Sub UseOfflineLogin()
-        Try
-            Settings.Set("LoginType", CInt(McLoginType.Legacy))
-            If FrmLaunchLeft IsNot Nothing Then FrmLaunchLeft.RefreshPage(False, True)
-            FrmLaunchLeft?.RefreshButtonsUI()
-            Hint(PageDownloadSkin.L("Horizon 将使用离线名字启动。"), HintType.Green)
-            RefreshOverview()
-        Catch ex As Exception
-            Logger.Error(ex, "切换 Horizon 离线登录失败")
-            Hint(PageDownloadSkin.L("切换离线登录失败：") & ex.Message, HintType.Red)
-        End Try
-    End Sub
-
-    Private Sub StartMicrosoftLogin()
-        If _loggingIn Then Return
-        _loggingIn = True
-        RefreshOverview()
-        RunInNewThread(
-        Sub()
-            Try
-                McLoginMsLoader.Start(New McLoginMs, IsForceRestart:=True)
-                Do While McLoginMsLoader.State = LoadState.Loading
-                    Thread.Sleep(50)
-                Loop
-                If McLoginMsLoader.State = LoadState.Canceled Then
-                    RunInUi(Sub()
-                                _loggingIn = False
-                                Hint(PageDownloadSkin.L("已取消正版登录。"), HintType.Blue)
-                                RefreshOverview()
-                            End Sub)
-                    Return
-                End If
-                If McLoginMsLoader.State <> LoadState.Finished Then
-                    Dim reason = If(McLoginMsLoader.Error IsNot Nothing, McLoginMsLoader.Error.Message, PageDownloadSkin.L("未知错误"))
-                    Throw New Exception(reason)
-                End If
-                RunInUi(Sub()
-                            Settings.Set("LoginType", CInt(McLoginType.Ms))
-                            If FrmLaunchLeft IsNot Nothing Then FrmLaunchLeft.RefreshPage(False, True)
-                            FrmLaunchLeft?.RefreshButtonsUI()
-                            _loggingIn = False
-                            Hint(PageDownloadSkin.L("正版登录成功。"), HintType.Green)
-                            RefreshOverview()
-                        End Sub)
-            Catch ex As Exception
-                Logger.Error(ex, "Horizon 正版登录失败")
-                RunInUi(Sub()
-                            _loggingIn = False
-                            Hint(PageDownloadSkin.L("正版登录失败：") & ex.Message, HintType.Red)
-                            RefreshOverview()
-                        End Sub)
-            End Try
-        End Sub, "Horizon Microsoft Login")
     End Sub
 
     Private Sub RefreshMods()
