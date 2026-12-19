@@ -2,8 +2,9 @@ using Mono.Cecil;
 using Mono.Cecil.Cil;
 using System.Security.Cryptography;
 
-bool sourceBuild=args.Length==5&&args[4]=="--source";
-if(args.Length!=4&&!sourceBuild)throw new ArgumentException("usage: Patcher base.exe ThemePort.Runtime.dll ThemePort.Bootstrap.dll output.exe [--source]");
+bool embedBuilderKey=args.Length==6&&args[4]=="--source"&&args[5]=="--embed-builder-key";
+bool sourceBuild=(args.Length==5&&args[4]=="--source")||embedBuilderKey;
+if(args.Length!=4&&!sourceBuild)throw new ArgumentException("usage: Patcher base.exe ThemePort.Runtime.dll ThemePort.Bootstrap.dll output.exe [--source [--embed-builder-key]]");
 var expected="DC4590213F4F63D9A02B7DE64B1919B66C04BF4A402398FB5E005F3897C1CC5C";
 if(!sourceBuild&&Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(args[0])))!=expected)throw new Exception("Unexpected official input; refusing to patch");
 var resolver=new DefaultAssemblyResolver();
@@ -137,6 +138,14 @@ foreach(var type in AllTypes(module.Types))foreach(var method in type.Methods.Wh
 }
 Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(args[3]))!);
 if(sourceBuild)module.Resources.Add(new EmbeddedResource("PCL.SourceBase.json",ManifestResourceAttributes.Private,System.Text.Encoding.UTF8.GetBytes("{\"base\":\"Meloong-Git/PCL\",\"commit\":\"827f9a387edb6b54df53ed1edc0c1e07504c7b93\",\"compiledFromSource\":true,\"ceRuntime\":false}")));
+if(embedBuilderKey)
+{
+    var key=Environment.GetEnvironmentVariable("JIMMCL_BUILDER_MOD_BUILD_KEY")?.Trim();
+    if(string.IsNullOrWhiteSpace(key))
+        throw new InvalidOperationException("The local Builder catalog key is unavailable.");
+    module.Resources.Add(new EmbeddedResource("JimmCL.BuilderCatalogKey",
+        ManifestResourceAttributes.Private,System.Text.Encoding.UTF8.GetBytes(key)));
+}
 assembly.Write(args[3]);
 Console.WriteLine($"Patched 4 theme methods, theme UI and {patchedDownload} download gate; updated {renamed} labels/settings literals.");
 Console.WriteLine("Embedded theme module and early assembly resolver; output EXE needs no adjacent theme DLL.");

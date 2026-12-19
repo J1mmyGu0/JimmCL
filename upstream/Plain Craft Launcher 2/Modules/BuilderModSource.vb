@@ -14,8 +14,20 @@ Friend NotInheritable Class BuilderModSource
         .AllowAutoRedirect = False, .UseCookies = False
     }) With {.Timeout = TimeSpan.FromSeconds(20), .MaxResponseContentBufferSize = 4 * 1024 * 1024}
 
+    Private Shared ReadOnly EmbeddedKey As New Lazy(Of String)(AddressOf ReadEmbeddedKey)
+
+    Private Shared Function ReadEmbeddedKey() As String
+        Using stream = GetType(BuilderModSource).Assembly.GetManifestResourceStream("JimmCL.BuilderCatalogKey")
+            If stream Is Nothing Then Return Nothing
+            Using reader As New IO.StreamReader(stream, System.Text.Encoding.UTF8)
+                Return reader.ReadToEnd().Trim()
+            End Using
+        End Using
+    End Function
+
     Friend Shared Function HasConfiguredKey() As Boolean
-        Return Not String.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable(KeyName)) OrElse IO.File.Exists(KeyPath)
+        Return Not String.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable(KeyName)) OrElse
+            Not String.IsNullOrWhiteSpace(EmbeddedKey.Value) OrElse IO.File.Exists(KeyPath)
     End Function
 
     Private Shared ReadOnly KeyPath As String = IO.Path.Combine(
@@ -24,6 +36,7 @@ Friend NotInheritable Class BuilderModSource
     Private Shared Function ReadKey() As String
         Dim overrideKey = Environment.GetEnvironmentVariable(KeyName)
         If Not String.IsNullOrWhiteSpace(overrideKey) Then Return overrideKey
+        If Not String.IsNullOrWhiteSpace(EmbeddedKey.Value) Then Return EmbeddedKey.Value
         If Not IO.File.Exists(KeyPath) Then Return Nothing
         Dim data = ProtectedData.Unprotect(IO.File.ReadAllBytes(KeyPath), Nothing, DataProtectionScope.CurrentUser)
         Return System.Text.Encoding.UTF8.GetString(data)

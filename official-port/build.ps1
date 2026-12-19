@@ -1,5 +1,8 @@
-param([string]$Dotnet='dotnet', [string]$OutputDirectory)
+param([string]$Dotnet='dotnet', [string]$OutputDirectory, [switch]$EmbedBuilderKey)
 $ErrorActionPreference='Stop'
+if ($EmbedBuilderKey -and [string]::IsNullOrWhiteSpace($OutputDirectory)) {
+    throw 'Set a separate output directory for a build that includes the Builder catalog key.'
+}
 $root=Split-Path $PSScriptRoot -Parent
 Push-Location $root
 try {
@@ -26,7 +29,9 @@ try {
     if($LASTEXITCODE -ne 0){throw 'Patcher build failed'}
     $delivery=if ($OutputDirectory) { $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($OutputDirectory) } else { Join-Path $root '成品\JimmCL' }
     New-Item -ItemType Directory -Force $delivery | Out-Null
-    & $Dotnet 'official-port\Patcher\bin\Release\net10.0\Patcher.dll' $sourceConfigured 'official-port\Runtime\bin\Release\net48\ThemePort.Runtime.dll' 'official-port\Bootstrap\bin\Release\net48\ThemePort.Bootstrap.dll' (Join-Path $delivery 'JimmCL.exe') '--source'
+    $patchOptions=@('--source')
+    if ($EmbedBuilderKey) { $patchOptions+='--embed-builder-key' }
+    & $Dotnet 'official-port\Patcher\bin\Release\net10.0\Patcher.dll' $sourceConfigured 'official-port\Runtime\bin\Release\net48\ThemePort.Runtime.dll' 'official-port\Bootstrap\bin\Release\net48\ThemePort.Bootstrap.dll' (Join-Path $delivery 'JimmCL.exe') @patchOptions
     if($LASTEXITCODE -ne 0){throw 'Official binary patch failed'}
     Copy-Item -LiteralPath 'upstream\LICENCE' -Destination $delivery -Force
 } finally {Pop-Location}
