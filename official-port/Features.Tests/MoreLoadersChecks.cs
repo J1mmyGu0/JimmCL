@@ -108,5 +108,61 @@ static class MoreLoadersChecks
         var packCurseUrl = (string)getCurseForgeAddress.Invoke(packCleanroom, new object[] { "", false });
         check(packUrl.Contains("project_type:modpack") && packUrl.Contains("categories:forge"), "Modpack search also applies the selected loader (Cleanroom reads Forge packs)");
         check(packCurseUrl.Contains("classId=4471") && packCurseUrl.Contains("modLoaderType=1"), "CurseForge modpack search also passes the mapped loader type");
+
+        // 来源下拉：Mod / 整合包页加入加载器作为来源选项
+        var pageFields = resourcePage.GetFields(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.Static);
+        var pageTypeProp = resourcePage.GetProperty("PageType");
+        string ContentOf(object item) => item.GetType().GetProperty("Content")?.GetValue(item)?.ToString();
+        string TagOf(object item) => item.GetType().GetProperty("Tag")?.GetValue(item)?.ToString();
+        var modPage = Activator.CreateInstance(resourcePage);
+        pageTypeProp.SetValue(modPage, Enum.Parse(resourceTypes, "Mod"));
+        var modSourceCombo = (System.Windows.Controls.ComboBox)pageFields.First(f => f.Name.Contains("ComboSearchSource")).GetValue(modPage);
+        var modSourceItems = modSourceCombo.Items.Cast<object>().ToList();
+        check(modSourceItems.Any(i => ContentOf(i) == "Quilt" && TagOf(i) == "8"), "mod source dropdown lists Quilt");
+        check(modSourceItems.Any(i => ContentOf(i) == "Legacy Fabric" && TagOf(i) == "64"), "mod source dropdown lists Legacy Fabric");
+        check(modSourceItems.Any(i => ContentOf(i) == "Cleanroom" && TagOf(i) == "32"), "mod source dropdown lists Cleanroom");
+        check(modSourceItems.Any(i => (ContentOf(i) == "全部" || ContentOf(i) == "All") && TagOf(i) == "3") && modSourceItems.Any(i => ContentOf(i) == "CurseForge" && TagOf(i) == "1") && modSourceItems.Any(i => ContentOf(i) == "Modrinth" && TagOf(i) == "2") && modSourceItems.Any(i => ContentOf(i) == "构筑者" && TagOf(i) == "4"), "existing mod source options remain");
+
+        var packPage = Activator.CreateInstance(resourcePage);
+        pageTypeProp.SetValue(packPage, Enum.Parse(resourceTypes, "ModPack"));
+        var packSourceCombo = (System.Windows.Controls.ComboBox)pageFields.First(f => f.Name.Contains("ComboSearchSource")).GetValue(packPage);
+        var packSourceItems = packSourceCombo.Items.Cast<object>().ToList();
+        check(packSourceItems.Any(i => ContentOf(i) == "Quilt" && TagOf(i) == "8") && packSourceItems.Any(i => ContentOf(i) == "Legacy Fabric") && packSourceItems.Any(i => ContentOf(i) == "Cleanroom"), "modpack source dropdown lists the new loader sources");
+        check(!packSourceItems.Any(i => ContentOf(i) == "构筑者"), "builder remains exclusive to mod search");
+
+        var getSourceLoader = resourcePage.GetMethod("GetSourceLoader", BindingFlags.Public | BindingFlags.Static);
+        int SourceLoaderOf(int tag) => Convert.ToInt32(getSourceLoader.Invoke(null, new object[] { tag }));
+        check(SourceLoaderOf(8) == Bits("Quilt") && SourceLoaderOf(64) == Bits("LegacyFabric") && SourceLoaderOf(32) == Bits("Cleanroom") && SourceLoaderOf(1) == 0 && SourceLoaderOf(3) == 0, "loader source tags map to their loaders and normal source tags stay unaffected");
+
+        // 选择来源 = Quilt 后 LoaderInput 生成的请求
+        var tagCombo = (System.Windows.Controls.ComboBox)pageFields.First(f => f.Name.Contains("ComboSearchTag")).GetValue(modPage);
+        var loaderCombo = (System.Windows.Controls.ComboBox)pageFields.First(f => f.Name.Contains("ComboSearchLoader")).GetValue(modPage);
+        var comboItemType = asm.GetType("PCL.MyComboBoxItem");
+        var anyTagItem = Activator.CreateInstance(comboItemType);
+        comboItemType.GetProperty("Tag").SetValue(anyTagItem, "");
+        tagCombo.Items.Add(anyTagItem);
+        tagCombo.SelectedItem = anyTagItem;
+        loaderCombo.SelectedIndex = 0;
+        modSourceCombo.SelectedItem = modSourceItems.First(i => ContentOf(i) == "Quilt");
+        var loaderInput = resourcePage.GetMethod("LoaderInput", BindingFlags.NonPublic | BindingFlags.Instance);
+        var inputQuilt = loaderInput.Invoke(modPage, null);
+        int SourcesOf(object request) => Convert.ToInt32(requestType.GetField("Sources").GetValue(request));
+        int LoadersOf(object request) => Convert.ToInt32(requestType.GetField("ModLoaders").GetValue(request));
+        check(LoadersOf(inputQuilt) == Bits("Quilt") && (SourcesOf(inputQuilt) & 1) != 0 && (SourcesOf(inputQuilt) & 2) != 0 && (SourcesOf(inputQuilt) & 4) != 0, "Quilt source selection searches every mod source with the Quilt loader filter");
+
+        modSourceCombo.SelectedIndex = 0;
+        loaderCombo.SelectedItem = loaderCombo.Items.Cast<object>().First(i => ContentOf(i) == "Quilt");
+        var inputLoaderOnly = loaderInput.Invoke(modPage, null);
+        check(LoadersOf(inputLoaderOnly) == Bits("Quilt") && (SourcesOf(inputLoaderOnly) & 3) == 3, "loader dropdown selection still filters with all regular sources");
+
+        packSourceCombo.SelectedItem = packSourceItems.First(i => ContentOf(i) == "Cleanroom");
+        var packPageTagCombo = (System.Windows.Controls.ComboBox)pageFields.First(f => f.Name.Contains("ComboSearchTag")).GetValue(packPage);
+        var packTagItem = Activator.CreateInstance(comboItemType);
+        comboItemType.GetProperty("Tag").SetValue(packTagItem, "");
+        packPageTagCombo.Items.Add(packTagItem);
+        packPageTagCombo.SelectedItem = packTagItem;
+        ((System.Windows.Controls.ComboBox)pageFields.First(f => f.Name.Contains("ComboSearchLoader")).GetValue(packPage)).SelectedIndex = 0;
+        var inputPackCleanroom = loaderInput.Invoke(packPage, null);
+        check(LoadersOf(inputPackCleanroom) == Bits("Cleanroom") && SourcesOf(inputPackCleanroom) == 3, "Cleanroom source selection searches both modpack sources with the Cleanroom loader filter");
     }
 }
