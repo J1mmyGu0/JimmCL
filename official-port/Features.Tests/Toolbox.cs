@@ -52,6 +52,21 @@ static class Toolbox
         for(int i=0;i<5;i++){var restore=(Action)Call(service,"ApplySurprise",target,i);restore();restore();check(ReferenceEquals(target.RenderTransform,transform)&&target.RenderTransformOrigin==new Point(.2,.3),"easter egg restores original UI transform");}
         Download(service,folder,check);
         check(!Nodes((FrameworkElement)Activator.CreateInstance(asm.GetType("PCL.PageOtherAbout"))).Any(n=>n.GetType().Name=="MyCard"&&(string)n.GetType().GetProperty("Title").GetValue(n)=="法律信息"),"requested legal information card removed");
+        var cavePage=asm.GetType("PCL.PageOtherTest");var cave=(FrameworkElement)Activator.CreateInstance(cavePage);var caveAni=(Array)cavePage.GetMethod("CaveAnimation",Flags).Invoke(cave,null);
+        Func<object,string,object> field=(o,n)=>o.GetType().GetField(n,Flags).GetValue(o);Func<object,string> ename=v=>v.GetType().IsEnum?Enum.GetName(v.GetType(),v):v.ToString();
+        check(caveAni.Length==14,"echo typing animation has 14 steps");
+        double[] expect={-1,1,-1,0.9,-1,0.8,-1,0.7,-1,0.5,-1};int[] delays={0,30,70,85,125,145,165,195,210,235,250};
+        bool opOk=true;for(int i=0;i<11;i++){var a=caveAni.GetValue(i);if(ename(field(a,"TypeMain"))!="Number"||ename(field(a,"TypeSub"))!="Opacity"||(int)field(a,"TimeTotal")!=5||(double)field(a,"Value")!=expect[i]||(double)field(a,"TimeFinished")!=-delays[i])opOk=false;}
+        check(opOk,"echo typing flickers through 11 opacity steps with original PCL timing");
+        var settle=caveAni.GetValue(11);check(ename(field(settle,"TypeMain"))=="Number"&&ename(field(settle,"TypeSub"))=="Opacity"&&(double)field(settle,"Value")==1&&(bool)field(settle,"IsAfter")&&(double)field(settle,"TimeFinished")==-400,"echo typing settles to opaque at 400 ms after previous steps");
+        var type=caveAni.GetValue(12);check(ename(field(type,"TypeMain"))=="TextAppear"&&!((bool)field(type,"IsAfter"))&&(double)field(type,"TimeFinished")==-400,"echo typing types the new text at 60 ms per character after 400 ms delay");
+        var code=caveAni.GetValue(13);check(ename(field(code,"TypeMain"))=="Code"&&(bool)field(code,"IsAfter"),"echo typing re-enables the card after the animation");
+        check(page.FindName("BtnCave")==null&&page.FindName("CopyCave")==null,"echo card keeps the copy button removed");
+        check((bool)field(cave,"IsCaveEnabled")==true,"echo card starts enabled");
+        var clickArgs=new System.Windows.Input.MouseButtonEventArgs(System.Windows.Input.Mouse.PrimaryDevice,0,System.Windows.Input.MouseButton.Left);
+        cavePage.GetMethod("CaveClick",Flags).Invoke(cave,new object[]{null,clickArgs});
+        ((IDictionary)asm.GetType("PCL.ModAnimation").GetField("AniGroups",Flags).GetValue(null)).Remove("Cave");
+        check((bool)field(cave,"IsCaveEnabled")==false&&(string)cave.FindName("LabCave").GetType().GetProperty("Text").GetValue(cave.FindName("LabCave"),null)=="点击这里查看原版 PCL 作者与网友们的回声洞留言。","echo click locks the card and restores the hint text while typing plays");
         if(preview){var surface=new Border{Background=Brushes.White,Child=page};surface.Measure(new Size(950,850));surface.Arrange(new Rect(0,0,950,850));surface.UpdateLayout();var bitmap=new RenderTargetBitmap(950,850,96,96,PixelFormats.Pbgra32);bitmap.Render(surface);var encoder=new PngBitmapEncoder();encoder.Frames.Add(BitmapFrame.Create(bitmap));using(var output=File.Create("evidence/jimmcl-toolbox-preview.png"))encoder.Save(output);check(true,"toolbox page rendered offscreen using PCL controls");}
     }
     static void Cleanup(Type service,string folder,Action<bool,string> check)

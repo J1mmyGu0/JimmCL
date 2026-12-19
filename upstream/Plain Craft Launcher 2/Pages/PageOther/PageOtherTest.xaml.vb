@@ -155,11 +155,23 @@ Public Class PageOtherTest
                      End Try
                  End Sub)
     End Sub
+    Private IsCaveEnabled As Boolean = True
     Private Sub CaveClick(sender As Object, e As MouseButtonEventArgs) Handles CardCave.MouseLeftButtonUp
         If e.Handled Then Return
+        If Not IsCaveEnabled Then Return
+        Dim NewText As String = GetRandomCave()
+        Dim OldText As String = LabCave.Text
         LabCave.Tag = "JimmCL.UserData"
-        LabCave.Text = GetRandomCave()
+        LabCave.Text = NewText
+        IsCaveEnabled = False
+        ' Original PCL typing effect: opacity flickers, then the new text appears
+        ' one letter at a time (60 ms per character, 400 ms delay), then re-enable.
+        AniStart(CaveAnimation(), "Cave", False)
+        LabCave.Text = OldText
     End Sub
+    Public Function CaveAnimation() As AniData()
+        Return {AaOpacity(LabCave, -1, 5, 0), AaOpacity(LabCave, 1, 5, 30), AaOpacity(LabCave, -1, 5, 70), AaOpacity(LabCave, 0.9, 5, 85), AaOpacity(LabCave, -1, 5, 125), AaOpacity(LabCave, 0.8, 5, 145), AaOpacity(LabCave, -1, 5, 165), AaOpacity(LabCave, 0.7, 5, 195), AaOpacity(LabCave, -1, 5, 210), AaOpacity(LabCave, 0.5, 5, 235), AaOpacity(LabCave, -1, 5, 250), AaOpacity(LabCave, 1, 1, 400, After:=True), AaTextAppear(LabCave, Hide:=False, TimePerText:=True, Time:=60, Delay:=400, Ease:=Nothing, After:=False), AaCode(Sub() IsCaveEnabled = True, Delay:=0, After:=True)}
+    End Function
     Public Shared Function GetRandomCave() As String
         Return RandomOne(ToolboxServices.GetCaveMessages()).Replace("\n", vbCrLf)
     End Function
