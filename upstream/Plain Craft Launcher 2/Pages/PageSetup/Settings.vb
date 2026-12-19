@@ -428,6 +428,39 @@ Public Class Settings
     End Sub
 
     ''' <summary>
+    ''' 重新从存储中读取所有非版本独立设置，并触发值发生变化的设置项的 OnChanged。
+    ''' 用于在导入 PCL 数据后热应用设置，无需重启。返回发生变化的设置项。
+    ''' </summary>
+    Public Shared Function ReloadAll() As List(Of String)
+        ' Setup.ini 可能被迁移直接改写，先丢弃它的读取缓存
+        IniClearCache("Setup")
+        Dim Changed As New List(Of String)
+        For Each Pair In Entries
+            Dim Entry = Pair.Value
+            If Entry.Source = Sources.Instance Then Continue For
+            Try
+                Dim Previous = Entry.GetCache(Nothing)
+                '清空缓存后重新读取，让 OnChanged 及后续 Get 看到新值
+                Entry.ValueCache.Clear()
+                Dim Current = [Get](Pair.Key, Nothing)
+                If Previous IsNot Nothing AndAlso Not Object.Equals(Previous, Current) Then Changed.Add(Pair.Key)
+            Catch ex As Exception
+                Logger.Warn(ex, $"重新读取设置 {Pair.Key} 失败")
+            End Try
+        Next
+        '全部读取完成后再触发回调，保证回调中读取到的是最新值
+        For Each Key In Changed
+            Try
+                Dim Entry = Entries(Key)
+                If Entry.OnChanged IsNot Nothing Then Entry.OnChanged.Invoke(Entry.GetCache(Nothing))
+            Catch ex As Exception
+                Logger.Warn(ex, $"热应用设置 {Key} 失败")
+            End Try
+        Next
+        Return Changed
+    End Function
+
+    ''' <summary>
     ''' 获取某个设置项的默认值。
     ''' </summary>
     Public Shared Function GetDefault(Key As String) As String
