@@ -142,7 +142,7 @@ public sealed class McVersion {
         } else if (jsonText.ContainsIgnoreCase("net.fabricmc:fabric-loader")) {
             string fabricVersion = jsonText.RegexSeek(@"(?<=net\.fabricmc:fabric-loader:)[0-9\.]+(\+build.[0-9]+)?")?
                                                .Replace("+build", "") ?? "未知版本";
-            if (instanceName.StartsWith("legacyfabric-", StringComparison.OrdinalIgnoreCase)) {
+            if (jsonText.ContainsIgnoreCase("net.legacyfabric:") || instanceName.StartsWith("legacyfabric-", StringComparison.OrdinalIgnoreCase)) {
                 ModLoaderVersions[ModLoaders.LegacyFabric] = fabricVersion;
             } else {
                 ModLoaderVersions[ModLoaders.Fabric] = fabricVersion;
