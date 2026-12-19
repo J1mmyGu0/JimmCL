@@ -6,6 +6,7 @@ using System.Reflection;
 using System.Threading;
 using System.Windows;
 using System.Windows.Controls;
+using Microsoft.Win32;
 
 static class HotReloadChecks
 {
@@ -98,18 +99,28 @@ static class HotReloadChecks
             RemoveIniLine(setupIni,"UiBackgroundSuit");
             reloadAll.Invoke(null,null);
             check(Convert.ToInt32(get("UiBackgroundSuit"))==0&&!File.ReadAllText(setupIni).Contains("UiBackgroundSuit:"),"background fit default is cached before import");
-            var page=(FrameworkElement)Activator.CreateInstance(asm.GetType("PCL.PageDataMigration"));
-            presentation.GetMethod("ApplyTree").Invoke(null,new object[]{page});
-            var input=Nodes(page).OfType<TextBox>().Single();
-            input.Text=source;
-            var previewButton=Nodes(page).OfType<FrameworkElement>().Single(e=>e.GetType().Name=="MyButton"&&(string)e.GetType().GetProperty("Text").GetValue(e)=="Preview import");
-            var importButton=Nodes(page).OfType<FrameworkElement>().Single(e=>e.GetType().Name=="MyButton"&&(string)e.GetType().GetProperty("Text").GetValue(e)=="Import");
-            var status=((StackPanel)input.Parent).Children.OfType<TextBlock>().Last();
-            ClickAndWait(previewButton,importButton);
-            check(status.Text.StartsWith("Preview:")&&Convert.ToInt32(get("UiBackgroundSuit"))==0&&!File.ReadAllText(setupIni).Contains("UiBackgroundSuit:"),"migration preview does not hot-apply imported settings");
-            ClickAndWait(importButton,importButton);
-            check(Convert.ToInt32(get("UiBackgroundSuit"))==2,"imported settings take effect without restarting");
-            check(status.Text.StartsWith("Imported:")&&!status.Text.Contains("Restart")&&status.Text.IndexOf("immediately",StringComparison.OrdinalIgnoreCase)>=0,"migration reports that changes apply without a restart");
+            // A migration build can also rewrite the live JimmCL LaunchFolders
+            // registry value; snapshot and restore it around the UI import. The
+            // PCL side is only read.
+            using(var folderRegistry=Registry.CurrentUser.CreateSubKey("Software\\JimmCL")){
+                var savedFolders=folderRegistry.GetValue("LaunchFolders");
+                try{
+                    var page=(FrameworkElement)Activator.CreateInstance(asm.GetType("PCL.PageDataMigration"));
+                    presentation.GetMethod("ApplyTree").Invoke(null,new object[]{page});
+                    var input=Nodes(page).OfType<TextBox>().Single();
+                    input.Text=source;
+                    var previewButton=Nodes(page).OfType<FrameworkElement>().Single(e=>e.GetType().Name=="MyButton"&&(string)e.GetType().GetProperty("Text").GetValue(e)=="Preview import");
+                    var importButton=Nodes(page).OfType<FrameworkElement>().Single(e=>e.GetType().Name=="MyButton"&&(string)e.GetType().GetProperty("Text").GetValue(e)=="Import");
+                    var status=((StackPanel)input.Parent).Children.OfType<TextBlock>().Last();
+                    ClickAndWait(previewButton,importButton);
+                    check(status.Text.StartsWith("Preview:")&&Convert.ToInt32(get("UiBackgroundSuit"))==0&&!File.ReadAllText(setupIni).Contains("UiBackgroundSuit:"),"migration preview does not hot-apply imported settings");
+                    ClickAndWait(importButton,importButton);
+                    check(Convert.ToInt32(get("UiBackgroundSuit"))==2,"imported settings take effect without restarting");
+                    check(status.Text.StartsWith("Imported:")&&!status.Text.Contains("Restart")&&status.Text.IndexOf("immediately",StringComparison.OrdinalIgnoreCase)>=0,"migration reports that changes apply without a restart");
+                }finally{
+                    if(savedFolders==null)folderRegistry.DeleteValue("LaunchFolders",false);else folderRegistry.SetValue("LaunchFolders",savedFolders);
+                }
+            }
         }
         finally{
             set("UiGlobalFont",originalFont);
