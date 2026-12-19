@@ -407,6 +407,7 @@ class Program
         HelpChecks.Run(asm,Set,Check,args.Contains("--preview"));
         UpdateChecks.Run(asm,Check);
         ModifyMetadataChecks.Run(asm,Check);
+        MoreLoadersChecks.Run(asm,Check);
         ExportLifecycle.Run(asm,Check);
         PresentationRegression.Run(asm,Set,Check,args.Contains("--preview"));
         TitleBarLayout.Run(asm,Set,Check,args.Contains("--preview"));
