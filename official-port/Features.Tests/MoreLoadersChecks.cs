@@ -54,5 +54,15 @@ static class MoreLoadersChecks
             "\"libraries\":[{\"name\":\"com.cleanroommc:cleanroom:0.7.21-alpha:universal\"},{\"name\":\"net.minecraftforge:forge:1.12.2-14.23.5.2860\"}]}");
         var cleanroomVersions = Versions(cleanroom);
         check(Get(cleanroomVersions, "Cleanroom") == "0.7.21-alpha" && Get(cleanroomVersions, "Forge") == null, "Cleanroom instance is detected separately from Forge");
+
+        var resourcePage = asm.GetType("PCL.PageResource");
+        var page = Activator.CreateInstance(resourcePage);
+        var comboField = resourcePage.GetFields(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.Static).FirstOrDefault(f => f.Name.Contains("ComboSearchLoader"));
+        check(comboField != null, "resource page exposes its loader filter combo");
+        var combo = (System.Windows.Controls.ComboBox)comboField.GetValue(page);
+        var items = combo.Items.Cast<object>().ToList();
+        Func<object, string, bool> HasItem = (item, tag) => item.GetType().GetProperty("Content")?.GetValue(item)?.ToString() == "Quilt" && item.GetType().GetProperty("Tag")?.GetValue(item)?.ToString() == tag;
+        check(items.Any(i => HasItem(i, "8")), "mod search loader filter offers Quilt with the Quilt flag value");
+        check(items.Any(i => i.GetType().GetProperty("Content")?.GetValue(i)?.ToString() == "Fabric") && items.Any(i => i.GetType().GetProperty("Content")?.GetValue(i)?.ToString() == "Forge"), "existing loader filter options remain");
     }
 }
