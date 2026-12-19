@@ -15,31 +15,17 @@ public static class Resource {
     };
 
     /// <summary>
-    /// 将用户选择的 Mod 加载器筛选扩展为实际可运行其 Mod 的加载器集合。
-    /// Quilt 可以加载 Fabric 的 Mod，Legacy Fabric 的 Mod 本身就是 Fabric Mod，Cleanroom 运行的是 Forge 的 Mod。
-    /// </summary>
-    public static ModLoaders ExpandModLoaderFilter(ModLoaders loaders) {
-        ModLoaders result = loaders;
-        if (loaders.HasFlag(ModLoaders.Quilt) || loaders.HasFlag(ModLoaders.LegacyFabric)) result |= ModLoaders.Fabric;
-        if (loaders.HasFlag(ModLoaders.Cleanroom)) result |= ModLoaders.Forge;
-        return result;
-    }
-
-    /// <summary>
     /// 获取检索 Modrinth / 构筑者等来源时用于类别（categories）筛选的加载器名称。
-    /// Modrinth 的类别只有 fabric、forge、quilt、neoforge、liteloader 等：
-    /// Legacy Fabric 的 Mod 归在 fabric 类别，Cleanroom 的 Mod 归在 forge 类别。
+    /// Modrinth 的 Legacy Fabric 类别名为带连字符的 legacy-fabric；Cleanroom 没有对应类别名，直接使用其小写名称。
     /// </summary>
     public static List<string> GetModLoaderCategoryNames(ModLoaders loaders) {
-        loaders = ExpandModLoaderFilter(loaders);
         var names = new List<string>();
         foreach (ModLoaders flag in Enum.GetValues(typeof(ModLoaders))) {
             int number = Convert.ToInt32(flag);
             if (number == 0 || (number & (number - 1)) != 0) continue; // 跳过 None、All 以及组合值
             if (!loaders.HasFlag(flag)) continue;
             string name = flag switch {
-                ModLoaders.LegacyFabric => "fabric",
-                ModLoaders.Cleanroom => "forge",
+                ModLoaders.LegacyFabric => "legacy-fabric",
                 _ => flag.ToString().ToLowerInvariant(),
             };
             if (!names.Contains(name)) names.Add(name);
@@ -48,15 +34,14 @@ public static class Resource {
     }
 
     /// <summary>
-    /// 将 Mod 加载器筛选项映射为 CurseForge 搜索使用的单一 ModLoaderType。
-    /// CurseForge 一次搜索只能指定一种加载器，因此取兼容的基础加载器（Quilt / Legacy Fabric → Fabric，Cleanroom → Forge）。
+    /// 将 Mod 加载器筛选项映射为 CurseForge 搜索使用的 ModLoaderType；CurseForge 不支持该加载器时返回 0。
     /// </summary>
     public static int ToCurseForgeSearchModLoaderType(ModLoaders loaders) {
-        loaders = ExpandModLoaderFilter(loaders);
-        if (loaders.HasFlag(ModLoaders.Forge)) return 1;
-        if (loaders.HasFlag(ModLoaders.Fabric)) return 4;
-        if (loaders.HasFlag(ModLoaders.NeoForge)) return 6;
+        if (loaders == ModLoaders.None) return 0;
         if (loaders.HasFlag(ModLoaders.Quilt)) return 5;
+        if (loaders.HasFlag(ModLoaders.Forge)) return 1;
+        if (loaders.HasFlag(ModLoaders.NeoForge)) return 6;
+        if (loaders.HasFlag(ModLoaders.Fabric)) return 4;
         if (loaders.HasFlag(ModLoaders.LiteLoader)) return 3;
         return 0;
     }
