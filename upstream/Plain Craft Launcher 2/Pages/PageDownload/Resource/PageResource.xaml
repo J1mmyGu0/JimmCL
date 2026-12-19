@@ -53,6 +53,8 @@
                         <local:MyComboBoxItem Content="NeoForge" Tag="16" />
                         <local:MyComboBoxItem Content="Fabric" Tag="4" />
                         <local:MyComboBoxItem Content="Quilt" Tag="8" />
+                        <local:MyComboBoxItem Content="Legacy Fabric" Tag="64" />
+                        <local:MyComboBoxItem Content="Cleanroom" Tag="32" />
                         <local:MyComboBoxItem Content="LiteLoader" Tag="2" />
                     </local:MyComboBox>
                     <TextBlock VerticalAlignment="Center" Grid.Column="4" Grid.Row="2" HorizontalAlignment="Left" Text="类型" Margin="0,0,18,0" />

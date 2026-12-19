@@ -174,7 +174,7 @@ Public Class PageResource
             .SearchText = TextSearchName.Text
             .GameVersion = GameVersion
             .Tag = ComboSearchTag.SelectedItem.Tag
-            .ModLoaders = If(PageType = ResourceTypes.Mod, Val(ComboSearchLoader.SelectedItem.Tag), ModLoaders.None)
+            .ModLoaders = If(PageType = ResourceTypes.Mod OrElse PageType = ResourceTypes.ModPack, CType(Val(ComboSearchLoader.SelectedItem.Tag), ModLoaders), ModLoaders.None)
             .Sources = CType(Val(ComboSearchSource.SelectedItem.Tag), ResourcePlatforms)
             If PageType = ResourceTypes.Mod AndAlso .Sources = ResourcePlatforms.Any Then .Sources = .Sources Or ResourcePlatforms.Builder
             If PageType = ResourceTypes.Map Then .Sources = ResourcePlatforms.CurseForge
@@ -296,7 +296,7 @@ Public Class PageResource
         If Not TextSearchVersion.IsDropDownOpen Then UpdateSearchLoaderVisibility()
     End Sub
     Private Sub UpdateSearchLoaderVisibility() Handles TextSearchVersion.DropDownClosed
-        If PageType = ResourceTypes.Mod AndAlso (TextSearchVersion.Text.Contains(".") OrElse TextSearchVersion.Text.Contains("w")) Then
+        If (PageType = ResourceTypes.Mod OrElse PageType = ResourceTypes.ModPack) AndAlso (TextSearchVersion.Text.Contains(".") OrElse TextSearchVersion.Text.Contains("w")) Then
             ComboSearchLoader.Visibility = Visibility.Visible
             Grid.SetColumnSpan(TextSearchVersion, 1)
         Else

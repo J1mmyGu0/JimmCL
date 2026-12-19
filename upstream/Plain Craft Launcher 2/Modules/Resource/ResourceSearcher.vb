@@ -95,7 +95,9 @@ Public Class ResourceSearcher
                     Address += "&classId=5"
             End Select
             If Tag <> "" Then Address += "&categoryId=" & Tag.BeforeFirst("/")
-            If ModLoaders <> ModLoaders.None AndAlso Not IgnoreModLoaderFilter Then Address += "&modLoaderType=" & Resource.ToCurseForgeModLoaderType(ModLoaders.Flags.First)
+            If ModLoaders <> ModLoaders.None AndAlso Not IgnoreModLoaderFilter Then
+                Address += "&modLoaderType=" & Resource.ToCurseForgeSearchModLoaderType(ModLoaders)
+            End If
             If Not String.IsNullOrEmpty(GameVersion) Then Address += "&gameVersion=" & GameVersion
             If Not String.IsNullOrEmpty(SearchText) Then Address += "&searchFilter=" & StringUtils.UrlEscape(SearchText)
             If Storage.CurseForgeOffset > 0 Then Address += "&index=" & Storage.CurseForgeOffset
@@ -116,7 +118,8 @@ Public Class ResourceSearcher
             If Type = ResourceTypes.Plugin Then Facets.Add("[""categories:paper"",""categories:spigot"",""categories:bukkit"",""categories:purpur"",""categories:folia""]")
             If Not String.IsNullOrEmpty(Tag) Then Facets.Add($"[""categories:'{Tag.AfterLast("/")}'""]")
             If ModLoaders <> ModLoaders.None AndAlso Not IgnoreModLoaderFilter Then
-                Facets.Add($"[""categories:{ModLoaders.Flags.Select(Function(f) f.ToString.Lower).Join(""",""categories:")}""]")
+                Dim LoaderNames = Resource.GetModLoaderCategoryNames(ModLoaders)
+                If LoaderNames.Any() Then Facets.Add($"[""categories:{LoaderNames.Join(""",""categories:")}""]")
             End If
             If Not String.IsNullOrEmpty(GameVersion) Then Facets.Add($"[""versions:'{GameVersion}'""]")
             Address += "&facets=[" & String.Join(",", Facets) & "]"
@@ -327,6 +330,8 @@ NextPage:
         '在 1.14-，部分老 Mod 没有设置支持的加载器，因此添加 Forge 筛选就会出现遗漏
         '所以，在发起请求时不筛选加载器，然后在返回的结果中自行筛除不是 Forge 的 Mod
         Dim IgnoreModLoaderFilter = Request.ModLoaders = ModLoaders.Forge AndAlso McVersion.VersionToDrop(Request.GameVersion) < 140
+        '实际可加载的加载器集合（例如选 Quilt 时也要取到 Fabric 的 Mod）
+        Dim EffectiveLoaders = Resource.ExpandModLoaderFilter(Request.ModLoaders)
         Dim SearchResults As New ConcurrentBag(Of ResourceProject)
         Try
 
@@ -423,7 +428,7 @@ NextPage:
                             If Not String.IsNullOrEmpty(Request.Tag) AndAlso
                                 Not JsonEntry("categories").Any(Function(c) c.ToString = Request.Tag.AfterLast("/")) Then Continue For 'Project.Tags 已经转换成中文了，只能从 json 判
                             If Request.ModLoaders <> ModLoaders.None AndAlso Not IgnoreModLoaderFilter AndAlso
-                                Not Project.ModLoaders.Flags.Intersect(Request.ModLoaders.Flags).Any() Then Continue For
+                                Not Project.ModLoaders.Flags.Intersect(EffectiveLoaders.Flags).Any() Then Continue For
                             If Not String.IsNullOrEmpty(Request.GameVersion) AndAlso
                                 Not Project.UnsafeGameVersions.Any(Function(d) d = Request.GameVersion) Then Continue For
                             ProjectList.Add(Project)
@@ -467,7 +472,7 @@ NextPage:
                         Dim FilteredLoaders = EnumUtils.GetAllFlags(Of ModLoaders)().Where(Function(l) Loaders.Contains(l.ToString.Lower)).
                             Aggregate(ModLoaders.None, Function(result, loader) result Or loader)
                         Storage.ProjectModLoaders(p.Id) = FilteredLoaders
-                        Return Request.ModLoaders = ModLoaders.None OrElse IgnoreModLoaderFilter OrElse (FilteredLoaders And Request.ModLoaders) <> ModLoaders.None
+                        Return Request.ModLoaders = ModLoaders.None OrElse IgnoreModLoaderFilter OrElse (FilteredLoaders And EffectiveLoaders) <> ModLoaders.None
                     End Function)
                 End If
             Catch ex As Exception
