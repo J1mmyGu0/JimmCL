@@ -43,11 +43,11 @@ static class MoreLoadersChecks
             "\"libraries\":[{\"name\":\"net.fabricmc:fabric-loader:0.16.10\"}]}");
         check(Get(Versions(fabric), "Fabric") == "0.16.10" && Get(Versions(fabric), "LegacyFabric") == null, "regular Fabric detection is unchanged");
 
-        var legacy = Version("legacyfabric-loader-0.16.14-1.8.9",
-            "{\"id\":\"legacyfabric-loader-0.16.14-1.8.9\",\"inheritsFrom\":\"1.8.9\",\"releaseTime\":\"2014-12-02T00:00:00+00:00\",\"type\":\"release\"," +
-            "\"libraries\":[{\"name\":\"net.fabricmc:fabric-loader:0.16.14\"}]}");
+        var legacy = Version("My Legacy Fabric World",
+            "{\"id\":\"My Legacy Fabric World\",\"inheritsFrom\":\"1.8.9\",\"releaseTime\":\"2014-12-02T00:00:00+00:00\",\"type\":\"release\"," +
+            "\"libraries\":[{\"name\":\"net.legacyfabric:intermediary:1.8.9\"},{\"name\":\"net.fabricmc:fabric-loader:0.16.14\"}]}");
         var legacyVersions = Versions(legacy);
-        check(Get(legacyVersions, "LegacyFabric") == "0.16.14" && Get(legacyVersions, "Fabric") == null, "Legacy Fabric instance is separated from Fabric");
+        check(Get(legacyVersions, "LegacyFabric") == "0.16.14" && Get(legacyVersions, "Fabric") == null, "Legacy Fabric instance is separated from Fabric by its intermediary library");
 
         var cleanroom = Version("My Cleanroom World",
             "{\"id\":\"Cleanroom-0.7.21-alpha\",\"releaseTime\":\"2017-09-18T00:00:00+00:00\",\"type\":\"release\"," +
