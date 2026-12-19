@@ -915,6 +915,7 @@
   "可用": "Available",
   "赞助者": "Sponsors",
   "将原 PCL 文件夹中的外观设置、背景图片、音乐、自定义主页和标题图片复制到 JimmCL；保留已有设置与文件，不修改原数据。账号和登录令牌不会导入，请在 JimmCL 重新登录。游戏文件不会搬动，如需管理已有游戏，请在版本选择中手动添加其文件夹。": "Copy appearance settings, backgrounds, music, custom homepage and title image from PCL into JimmCL. Existing files and settings are preserved; original data stays unchanged. Accounts and login tokens are excluded: sign in again in JimmCL. Games are not moved. To manage existing games, add their folder in Versions.",
+  "将原 PCL 文件夹中的外观设置、背景图片、音乐、自定义主页和标题图片复制到 JimmCL，并导入 PCL 的游戏文件夹路径；保留已有设置与文件，不修改原数据。账号和登录令牌不会导入，请在 JimmCL 重新登录。游戏文件不会搬动。": "Copy appearance settings, backgrounds, music, custom homepage and title image from PCL into JimmCL, and import PCL's game folder paths. Existing files and settings are preserved; original data stays unchanged. Accounts and login tokens are excluded: sign in again in JimmCL. Games are not moved.",
   "JimmCL 启动器程序": "JimmCL launcher",
   "打包当前 JimmCL，以便没有启动器的玩家安装整合包": "Bundle the current JimmCL so players can install this modpack",
   "JimmCL 个性化内容": "JimmCL customization",
