@@ -81,6 +81,19 @@ static class MoreLoadersChecks
         check(CfOf("LegacyFabric") == 0 && CfOf("Cleanroom") == 0, "CurseForge has no type for Legacy Fabric or Cleanroom, so those sources are skipped");
         check(CfOf("Forge") == 1 && CfOf("Fabric") == 4 && CfOf("NeoForge") == 6 && CfOf("LiteLoader") == 3, "CurseForge existing loader mapping is unchanged");
 
+        var exclusive = resource.GetMethod("IsExclusiveLoaderFilter", BindingFlags.Public | BindingFlags.Static);
+        var matchesExclusive = resource.GetMethod("MatchesExclusiveLoaderFilter", BindingFlags.Public | BindingFlags.Static);
+        var getCategoryName = resource.GetMethod("GetModLoaderCategoryName", BindingFlags.Public | BindingFlags.Static);
+        bool ExclusiveOf(params string[] names) => (bool)exclusive.Invoke(null, new[] { Combined(names) });
+        bool MatchesExclusive(string project, string filter) => (bool)matchesExclusive.Invoke(null, new[] { Combined(project.Split('+')), Combined(filter.Split('+')) });
+        string NameOf(string loader) => (string)getCategoryName.Invoke(null, new[] { Loader(loader) });
+        check(ExclusiveOf("Quilt") && ExclusiveOf("LegacyFabric") && ExclusiveOf("Cleanroom"), "new loaders use exclusive loader filtering");
+        check(!ExclusiveOf("Forge") && !ExclusiveOf("Fabric") && !ExclusiveOf("NeoForge") && !ExclusiveOf("LiteLoader"), "existing loader filters keep their existing semantics");
+        check(MatchesExclusive("Quilt", "Quilt"), "a Quilt-only project passes the exclusive Quilt filter");
+        check(!MatchesExclusive("Fabric+Quilt", "Quilt") && !MatchesExclusive("Forge+NeoForge+Quilt", "Quilt") && !MatchesExclusive("Fabric", "Quilt") && !MatchesExclusive("None", "Quilt"), "projects that also belong to other loaders are excluded from the Quilt filter");
+        check(MatchesExclusive("LegacyFabric", "LegacyFabric") && !MatchesExclusive("Fabric+LegacyFabric", "LegacyFabric") && MatchesExclusive("Cleanroom", "Cleanroom") && !MatchesExclusive("Forge+Cleanroom", "Cleanroom"), "Legacy Fabric and Cleanroom use the same exclusive matching");
+        check(NameOf("LegacyFabric") == "legacy-fabric" && NameOf("Quilt") == "quilt" && NameOf("NeoForge") == "neoforge" && NameOf("Cleanroom") == "cleanroom", "single loader category names match Modrinth's legacy-fabric naming");
+
         var searcher = asm.GetType("PCL.ResourceSearcher");
         var requestType = asm.GetType("PCL.ResourceSearcher+SearchRequest");
         var resultType = asm.GetType("PCL.ResourceSearcher+SearchResult");
@@ -97,7 +110,7 @@ static class MoreLoadersChecks
         }
         var modQuilt = MakeRequest("Mod", "Quilt", "1.20.1");
         var modrinthUrl = (string)getModrinthAddress.Invoke(modQuilt, new object[] { "", false });
-        check(modrinthUrl.Contains("categories:quilt") && !modrinthUrl.Contains("categories:fabric") && modrinthUrl.Contains("project_type:mod"), "Modrinth Quilt filter asks for Quilt mods only");
+        check(modrinthUrl.Contains("categories:quilt") && !modrinthUrl.Contains("categories:fabric") && modrinthUrl.Contains("project_type:mod") && modrinthUrl.Contains("limit=100"), "Modrinth Quilt filter asks for Quilt mods only with a larger page size");
         var curseUrl = (string)getCurseForgeAddress.Invoke(modQuilt, new object[] { "", false });
         check(curseUrl.Contains("classId=6") && curseUrl.Contains("modLoaderType=5"), "CurseForge Quilt filter uses modLoaderType 5");
         var modLegacyFabric = MakeRequest("Mod", "LegacyFabric", "1.8.9");

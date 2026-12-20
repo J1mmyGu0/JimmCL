@@ -24,14 +24,31 @@ public static class Resource {
             int number = Convert.ToInt32(flag);
             if (number == 0 || (number & (number - 1)) != 0) continue; // 跳过 None、All 以及组合值
             if (!loaders.HasFlag(flag)) continue;
-            string name = flag switch {
-                ModLoaders.LegacyFabric => "legacy-fabric",
-                _ => flag.ToString().ToLowerInvariant(),
-            };
+            string name = GetModLoaderCategoryName(flag);
             if (!names.Contains(name)) names.Add(name);
         }
         return names;
     }
+
+    /// <summary>
+    /// 获取单个 Mod 加载器在 Modrinth 侧使用的类别名称（Legacy Fabric 为带连字符的 legacy-fabric）。
+    /// </summary>
+    public static string GetModLoaderCategoryName(ModLoaders loader) => loader switch {
+        ModLoaders.LegacyFabric => "legacy-fabric",
+        _ => loader.ToString().ToLowerInvariant(),
+    };
+
+    /// <summary>
+    /// 该加载器筛选是否要求只显示“仅属于该加载器”的 Mod（Quilt、Legacy Fabric、Cleanroom 的新增筛选项）。
+    /// </summary>
+    public static bool IsExclusiveLoaderFilter(ModLoaders loaders) =>
+        loaders == ModLoaders.Quilt || loaders == ModLoaders.LegacyFabric || loaders == ModLoaders.Cleanroom;
+
+    /// <summary>
+    /// 判断项目的加载器标记是否只包含所选的加载器（不包含其他加载器）。
+    /// </summary>
+    public static bool MatchesExclusiveLoaderFilter(ModLoaders projectLoaders, ModLoaders filter) =>
+        filter != ModLoaders.None && projectLoaders == filter;
 
     /// <summary>
     /// 将 Mod 加载器筛选项映射为 CurseForge 搜索使用的 ModLoaderType；CurseForge 不支持该加载器时返回 0。
