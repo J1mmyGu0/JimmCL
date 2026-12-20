@@ -248,6 +248,12 @@ Public Class ResourceVersion
         If Not Platform.Flags.IsSingle Then Throw New ArgumentException($"必须指定单一平台，当前值为 {Platform}")
         Dim TargetProject = ResourceProject.FromProjectId(ProjectId, Platform)
         '获取项目对象的文件列表
+        '构筑者目录可随时上架历史版本，重新打开详情时获取当前列表。
+        If Platform = ResourcePlatforms.Builder Then
+            Dim rows = BuilderModSource.VersionsAsync(ProjectId).GetAwaiter().GetResult()
+            Return rows.Select(Function(row) FromPlatformJson(row, TargetProject.Types, True)).
+                Where(Function(v) v.DownloadAvailable).DistinctBy(Function(v) v.Id).ToList()
+        End If
         If Not ProjectFilesCache.ContainsKey(ProjectId) Then
             Logger.Info($"开始获取项目版本列表：{ProjectId}")
             Dim ResultJsonArray As JArray = Nothing
@@ -273,17 +279,15 @@ Public Class ResourceVersion
                         Throw New Exception("CurseForge 返回的资源版本列表存在缺失")
                     End If
                 Next
-            ElseIf Platform = ResourcePlatforms.Builder Then
-                ResultJsonArray = BuilderModSource.VersionsAsync(ProjectId).GetAwaiter().GetResult()
             Else 'Modrinth
                 ResultJsonArray = DlModRequest($"https://api.modrinth.com/v2/project/{ProjectId}/version?include_changelog=false")
             End If
-            ProjectFilesCache(ProjectId) = ResultJsonArray.Select(Function(a) FromPlatformJson(a, TargetProject.Types, Platform = ResourcePlatforms.Builder)).
+            ProjectFilesCache(ProjectId) = ResultJsonArray.Select(Function(a) FromPlatformJson(a, TargetProject.Types)).
                 Where(Function(a) a.DownloadAvailable).
                 DistinctBy(Function(a) a.Id).ToList 'CurseForge 可能会重复返回相同项（#1330）
         End If
         Dim Result As List(Of ResourceVersion) = ProjectFilesCache(ProjectId)
-        If Not LoadDependencies OrElse Platform = ResourcePlatforms.Builder Then Return Result
+        If Not LoadDependencies Then Return Result
         '加载前置信息
         Dim Dependencies As List(Of String) = Result.SelectMany(Function(f) f.RawDependencies).Distinct().ToList
         If Dependencies.Any Then
