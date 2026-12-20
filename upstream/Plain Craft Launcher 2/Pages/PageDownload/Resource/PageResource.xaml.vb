@@ -25,6 +25,7 @@ Public Class PageResource
             If _TypeName = Value Then Return
             _TypeName = Value
             Loader.Name = $"社区资源获取：{Value}"
+            UpdateStrictToolTip()
         End Set
     End Property
     Private _TypeName As String = ""
@@ -70,9 +71,18 @@ Public Class PageResource
                 ComboSearchSource.IsEnabled = False
                 ComboSearchSource.ToolTip = "世界使用 CurseForge 下载源"
             End If
+            UpdateStrictToolTip()
         End Set
     End Property
     Private _Type As ResourceTypes = -1
+
+    ''' <summary>
+    ''' 更新「使用严格校验」复选框的悬浮提示，使其中的资源类型名称与当前页面一致。
+    ''' </summary>
+    Private Sub UpdateStrictToolTip()
+        Dim TypeWord As String = If(_Type = ResourceTypes.Mod, "mod", _TypeName)
+        CheckStrictLoader.ToolTip = $"使用严格校验，不会展示其他来源的兼容{TypeWord}"
+    End Sub
 
 #End Region
 
@@ -195,6 +205,7 @@ Public Class PageResource
             .SearchText = TextSearchName.Text
             .GameVersion = GameVersion
             .Tag = ComboSearchTag.SelectedItem.Tag
+            .StrictLoader = CheckStrictLoader.Checked
             If SourceLoader <> ModLoaders.None Then
                 ' 来源下拉选择的是加载器：从全部来源获取该加载器及其兼容加载器的 Mod / 整合包
                 .ModLoaders = SourceLoader
@@ -315,6 +326,7 @@ Public Class PageResource
         ComboSearchSource.SelectedIndex = 0
         ComboSearchTag.SelectedIndex = 0
         ComboSearchLoader.SelectedIndex = 0
+        CheckStrictLoader.Checked = False
         Loader.LastFinishedTime = 0 '要求强制重新开始
     End Sub
 

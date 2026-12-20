@@ -39,13 +39,8 @@ public static class Resource {
     };
 
     /// <summary>
-    /// 该加载器筛选是否要求只显示“仅属于该加载器”的 Mod（Quilt、Legacy Fabric、Cleanroom 的新增筛选项）。
-    /// </summary>
-    public static bool IsExclusiveLoaderFilter(ModLoaders loaders) =>
-        loaders == ModLoaders.Quilt || loaders == ModLoaders.LegacyFabric || loaders == ModLoaders.Cleanroom;
-
-    /// <summary>
     /// 判断项目的加载器标记是否只包含所选的加载器（不包含其他加载器）。
+    /// 用于「使用严格校验」：只保留仅属于所选加载器的内容。
     /// </summary>
     public static bool MatchesExclusiveLoaderFilter(ModLoaders projectLoaders, ModLoaders filter) =>
         filter != ModLoaders.None && projectLoaders == filter;

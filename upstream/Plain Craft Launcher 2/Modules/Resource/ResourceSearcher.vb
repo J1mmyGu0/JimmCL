@@ -52,6 +52,10 @@ Public Class ResourceSearcher
         ''' </summary>
         Public ModLoaders As ModLoaders = ModLoaders.None
         ''' <summary>
+        ''' 是否使用严格校验：只展示仅属于所选加载器的内容，不包含同时兼容其他加载器的内容。
+        ''' </summary>
+        Public StrictLoader As Boolean = False
+        ''' <summary>
         ''' 筛选 MC 版本。
         ''' </summary>
         Public GameVersion As String = Nothing
@@ -111,7 +115,7 @@ Public Class ResourceSearcher
             If Tag.EndsWithF("/") Then Storage.ModrinthTotal = 0
             '应用筛选参数
             '严格加载器筛选时命中比例较低（如 Quilt 专属 Mod 约占 2%），增大每次请求数量以减少翻页次数
-            Dim ResultPageSize As Integer = If(Resource.IsExclusiveLoaderFilter(ModLoaders), 100, RESULT_PAGE_SIZE)
+            Dim ResultPageSize As Integer = If(StrictLoader AndAlso ModLoaders <> ModLoaders.None, 100, RESULT_PAGE_SIZE)
             Dim Address As String = $"https://api.modrinth.com/v2/search?limit={ResultPageSize}&index=relevance"
             If Not String.IsNullOrEmpty(SearchText) Then Address += "&query=" & StringUtils.UrlEscape(SearchText)
             If Storage.ModrinthOffset > 0 Then Address += "&offset=" & Storage.ModrinthOffset
@@ -337,8 +341,8 @@ NextPage:
         '在 1.14-，部分老 Mod 没有设置支持的加载器，因此添加 Forge 筛选就会出现遗漏
         '所以，在发起请求时不筛选加载器，然后在返回的结果中自行筛除不是 Forge 的 Mod
         Dim IgnoreModLoaderFilter = Request.ModLoaders = ModLoaders.Forge AndAlso McVersion.VersionToDrop(Request.GameVersion) < 140
-        '新增的加载器（Quilt、Legacy Fabric、Cleanroom）筛选只保留仅属于该加载器的 Mod，不混入其他加载器的项目
-        Dim ExclusiveLoaderFilter As Boolean = Resource.IsExclusiveLoaderFilter(Request.ModLoaders)
+        '勾选「使用严格校验」后只保留仅属于所选加载器的内容，不混入同时兼容其他加载器的项目
+        Dim ExclusiveLoaderFilter As Boolean = Request.StrictLoader AndAlso Request.ModLoaders <> ModLoaders.None
         Dim SearchResults As New ConcurrentBag(Of ResourceProject)
         Try
 
