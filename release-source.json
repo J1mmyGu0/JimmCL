@@ -1,5 +1,5 @@
 {
-  "tag": "v1.2.8",
+  "tag": "v1.2.9",
   "prerelease": false,
-  "notes": "Horizon builds can now prepare a standalone setup by downloading Java 25 and the required Minecraft 26.3 manifest, client, libraries, assets, and server jar from Mojang when local files are unavailable. The launching page now shows the current setup step and trims overly long names and values with an ellipsis.\n\n简体：Horizon 首次启动无需先自备 Java 25 和 Minecraft 26.3 文件；缺少时会自动从 Mojang 下载并校验运行环境、版本清单、客户端、支持库、资源和服务端文件，已有的本地文件仍优先复用。启动页会显示当前实际步骤，过长的名称与步骤文字改用省略号显示喵\n\n繁體：Horizon 首次啟動無需先自備 Java 25 和 Minecraft 26.3 檔案；缺少時會自動從 Mojang 下載並校驗執行環境、版本清單、用戶端、支援庫、資源和伺服器檔案，既有的本機檔案仍優先重用。啟動頁會顯示目前實際步驟，過長的名稱與步驟文字改用省略號顯示喵"
+  "notes": "Restored the Builder Mod catalog in official builds. Search Builder directly or through All without local configuration.\n\n简体：修复 v1.2.8 遗漏构筑者源配置的问题。更新后可直接搜索构筑者 Mod，「全部」也会包含该源，无需手动设置 API Key。\n\n繁體：修復 v1.2.8 遺漏構築者來源設定的問題。更新後可直接搜尋構築者 Mod，「全部」也會包含該來源，無需手動設定 API Key。"
 }

@@ -18,7 +18,7 @@ static class UpdateChecks
         string root=Path.GetFullPath("evidence/updater/"+Guid.NewGuid().ToString("N")+"/路径 with ' quote");Directory.CreateDirectory(root);
         byte[] payload=new byte[1048576];new Random(109).NextBytes(payload);payload[0]=77;payload[1]=90;
         string expectedFile=Path.Combine(root,"expected.bin");File.WriteAllBytes(expectedFile,payload);string digest=(string)hash.Invoke(null,new object[]{expectedFile});
-        JObject Release()=>new JObject{["tag_name"]="v1.2.9",["html_url"]="https://github.com/J1mmyGu0/JimmCL/releases/tag/v1.2.9",["assets"]=new JArray(new JObject{["name"]="JimmCL-v1.2.9.exe",["browser_download_url"]="https://github.com/J1mmyGu0/JimmCL/releases/download/v1.2.9/JimmCL-v1.2.9.exe",["size"]=payload.Length,["digest"]="sha256:"+digest})};
+        JObject Release()=>new JObject{["tag_name"]="v1.2.10",["html_url"]="https://github.com/J1mmyGu0/JimmCL/releases/tag/v1.2.10",["assets"]=new JArray(new JObject{["name"]="JimmCL-v1.2.10.exe",["browser_download_url"]="https://github.com/J1mmyGu0/JimmCL/releases/download/v1.2.10/JimmCL-v1.2.10.exe",["size"]=payload.Length,["digest"]="sha256:"+digest})};
         var valid=Release();var candidate=parse.Invoke(null,new object[]{valid.ToString()});check(candidate!=null,"updater selects a newer standalone EXE and GitHub SHA-256 digest");
         check((bool)updater.GetMethod("PreferGitCode").Invoke(null,new object[]{"CN"}) && !(bool)updater.GetMethod("PreferGitCode").Invoke(null,new object[]{"US"}),"China selects GitCode and overseas selects GitHub");
         var sourceOrder=updater.GetMethod("Sources",BindingFlags.NonPublic | BindingFlags.Static);
@@ -40,10 +40,10 @@ static class UpdateChecks
               "missing notes and oversized notes have safe dialog handling");
         var embedded = updater.GetMethod("EmbeddedNotes", BindingFlags.NonPublic | BindingFlags.Static);
         string version = (string)runtime.GetType("ThemePort.Customization").GetField("CurrentTag").GetRawConstantValue();
-        check(NotesFor((string)embedded.Invoke(null, new object[] { version }), "en-US")?.Contains("standalone setup") == true &&
+        check(NotesFor((string)embedded.Invoke(null, new object[] { version }), "en-US")?.Contains("Builder Mod") == true &&
               embedded.Invoke(null, new object[] { "v0.0.0" }) == null,
               "installed update notes are embedded and tied to the running version without a network request");
-        var mirror=Release();mirror["html_url"]=JValue.CreateNull();mirror["assets"][0]["browser_download_url"]="https://gitcode.com/J1mmyGu0/JimmCL/releases/download/v1.2.9/JimmCL-v1.2.9.exe";
+        var mirror=Release();mirror["html_url"]=JValue.CreateNull();mirror["assets"][0]["browser_download_url"]="https://gitcode.com/J1mmyGu0/JimmCL/releases/download/v1.2.10/JimmCL-v1.2.10.exe";
         check(parse.Invoke(null,new object[]{mirror.ToString()})!=null,"anonymous GitCode release metadata retains mandatory SHA-256 verification");
         bool Rejected(JObject json){try{parse.Invoke(null,new object[]{json.ToString()});return false;}catch(TargetInvocationException){return true;}}
         var bad=Release();bad["assets"][0]["digest"]="sha256:bad";check(Rejected(bad),"updater rejects missing or invalid checksums");

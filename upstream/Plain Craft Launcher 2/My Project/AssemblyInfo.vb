@@ -13,7 +13,7 @@ Imports System.Runtime.InteropServices
 <Assembly: AssemblyCompany("叶满径")>
 <Assembly: AssemblyProduct("Jimm Craft Launcher")>
 <Assembly: AssemblyCopyright("Copyright © 成都瓜皮龙科技有限公司")>
-<Assembly: AssemblyInformationalVersion("1.2.8")>
+<Assembly: AssemblyInformationalVersion("1.2.9")>
 <Assembly: AssemblyConfiguration("PCL2 Config Mark")>
 <Assembly: ComVisible(False)>
 
@@ -53,7 +53,7 @@ Imports System.Runtime.InteropServices
 ' 方法是按如下所示使用“*”
 
 <Assembly: AssemblyVersion("2.99.1.1")>
-<Assembly: AssemblyFileVersion("1.2.8.0")>
+<Assembly: AssemblyFileVersion("1.2.9.0")>
 <Assembly: NeutralResourcesLanguage("")>
 
 

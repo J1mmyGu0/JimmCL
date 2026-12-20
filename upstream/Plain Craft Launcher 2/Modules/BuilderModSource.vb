@@ -43,7 +43,7 @@ Friend NotInheritable Class BuilderModSource
     End Function
     Private Shared Async Function ReadJsonAsync(path As String) As Task(Of JToken)
         Dim key = ReadKey()
-        If String.IsNullOrWhiteSpace(key) Then Throw New InvalidOperationException("请先在本机配置 " & KeyName & "。")
+        If String.IsNullOrWhiteSpace(key) Then Throw New InvalidOperationException("此构建缺少构筑者源配置，请下载 JimmCL 官方发行版。")
         Using request As New HttpRequestMessage(HttpMethod.Get, New Uri(Api, path))
             request.Headers.Add("X-API-Key", key.Trim())
             Using response = Await Client.SendAsync(request).ConfigureAwait(False)
