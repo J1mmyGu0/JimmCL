@@ -316,7 +316,7 @@ Public Class ResourceProject
                 For Each Category In If(Data("loaders")?.Select(Function(t) t.ToString), {}).Concat(Data("categories").Select(Function(t) t.ToString))
                     If {"bukkit", "paper", "spigot", "purpur", "folia"}.Contains(Category) Then Types = Types Or ResourceTypes.Plugin
                     For Each Loader In EnumUtils.GetAllFlags(Of ModLoaders)()
-                        If Category = Loader.ToString.Lower Then
+                        If Category = Resource.GetModLoaderCategoryName(Loader) Then
                             ModLoaders = ModLoaders Or Loader
                             Exit For
                         End If

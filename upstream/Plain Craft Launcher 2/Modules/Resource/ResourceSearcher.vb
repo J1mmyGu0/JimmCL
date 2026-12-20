@@ -110,7 +110,9 @@ Public Class ResourceSearcher
         Public Function GetModrinthAddress(SearchText As String, IgnoreModLoaderFilter As Boolean) As String
             If Tag.EndsWithF("/") Then Storage.ModrinthTotal = 0
             '应用筛选参数
-            Dim Address As String = $"https://api.modrinth.com/v2/search?limit={RESULT_PAGE_SIZE}&index=relevance"
+            '严格加载器筛选时命中比例较低（如 Quilt 专属 Mod 约占 2%），增大每次请求数量以减少翻页次数
+            Dim ResultPageSize As Integer = If(Resource.IsExclusiveLoaderFilter(ModLoaders), 100, RESULT_PAGE_SIZE)
+            Dim Address As String = $"https://api.modrinth.com/v2/search?limit={ResultPageSize}&index=relevance"
             If Not String.IsNullOrEmpty(SearchText) Then Address += "&query=" & StringUtils.UrlEscape(SearchText)
             If Storage.ModrinthOffset > 0 Then Address += "&offset=" & Storage.ModrinthOffset
             'facets=[["categories:'game-mechanics'"],["categories:forge","categories:fabric"],["versions:1.19.3"],["project_type:mod"]]
@@ -335,6 +337,8 @@ NextPage:
         '在 1.14-，部分老 Mod 没有设置支持的加载器，因此添加 Forge 筛选就会出现遗漏
         '所以，在发起请求时不筛选加载器，然后在返回的结果中自行筛除不是 Forge 的 Mod
         Dim IgnoreModLoaderFilter = Request.ModLoaders = ModLoaders.Forge AndAlso McVersion.VersionToDrop(Request.GameVersion) < 140
+        '新增的加载器（Quilt、Legacy Fabric、Cleanroom）筛选只保留仅属于该加载器的 Mod，不混入其他加载器的项目
+        Dim ExclusiveLoaderFilter As Boolean = Resource.IsExclusiveLoaderFilter(Request.ModLoaders)
         Dim SearchResults As New ConcurrentBag(Of ResourceProject)
         Try
 
@@ -346,6 +350,7 @@ NextPage:
                             Request.GameVersion, Request.ModLoaders, Request.Tag.AfterLast("/")).GetAwaiter().GetResult()
                         Dim hits = CType(response("hits"), JArray)
                         Dim projects = hits.Select(Function(hit) New ResourceProject(CType(hit, JObject), ResourcePlatforms.Builder)).ToList()
+                        If ExclusiveLoaderFilter Then projects = projects.Where(Function(p) Resource.MatchesExclusiveLoaderFilter(p.ModLoaders, Request.ModLoaders)).ToList()
                         projects.ForEach(Sub(project) SearchResults.Add(project))
                         Storage.BuilderOffset += hits.Count
                         Storage.BuilderTotal = If(hits.Count = 0, Storage.BuilderOffset, CInt(response("total_hits")))
@@ -371,6 +376,7 @@ NextPage:
                         Dim ProjectList As New List(Of ResourceProject)
                         For Each JsonEntry As JObject In RequestResult("data")
                             Dim Project As New ResourceProject(JsonEntry)
+                            If ExclusiveLoaderFilter AndAlso Not Resource.MatchesExclusiveLoaderFilter(Project.ModLoaders, Request.ModLoaders) Then Continue For
                             If Request.Type = ResourceTypes.ResourcePack AndAlso Project.Tags.Contains("数据包") Then Continue For 'CurseForge 将一些数据包分类成了资源包
                             If Request.Type <> ResourceTypes.Any AndAlso Not Project.Types.HasFlagF(Request.Type) Then Continue For '过滤分区不匹配的搜索结果（#8265）
                             ProjectList.Add(Project)
@@ -400,6 +406,7 @@ NextPage:
                         Logger.Info($"开始 Modrinth 搜索：{ModrinthUrl}")
                         Dim RequestResult As JObject = DlModRequest(ModrinthUrl)
                         Dim ProjectList = RequestResult("hits").Select(Function(p) New ResourceProject(CType(p, JObject))).ToList
+                        If ExclusiveLoaderFilter Then ProjectList = ProjectList.Where(Function(p) Resource.MatchesExclusiveLoaderFilter(p.ModLoaders, Request.ModLoaders)).ToList()
                         '更新结果
                         ProjectList.ForEach(Sub(p) SearchResults.Add(p))
                         Storage.ModrinthOffset += RequestResult("hits").Count
@@ -432,6 +439,7 @@ NextPage:
                                 Not JsonEntry("categories").Any(Function(c) c.ToString = Request.Tag.AfterLast("/")) Then Continue For 'Project.Tags 已经转换成中文了，只能从 json 判
                             If Request.ModLoaders <> ModLoaders.None AndAlso Not IgnoreModLoaderFilter AndAlso
                                 Not Project.ModLoaders.Flags.Intersect(Request.ModLoaders.Flags).Any() Then Continue For
+                            If ExclusiveLoaderFilter AndAlso Not Resource.MatchesExclusiveLoaderFilter(Project.ModLoaders, Request.ModLoaders) Then Continue For
                             If Not String.IsNullOrEmpty(Request.GameVersion) AndAlso
                                 Not Project.UnsafeGameVersions.Any(Function(d) d = Request.GameVersion) Then Continue For
                             ProjectList.Add(Project)
@@ -472,10 +480,11 @@ NextPage:
                         If p.Platform <> ResourcePlatforms.Modrinth Then Return True
                         If Not VersionsByProject.Contains(p.Id) Then Return False
                         Dim Loaders = VersionsByProject(p.Id).SelectMany(Function(v) v("loaders")).Select(Function(l) l.ToString).ToList
-                        Dim FilteredLoaders = EnumUtils.GetAllFlags(Of ModLoaders)().Where(Function(l) Loaders.Contains(l.ToString.Lower)).
+                        Dim FilteredLoaders = EnumUtils.GetAllFlags(Of ModLoaders)().Where(Function(l) Loaders.Contains(Resource.GetModLoaderCategoryName(l))).
                             Aggregate(ModLoaders.None, Function(result, loader) result Or loader)
                         Storage.ProjectModLoaders(p.Id) = FilteredLoaders
-                        Return Request.ModLoaders = ModLoaders.None OrElse IgnoreModLoaderFilter OrElse (FilteredLoaders And Request.ModLoaders) <> ModLoaders.None
+                        If ExclusiveLoaderFilter Then Return FilteredLoaders = Request.ModLoaders
+                Return Request.ModLoaders = ModLoaders.None OrElse IgnoreModLoaderFilter OrElse (FilteredLoaders And Request.ModLoaders) <> ModLoaders.None
                     End Function)
                 End If
             Catch ex As Exception

@@ -169,7 +169,7 @@ Public Class ResourceVersion
                 'ModLoaders
                 .ModLoaders = ModLoaders.None
                 For Each Loader In EnumUtils.GetAllFlags(Of ModLoaders)()
-                    If RawVersions.Contains(Loader.ToString.Lower) Then .ModLoaders = .ModLoaders Or Loader
+                    If RawVersions.Contains(Resource.GetModLoaderCategoryName(Loader)) Then .ModLoaders = .ModLoaders Or Loader
                 Next
 #End Region
             Else
@@ -210,7 +210,7 @@ Public Class ResourceVersion
                 If ExpectedResourceType.HasFlagF(ResourceTypes.Plugin) Then .PluginLoaders = RawLoaders
                 .ModLoaders = ModLoaders.None
                 For Each Loader As ModLoaders In EnumUtils.GetAllFlags(Of ModLoaders)()
-                    If RawLoaders.Contains(Loader.ToString.Lower) Then .ModLoaders = .ModLoaders Or Loader
+                    If RawLoaders.Contains(Resource.GetModLoaderCategoryName(Loader)) Then .ModLoaders = .ModLoaders Or Loader
                 Next
                 If .ResourceType.HasFlagF(ResourceTypes.Mod) OrElse .ResourceType.HasFlagF(ResourceTypes.DataPack) Then
                     If RawLoaders.Intersect({"bukkit", "folia", "paper", "purpur", "spigot"}).Any() Then .ResourceType = ResourceTypes.Plugin 'Veinminer Enchantment 同时支持服务端与 Fabric
@@ -441,7 +441,7 @@ Public Class ResourceVersion
         Dim Arguments As New Dictionary(Of String, String)
         If TrackDownloadReason IsNot Nothing Then Arguments.Add("mr_download_reason", TrackDownloadReason.ToString.Lower)
         If TrackGameVersion IsNot Nothing Then Arguments.Add("mr_game_version", TrackGameVersion)
-        If TrackLoader.Flags.Any Then Arguments.Add("mr_loader", TrackLoader.Flags.First.ToString.Lower)
+        If TrackLoader.Flags.Any Then Arguments.Add("mr_loader", Resource.GetModLoaderCategoryName(TrackLoader.Flags.First))
         Dim Argument = Arguments.Select(Function(a) $"{a.Key}={a.Value}").Join("&")
         For Each Url In Urls
             If Not Url.ContainsIgnoreCase("cdn.modrinth.com/") Then Yield Url
