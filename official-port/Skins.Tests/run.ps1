@@ -1,4 +1,4 @@
-param([string]$Dotnet='dotnet', [switch]$Live)
+﻿param([string]$Dotnet='dotnet', [switch]$Live)
 $ErrorActionPreference='Stop'
 $root=Split-Path (Split-Path $PSScriptRoot -Parent) -Parent
 Push-Location $root
