@@ -81,17 +81,14 @@ static class MoreLoadersChecks
         check(CfOf("LegacyFabric") == 0 && CfOf("Cleanroom") == 0, "CurseForge has no type for Legacy Fabric or Cleanroom, so those sources are skipped");
         check(CfOf("Forge") == 1 && CfOf("Fabric") == 4 && CfOf("NeoForge") == 6 && CfOf("LiteLoader") == 3, "CurseForge existing loader mapping is unchanged");
 
-        var exclusive = resource.GetMethod("IsExclusiveLoaderFilter", BindingFlags.Public | BindingFlags.Static);
         var matchesExclusive = resource.GetMethod("MatchesExclusiveLoaderFilter", BindingFlags.Public | BindingFlags.Static);
         var getCategoryName = resource.GetMethod("GetModLoaderCategoryName", BindingFlags.Public | BindingFlags.Static);
-        bool ExclusiveOf(params string[] names) => (bool)exclusive.Invoke(null, new[] { Combined(names) });
         bool MatchesExclusive(string project, string filter) => (bool)matchesExclusive.Invoke(null, new[] { Combined(project.Split('+')), Combined(filter.Split('+')) });
         string NameOf(string loader) => (string)getCategoryName.Invoke(null, new[] { Loader(loader) });
-        check(ExclusiveOf("Quilt") && ExclusiveOf("LegacyFabric") && ExclusiveOf("Cleanroom"), "new loaders use exclusive loader filtering");
-        check(!ExclusiveOf("Forge") && !ExclusiveOf("Fabric") && !ExclusiveOf("NeoForge") && !ExclusiveOf("LiteLoader"), "existing loader filters keep their existing semantics");
-        check(MatchesExclusive("Quilt", "Quilt"), "a Quilt-only project passes the exclusive Quilt filter");
-        check(!MatchesExclusive("Fabric+Quilt", "Quilt") && !MatchesExclusive("Forge+NeoForge+Quilt", "Quilt") && !MatchesExclusive("Fabric", "Quilt") && !MatchesExclusive("None", "Quilt"), "projects that also belong to other loaders are excluded from the Quilt filter");
+        check(MatchesExclusive("Quilt", "Quilt"), "a Quilt-only project passes the exclusive strict filter");
+        check(!MatchesExclusive("Fabric+Quilt", "Quilt") && !MatchesExclusive("Forge+NeoForge+Quilt", "Quilt") && !MatchesExclusive("Fabric", "Quilt") && !MatchesExclusive("None", "Quilt"), "projects that also belong to other loaders are excluded by strict validation");
         check(MatchesExclusive("LegacyFabric", "LegacyFabric") && !MatchesExclusive("Fabric+LegacyFabric", "LegacyFabric") && MatchesExclusive("Cleanroom", "Cleanroom") && !MatchesExclusive("Forge+Cleanroom", "Cleanroom"), "Legacy Fabric and Cleanroom use the same exclusive matching");
+        check(MatchesExclusive("Forge", "Forge") && !MatchesExclusive("Fabric+Forge", "Forge"), "strict validation also applies to existing loader filters when requested");
         check(NameOf("LegacyFabric") == "legacy-fabric" && NameOf("Quilt") == "quilt" && NameOf("NeoForge") == "neoforge" && NameOf("Cleanroom") == "cleanroom", "single loader category names match Modrinth's legacy-fabric naming");
 
         var searcher = asm.GetType("PCL.ResourceSearcher");
@@ -110,7 +107,11 @@ static class MoreLoadersChecks
         }
         var modQuilt = MakeRequest("Mod", "Quilt", "1.20.1");
         var modrinthUrl = (string)getModrinthAddress.Invoke(modQuilt, new object[] { "", false });
-        check(modrinthUrl.Contains("categories:quilt") && !modrinthUrl.Contains("categories:fabric") && modrinthUrl.Contains("project_type:mod") && modrinthUrl.Contains("limit=100"), "Modrinth Quilt filter asks for Quilt mods only with a larger page size");
+        check(modrinthUrl.Contains("categories:quilt") && !modrinthUrl.Contains("categories:fabric") && modrinthUrl.Contains("project_type:mod") && modrinthUrl.Contains("limit=40"), "Modrinth Quilt filter asks for Quilt mods at the normal page size when strict validation is off");
+        requestType.GetField("StrictLoader").SetValue(modQuilt, true);
+        var strictQuiltUrl = (string)getModrinthAddress.Invoke(modQuilt, new object[] { "", false });
+        check(strictQuiltUrl.Contains("limit=100"), "strict loader validation enlarges the Modrinth page size to reduce paging");
+        requestType.GetField("StrictLoader").SetValue(modQuilt, false);
         var curseUrl = (string)getCurseForgeAddress.Invoke(modQuilt, new object[] { "", false });
         check(curseUrl.Contains("classId=6") && curseUrl.Contains("modLoaderType=5"), "CurseForge Quilt filter uses modLoaderType 5");
         var modLegacyFabric = MakeRequest("Mod", "LegacyFabric", "1.8.9");
@@ -131,6 +132,11 @@ static class MoreLoadersChecks
         string TagOf(object item) => item.GetType().GetProperty("Tag")?.GetValue(item)?.ToString();
         var modPage = Activator.CreateInstance(resourcePage);
         pageTypeProp.SetValue(modPage, Enum.Parse(resourceTypes, "Mod"));
+        var strictBox = pageFields.First(f => f.Name.Contains("CheckStrictLoader")).GetValue(modPage);
+        string StrictText() => strictBox.GetType().GetProperty("Text")?.GetValue(strictBox)?.ToString();
+        string StrictTip() => strictBox.GetType().GetProperty("ToolTip")?.GetValue(strictBox)?.ToString();
+        bool StrictChecked() => (bool)(strictBox.GetType().GetProperty("Checked")?.GetValue(strictBox) ?? false);
+        check(StrictText() == "使用严格校验" && StrictTip() == "使用严格校验，不会展示其他来源的兼容mod" && !StrictChecked(), "strict validation checkbox sits under the source filter with the mod tooltip and is off by default");
         var modSourceCombo = (System.Windows.Controls.ComboBox)pageFields.First(f => f.Name.Contains("ComboSearchSource")).GetValue(modPage);
         var modSourceItems = modSourceCombo.Items.Cast<object>().ToList();
         check(modSourceItems.Any(i => ContentOf(i) == "Quilt" && TagOf(i) == "8"), "mod source dropdown lists Quilt");
@@ -140,6 +146,10 @@ static class MoreLoadersChecks
 
         var packPage = Activator.CreateInstance(resourcePage);
         pageTypeProp.SetValue(packPage, Enum.Parse(resourceTypes, "ModPack"));
+        resourcePage.GetProperty("TypeName").SetValue(packPage, "整合包");
+        var packStrictBox = pageFields.First(f => f.Name.Contains("CheckStrictLoader")).GetValue(packPage);
+        var packStrictTip = packStrictBox.GetType().GetProperty("ToolTip")?.GetValue(packStrictBox)?.ToString();
+        check(packStrictTip == "使用严格校验，不会展示其他来源的兼容整合包", "strict validation tooltip names the current resource type (modpack)");
         var packSourceCombo = (System.Windows.Controls.ComboBox)pageFields.First(f => f.Name.Contains("ComboSearchSource")).GetValue(packPage);
         var packSourceItems = packSourceCombo.Items.Cast<object>().ToList();
         check(packSourceItems.Any(i => ContentOf(i) == "Quilt" && TagOf(i) == "8") && packSourceItems.Any(i => ContentOf(i) == "Legacy Fabric") && packSourceItems.Any(i => ContentOf(i) == "Cleanroom"), "modpack source dropdown lists the new loader sources");
@@ -161,6 +171,11 @@ static class MoreLoadersChecks
         modSourceCombo.SelectedItem = modSourceItems.First(i => ContentOf(i) == "Quilt");
         var loaderInput = resourcePage.GetMethod("LoaderInput", BindingFlags.NonPublic | BindingFlags.Instance);
         var inputQuilt = loaderInput.Invoke(modPage, null);
+        check(!(bool)requestType.GetField("StrictLoader").GetValue(inputQuilt), "strict validation stays off until the checkbox is ticked");
+        strictBox.GetType().GetProperty("Checked").SetValue(strictBox, true);
+        var inputQuiltStrict = loaderInput.Invoke(modPage, null);
+        check((bool)requestType.GetField("StrictLoader").GetValue(inputQuiltStrict), "ticking strict validation passes the flag with the search request");
+        strictBox.GetType().GetProperty("Checked").SetValue(strictBox, false);
         int SourcesOf(object request) => Convert.ToInt32(requestType.GetField("Sources").GetValue(request));
         int LoadersOf(object request) => Convert.ToInt32(requestType.GetField("ModLoaders").GetValue(request));
         check(LoadersOf(inputQuilt) == Bits("Quilt") && (SourcesOf(inputQuilt) & 1) != 0 && (SourcesOf(inputQuilt) & 2) != 0 && (SourcesOf(inputQuilt) & 4) != 0, "Quilt source selection searches every mod source with the Quilt loader filter");
