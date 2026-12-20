@@ -1,4 +1,4 @@
-param([string]$Dotnet='dotnet', [string]$OutputDirectory, [switch]$EmbedBuilderKey, [switch]$ReleaseBuild)
+﻿param([string]$Dotnet='dotnet', [string]$OutputDirectory, [switch]$EmbedBuilderKey, [switch]$ReleaseBuild)
 $ErrorActionPreference='Stop'
 if ($ReleaseBuild) {
     $EmbedBuilderKey = $true

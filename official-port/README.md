@@ -16,7 +16,22 @@
 
 流程：编译上游依赖和 PCL 源码；ServiceComposer 在本地保留固定原版输入已有的微软 / CurseForge 服务配置；封装所需模块和资源。原始输入 SHA-256 必须为 DC4590213F4F63D9A02B7DE64B1919B66C04BF4A402398FB5E005F3897C1CC5C。配置值不会打印或写入源码。用户运行设置、账号、令牌和日志不进入仓库。
 
-产品身份定义位于 `upstream/Plain Craft Launcher 2/Modules/JimmBranding.vb`，更新版本还需同步文件版本、内嵌更新标签和 Release 清单；回归检查覆盖这些位置是否一致。保留内部程序集身份和资源 URI；从 1.0.2 起，注册表、加密域、AppData、临时缓存、实例管理目录与互斥锁使用 JimmCL 独立身份。迁移不复制登录令牌。
+产品身份定义位于 `upstream/Plain Craft Launcher 2/Modules/JimmBranding.vb`，更新版本还需同步文件版本、内嵌更新标签和 `release-source.json`；回归检查覆盖这些位置是否一致。保留内部程序集身份和资源 URI；从 1.0.2 起，注册表、加密域、AppData、临时缓存、实例管理目录与互斥锁使用 JimmCL 独立身份。迁移不复制登录令牌。
+
+## 隔离构建环境
+
+`bootstrap.ps1` 只从固定的上游提交下载 `最新正式版.zip` 和 `Help.zip`，并先校验各自的 SHA-256；已存在的输入校验不符会直接失败。`official-port/audit-dependencies.ps1` 使用 `dotnet list package --vulnerable --include-transitive` 检查全部 14 个项目。
+
+不想改动系统安装时，可把 .NET SDK 10.0.100 的 Windows x64 zip 解压到 `tools/dotnet-sdk-10.0.100`（SHA-512 `24B033418A3969EFFD49B4651EF7EBBFFEB284773B99545D78DCE61A82E57F38DB7FACDB013C609BA15573C072F0E093363AE470824A6847F3C6111078C1FB64`），设置 `NUGET_PACKAGES=tools\nuget-packages` 复用本地 NuGet 缓存，并把 `tools\dotnet-sdk-10.0.100\dotnet.exe` 作为 `-Dotnet` 传入脚本或临时加入 PATH。根目录 `NuGet.config` 只启用 nuget.org；`tools/` 不进入版本库。
+
+## 持续集成
+
+`.github/workflows/ci.yml` 在推送和拉取请求时运行：
+
+- 工作流、密钥与发布脚本检查：actionlint、zizmor、gitleaks（工作区与完整 Git 历史，历史误报基线见 `.gitleaksignore`）、镜像发布脚本单元测试。
+- Windows 构建与回归：bootstrap、依赖漏洞审核、Features.Tests、Standalone.Tests 的干净 / 改名 / 旧 sidecar 情形、Skins.Tests。
+
+`Build and publish JimmCL` 在同一工作流内拆分权限：构建作业只读并要求通过测试与依赖审核，构建产物上传后由发布作业再次核对 SHA-256；发布作业具有发布与证明所需的最小权限；GitCode 镜像在发布完成后由单独作业执行，不再监听 `workflow_run`。第三方 action 固定到提交 SHA，检出时不保留凭据。旧的 `publish-release.yml`、`publish-ce-release.yml` 及对应清单保留在仓库中供历史参考，不参与当前发布流程；发布新版本请使用 `build-publish.yml` 与 `release-source.json`。
 
 ## 验证
 
