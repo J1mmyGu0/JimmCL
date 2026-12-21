@@ -277,7 +277,7 @@
         Select Case PageState
             Case PageStates.ContentEnter, PageStates.ContentStay
                 PageState = PageStates.ContentExit
-                TriggerExitAnimation(PanContent)
+                TriggerExitAnimation(If(PanContent, Child))
             Case PageStates.LoaderExit
                 PageState = PageStates.ContentExit
             Case PageStates.LoaderEnter, PageStates.LoaderStayForce, PageStates.LoaderStay

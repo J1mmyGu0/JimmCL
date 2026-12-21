@@ -398,6 +398,8 @@ EndHint:
 
     '联机页面声明
     Public FrmLinkMain As PageLinkMain
+    Public FrmLinkLeft As PageLinkLeft
+    Public FrmLinkServers As PageLinkServers
 
     '下载页面声明
     Public FrmDownloadLeft As PageDownloadLeft

@@ -1304,19 +1304,21 @@ Public NotInheritable Class HorizonStore
         Return Path.Combine(root, String.Join("\", segments))
     End Function
 
-    Private Shared Function JavaRuns(home As String, major As Integer) As Boolean
+    Friend Shared Function JavaRuns(home As String, major As Integer) As Boolean
+        If String.IsNullOrWhiteSpace(home) Then Return False
         Dim binary = Path.Combine(home, "bin", "java.exe")
         If Not IO.File.Exists(binary) Then Return False
         Try
             Dim result = RunProcess(binary, "-version", home, 15000)
             Return result.Item1 = 0 AndAlso System.Text.RegularExpressions.Regex.IsMatch(result.Item2 & result.Item3,
-                "(?im)^(?:openjdk|java) version """ & major.ToString(Globalization.CultureInfo.InvariantCulture) & "(?:[.\-+_""]|$)")
+                "(?im)^(?:openjdk|java) version """ & If(major = 8, "(?:1\.)?", "") & major.ToString(Globalization.CultureInfo.InvariantCulture) & "(?:[.\-+_""]|$)")
         Catch ex As Exception When Not ex.IsCanceled()
             Return False
         End Try
     End Function
 
-    Private Function EnsureManagedJava(major As Integer, component As String, progress As Action(Of String)) As String
+    Friend Function EnsureManagedJava(major As Integer, component As String, progress As Action(Of String), Optional cancellation As Threading.CancellationToken = Nothing) As String
+        cancellation.ThrowIfCancellationRequested()
         Dim runtime = Path.Combine(Root, "runtime", "java-" & major.ToString(Globalization.CultureInfo.InvariantCulture))
         Dim ready = Path.Combine(runtime, ".jimmcl-ready")
         If IO.File.Exists(ready) AndAlso JavaRuns(runtime, major) Then Return runtime
@@ -1326,7 +1328,7 @@ Public NotInheritable Class HorizonStore
             Where(Function(entry) entry.Name <> "minecraft-java-exe").
             OrderByDescending(Function(entry) String.Equals(component, entry.Name, StringComparison.Ordinal)).
             SelectMany(Function(entry) entry.Value.OfType(Of JObject)())
-        Dim versionPattern = "\A" & major.ToString(Globalization.CultureInfo.InvariantCulture) & "(?:[.\-+_]|\z)"
+        Dim versionPattern = "\A" & major.ToString(Globalization.CultureInfo.InvariantCulture) & "(?:[.\-+_u]|\z)"
         Dim selected = entries.FirstOrDefault(Function(entry) System.Text.RegularExpressions.Regex.IsMatch(
             If(CStr(entry("version")?("name")), ""), versionPattern))
         If selected Is Nothing Then Throw New InvalidOperationException("Mojang does not offer Java " & major & " for Windows x64.")
@@ -1336,7 +1338,7 @@ Public NotInheritable Class HorizonStore
             Throw New InvalidDataException("Invalid Mojang Java runtime manifest checksum.")
         End If
         Dim manifest = Path.Combine(CacheDir, "java", manifestHash & ".json")
-        EnsureMojangDownload(info, manifest)
+        EnsureMojangDownload(info, manifest, cancellation)
         Dim files = CType(JObject.Parse(IO.File.ReadAllText(manifest))("files"), JObject)
         Dim downloads As New List(Of KeyValuePair(Of String, JObject))
         Dim paths As New HashSet(Of String)(StringComparer.OrdinalIgnoreCase)
@@ -1352,14 +1354,15 @@ Public NotInheritable Class HorizonStore
                     Throw New InvalidDataException("Unsupported entry in the Windows Java runtime manifest.")
             End Select
         Next
-        Threading.Tasks.Parallel.ForEach(downloads, New Threading.Tasks.ParallelOptions With {.MaxDegreeOfParallelism = 12},
-            Sub(download) EnsureMojangDownload(download.Value, download.Key))
+        Threading.Tasks.Parallel.ForEach(downloads, New Threading.Tasks.ParallelOptions With {.MaxDegreeOfParallelism = 12, .CancellationToken = cancellation},
+            Sub(download) EnsureMojangDownload(download.Value, download.Key, cancellation))
         If Not JavaRuns(runtime, major) Then Throw New InvalidOperationException("Downloaded Java " & major & " could not start.")
         WriteTextAtomic(ready, CStr(info("sha1")))
         Return runtime
     End Function
 
-    Private Sub EnsureMojangDownload(info As JObject, destination As String)
+    Private Sub EnsureMojangDownload(info As JObject, destination As String, cancellation As Threading.CancellationToken)
+        cancellation.ThrowIfCancellationRequested()
         Dim sha = CStr(info("sha1"))
         Dim address As New Uri(CStr(info("url")), UriKind.Absolute)
         Dim size = CLng(info("size"))
@@ -1368,7 +1371,7 @@ Public NotInheritable Class HorizonStore
             sha Is Nothing OrElse sha.Length <> 40 OrElse Not sha.All(Function(ch) Uri.IsHexDigit(ch)) OrElse size < 0 Then
             Throw New InvalidDataException("Invalid Mojang Java runtime download metadata.")
         End If
-        EnsurePinnedFile(New List(Of String)(), New String() {}, destination, sha, size, address.AbsoluteUri)
+        EnsurePinnedFile(New List(Of String)(), New String() {}, destination, sha, size, address.AbsoluteUri, cancellation)
     End Sub
     Private Function EnsurePinnedManifest(minecraftVersion As String, lockMinecraft As JObject, Optional onlyCandidate As Boolean = False) As String
         Dim sha = If(CStr(lockMinecraft("manifest_sha1")), "").ToLowerInvariant()
@@ -1459,7 +1462,7 @@ Public NotInheritable Class HorizonStore
         Return result
     End Function
 
-    Private Function EnsurePinnedFile(roots As List(Of String), relativePaths As String(), target As String, sha1 As String, size As Long, address As String) As String
+    Private Function EnsurePinnedFile(roots As List(Of String), relativePaths As String(), target As String, sha1 As String, size As Long, address As String, Optional cancellation As Threading.CancellationToken = Nothing) As String
         If IO.File.Exists(ExtendedPath(target)) AndAlso New IO.FileInfo(ExtendedPath(target)).Length = size AndAlso String.Equals(Sha1File(target), sha1, StringComparison.OrdinalIgnoreCase) Then Return target
         For Each baseFolder In roots
             For Each relative In relativePaths
@@ -1473,7 +1476,8 @@ Public NotInheritable Class HorizonStore
         Next
         For attempt = 1 To 3
             Try
-                DownloadVerified(Client, address, target, size, sha1, "SHA1", Nothing)
+                cancellation.ThrowIfCancellationRequested()
+                DownloadVerified(Client, address, target, size, sha1, "SHA1", Sub(received, total) cancellation.ThrowIfCancellationRequested())
                 Return target
             Catch ex As Exception When attempt < 3 AndAlso (TypeOf ex Is HttpRequestException OrElse TypeOf ex Is Net.WebException OrElse TypeOf ex Is Threading.Tasks.TaskCanceledException)
                 Threading.Thread.Sleep(250 * attempt)

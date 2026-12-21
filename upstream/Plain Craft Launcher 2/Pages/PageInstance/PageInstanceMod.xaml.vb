@@ -29,6 +29,7 @@
     Private ReadOnly FolderLoader As LoaderTask(Of String, List(Of LocalResourceFile))
     Private ReadOnly Property ModsFolder As String
         Get
+            If PluginServer IsNot Nothing Then Return PluginStore.PluginFolder(PluginServer)
             Return If(LunarFolder, PageInstanceLeft.Instance.PathIndie & "mods\")
         End Get
     End Property
@@ -38,15 +39,29 @@
     End Sub
 
     Public Sub New(profile As LunarIntegration.Profile)
+        Me.New(profile, Nothing, Nothing)
+    End Sub
+
+    Private Sub New(profile As LunarIntegration.Profile, store As JimmServerStore, server As JimmServerStore.Profile)
+        PluginStore = store
+        PluginServer = server
         LunarProfile = profile
         LunarFolder = LunarIntegration.ModsFolderFor(profile)
-        FolderLoader = If(LunarProfile Is Nothing, LocalResourceLoader, NewFolderModLoader(profile, Me))
+        FolderLoader = If(server IsNot Nothing, New LoaderTask(Of String, List(Of LocalResourceFile))("ServerPlugins", AddressOf ReadPlugins),
+                          If(LunarProfile Is Nothing, LocalResourceLoader, NewFolderModLoader(profile, Me)))
         InitializeComponent()
+        If PluginServer IsNot Nothing Then InitPluginControls()
         AddHandler Unloaded, Sub() EndModSwipe()
-        If LunarFolder IsNot Nothing Then
+        If LunarFolder IsNot Nothing OrElse PluginServer IsNot Nothing Then
             AddHandler Unloaded, Sub()
                                      If FrmMain IsNot Nothing Then RemoveHandler FrmMain.KeyDown, AddressOf FrmMain_KeyDown
-                                     PageOnForceExit()
+                                     If PluginServer IsNot Nothing Then
+                                         RemoveHandler JimmServerStore.PluginInstalled, AddressOf PluginInstalled
+                                         RemoveHandler PluginStore.ServerEnded, AddressOf PluginServerEnded
+                                     End If
+                                     ' Server plugins are a normal FormMain page. Only the embedded Lunar
+                                     ' manager has to finish its own page transition on unload.
+                                     If LunarFolder IsNot Nothing Then PageOnForceExit()
                                  End Sub
         End If
     End Sub
@@ -54,9 +69,13 @@
     Private IsLoad As Boolean = False
     Public Sub PageOther_Loaded() Handles Me.Loaded
 
-        If LunarFolder IsNot Nothing Then
+        If PluginServer IsNot Nothing Then
+            AddHandler JimmServerStore.PluginInstalled, AddressOf PluginInstalled
+            AddHandler PluginStore.ServerEnded, AddressOf PluginServerEnded
+        End If
+        If LunarFolder IsNot Nothing OrElse PluginServer IsNot Nothing Then
             If FrmMain IsNot Nothing Then AddHandler FrmMain.KeyDown, AddressOf FrmMain_KeyDown
-            If PageState = PageStates.Empty Then PageOnEnter()
+            If LunarFolder IsNot Nothing AndAlso PageState = PageStates.Empty Then PageOnEnter()
         End If
         If FrmMain Is Nothing OrElse FrmMain.PageLast.Page <> FormMain.PageType.ResourceDetail Then PanBack.ScrollToHome()
         AniControlEnabled += 1
@@ -69,7 +88,7 @@
         If IsLoad Then Return
         IsLoad = True
 
-        If LunarFolder Is Nothing Then AddHandler FrmMain.KeyDown, AddressOf FrmMain_KeyDown
+        If LunarFolder Is Nothing AndAlso PluginServer Is Nothing Then AddHandler FrmMain.KeyDown, AddressOf FrmMain_KeyDown
         '调整按钮边距（这玩意儿没法从 XAML 改）
         For Each Btn As MyRadioButton In PanFilter.Children
             Btn.LabText.Margin = New Thickness(-2, 0, 8, 0)
@@ -80,6 +99,7 @@
     ''' 刷新 Mod 列表。
     ''' </summary>
     Public Sub ReloadModList(Optional ForceReload As Boolean = False)
+        If PluginServer IsNot Nothing AndAlso PluginBusy Then Return
         If Not LoaderRun(If(ForceReload, LoaderFolderRunType.ForceRun, LoaderFolderRunType.RunOnUpdated)) Then Return
         Logger.Info("已刷新 Mod 列表")
         Filter = FilterType.All
@@ -88,7 +108,9 @@
     End Sub
     '强制刷新
     Private Sub RefreshSelf() Implements IRefreshable.Refresh
-        If LunarFolder Is Nothing Then
+        If PluginServer IsNot Nothing Then
+            If Not PluginBusy Then ReloadModList(True)
+        ElseIf LunarFolder Is Nothing Then
             Refresh()
         Else
             RefreshLunarMods()
@@ -122,6 +144,10 @@
         If FolderLoader.State = LoadState.Failed Then LoaderRun(LoaderFolderRunType.ForceRun)
     End Sub
     Public Function LoaderRun(Type As LoaderFolderRunType) As Boolean
+        If PluginServer IsNot Nothing Then
+            FolderLoader.Start(PluginServer.Id, IsForceRestart:=True)
+            Return True
+        End If
         Return LoaderFolderRun(FolderLoader, ModsFolder, Type)
     End Function
 
@@ -138,6 +164,12 @@
     ''' </summary>
     Private Sub LoadUIFromLoaderOutput()
         Try
+            If PluginServer IsNot Nothing Then
+                SelectedMods.Clear()
+                ModItems.Clear()
+                PanList.Children.Clear()
+                UpdatePluginState(PluginStore.IsRunning(PluginServer))
+            End If
             '判断应该显示哪一个页面
             If FolderLoader.Output.Any() Then
                 PanBack.Visibility = Visibility.Visible
@@ -150,7 +182,7 @@
             '修改缓存
             ModItems.Clear()
             For Each ModEntity As LocalResourceFile In FolderLoader.Output
-                ModItems(ModEntity.EnabledName) = McModListItem(ModEntity)
+                ModItems(ItemKey(ModEntity)) = McModListItem(ModEntity)
             Next
             '显示结果
             Filter = FilterType.All
@@ -163,7 +195,7 @@
     Private Function McModListItem(Entry As LocalResourceFile) As MyLocalModItem
         AniControlEnabled += 1
         Dim NewItem As New MyLocalModItem With {.SnapsToDevicePixels = True, .Entry = Entry, .Owner = Me,
-            .ButtonHandler = AddressOf McModContent, .Checked = SelectedMods.Contains(Entry.EnabledName)}
+            .ButtonHandler = AddressOf McModContent, .Checked = SelectedMods.Contains(ItemKey(Entry))}
         AddHandler Entry.OnUpdate, Sub() RunInUi(AddressOf NewItem.Refresh)
         AniControlEnabled -= 1
         Return NewItem
@@ -202,15 +234,15 @@
             PanList.Children.Clear()
             For Each TargetMod In ShowingMods
                 Dim Item As MyLocalModItem = Nothing
-                If Not ModItems.TryGetValue(TargetMod.EnabledName, Item) Then Continue For
-                Item.Checked = SelectedMods.Contains(TargetMod.EnabledName) '更新选中状态
+                If Not ModItems.TryGetValue(ItemKey(TargetMod), Item) Then Continue For
+                Item.Checked = SelectedMods.Contains(ItemKey(TargetMod)) '更新选中状态
                 PanList.Children.Add(Item)
             Next
         Else
             PanList.Visibility = Visibility.Collapsed
         End If
         AniControlEnabled -= 1
-        SelectedMods = SelectedMods.Where(Function(m) ShowingMods.Any(Function(s) s.EnabledName = m)).ToList '取消选中已经不显示的 Mod
+        SelectedMods = SelectedMods.Where(Function(m) ShowingMods.Any(Function(s) ItemKey(s) = m)).ToList '取消选中已经不显示的 Mod
         RefreshBars()
     End Sub
 
@@ -256,7 +288,7 @@
             Dim HasEnabled As Boolean = False
             Dim HasDisabled As Boolean = False
             For Each ModEntity In FolderLoader.Output
-                If Not SelectedMods.Contains(ModEntity.EnabledName) Then Continue For
+                If Not SelectedMods.Contains(ItemKey(ModEntity)) Then Continue For
                 If ModEntity.HasUpdate Then HasUpdate = True
                 If ModEntity.IsEnabled Then HasEnabled = True
                 If Not ModEntity.IsEnabled Then HasDisabled = True
@@ -264,6 +296,7 @@
             BtnSelectDisable.IsEnabled = HasEnabled
             BtnSelectEnable.IsEnabled = HasDisabled
             BtnSelectUpdate.IsEnabled = HasUpdate
+            If PluginServer IsNot Nothing Then UpdatePluginState(PluginStore.IsRunning(PluginServer))
         End If
         '更新显示状态
         If AniControlEnabled = 0 Then
@@ -338,6 +371,10 @@
     ''' 安装 Mod。
     ''' </summary>
     Private Sub BtnManageInstall_Click(sender As Object, e As MouseButtonEventArgs) Handles BtnManageInstall.Click, BtnHintInstall.Click
+        If PluginServer IsNot Nothing Then
+            InstallPlugins(Dialogs.SelectFile("选择要安装的插件", True, filter:={({"jar"}, "服务端插件")}))
+            Return
+        End If
         Dim FileList = Dialogs.SelectFile("选择要安装的 Mod", True, filter:={({"jar", "litemod", "disabled", "old"}, "Mod 文件")})
         If Not FileList.Any Then Return
         If LunarFolder Is Nothing Then
@@ -363,6 +400,11 @@
             Return True
         End If
         '获取并检查目标版本
+        Dim plugins = TryCast(FrmMain.PageRight, PageInstanceMod)
+        If plugins?.PluginServer IsNot Nothing Then
+            plugins.InstallPlugins(FilePathList)
+            Return True
+        End If
         Dim lunar = TryCast(FrmMain.PageRight, PageLunarManage)
         If lunar IsNot Nothing Then
             If lunar.ActiveMods Is Nothing Then
@@ -421,6 +463,10 @@ Install:
     ''' 下载 Mod。
     ''' </summary>
     Private Sub BtnManageDownload_Click(sender As Object, e As MouseButtonEventArgs) Handles BtnManageDownload.Click, BtnHintDownload.Click
+        If PluginServer IsNot Nothing Then
+            DownloadPlugins()
+            Return
+        End If
         '预设置当前版本和搜索框内容
         PageResource.TargetInstance = If(LunarProfile Is Nothing, PageInstanceLeft.Instance, Nothing)
         PageResource.TargetLunarProfile = LunarProfile
@@ -440,7 +486,7 @@ Install:
     Public Sub CheckChanged(sender As MyLocalModItem, e As RouteEventArgs)
         If AniControlEnabled <> 0 Then Return
         '更新选择了的内容
-        Dim SelectedKey As String = sender.Entry.EnabledName
+        Dim SelectedKey As String = ItemKey(sender.Entry)
         If sender.Checked Then
             If Not SelectedMods.Contains(SelectedKey) Then SelectedMods.Add(SelectedKey)
         Else
@@ -457,7 +503,7 @@ Install:
             '#4992，Mod 从过滤器看可能不应在列表中，但因为刚切换状态所以依然保留在列表中，所以应该从列表 UI 判断，而非从过滤器判断
             Dim ShouldSelected As Boolean = Value AndAlso PanList.Children.Contains(Item)
             Item.Checked = ShouldSelected
-            If ShouldSelected Then SelectedMods.Add(Item.Entry.EnabledName)
+            If ShouldSelected Then SelectedMods.Add(ItemKey(Item.Entry))
         Next
         AniControlEnabled -= 1
         RefreshBars()
@@ -469,7 +515,7 @@ Install:
         AniControlEnabled += CacheAniControlEnabled
     End Sub
     Private Sub FrmMain_KeyDown(sender As Object, e As KeyEventArgs) '监听自己的事件的话进入页面后不点击右侧控件就没办法监听到事件 (#4311)
-        If FrmMain.PageRight IsNot Me AndAlso (LunarFolder Is Nothing OrElse Not IsVisible) Then Return
+        If FrmMain.PageRight IsNot Me AndAlso ((LunarFolder Is Nothing AndAlso PluginServer Is Nothing) OrElse Not IsVisible) Then Return
         If My.Computer.Keyboard.CtrlKeyDown AndAlso e.Key = Key.A Then ChangeAllSelected(True)
     End Sub
     Private Sub SearchBox_PreviewKeyDown(sender As Object, e As KeyEventArgs) Handles SearchBox.PreviewKeyDown
@@ -540,11 +586,15 @@ Install:
 
     '启用 / 禁用
     Private Sub BtnSelectED_Click(sender As MyIconTextButton, e As RouteEventArgs) Handles BtnSelectEnable.Click, BtnSelectDisable.Click
-        EDMods(FolderLoader.Output.Where(Function(m) SelectedMods.Contains(m.EnabledName)),
+        EDMods(FolderLoader.Output.Where(Function(m) SelectedMods.Contains(ItemKey(m))),
                Not sender.Equals(BtnSelectDisable))
         ChangeAllSelected(False)
     End Sub
     Private Sub EDMods(ModList As IEnumerable(Of LocalResourceFile), IsEnable As Boolean)
+        If PluginServer IsNot Nothing Then
+            ChangePlugins(ModList, IsEnable)
+            Return
+        End If
         Dim IsSuccessful As Boolean = True
         For Each ModE In ModList.ToList
             Dim ModEntity = ModE '仅用于去除迭代变量无法修改的限制
@@ -756,10 +806,14 @@ Install:
 
     '删除
     Private Sub BtnSelectDelete_Click() Handles BtnSelectDelete.Click
-        DeleteMods(FolderLoader.Output.Where(Function(m) SelectedMods.Contains(m.EnabledName)))
+        DeleteMods(FolderLoader.Output.Where(Function(m) SelectedMods.Contains(ItemKey(m))))
         ChangeAllSelected(False)
     End Sub
     Private Sub DeleteMods(ModsToDelete As IEnumerable(Of LocalResourceFile))
+        If PluginServer IsNot Nothing Then
+            ChangePlugins(ModsToDelete, Nothing)
+            Return
+        End If
         Try
             Dim IsSuccessful As Boolean = True
             Dim IsShiftPressed As Boolean = My.Computer.Keyboard.ShiftKeyDown
@@ -837,6 +891,12 @@ Install:
             '加载失败信息
             If ModEntry.Project IsNot Nothing Then
                 '跳转到 Mod 下载页面
+                If PluginServer IsNot Nothing Then
+                    JimmServerStore.PreferredPluginServerId = PluginServer.Id
+                    FrmMain.PageChange(New FormMain.PageStackData With {.Page = FormMain.PageType.ResourceDetail,
+                        .Additional = {ModEntry.Project, New List(Of String), PluginServer.Version, ModLoaders.None, ResourceTypes.Plugin}})
+                    Return
+                End If
                 FrmMain.PageChange(New FormMain.PageStackData With {.Page = FormMain.PageType.ResourceDetail,
                     .Additional = {ModEntry.Project, New List(Of String), GameVersion, GameLoaders, ResourceTypes.Mod, LunarProfile}})
             Else
@@ -845,6 +905,12 @@ Install:
                 If ModEntry.Description IsNot Nothing Then ContentLines.Add(ModEntry.Description & vbCrLf)
                 ContentLines.Add("文件：" & ModEntry.File.Name & "（" & StringUtils.FormatByteSize(ModEntry.File.Length) & "）")
                 If ModEntry.Version IsNot Nothing Then ContentLines.Add("版本：" & ModEntry.Version)
+                If PluginServer IsNot Nothing Then
+                    Dim plugin = DirectCast(ModEntry, LocalPlugin).Metadata
+                    If plugin.Author <> "" Then ContentLines.Add(PluginText("作者") & "  " & plugin.Author)
+                    MyMsgBox(String.Join(vbCrLf, ContentLines), plugin.Name)
+                    Return
+                End If
                 Dim DebugInfo As New List(Of String)
                 If DebugInfo.Any Then
                     ContentLines.Add("")
@@ -910,6 +976,7 @@ Install:
                 Dim SearchSources As New List(Of SearchSource)
                 SearchSources.Add(New SearchSource(Entry.Display, 1))
                 SearchSources.Add(New SearchSource(Entry.File.Name, 1))
+                If TypeOf Entry Is LocalPlugin Then SearchSources.Add(New SearchSource(DirectCast(Entry, LocalPlugin).Metadata.Author, 1))
                 If Entry.Version IsNot Nothing Then
                     SearchSources.Add(New SearchSource(Entry.Version, 0.2))
                 End If

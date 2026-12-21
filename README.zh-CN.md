@@ -10,7 +10,7 @@
 
 ## 比原版多了什么
 
-- 联机：EasyTier 大厅，也能用自己的节点。
+- 联机：一键部署本机 Java 服务器，用[陶瓦](https://github.com/burningtnt/Terracotta)房间码邀请好友，或用服主自己的 [Lolia](https://lolia.link/) 账号映射游戏端口。
 - 资源：多了世界、服务端插件，也能搜索和下载 LittleSkin 皮肤。
 - Horizon：资源页可下载并启动 Rust 版 Minecraft，还能浏览和安装 Horizon 内容 Mod；文件都隔离在 `.horizionminecraft`。在线模式服务器仍需在 Horizon 账号中登录喵
 - 衣柜：能导入和重命名皮肤、查看正反两面的立体预览，还能装备或卸下微软账号里的 Java 版披风。
@@ -23,4 +23,4 @@
 
 开发者：**叶满径**。基于 **龙腾猫跃** 的 [PCL](https://github.com/Meloong-Git/PCL)，感谢协力开发者 **HerobrineXia**。这是独立维护的改版，JimmCL 的问题请留在这里。
 
-感谢 MeloongCore、EasyTier、BMCLAPI、MC 百科和上游贡献者。J 图标参考了 Patrick 的 PCL 六边形图标，原始署名和[许可证](LICENCE)均保留。
+感谢 MeloongCore、Terracotta (Burning_TNT), EasyTier、BMCLAPI、MC 百科和上游贡献者。J 图标参考了 Patrick 的 PCL 六边形图标，原始署名和[许可证](LICENCE)均保留。

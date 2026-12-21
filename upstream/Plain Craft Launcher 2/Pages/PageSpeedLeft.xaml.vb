@@ -31,18 +31,44 @@ Public Class PageSpeedLeft
 
     '定时器任务
     Private ReadOnly RightCards As New Dictionary(Of String, MyCard)
+    Private ShowingLinks As Boolean
+
+    Private Shared Function L(text As String) As String
+        Return LauncherPresentation.Translate(text, LauncherPresentation.CurrentLanguage())
+    End Function
+
+    Friend Sub UpdateSummary(items As List(Of PageSpeedRight.LinkActivity), hasDownloads As Boolean)
+        Dim linksOnly = items.Count > 0 AndAlso Not hasDownloads
+        If linksOnly <> ShowingLinks Then
+            ShowingLinks = linksOnly
+            TitleProgress.Text = L(If(linksOnly, "陶瓦房间", "总进度"))
+            TitleSpeed.Text = L(If(linksOnly, "服务器", "下载速度"))
+            TitleFile.Text = L(If(linksOnly, "Lolia 公网映射", "剩余文件"))
+        End If
+        If Not linksOnly Then Return
+        LabProgress.Text = items.Where(Function(item) item.Kind = PageSpeedRight.ActivityKind.Room).Count().ToString()
+        LabSpeed.Text = items.Where(Function(item) item.Kind = PageSpeedRight.ActivityKind.Server).Count().ToString()
+        LabFile.Text = items.Where(Function(item) item.Kind = PageSpeedRight.ActivityKind.Tunnel).Count().ToString()
+        LabThread.Text = NetTaskThreadCount & " / " & NetTaskThreadLimit
+    End Sub
+
     Private Sub Watcher()
         If Not FrmMain.PageCurrent = FormMain.PageType.TaskManager Then Return
         Try
+            Dim items = PageSpeedRight.CurrentLinks()
+            Dim hadLinks = FrmSpeedRight IsNot Nothing AndAlso FrmSpeedRight.PanLinks.Children.Count > 0
+            FrmSpeedRight?.UpdateLinks(items)
+            UpdateSummary(items, HasDownloadingTask())
+            If hadLinks AndAlso items.Count = 0 Then TryReturnToHome()
 
 #Region "更新左边栏"
-            If Not LoaderTaskbar.Any() Then
+            If Not ShowingLinks AndAlso Not LoaderTaskbar.Any() Then
                 '无任务
                 LabProgress.Text = "100 %"
                 LabSpeed.Text = "0 B/s"
                 LabFile.Text = "0"
                 LabThread.Text = "0 / " & NetTaskThreadLimit
-            Else
+            ElseIf Not ShowingLinks Then
                 '有任务，输出基本信息
                 Dim Tasks = LoaderTaskbar.Where(Function(l) l.Show).ToList() '筛选掉启动 MC 的任务（#6270）
                 Dim RawPercent As Double = If(Tasks.Any, Tasks.Select(Function(l) l.Progress).Average().Clamp(0, 1), 1)
@@ -181,7 +207,8 @@ Public Class PageSpeedLeft
                         Logger.Info($"出错的卡片内容：{vbCrLf}{CardXAML}")
                         Throw
                     End Try
-                    FrmSpeedRight.PanMain.Children.Insert(0, Card)
+                    ' Keep the native multiplayer card first, then the newest downloads.
+                    FrmSpeedRight.PanMain.Children.Insert(1, Card)
                     RightCards.Add(Loader.Name, Card)
                     Logger.Info($"新建任务管理卡片：{Loader.Name}")
                     '添加取消按钮
@@ -190,7 +217,7 @@ Public Class PageSpeedLeft
                     AddHandler Cancel.Click,
                     Sub(sender As MyIconButton, e As EventArgs)
                         AniDispose(sender, False)
-                        AniDispose(Card, True, Sub() If FrmSpeedRight.PanMain.Children.Count = 0 AndAlso FrmMain.PageCurrent = FormMain.PageType.TaskManager Then FrmMain.PageBack())
+                        AniDispose(Card, True, AddressOf TryReturnToHome)
                         RightCards.Remove(Loader.Name)
                         LoaderTaskbar.Remove(Loader)
                         Logger.Info($"关闭任务管理卡片：{Loader.Name}，且移出任务列表")
@@ -227,7 +254,8 @@ Public Class PageSpeedLeft
     ''' 若没有任务，尝试返回主页。
     ''' </summary>
     Private Sub TryReturnToHome()
-        If FrmSpeedRight.PanMain.Children.Count = 0 AndAlso FrmMain.PageCurrent = FormMain.PageType.TaskManager Then
+        If FrmSpeedRight.PanMain.Children.Count = 1 AndAlso Not PageSpeedRight.HasLinkTasks AndAlso
+            Not HasDownloadingTask() AndAlso FrmMain.PageCurrent = FormMain.PageType.TaskManager Then
             FrmMain.PageBack()
         End If
     End Sub

@@ -332,39 +332,9 @@ class Program
             using(var packet=new MemoryStream()){WriteVar(packet,0);WriteVar(packet,json.Length);packet.Write(json,0,json.Length);WriteVar(stream,(int)packet.Length);packet.Position=0;packet.CopyTo(stream);}
         }});
         try{Check((string)presentation.GetMethod("QueryMotd").Invoke(null,new object[]{"127.0.0.1:"+statusPort})=="Minecraft hello","actual MOTD consumer reads server text components");serve.GetAwaiter().GetResult();}finally{listener.Stop();}
-        var link=asm.GetType("PCL.LinkCompatibility");
-        var configuration=(JObject)link.GetMethod("BuildConfiguration").Invoke(null,null);
-        Check(((string)configuration["Downloads"][0]).StartsWith("https://github.com/EasyTier/EasyTier/")&&((string)configuration["ZipSha256"]).Length==64,"independent public EasyTier download has pinned checksum");
-        for(int i=0;i<100;i++){
-            var room=link.GetMethod("CreateLegacyCE").Invoke(null,new object[]{25565+i});var code=(string)room.GetType().GetField("Code").GetValue(room);
-            var parsed=link.GetMethod("ParseLegacyCE").Invoke(null,new object[]{code});
-            if(parsed==null||(int)parsed.GetType().GetField("Port").GetValue(parsed)!=25565+i)throw new Exception("Invite round trip failed");
-        }Check(true,"100 legacy CE invite round trips preserve ports");
-        foreach(var bad in new[]{"", "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA", "../../file", "I000000000", "P1234-HELLO-WORLD-02000"})Check(link.GetMethod("ParseLegacyCE").Invoke(null,new object[]{bad})==null,"invalid/non-CE code rejected");
-        var independent=asm.GetType("PCL.IndependentLink");
-        for(int i=0;i<100;i++){
-          var room=independent.GetMethod("CreateRoom").Invoke(null,null);string code=(string)room.GetType().GetField("Code").GetValue(room);
-          var parsed=independent.GetMethod("ParseRoom").Invoke(null,new object[]{code});
-          if(parsed==null||code.Length!=21||!((string)parsed.GetType().GetField("NetworkName").GetValue(parsed)).StartsWith("scaffolding-mc-"))throw new Exception("U/ invite round trip");
-        }Check(true,"100 modern U/ invites preserve Scaffolding credentials and checksum");
-        Check(independent.GetMethod("ParseRoom").Invoke(null,new object[]{"U/0000-0000-0000-0001"})==null,"modern invite bad checksum rejected");
-        var originalRoom=independent.GetMethod("ParseRoom").Invoke(null,new object[]{"P63DD-ABCDE-FGH1J-02001"});
-        Check(originalRoom!=null&&(int)originalRoom.GetType().GetField("Port").GetValue(originalRoom)==25565,"original PCL invite credentials and game port retained without official discovery");
-        Check(!configuration.ToString().Contains("DiscoverPeer")&&!configuration.ToString().Contains("meloong"),"official PCL discovery and mandatory peer settings removed");
-        foreach(var bad in new[]{"tcp://host:123; --arg", "http://host:3", "tcp://host:123/path", "tcp://user:pass@host:123"}){
-          bool rejected=false;try{independent.GetMethod("ParseNodes").Invoke(null,new object[]{bad});}catch(TargetInvocationException ex){rejected=ex.InnerException is ArgumentException;}Check(rejected,"invalid or injectable node address rejected");
-        }
-        var linkPage=(FrameworkElement)Activator.CreateInstance(asm.GetType("PCL.PageLinkMain"));
-        Check(linkPage.FindName("TextNodes")!=null&&linkPage.FindName("BtnCreate").GetType().Name=="MyButton"&&linkPage.FindName("TextInvite").GetType().Name=="MyTextBox","independent multiplayer page uses native PCL controls");
+        Transport.Run(asm,Check);
         language.ApplyTemplate();
         Check(language.Template!=null,"native PCL selector template is available without Windows chrome");
-        if(args.Contains("--install")){
-          var install=(System.Threading.Tasks.Task<string>)independent.GetMethod("EnsureEngineAsync").Invoke(null,new object[]{System.Threading.CancellationToken.None});
-          var engineDirectory=install.GetAwaiter().GetResult();
-          Check(File.Exists(Path.Combine(engineDirectory,"verified.json"))&&File.Exists(Path.Combine(engineDirectory,"easytier-cli.exe")),"production engine installer downloads pinned ZIP and verifies cache");
-          var repeat=(System.Threading.Tasks.Task<string>)independent.GetMethod("EnsureEngineAsync").Invoke(null,new object[]{System.Threading.CancellationToken.None});
-          Check(repeat.GetAwaiter().GetResult()==engineDirectory,"verified engine cache reopens without downloading again");
-        }
         var core=AppDomain.CurrentDomain.GetAssemblies().Single(a=>a.GetName().Name=="PCLCS");var types=core.GetType("PCLCS.ResourceTypes");
         var search=asm.GetType("PCL.ResourceSearcher+SearchRequest");var storageType=asm.GetType("PCL.ResourceSearcher+SearchResult");
         foreach(var name in new[]{"Map","Plugin"}){
@@ -401,8 +371,6 @@ class Program
             var mrProject=Activator.CreateInstance(asm.GetType("PCL.ResourceProject"),mr["hits"][0]);
             Check((Convert.ToInt32(mrProject.GetType().GetField("Types").GetValue(mrProject))&32)!=0,"Modrinth plugin projects survive source filtering");
         }
-        int engineIndex=Array.IndexOf(args,"--engine");if(engineIndex>=0)Transport.Run(asm,args[engineIndex+1],Check);
-        if(engineIndex>=0&&args.Contains("--public"))Transport.RunPublic(asm,args[engineIndex+1],Check);
         EnglishCoverage.Run(asm,Set,Check,args.Contains("--preview"));
         HelpChecks.Run(asm,Set,Check,args.Contains("--preview"));
         UpdateChecks.Run(asm,Check);

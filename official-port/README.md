@@ -35,6 +35,10 @@
 
 ## 验证
 
+JimmCL 已在 Lolia 登记为公开桌面应用。LoliaAccount.vb 内置公开的 Client ID，使用[设备授权](https://docs.lolia.link/developers/oauth)。服主在官网登录自己的账号。构建无需客户端密钥或个人令牌，独立发行的衍生项目应使用自己登记的公开应用。
+
+运行 dotnet run --project official-port/Lolia.Tests/AccountTests -c Release 验证模拟设备登录、轮询、权限和隧道筛选。运行 dotnet run --project official-port/Lolia.Tests/WorkerTests -c Release -- --verify 验证官方组件及本机模拟配置。后者会下载经过校验的 frpc 并执行配置检查。两项测试均不会使用真实账号或建立公网映射。
+
 ```powershell
 dotnet build official-port/Standalone.Tests -c Release
 official-port/Standalone.Tests/bin/Release/net48/Standalone.Tests.exe 成品/JimmCL/JimmCL.exe
@@ -47,7 +51,7 @@ dotnet build official-port/Tests -c Release
 official-port/Tests/bin/Release/net48/Tests.exe
 ```
 
-另行在无 DLL 的改名目录和含旧 DLL 的目录运行 Standalone.Tests（旧 DLL 情形加 `--stale-sidecar`）。Features.Tests 可加 `--engine 引擎目录 --public --install`，检查产品会话类的回环 / 公共节点传输与生产安装流程；`--preview` 在后台渲染关于页，不打开启动器窗口。
+另行在无 DLL 的改名目录和含旧 DLL 的目录运行 Standalone.Tests（旧 DLL 情形加 `--stale-sidecar`）。联机测试见 Terracotta.Tests（--pair 会使用真实组件联网），服务器测试见 Server.Tests/Smoke.ps1（需 JDK，仅运行本机模拟进程）。`--preview` 在后台渲染关于页，不打开启动器窗口。
 
 测试不登录用户账号，不修改游戏实例和存档。单机双进程传输不等于两台设备跨公网实测。
 
