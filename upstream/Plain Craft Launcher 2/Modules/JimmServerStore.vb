@@ -43,6 +43,7 @@ Public NotInheritable Class JimmServerStore
     Private Const PaperApi As String = "https://fill.papermc.io/v3/projects/paper"
     Private Const ProfileFile As String = "jimmcl-server.json"
     Private Shared ReadOnly Utf8 As New UTF8Encoding(False)
+    Private Shared ReadOnly ProcessStartGate As New Object()
     Private Shared ReadOnly Client As HttpClient = CreateClient()
     Private Shared ReadOnly RuntimeGate As New SemaphoreSlim(1, 1)
     Private ReadOnly Root As String
@@ -641,6 +642,22 @@ Public NotInheritable Class JimmServerStore
         End SyncLock
     End Function
 
+    Private Shared Function StartServerProcess(child As Process) As Boolean
+        ' .NET Framework starts a StreamWriter and flushes its preamble before
+        ' WriteCommand can use BaseStream. A BOM would turn the first stop into U+FEFFstop.
+        SyncLock ProcessStartGate
+            Dim original = Console.InputEncoding
+            If original.CodePage <> Utf8.CodePage OrElse original.GetPreamble().Length = 0 Then Return child.Start()
+            ' Keep the same console code page. Only the writer created during Start needs a BOM-free encoder.
+            Console.InputEncoding = Utf8
+            Try
+                Return child.Start()
+            Finally
+                Console.InputEncoding = original
+            End Try
+        End SyncLock
+    End Function
+
     Private Sub Launch(item As Profile, folderPath As String, java As String, arguments As String, current As Session, guard As FileStream)
         Dim serverId = item.Id
         Dim info As New ProcessStartInfo(java, "-Dfile.encoding=UTF-8 -Dstdout.encoding=UTF-8 -Dstderr.encoding=UTF-8 -Xmx" & item.MemoryMb & "M " & arguments) With {
@@ -666,7 +683,7 @@ Public NotInheritable Class JimmServerStore
             SyncLock current
                 If current.Stopping Then Throw New OperationCanceledException()
                 current.Cancel.Token.ThrowIfCancellationRequested()
-                If Not child.Start() Then Throw New IOException(T("无法启动服务器进程。"))
+                If Not StartServerProcess(child) Then Throw New IOException(T("无法启动服务器进程。"))
                 current.Child = child
             End SyncLock
         Catch

@@ -131,7 +131,6 @@ class ServerFixture {
                 return;
             }
             System.out.println("GOT:" + cmd);
-            System.out.println("INPUT:" + java.util.Arrays.toString(cmd.codePoints().toArray()) + " OUTPUT:" + System.out.charset());
         }
     }
 }
@@ -141,7 +140,13 @@ class ServerFixture {
     if ($LASTEXITCODE) { throw 'javac failed' }
     & (Join-Path $jdkRoot 'bin\jar.exe') '-J-XX:ActiveProcessorCount=1' cfe (Join-Path $work 'fixture.jar') ServerFixture -C $work ServerFixture.class
     if ($LASTEXITCODE) { throw 'jar failed' }
-    Start-Fixture $item
+    # Reproduce the .NET Framework redirected-input preamble even on a non-UTF-8 machine.
+    $originalEncoding = [Console]::InputEncoding
+    try {
+        [Console]::InputEncoding = [Text.UTF8Encoding]::new($true)
+        Start-Fixture $item
+        Assert-Fixture ([Console]::InputEncoding.GetPreamble().Length -eq 3) 'Parent input encoding restored after start'
+    } finally { [Console]::InputEncoding = $originalEncoding }
     $blocked = $false
     try { $store.Archive($item) } catch { $blocked = $_.Exception.GetBaseException() -is [IO.IOException] }
     Assert-Fixture $blocked 'Active folder stays put'
@@ -151,21 +156,18 @@ class ServerFixture {
     Assert-Fixture ($store.StopAll(10000) -and !$store.IsRunning($item)) 'Graceful asynchronous stop'
     Assert-Ended $item 'normal stop'
     $output = $store.LogText($item)
-    # Keep input, output and shutdown checks separate so an encoding failure
-    # on a different Windows code page is distinguishable from dropped output.
     Assert-Fixture ($output.Contains('SAVED')) 'Final console output drained on stop'
-    if (!$output.Contains("GOT:$cmd")) {
-        $diagnostic = ($output -split '\r?\n' | Where-Object { $_ -like 'INPUT:*' }) -join ' '
-        $echo = ($output -split '\r?\n' | Where-Object { $_ -like 'GOT:*' }) -join ' '
-        throw "UTF-8 console mismatch. $diagnostic ECHO: $([BitConverter]::ToString($encoding.GetBytes($echo)))"
-    }
     Assert-Fixture ($output.Contains("GOT:$cmd")) 'UTF-8 command round trip'
     Start-Fixture $item
     $store.SendCommand($item, 'fixture-crash')
     Assert-Ended $item 'abnormal process exit'
-    Start-Fixture $item
+    try {
+        [Console]::InputEncoding = [Text.UTF8Encoding]::new($true)
+        Start-Fixture $item
+    } finally { [Console]::InputEncoding = $originalEncoding }
     Assert-Fixture ($store.StopAll(10000) -and !$store.IsRunning($item)) 'Restart and exit wait for shutdown'
     Assert-Ended $item 'shutdown'
+    Assert-Fixture ($store.LogText($item).Contains('SAVED')) 'First command stop reaches Java without a BOM'
     $paper = New-PluginFixture 'Paper A' 'Paper'
     $other = New-PluginFixture 'Paper B' 'Paper'
     $custom = New-PluginFixture 'Custom C' 'Custom'
