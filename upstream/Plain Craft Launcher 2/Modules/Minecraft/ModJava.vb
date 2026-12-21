@@ -1,4 +1,4 @@
-﻿Public Module ModJava
+Public Module ModJava
 
     ''' <summary>
     ''' 初始化 Java 列表。
@@ -255,6 +255,11 @@
                 'Fabric Loader 0.16.x 及更早版本的 Mixin/ASM 不兼容 Java 25
                 AddConstraint(ValueRange(Of Version).LessThan(New Version(25, 0)))
             End If
+        End If
+
+        'Cleanroom 检测（0.7.x 需要 Java 25）
+        If Instance.Version.ModLoaders.HasFlagF(ModLoaders.Cleanroom) Then
+            AddConstraint(ValueRange(Of Version).AtLeast(New Version(25, 0)))
         End If
 
         'LiteLoader 检测

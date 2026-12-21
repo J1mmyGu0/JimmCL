@@ -1256,6 +1256,11 @@ NextInstance:
         '重新分割字符串并去重
         Args = DeduplicateJavaArguments(SplitJavaArguments(Args.Join(" "c).Replace("McEmu= ", "McEmu=") & " " & CustomArg).ToList, True)
 
+        'LWJGL3（Cleanroom）从 classpath 的原生库 jar 中自行解压 DLL，使用独立目录避免与 LWJGL2 的同名 DLL 冲突
+        If McLibListGet(McInstanceSelected, False).Any(Function(e) e.OriginalName IsNot Nothing AndAlso e.OriginalName.StartsWith("org.lwjgl:", StringComparison.Ordinal)) Then
+            Args.Add("-Dorg.lwjgl.system.SharedLibraryExtractPath=""" & GetNativesFolder() & "lwjgl3""")
+        End If
+
         '统一通行证
         If McLoginLoader.Output.Type = "Nide" Then
             Args.Add("-javaagent:""${pure_directory}\nide8auth.jar""=""" & Settings.Get(Of String)("VersionServerNide", Instance:=McInstanceSelected) & """")
@@ -1552,17 +1557,27 @@ NextInstance:
         Yield ("${resolution_height}", Math.Round(TargetSize.Height))
 
         '支持库
-        Dim Cps As New List(Of String)
+        Dim Lwjgl3Cps As New List(Of String)
+        Dim OtherCps As New List(Of String)
         Dim OptiFineCp As String = Nothing
         For Each Library As McLibEntry In McLibListGet(McInstanceSelected, True)
-            If Library.IsNatives Then Continue For
+            Dim IsLwjgl3 As Boolean = Library.OriginalName IsNot Nothing AndAlso Library.OriginalName.StartsWith("org.lwjgl:", StringComparison.Ordinal)
+            If Library.IsNatives Then
+                'LWJGL3（Cleanroom）的原生库需要留在 classpath 中，由 LWJGL 自行从 jar 解压
+                If IsLwjgl3 Then Lwjgl3Cps.Add(Library.LocalPath)
+                Continue For
+            End If
             If Library.Name IsNot Nothing AndAlso Library.Name = "optifine:OptiFine" Then
                 OptiFineCp = Library.LocalPath
+            ElseIf IsLwjgl3 Then
+                Lwjgl3Cps.Add(Library.LocalPath)
             Else
-                Cps.Add(Library.LocalPath)
+                OtherCps.Add(Library.LocalPath)
             End If
         Next
-        If OptiFineCp IsNot Nothing Then Cps.Insert(Cps.Count - 2, OptiFineCp) 'OptiFine 的总是需要放到倒数第二位
+        If OptiFineCp IsNot Nothing Then OtherCps.Insert(Math.Max(0, OtherCps.Count - 2), OptiFineCp) 'OptiFine 的总是需要放到倒数第二位
+        'LWJGL3（Cleanroom）的 org.lwjgl.PointerBuffer 与 LWJGL2 的同名类冲突，必须排在 LWJGL2 之前
+        Dim Cps As List(Of String) = If(Lwjgl3Cps.Count > 0, Lwjgl3Cps.Concat(OtherCps).ToList(), OtherCps)
         Yield ("${classpath}", Cps.Select(Function(c) PathUtils.ToShortPath(c)).Join(";"c))
     End Function
 
@@ -1729,6 +1744,25 @@ NextInstance:
 #Region "启动与前后处理"
 
     Private Sub McLaunchPrerun()
+
+        'Cleanroom 使用 LWJGL3，与 Forge 1.12.2 的 SplashProgress 启动画面线程不兼容，关闭启动画面避免崩溃
+        If McInstanceSelected.Version.ModLoaders.HasFlagF(ModLoaders.Cleanroom) Then
+            Try
+                Dim SplashFile As String = McInstanceSelected.PathIndie & "config\splash.properties"
+                Dim SplashText As String = If(FileUtils.Exists(SplashFile), FileUtils.ReadAsString(SplashFile), "")
+                If SplashText = "" Then
+                    DirectoryUtils.Create(IO.Path.GetDirectoryName(SplashFile))
+                    FileUtils.Write(SplashFile, "enabled=false" & vbCrLf)
+                ElseIf System.Text.RegularExpressions.Regex.IsMatch(SplashText, "(?m)^\s*enabled\s*=\s*true\s*$") Then
+                    FileUtils.Write(SplashFile, System.Text.RegularExpressions.Regex.Replace(SplashText, "(?m)^\s*enabled\s*=\s*true\s*$", "enabled=false"))
+                ElseIf Not System.Text.RegularExpressions.Regex.IsMatch(SplashText, "(?m)^\s*enabled\s*=") Then
+                    FileUtils.Write(SplashFile, SplashText.TrimEnd & vbCrLf & "enabled=false" & vbCrLf)
+                End If
+                McLaunchLog("已为 Cleanroom 关闭 Forge 启动画面")
+            Catch ex As Exception
+                Logger.Warn(ex, "关闭 Cleanroom 的 Forge 启动画面失败")
+            End Try
+        End If
 
         '使用高性能显卡
         If Settings.Get(Of Boolean)("LaunchAdvanceGraphicCard") Then
