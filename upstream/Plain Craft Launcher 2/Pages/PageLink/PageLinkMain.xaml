@@ -1,43 +1,56 @@
-<local:MyPageRight xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:local="clr-namespace:PCL" x:Class="PageLinkMain" PanScroll="PanBack">
-  <local:MyScrollViewer x:Name="PanBack" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
-    <StackPanel Margin="25,25,25,10" x:Name="PanMain">
-      <local:MyHint Text="独立 EasyTier 联机：不使用 PCL 官方大厅或 Natayark 账号服务。房主和朋友需要使用相同的节点设置。" Margin="0,0,0,15" />
-      <local:MyCard Title="加入大厅" Margin="0,0,0,15">
-        <StackPanel Margin="25,40,25,20">
-          <TextBlock Text="输入朋友发送的 U/ 大厅编号，或 CE 旧版邀请码。" TextWrapping="Wrap" Margin="0,0,0,12"/>
-          <local:MyTextBox x:Name="TextInvite" HintText="U/NNNN-AAAA-SSSS-EEEE" Height="28" Margin="0,0,0,12"/>
-          <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
-            <local:MyButton x:Name="BtnPaste" Text="粘贴" Width="90" Height="35" Margin="0,0,12,0"/>
-            <local:MyButton x:Name="BtnJoin" Text="加入" Width="110" Height="35"/>
-          </StackPanel>
+<local:MyPageRight xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:local="clr-namespace:PCL"
+    x:Class="PageLinkMain" PanScroll="PanBack">
+    <local:MyScrollViewer x:Name="PanBack" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+        <StackPanel Margin="25,25,25,10">
+            <local:MyCard Margin="0,0,0,15">
+                <Grid Margin="22,15">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto"/>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+                    <Path Width="32" Height="32" Stretch="Uniform" Fill="{DynamicResource ColorBrush3}" Margin="0,0,14,0"
+                          Data="M1 3 H11 V11 H1Z M13 3 H23 V11 H13Z M1 13 H6 V21 H1Z M8 13 H16 V21 H8Z M18 13 H23 V21 H18Z"/>
+                    <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                        <TextBlock Text="Terracotta 陶瓦联机" FontSize="15" FontWeight="SemiBold"/>
+                        <local:MyTextButton Text="© Burning_TNT 及贡献者" FontSize="12" HorizontalAlignment="Left" Padding="0,3,0,0"
+                            local:CustomEventService.EventType="打开网页" local:CustomEventService.EventData="https://github.com/burningtnt/Terracotta" />
+                    </StackPanel>
+                    <local:MyTextBox Grid.Column="2" x:Name="TextPlayer" Height="28" Width="155" Margin="12,0,0,0" MaxLength="32"
+                                     HintText="联机昵称（可选）" VerticalAlignment="Center"/>
+                </Grid>
+            </local:MyCard>
+            <StackPanel x:Name="PanIdle">
+                <local:MyCard Title="加入房间" Margin="0,0,0,15">
+                    <DockPanel Margin="25,40,25,22">
+                        <local:MyButton DockPanel.Dock="Right" x:Name="BtnJoin" Text="加入房间" ColorType="Highlight" Width="108" Height="35" Margin="12,0,0,0"/>
+                        <local:MyButton DockPanel.Dock="Right" x:Name="BtnPaste" Text="粘贴" Width="76" Height="35" Margin="12,0,0,0"/>
+                        <local:MyTextBox x:Name="TextInvite" Height="28" VerticalAlignment="Center" HintText="输入房间码或粘贴邀请消息"/>
+                    </DockPanel>
+                </local:MyCard>
+                <local:MyCard Title="创建房间" Margin="0,0,0,15">
+                    <StackPanel Margin="25,40,25,22">
+                        <TextBlock Text="进入单人世界，按 Esc 选择「对局域网开放」。创建房间后，把房间码发给好友。" TextTrimming="None" TextWrapping="Wrap" LineHeight="21"/>
+                        <WrapPanel Margin="0,12,0,-6">
+                            <local:MyButton x:Name="BtnCreate" Text="创建房间" ColorType="Highlight" Width="140" Height="35" Margin="0,0,16,6"/>
+                            <local:MyButton x:Name="BtnServers" Text="管理服务器" Width="140" Height="35" Margin="0,0,0,6"/>
+                        </WrapPanel>
+                    </StackPanel>
+                </local:MyCard>
+            </StackPanel>
+            <local:MyCard x:Name="CardSession" Title="连接状态" Margin="0,0,0,15" Visibility="Collapsed">
+                <StackPanel Margin="25,40,25,22">
+                    <TextBlock x:Name="LabStatus" TextWrapping="Wrap" TextTrimming="None" LineHeight="21"/>
+                    <DockPanel x:Name="PanResult" Margin="0,12,0,0" Visibility="Collapsed">
+                        <local:MyButton x:Name="BtnCopy" DockPanel.Dock="Right" ColorType="Highlight" Width="135" Height="35" Margin="14,0,0,0" Text="复制房间码"/>
+                        <local:MyTextBox x:Name="TextResult" IsReadOnly="True" Height="30" FontSize="15" VerticalAlignment="Center"/>
+                    </DockPanel>
+                    <TextBlock x:Name="LabPlayers" Margin="0,12,0,0" TextWrapping="Wrap" TextTrimming="None" Visibility="Collapsed"/>
+                    <local:MyButton x:Name="BtnStop" Text="取消" Width="140" Height="35" HorizontalAlignment="Left" Margin="0,15,0,0"/>
+                </StackPanel>
+            </local:MyCard>
+            <TextBlock x:Name="LabTip" Text="首次连接会自动下载并校验陶瓦联机。联机期间请保持启动器运行。" Opacity="0.7" Margin="3,0,3,10" TextWrapping="Wrap" TextTrimming="None" FontSize="12"/>
         </StackPanel>
-      </local:MyCard>
-      <local:MyCard Title="创建大厅" Margin="0,0,0,15">
-        <StackPanel Margin="25,40,25,20">
-          <TextBlock Text="先在 Minecraft 暂停菜单选择“对局域网开放”，然后输入聊天栏显示的端口。房主需保持游戏和大厅运行。" TextWrapping="Wrap" Margin="0,0,0,12"/>
-          <DockPanel>
-            <local:MyButton x:Name="BtnCreate" Text="创建" DockPanel.Dock="Right" Width="110" Height="35" Margin="12,0,0,0"/>
-            <local:MyTextBox x:Name="TextPort" HintText="局域网端口，例如 25565" Height="28" VerticalAlignment="Center"/>
-          </DockPanel>
-        </StackPanel>
-      </local:MyCard>
-      <local:MyCard Title="连接状态" Margin="0,0,0,15">
-        <StackPanel Margin="25,40,25,20">
-          <TextBlock x:Name="LabStatus" Text="尚未连接" TextWrapping="Wrap" Margin="0,0,0,12"/>
-          <local:MyTextBox x:Name="TextResult" IsReadOnly="True" HintText="邀请码或游戏连接地址" Height="28" Margin="0,0,0,12"/>
-          <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
-            <local:MyButton x:Name="BtnCopy" Text="复制" IsEnabled="False" Width="90" Height="35" Margin="0,0,12,0"/>
-            <local:MyButton x:Name="BtnStop" Text="断开 / 取消" IsEnabled="False" Width="130" Height="35"/>
-          </StackPanel>
-        </StackPanel>
-      </local:MyCard>
-      <local:MyCard Title="EasyTier 节点" Margin="0,0,0,15">
-        <StackPanel Margin="25,40,25,20">
-          <TextBlock Text="留空使用 EasyTier 公共节点，也可以填写自己的节点。支持 tcp://主机:端口 或 udp://主机:端口，多个地址以分号分隔。" TextWrapping="Wrap" Margin="0,0,0,12"/>
-          <local:MyTextBox x:Name="TextNodes" HintText="默认公共节点 / 自定义 EasyTier 节点" Height="28" Margin="0,0,0,12"/>
-          <TextBlock Text="首次连接会在后台下载并校验 EasyTier 2.6.4。节点不可达时会明确报错，可取消后更换节点重试。" TextWrapping="Wrap"/>
-        </StackPanel>
-      </local:MyCard>
-    </StackPanel>
-  </local:MyScrollViewer>
+    </local:MyScrollViewer>
 </local:MyPageRight>

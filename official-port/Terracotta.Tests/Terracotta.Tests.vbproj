@@ -1,0 +1,26 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net48</TargetFramework>
+    <RootNamespace>PCL</RootNamespace>
+    <OptionStrict>Off</OptionStrict>
+    <OptionInfer>On</OptionInfer>
+    <OutputType>Exe</OutputType>
+    <EnableDefaultItems>false</EnableDefaultItems>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NETFramework.ReferenceAssemblies.net48" Version="1.0.3" PrivateAssets="all" />
+    <Reference Include="Newtonsoft.Json"><HintPath>..\..\upstream\Plain Craft Launcher 2\Resources\Newtonsoft.Json.dll</HintPath></Reference>
+    <Reference Include="System.Net.Http" />
+    <Reference Include="System.IO.Compression" />
+    <Import Include="System.Net.Http" />
+    <Import Include="Newtonsoft.Json.Linq"/>
+    <Import Include="System.IO"/>
+    <Import Include="System.Net" />
+    <Import Include="System.IO.Compression" />
+    <Import Include="System.Threading" />
+    <Import Include="System.Diagnostics" />
+    <Import Include="System.Text" />
+    <Compile Include="..\..\upstream\Plain Craft Launcher 2\Modules\TerracottaIntegration.vb" />
+    <Compile Include="Program.vb" />
+  </ItemGroup>
+</Project>

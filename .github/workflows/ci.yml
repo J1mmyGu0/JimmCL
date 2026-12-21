@@ -115,3 +115,18 @@ jobs:
           Copy-Item -LiteralPath $exe -Destination 'official-port/Skins.Tests/bin/Release/net48/Plain Craft Launcher 2.exe' -Force
           & $skins
           if ($LASTEXITCODE) { throw 'Skin validation failed' }
+      - name: Test offline rooms, tunnels and local servers
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          foreach ($suite in @('Terracotta.Tests', 'Lolia.Tests/AccountTests', 'Lolia.Tests/WorkerTests')) {
+            dotnet run --project "official-port/$suite" -c Release
+            if ($LASTEXITCODE) { throw "Offline test failed for $suite" }
+          }
+          $exe = Join-Path $PWD '成品/JimmCL/JimmCL.exe'
+          foreach ($suite in @('Plugins', 'PaperCache', 'Smoke', 'RapidStop')) {
+            $options = @('-Launcher', $exe)
+            if ($suite -in 'Smoke', 'RapidStop') { $options += @('-Jdk', $env:JAVA_HOME_21_X64) }
+            powershell.exe -NoProfile -NonInteractive -File "official-port/Server.Tests/$suite.ps1" @options
+            if ($LASTEXITCODE) { throw "Server test failed for $suite" }
+          }

@@ -2182,15 +2182,19 @@ IgnoreCustomSkin:
 
         '启动器可见性
         McLaunchLog("启动器可见性：" & Settings.Get(Of Integer)("LaunchArgumentVisible"))
-        Select Case Settings.Get(Of Integer)("LaunchArgumentVisible")
-            Case 0
-                '直接关闭
-                McLaunchLog("已根据设置，在启动后关闭启动器")
-                RunInUi(Sub() FrmMain.EndProgram(False))
-            Case 2, 3
-                '隐藏
-                McLaunchLog("已根据设置，在启动后隐藏启动器")
-                RunInUi(Sub() FrmMain.Hidden = True)
+        Dim visibilityMode = Settings.Get(Of Integer)("LaunchArgumentVisible")
+        Select Case visibilityMode
+            Case 0, 2, 3
+                RunInUi(Sub()
+                            If FrmMain.MultiplayerActive Then
+                                '联机期间需要随时取回房间码及管理服务器。
+                                FrmMain.WindowState = WindowState.Minimized
+                            ElseIf visibilityMode = 0 Then
+                                FrmMain.EndProgram(False)
+                            Else
+                                FrmMain.Hidden = True
+                            End If
+                        End Sub)
             Case 4
                 '最小化
                 McLaunchLog("已根据设置，在启动后最小化启动器")

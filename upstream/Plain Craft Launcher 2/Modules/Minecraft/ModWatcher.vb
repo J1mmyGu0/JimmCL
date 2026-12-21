@@ -44,7 +44,13 @@ Public Module ModWatcher
             Case 2
                 '直接关闭
                 If TriggerLauncherShutdown Then
-                    RunInUi(Sub() FrmMain.EndProgram(False))
+                    RunInUi(Sub()
+                                If FrmMain.MultiplayerActive Then
+                                    FrmMain.Hidden = False
+                                Else
+                                    FrmMain.EndProgram(False)
+                                End If
+                            End Sub)
                 Else
                     RunInUi(Sub() FrmMain.Hidden = False)
                 End If

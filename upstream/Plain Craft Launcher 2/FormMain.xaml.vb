@@ -574,10 +574,28 @@ Public Class FormMain
         e.Cancel = True
     End Sub
     ''' <summary>
-    ''' 正常关闭程序。程序将在执行此方法后约 0.3s 退出。
+    ''' 游戏启动时保持联机进程和托管的服务器运行。
     ''' </summary>
-    ''' <param name="SendWarning">是否在还有下载任务未完成时发出警告。</param>
-    Public Sub EndProgram(SendWarning As Boolean)
+    Public ReadOnly Property MultiplayerActive As Boolean
+        Get
+            Return (FrmLinkMain IsNot Nothing AndAlso FrmLinkMain.Active) OrElse
+                   (FrmLinkServers IsNot Nothing AndAlso FrmLinkServers.HasWork)
+        End Get
+    End Property
+
+    Private ClosingMultiplayer As Boolean
+    Public Async Sub EndProgram(SendWarning As Boolean)
+        If Not Dispatcher.CheckAccess() Then
+            Dim pendingClose = Dispatcher.BeginInvoke(New Action(Sub() EndProgram(SendWarning)))
+            Return
+        End If
+        If ClosingMultiplayer Then Return
+        If FrmLinkServers IsNot Nothing AndAlso FrmLinkServers.ChangingFiles Then
+            Hint("请先完成或取消服务器操作", HintType.Red)
+            Return
+        End If
+        If SendWarning AndAlso MultiplayerActive AndAlso
+            MyMsgBox("退出启动器会断开房间并停止本机服务器，是否保存并退出？", "退出联机", "保存并退出", "取消") <> 1 Then Return
         '强行结束下载任务？
         If HasDownloadingTask() Then
             If SendWarning AndAlso MyMsgBox("还有下载任务尚未完成，是否确定退出？", "提示", "确定", "取消") = 2 Then Return
@@ -589,8 +607,26 @@ Public Class FormMain
                 Next
             End Sub, "强行停止下载任务")
         End If
-        '关闭联机？
-        If FrmLinkMain?.TryExit(Not SendWarning, True) Then Return
+        If MultiplayerActive Then
+            ClosingMultiplayer = True
+            IsHitTestVisible = False
+            Try
+                If FrmLinkServers IsNot Nothing AndAlso FrmLinkServers.HasWork Then
+                    Hint("正在保存并停止服务器……")
+                    If Not Await FrmLinkServers.StopAllAsync() Then
+                        Hint("服务器仍在保存，请稍后再退出", HintType.Red)
+                        Return
+                    End If
+                End If
+                If FrmLinkMain IsNot Nothing Then Await FrmLinkMain.ShutdownAsync()
+            Catch ex As Exception
+                Hint(ex.Message, HintType.Red)
+                Return
+            Finally
+                ClosingMultiplayer = False
+                IsHitTestVisible = True
+            End Try
+        End If
         '关闭
         RunInUiWait(
         Sub()
@@ -649,7 +685,7 @@ Public Class FormMain
     End Sub
 
     '移动
-    Private Sub FormDragMove(sender As Object, e As MouseButtonEventArgs) Handles PanTitle.MouseLeftButtonDown, PanMsg.MouseLeftButtonDown
+    Private Sub FormDragMove(sender As Object, e As MouseButtonEventArgs) Handles PanTitle.MouseLeftButtonDown, PanMsg.MouseLeftButtonDown, PanTitleBrand.MouseLeftButtonDown
         On Error Resume Next
         If sender.IsMouseDirectlyOver Then DragMove()
     End Sub
@@ -751,7 +787,9 @@ Public Class FormMain
             End Select
         End If
         '标题栏显示类型
-        Select Case Settings.Get(Of Integer)("UiLogoType")
+        Dim logoType = Settings.Get(Of Integer)("UiLogoType")
+        PanTitleBrand.Visibility = If(logoType = 1, Visibility.Visible, Visibility.Collapsed)
+        Select Case logoType
             Case 0 '无
                 ShapeTitleLogo.Visibility = Visibility.Collapsed
                 LabTitleLogo.Visibility = Visibility.Collapsed
@@ -798,12 +836,104 @@ Public Class FormMain
         FrmSetupUI?.CardLogo.TriggerForceResize()
         '标题栏文本
         LabTitleLogo.Text = Settings.Get(Of String)("UiLogoText")
-        '标题栏文本是否居左
-        ' Keep the logo's measured width after every settings refresh. The old
-        ' star column consumed half the title bar and clipped the navigation.
-        PanTitleMain.ColumnDefinitions(0).Width = GridLength.Auto
-        PanTitleNavigation.HorizontalAlignment = If(Settings.Get(Of Boolean)("UiLogoLeft") AndAlso Settings.Get(Of Integer)("UiLogoType") = 0,
-            System.Windows.HorizontalAlignment.Left, System.Windows.HorizontalAlignment.Center)
+        ' 等宽两翼让可见入口始终相对窗口居中。无标志时仍允许用户明确选择居左。
+        Dim alignLeft = logoType = 0 AndAlso Settings.Get(Of Boolean)("UiLogoLeft")
+        PanTitleMain.ColumnDefinitions(0).Width = If(alignLeft, New GridLength(0), New GridLength(1, GridUnitType.Star))
+        PanTitleNavigation.HorizontalAlignment = If(alignLeft, HorizontalAlignment.Left, HorizontalAlignment.Center)
+    End Sub
+
+#End Region
+
+#Region "标题栏动效"
+
+    Private Const CompactTabWidth As Double = 32
+    Private Const TitleLeaveAnimation As String = "FrmMain Title Leave"
+    Private Const TitleBrandAnimation As String = "FrmMain Title Brand"
+    Private HoveredTitleTab As MyRadioButton
+
+    ' 保留原生单选按钮和同级关系，避免改动选中动画、切页及隐藏设置。
+    Private Sub InitTitleTabs() Handles PanTitleSelect.Initialized
+        For Each tab As MyRadioButton In PanTitleSelect.Children
+            tab.Width = CompactTabWidth
+            tab.ClipToBounds = True
+            DirectCast(tab.Child, StackPanel).HorizontalAlignment = HorizontalAlignment.Left
+            tab.ShapeLogo.Margin = New Thickness(8, 0, 8, 0)
+            tab.ShapeLogo.Width = 16
+            tab.ShapeLogo.Height = 16
+            tab.LabText.Margin = New Thickness(0, 0, 10, 0)
+            tab.LabText.Opacity = 0
+            tab.LabText.RenderTransform = New TranslateTransform(5, 0)
+            tab.SetBinding(Automation.AutomationProperties.NameProperty, New Data.Binding("Text") With {.Source = tab.LabText})
+            AddHandler tab.MouseEnter, AddressOf EnterTitleTab
+            AddHandler tab.MouseLeave, AddressOf LeaveTitleTab
+            AddHandler tab.IsVisibleChanged, AddressOf TitleTabVisibilityChanged
+            AddHandler tab.LabText.SizeChanged,
+                Sub()
+                    If HoveredTitleTab Is tab Then AnimateTitleTab(tab, True)
+                End Sub
+        Next
+    End Sub
+
+    Private Sub EnterTitleTab(sender As Object, e As MouseEventArgs)
+        AniStop(TitleLeaveAnimation)
+        Dim nextTab = DirectCast(sender, MyRadioButton)
+        If HoveredTitleTab Is nextTab Then Return
+        If HoveredTitleTab IsNot Nothing Then AnimateTitleTab(HoveredTitleTab, False)
+        HoveredTitleTab = nextTab
+        AnimateTitleTab(nextTab, True)
+    End Sub
+
+    Private Sub LeaveTitleTab(sender As Object, e As MouseEventArgs)
+        If HoveredTitleTab IsNot sender Then Return
+        ' 跨过相邻入口间的空隙时，等下一次 MouseEnter 接管，避免先收再展。
+        AniStart(AaCode(Sub()
+                            If HoveredTitleTab IsNot sender Then Return
+                            AnimateTitleTab(HoveredTitleTab, False)
+                            HoveredTitleTab = Nothing
+                        End Sub, 42), TitleLeaveAnimation)
+    End Sub
+
+    Private Sub TitleTabVisibilityChanged(sender As Object, e As DependencyPropertyChangedEventArgs)
+        If CBool(e.NewValue) Then Return
+        Dim tab = DirectCast(sender, MyRadioButton)
+        If HoveredTitleTab Is tab Then
+            AniStop(TitleLeaveAnimation)
+            HoveredTitleTab = Nothing
+        End If
+        AniStop("FrmMain Title Tab " & tab.Uuid)
+        tab.Width = CompactTabWidth
+        tab.LabText.Opacity = 0
+        DirectCast(tab.LabText.RenderTransform, TranslateTransform).X = 5
+    End Sub
+
+    Private Shared Sub AnimateTitleTab(tab As MyRadioButton, expanded As Boolean)
+        Dim label = tab.LabText
+        ' 横向容器会按自然宽度测量完整名称，包括切换语言、字体和“更多”别名后的结果。
+        Dim target = CompactTabWidth + If(expanded, Math.Ceiling(label.DesiredSize.Width), 0)
+        Dim offset = DirectCast(label.RenderTransform, TranslateTransform)
+        ' 收起和展开使用同一曲线，划过相邻入口时保持总宽稳定。文字在边界靠近前淡出。
+        AniStart({
+            AaWidth(tab, target - tab.Width, 220,, New AniEaseInoutFluent(AniEasePower.Middle, 0.24)),
+            AaTranslateX(label, If(expanded, 0, 5) - offset.X, 200,, New AniEaseOutFluent),
+            If(expanded, AaOpacity(label, 1 - label.Opacity, 125, 92, New AniEaseInoutFluent(AniEasePower.Weak)),
+                         AaOpacity(label, -label.Opacity, 86,, New AniEaseOutFluent(AniEasePower.Weak)))
+        }, "FrmMain Title Tab " & tab.Uuid)
+    End Sub
+
+    Private Sub AnimateTitleBrand(sender As Object, e As MouseEventArgs) Handles PanTitleBrand.MouseEnter, PanTitleBrand.MouseLeave
+        Dim expanded = e.RoutedEvent Is Mouse.MouseEnterEvent
+        AniStart({
+            AaWidth(PanTitlePrefix, If(expanded, ShapeTitlePrefix.Width + ShapeTitlePrefix.Margin.Right, 0) - PanTitlePrefix.Width,
+                    If(expanded, 270, 220),, New AniEaseInoutFluent(AniEasePower.Middle, 0.25)),
+            AaOpacity(PanTitlePrefix, If(expanded, 1, 0) - PanTitlePrefix.Opacity, If(expanded, 165, 105), If(expanded, 40, 0))
+        }, TitleBrandAnimation)
+    End Sub
+
+    Private Sub ResetTitleBrand(sender As Object, e As DependencyPropertyChangedEventArgs) Handles PanTitleBrand.IsVisibleChanged
+        If CBool(e.NewValue) Then Return
+        AniStop(TitleBrandAnimation)
+        PanTitlePrefix.Width = 0
+        PanTitlePrefix.Opacity = 0
     End Sub
 
 #End Region
@@ -898,6 +1028,8 @@ Public Class FormMain
             If PageCurrent = PageType.InstanceSetup AndAlso PageCurrentSub = PageSubType.InstanceMod Then
                 'Mod 管理
                 FrmInstanceMod.ReloadModList()
+            ElseIf PageCurrent.Page = PageType.ServerPlugins Then
+                TryCast(PageRight, PageInstanceMod)?.ReloadModList()
             ElseIf PageCurrent = PageType.InstanceSetup AndAlso (PageCurrentSub = PageSubType.InstanceSetup OrElse PageCurrentSub = PageSubType.InstanceExport) Then
                 '更新当前选用的 Java
                 PageInstanceLeft.ReloadCurrentJava()
@@ -908,23 +1040,6 @@ Public Class FormMain
         Catch ex As Exception
             Logger.Error(ex, "切回窗口时出错")
         End Try
-        '读取剪贴板，自动加入联机房间
-        Return 'TODO: 联机复活赛
-        If PageLinkMain.LinkState <> PageLinkMain.LinkStates.Waiting Then Return '已启动联机
-        If PageCurrent = PageType.Link Then Return '已在联机界面
-        Dim Code = ClipboardGetText() : If Code Is Nothing Then Return '剪贴板无文本
-        If Settings.Get(Of String)("LinkLastAutoJoinInviteCode") = Code Then Return
-        If PageLinkMain.ValidateCodeFormat(Code) IsNot Nothing Then Return '不是邀请码
-        Settings.Set("LinkLastAutoJoinInviteCode", Code)
-        RunInThread(
-        Sub()
-            If MyMsgBox("嘿，是否使用复制的邀请码加入房间？", "加入联机房间", "加入", "取消") = 2 Then Return '防止弹窗阻碍主线程，所以必须放在工作线程
-            RunInUi(
-            Sub()
-                PageLinkMain.Join(Code)
-                ClipboardSet(Nothing, False)
-            End Sub)
-        End Sub)
     End Sub
 
     '文件拖放
@@ -1242,6 +1357,8 @@ Public Class FormMain
         LunarManage = 13
         HorizonManage = 14
         HorizonModDetail = 15
+        ServerPlugins = 16
+        ServerManage = 17
     End Enum
     ''' <summary>
     ''' 次要页面种类。其数值必须与 StackPanel 中的下标一致。
@@ -1268,6 +1385,7 @@ Public Class FormMain
         SetupLanguage = 4
         SetupUpdates = 5
         LinkMain = 0
+        LinkServers = 1
         OtherHelp = 0
         OtherAbout = 1
         OtherTest = 2
@@ -1300,6 +1418,12 @@ Public Class FormMain
                 Return "版本设置 - " & CType(Stack.Additional, PageHorizonManage).Build.Name
             Case PageType.HorizonModDetail
                 Return CType(Stack.Additional, PageHorizonModDetail).Project.Name
+            Case PageType.ServerManage
+                Dim server = DirectCast(Stack.Additional, JimmServerStore.Profile)
+                If String.IsNullOrEmpty(server.Id) Then Return "新建服务器"
+                Return LauncherPresentation.Translate("服务器管理", LauncherPresentation.CurrentLanguage()) & " - " & server.Name
+            Case PageType.ServerPlugins
+                Return LauncherPresentation.Translate("插件管理", LauncherPresentation.CurrentLanguage()) & " - " & CType(Stack.Additional, PageInstanceMod).ServerName
             Case PageType.WardrobeDetail
                 Return CType(Stack.Additional, PageWardrobe).SkinTitle
             Case PageType.SkinDetail
@@ -1338,6 +1462,8 @@ Public Class FormMain
     Public ReadOnly Property PageCurrentSub As PageSubType
         Get
             Select Case PageCurrent
+                Case PageType.Link
+                    Return If(FrmLinkLeft Is Nothing, PageSubType.LinkMain, FrmLinkLeft.PageID)
                 Case PageType.Download
                     If FrmDownloadLeft Is Nothing Then FrmDownloadLeft = New PageDownloadLeft
                     Return FrmDownloadLeft.PageID
@@ -1400,6 +1526,12 @@ Public Class FormMain
     Private IsChangingPage As Boolean = False
     Private ResourcePromptOpen As Boolean
 
+    ' Check before PageChangeExit clears the stack, including a download opened from the plugin manager.
+    Private Function CanLeaveServerPages() As Boolean
+        If PageCurrent.Page <> PageType.ServerManage AndAlso Not PageStack.Any(Function(entry) entry.Page = PageType.ServerManage) Then Return True
+        Return FrmLinkServers Is Nothing OrElse FrmLinkServers.CanLeaveServer()
+    End Function
+
     Private Function CanEnterResourcePage(target As PageStackData) As Boolean
         If ResourcePromptOpen Then Return False
         If target.Page <> PageType.Download Then Return True
@@ -1417,6 +1549,7 @@ Public Class FormMain
         If Not CanEnterResourcePage(Stack) Then Return
         If PageNameGet(Stack) = "" Then
             '切换到主页面
+            If Not CanLeaveServerPages() Then Return
             PageChangeExit()
             IsChangingPage = True '防止下面的勾选直接触发了 PageChangeActual
             CType(PanTitleSelect.Children(Stack), MyRadioButton).SetChecked(True, True, PageNameGet(PageCurrent) = "")
@@ -1449,7 +1582,7 @@ Public Class FormMain
     Private Sub BtnTitleSelect_Click(sender As MyRadioButton, raiseByMouse As Boolean) Handles BtnTitleSelect0.Check, BtnTitleSelect1.Check, BtnTitleSelect2.Check, BtnTitleSelect3.Check, BtnTitleSelect4.Check
         If IsChangingPage Then Return
         Dim target As PageStackData = CType(Val(sender.Tag), PageType)
-        If Not CanEnterResourcePage(target) Then
+        If Not CanEnterResourcePage(target) OrElse Not CanLeaveServerPages() Then
             IsChangingPage = True
             Try
                 Dim previous = If(PageNameGet(PageCurrent) = "", PageCurrent, PageStack.LastOrDefault())
@@ -1467,6 +1600,7 @@ Public Class FormMain
     ''' </summary>
     Public Sub PageBack() Handles BtnTitleInner.Click
         If PageStack.Any() Then
+            If PageCurrent.Page = PageType.ServerManage AndAlso Not CanLeaveServerPages() Then Return
             PageChangeActual(PageStack(0))
         Else
             PageChange(PageType.Launch)
@@ -1538,8 +1672,8 @@ Public Class FormMain
                     'PageGet 方法会在未设置 SubType 时指定默认值，并建立相关页面的实例
                     PageChangeAnim(FrmDownloadLeft, FrmDownloadLeft.PageGet(SubType))
                 Case PageType.Link '联机
-                    If FrmLinkMain Is Nothing Then FrmLinkMain = New PageLinkMain
-                    PageChangeAnim(New MyPageLeft, FrmLinkMain)
+                    If FrmLinkLeft Is Nothing Then FrmLinkLeft = New PageLinkLeft
+                    PageChangeAnim(FrmLinkLeft, FrmLinkLeft.PageGet(SubType))
                 Case PageType.Setup '设置
                     If FrmSetupLeft Is Nothing Then FrmSetupLeft = New PageSetupLeft
                     PageChangeAnim(FrmSetupLeft, FrmSetupLeft.PageGet(SubType))
@@ -1568,6 +1702,10 @@ Public Class FormMain
                     PageChangeAnim(horizonPage.Sidebar, horizonPage)
                 Case PageType.HorizonModDetail
                     PageChangeAnim(New MyPageLeft, CType(Stack.Additional, PageHorizonModDetail))
+                Case PageType.ServerManage
+                    PageChangeAnim(New MyPageLeft, FrmLinkServers)
+                Case PageType.ServerPlugins
+                    PageChangeAnim(New MyPageLeft, DirectCast(Stack.Additional, PageInstanceMod))
                 Case PageType.WardrobeDetail
                     PageChangeAnim(New MyPageLeft, CType(Stack.Additional, PageWardrobe))
                 Case PageType.Wardrobe
@@ -1744,7 +1882,7 @@ Public Class FormMain
         PageChange(PageType.TaskManager)
     End Sub
     Private Function BtnExtraDownload_ShowCheck() As Boolean
-        Return HasDownloadingTask() AndAlso Not PageCurrent = PageType.TaskManager
+        Return Not PageCurrent = PageType.TaskManager AndAlso (HasDownloadingTask() OrElse PageSpeedRight.HasLinkTasks)
     End Function
 
     '投降

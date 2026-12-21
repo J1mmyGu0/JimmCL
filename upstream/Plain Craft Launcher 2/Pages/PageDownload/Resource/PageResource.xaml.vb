@@ -90,6 +90,7 @@ Public Class PageResource
     ''' 在切换到该页面时自动设置的搜索框内的内容。
     ''' </summary>
     Public Shared TargetName As String = Nothing
+    Public Shared TargetPluginServer As JimmServerStore.Profile
 
     '在点击 MyResourceItem 时会获取 Loader 的输入，以使资源详情页面可以应用相同的筛选项
     Public Loader As LoaderTask(Of ResourceSearcher.SearchRequest, Integer) = ResourceSearcher.GetLoader(AddressOf LoaderInput)
@@ -104,7 +105,20 @@ Public Class PageResource
         ElseIf FrmMain Is Nothing OrElse FrmMain.PageLast.Page <> FormMain.PageType.ResourceDetail OrElse TargetInstance IsNot Nothing Then
             DownloadLunarProfile = Nothing
         End If
-        If TargetInstance IsNot Nothing OrElse pendingLunar IsNot Nothing Then
+        If PageType = ResourceTypes.Plugin AndAlso TargetPluginServer IsNot Nothing Then
+            JimmServerStore.PreferredPluginServerId = TargetPluginServer.Id
+            ResetFilter()
+            TextSearchVersion.Text = TargetPluginServer.Version
+            TextSearchName.Text = If(TargetName, "")
+            TargetPluginServer = Nothing
+            TargetName = Nothing
+            If IsFirstLoaded Then StartNewSearch()
+            ScrollToHome()
+        ElseIf PageType = ResourceTypes.Plugin Then
+            If FrmMain Is Nothing OrElse FrmMain.PageLast.Page <> FormMain.PageType.ResourceDetail Then
+                JimmServerStore.PreferredPluginServerId = Nothing
+            End If
+        ElseIf TargetInstance IsNot Nothing OrElse pendingLunar IsNot Nothing Then
             '设置目标
             ResetFilter() '重置筛选器
             TextSearchVersion.Text = If(pendingLunar?.GameVersion, TargetInstance.Version.VanillaName)

@@ -39,6 +39,8 @@ Public Class ResourceVersion
     ''' 所有支持的 Mod 加载器列表。可能为 <see cref="ModLoaders.None"/>。
     ''' </summary>
     Public ModLoaders As ModLoaders = ModLoaders.None
+    '插件核心不属于客户端 ModLoaders。保留各发布文件声明的平台，以免混合项目误装到其他核心。
+    Public PluginLoaders As New List(Of String)
     ''' <summary>
     ''' 支持的游戏版本列表。类型包括："26.1.5"，"26.1"，"26.1 预览版"，"1.18.5"，"1.18"，"1.18 预览版"，"21w15a"，"未知版本"。
     ''' </summary>
@@ -149,6 +151,9 @@ Public Class ResourceVersion
                 End If
                 'GameVersions
                 Dim RawVersions As List(Of String) = Data("gameVersions").Select(Function(t) t.ToString.Trim.Lower).ToList
+                If ExpectedResourceType.HasFlagF(ResourceTypes.Plugin) Then
+                    .PluginLoaders = RawVersions.Intersect({"bukkit", "folia", "paper", "purpur", "spigot", "sponge", "velocity", "bungeecord", "waterfall"}).ToList()
+                End If
                 .GameVersions = RawVersions.
                         Where(Function(v) McVersion.IsStandardFormat(v)).
                         Select(Function(v) v.Replace("-snapshot", " 预览版")).
@@ -202,6 +207,7 @@ Public Class ResourceVersion
                 '类别与 Loaders
                 '结果可能混杂着 Mod、数据包和服务端插件
                 Dim RawLoaders As List(Of String) = Data("loaders").Select(Function(v) v.ToString).ToList
+                If ExpectedResourceType.HasFlagF(ResourceTypes.Plugin) Then .PluginLoaders = RawLoaders
                 .ModLoaders = ModLoaders.None
                 For Each Loader As ModLoaders In EnumUtils.GetAllFlags(Of ModLoaders)()
                     If RawLoaders.Contains(Loader.ToString.Lower) Then .ModLoaders = .ModLoaders Or Loader
@@ -325,6 +331,7 @@ Public Class ResourceVersion
             If Data.ContainsKey("FileName") Then .FileName = Data("FileName").ToString
             If Data.ContainsKey("DownloadUrls") Then .DownloadUrls = Data("DownloadUrls").ToObject(Of List(Of String))
             If Data.ContainsKey("ModLoaders") Then .ModLoaders = Data("ModLoaders").ToObject(Of ModLoaders)
+            If Data.ContainsKey("PluginLoaders") Then .PluginLoaders = Data("PluginLoaders").ToObject(Of List(Of String))
             If Data.ContainsKey("Size") Then .Size = Data("Size").ToObject(Of Integer)
             If Data.ContainsKey("Hash") Then .Hash = Data("Hash").ToString
             If Data.ContainsKey("GameVersions") Then .GameVersions = Data("GameVersions").ToObject(Of List(Of String))
@@ -346,6 +353,7 @@ Public Class ResourceVersion
             .Add("ReleaseDate", ReleaseDate)
             .Add("DownloadCount", DownloadCount)
             .Add("ModLoaders", CInt(ModLoaders))
+            If PluginLoaders IsNot Nothing AndAlso PluginLoaders.Any() Then .Add("PluginLoaders", New JArray(PluginLoaders))
             .Add("GameVersions", New JArray(GameVersions))
             .Add("ReleaseType", CInt(ReleaseType))
             If FileName IsNot Nothing Then .Add("FileName", FileName)

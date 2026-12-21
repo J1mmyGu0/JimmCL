@@ -459,9 +459,97 @@ GroupDone:
         Return LunarIntegration.ModsFolderFor(profile)
     End Function
 
+    Friend Shared Function SupportsPluginServer(release As ResourceVersion, server As JimmServerStore.Profile) As Boolean
+        If release Is Nothing OrElse release.ResourceType <> ResourceTypes.Plugin OrElse server Is Nothing OrElse
+           (server.Core <> "Paper" AndAlso server.Core <> "Custom") OrElse String.IsNullOrWhiteSpace(server.Version) OrElse
+           release.GameVersions Is Nothing OrElse Not release.GameVersions.Contains(server.Version) Then Return False
+        '部分 CurseForge 插件和旧缓存没有逐文件的核心信息。
+        If release.PluginLoaders Is Nothing OrElse release.PluginLoaders.Count = 0 Then Return release.ModLoaders = ModLoaders.None
+        Dim supported = If(server.Core = "Paper", {"paper", "spigot", "bukkit"}, {"paper", "spigot", "bukkit", "purpur", "folia"})
+        Return release.PluginLoaders.Intersect(supported, StringComparer.OrdinalIgnoreCase).Any()
+    End Function
+
+    Private Shared Function ValidPluginFileName(name As String) As Boolean
+        Return ValidPluginDownloadName(name) AndAlso name.EndsWith(".jar", StringComparison.OrdinalIgnoreCase)
+    End Function
+
+    Private Shared Function ValidPluginDownloadName(name As String) As Boolean
+        If String.IsNullOrWhiteSpace(name) OrElse name.Length <= 4 OrElse
+           name.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0 OrElse name <> name.Trim() OrElse name.Length > 255 Then Return False
+        Return Not System.Text.RegularExpressions.Regex.IsMatch(name, "(?i)^(?:con|prn|aux|nul|clock\$|conin\$|conout\$|(?:com|lpt)[0-9¹²³]) *\.")
+    End Function
+
+    '返回列表末尾的索引表示另存为，取消时返回 Nothing。
+    Private Shared Function ChoosePluginServer(candidates As List(Of JimmServerStore.Profile)) As Integer?
+        If candidates.Count = 0 Then
+            If MyMsgBox("未找到兼容的服务器，可将插件另存为文件。", "安装插件", "另存为", "取消") = 1 Then Return 0
+            Return Nothing
+        End If
+        Dim choices As New List(Of IMyRadio)
+        For Each item In candidates
+            Dim label = $"{item.Name} · {item.Core} · Minecraft {item.Version}"
+            choices.Add(New MyRadioBox With {.Tag = "JimmCL.UserData", .Text = label, .ToolTip = label})
+        Next
+        choices.Add(New MyRadioBox With {.Text = LauncherPresentation.Translate("另存为…", LauncherPresentation.CurrentLanguage())})
+        'MyMsgSelect 在加入可视树之后才订阅 Check，提前设置 Checked 不会启用确定按钮。
+        Dim first = DirectCast(choices(0), MyRadioBox)
+        AddHandler first.Loaded, Sub() first.Checked = True
+        Dim selected = MyMsgBoxSelect(choices, "选择安装插件的服务器", "确定", "取消")
+        If selected.HasValue AndAlso selected.Value < candidates.Count AndAlso candidates(selected.Value).Core = "Custom" Then
+            If MyMsgBox("请确认自定义核心支持此插件。", "安装插件", "安装插件", "取消") <> 1 Then Return Nothing
+        End If
+        Return selected
+    End Function
+
+    Private Shared Sub InstallPlugin(release As ResourceVersion, servers As JimmServerStore, server As JimmServerStore.Profile, source As ResourceProject)
+        If Not ValidPluginFileName(release.FileName) OrElse Not SupportsPluginServer(release, server) Then Throw New InvalidDataException("服务器配置已更改，请重新选择。")
+        Dim folder = servers.PluginFolder(server)
+        Dim target = Path.Combine(folder, release.FileName)
+        If IO.File.Exists(target) OrElse IO.File.Exists(target & ".disabled") OrElse Directory.Exists(target) Then
+            Hint("服务器已有同名插件，请先在插件管理中处理。", HintType.Red)
+            Return
+        End If
+        '下载完成并校验通过后才在同一目录内改名，防止半成品被加载或并发任务静默覆盖文件。
+        Dim staging = Path.Combine(folder, Guid.NewGuid().ToString("N") & ".tmp")
+        Dim steps As LoaderBase() = {
+            New LoaderDownload("下载文件", {release.ToNetFile(staging, ResourceVersion.DownloadReason.Standalone, server.Version)}) With {.ProgressWeight = 6, .Block = True},
+            New LoaderTask(Of Integer, Integer)("安装插件",
+                Sub(task)
+                    Dim cancel = task.CreateCancellationToken()
+                    cancel.ThrowIfCancellationRequested()
+                    'PluginFolder 会重新读取配置并验证版本、核心和目录。
+                    If Not PathUtils.IsSame(servers.PluginFolder(server), folder) Then Throw New IOException("服务器配置已更改，请重新选择。")
+                    If IO.File.Exists(target & ".disabled") Then Throw New IOException("服务器已有同名插件，请先在插件管理中处理。")
+                    JimmServerPlugins.ValidateArchive(staging)
+                    cancel.ThrowIfCancellationRequested()
+                    IO.File.Move(staging, target)
+                    PageInstanceMod.RememberPluginProject(server.Id, target, source)
+                End Sub)
+        }
+        Dim job As New LoaderCombo(Of Integer)("安装插件：" & release.FileName & " · " & server.Name, steps) With {.OnStateChanged =
+            Sub(loader)
+                LoaderStateChangedHintOnly(loader)
+                If loader.State = LoadState.Finished Then
+                    JimmServerStore.NotifyPluginInstalled()
+                ElseIf loader.State = LoadState.Failed OrElse loader.State = LoadState.Canceled Then
+                    Try
+                        IO.File.Delete(staging)
+                    Catch ex As Exception When TypeOf ex Is IOException OrElse TypeOf ex Is UnauthorizedAccessException
+                        Logger.Warn(ex, "清理插件临时文件失败")
+                    End Try
+                End If
+            End Sub}
+        job.Start(1)
+        LoaderTaskbarAdd(job)
+        FrmMain.BtnExtraDownload.ShowRefresh()
+        FrmMain.BtnExtraDownload.Ribble()
+    End Sub
+
     Public Sub Save_Click(sender As Object, e As EventArgs)
         Dim File As ResourceVersion = If(TypeOf sender Is MyListItem, sender, sender.Parent).Tag
         Dim lunar = If(File.ResourceType = ResourceTypes.Mod, If(LunarDownloadProfile, LunarIntegration.SelectedProfile()), Nothing)
+        Dim preferredServer = JimmServerStore.PreferredPluginServerId
+        Dim sourceProject = Project
         RunInNewThread(
         Sub()
             Try
@@ -477,6 +565,7 @@ GroupDone:
                 End Select
                 '确认默认保存位置
                 Dim DefaultFolder As String = Nothing
+                Dim serverName As String = Nothing
                 If lunar IsNot Nothing Then
                     DefaultFolder = LunarDownloadFolder(File.ResourceType, lunar)
                     Try
@@ -488,6 +577,33 @@ GroupDone:
                     If DefaultFolder Is Nothing Then Hint("无法打开此 Lunar 版本的 Mod 文件夹，请选择保存位置。", HintType.Red)
                 ElseIf File.ResourceType = ResourceTypes.Map Then
                     DefaultFolder = Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments)
+                ElseIf File.ResourceType = ResourceTypes.Plugin Then
+                    Dim servers As New JimmServerStore(JimmServerStore.DefaultRoot)
+                    Dim candidates As New List(Of JimmServerStore.Profile)
+                    If ValidPluginFileName(File.FileName) Then
+                        Try
+                            candidates = servers.PluginServers().Where(Function(item) SupportsPluginServer(File, item)).
+                                OrderByDescending(Function(item) item.Id = preferredServer).ToList()
+                        Catch ex As Exception When TypeOf ex Is IOException OrElse TypeOf ex Is UnauthorizedAccessException
+                            Logger.Warn(ex, "无法打开服务器插件文件夹")
+                        End Try
+                    End If
+                    Dim selected As Integer? = Nothing
+                    RunInUiWait(Sub() selected = ChoosePluginServer(candidates))
+                    If Not selected.HasValue Then Return
+                    If selected.Value < candidates.Count Then
+                        RunInUiWait(Sub() InstallPlugin(File, servers, candidates(selected.Value), sourceProject))
+                        Return
+                    End If
+                    Try
+                        DefaultFolder = servers.PluginDownloadFolder(serverName, candidates, preferredServer)
+                    Catch ex As Exception When TypeOf ex Is IOException OrElse TypeOf ex Is UnauthorizedAccessException OrElse TypeOf ex Is InvalidOperationException
+                        Logger.Warn(ex, "无法打开服务器插件文件夹")
+                    End Try
+                    If DefaultFolder Is Nothing Then
+                        DefaultFolder = If(IO.Directory.Exists(JimmServerStore.DefaultRoot), JimmServerStore.DefaultRoot,
+                                           Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments))
+                    End If
                 ElseIf File.ResourceType <> ResourceTypes.ModPack Then
                     Dim SubFolder As String = Nothing
                     Select Case File.ResourceType
@@ -495,7 +611,6 @@ GroupDone:
                         Case ResourceTypes.ResourcePack : SubFolder = "resourcepacks\"
                         Case ResourceTypes.Shader : SubFolder = "shaderpacks\"
                         Case ResourceTypes.DataPack : SubFolder = "" '导航到版本根目录
-                        Case ResourceTypes.Plugin : SubFolder = "plugins\"
                     End Select
                     Dim IsInstanceSuitable As Func(Of McInstance, Boolean) = Nothing
                     '获取资源所需的加载器
@@ -585,7 +700,13 @@ GroupDone:
                 End If
                 '获取基本信息
                 Dim FileName As String
-                If Project.TranslatedName = Project.RawName Then
+                If File.ResourceType = ResourceTypes.Plugin Then
+                    If If(File.FileName, "").EndsWith(".zip", StringComparison.OrdinalIgnoreCase) Then
+                        FileName = If(ValidPluginDownloadName(File.FileName), File.FileName, "plugin.zip")
+                    Else
+                        FileName = If(ValidPluginFileName(File.FileName), File.FileName, "plugin.jar")
+                    End If
+                ElseIf Project.TranslatedName = Project.RawName Then
                     FileName = File.FileName
                 Else
                     Dim ChineseName As String = Project.TranslatedName.BeforeFirst(" (").BeforeFirst(" - ").
@@ -608,14 +729,16 @@ GroupDone:
                 Sub()
                     '弹窗要求选择保存位置
                     Dim Target As String
-                    Dim Ext As String = If(File.ResourceType = ResourceTypes.Mod OrElse File.ResourceType = ResourceTypes.Plugin,
+                    Dim Ext As String = If(File.ResourceType = ResourceTypes.Plugin, PathUtils.GetExtension(FileName), If(File.ResourceType = ResourceTypes.Mod,
                         If(PathUtils.GetExtension(File.FileName) = "litemod", "litemod", "jar"),
-                        If(PathUtils.GetExtension(File.FileName) = "mrpack", "mrpack", "zip"))
-                    Target = Dialogs.SaveFile("选择保存位置", FileName, DefaultFolder, {(Ext, Desc & "文件")})
+                        If(PathUtils.GetExtension(File.FileName) = "mrpack", "mrpack", "zip")))
+                    Dim title = LauncherPresentation.Translate("选择保存位置", LauncherPresentation.CurrentLanguage())
+                    If serverName IsNot Nothing Then title &= " · " & serverName
+                    Target = Dialogs.SaveFile(title, FileName, DefaultFolder, {(Ext, Desc & "文件")})
                     If Target Is Nothing Then Return
                     '构造步骤加载器
                     Dim LoaderName As String = Desc & "下载：" & PathUtils.GetFileNameWithoutExtension(Target) & " "
-                    If lunar Is Nothing AndAlso Not PathUtils.IsSame(PathUtils.RemoveLastPart(Target), DefaultFolder) Then
+                    If lunar Is Nothing AndAlso File.ResourceType <> ResourceTypes.Plugin AndAlso Not PathUtils.IsSame(PathUtils.RemoveLastPart(Target), DefaultFolder) Then
                         CachedFolder(File.ResourceType) = PathUtils.RemoveLastPart(Target)
                     End If
                     Dim Loaders As New List(Of LoaderBase)

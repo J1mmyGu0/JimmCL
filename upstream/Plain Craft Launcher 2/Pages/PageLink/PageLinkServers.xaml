@@ -1,0 +1,179 @@
+<local:MyPageRight xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:local="clr-namespace:PCL"
+    x:Class="PageLinkServers" PanScroll="PanBack">
+    <local:MyScrollViewer x:Name="PanBack" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+        <StackPanel Margin="25,25,25,10">
+            <local:MyCard Title="我的服务器" Margin="0,0,0,15" x:Name="CardList">
+                <StackPanel Margin="20,40,20,12">
+                    <StackPanel x:Name="ServerRows"/>
+                    <WrapPanel Margin="5,10,0,0">
+                        <local:MyButton x:Name="BtnNew" Text="新建服务器" ColorType="Highlight" Height="35" Width="140" Margin="0,0,16,8"/>
+                        <local:MyButton x:Name="BtnBrowse" Text="服务器目录" Height="35" Width="140" Margin="0,0,16,8"/>
+                        <local:MyButton x:Name="BtnLoliaListLogout" Text="退出 Lolia" Height="35" MinWidth="140" Margin="0,0,16,8" Visibility="Collapsed"/>
+                    </WrapPanel>
+                </StackPanel>
+            </local:MyCard>
+            <StackPanel x:Name="PanDetail" Visibility="Collapsed">
+                <local:MyCard Margin="0,0,0,15">
+                    <StackPanel Margin="10,7,10,14">
+                        <local:MyListItem x:Name="ServerSummary" Height="48" Type="None" LogoScale="0.76" />
+                        <WrapPanel Margin="15,8,0,-6">
+                            <local:MyButton x:Name="BtnStart" Text="启动服务器" ColorType="Highlight" Height="35" Width="140" Margin="0,0,16,8"/>
+                            <local:MyButton x:Name="BtnShare" Text="创建联机房间" Height="35" Width="140" Margin="0,0,16,8"/>
+                            <local:MyButton x:Name="BtnCopy" Text="复制本机地址" Height="35" Width="140" Margin="0,0,16,8"/>
+                            <local:MyButton x:Name="BtnPlugins" Text="插件管理" Height="35" Width="140" Margin="0,0,16,8" Visibility="Collapsed"/>
+                        </WrapPanel>
+                    </StackPanel>
+                </local:MyCard>
+                <local:MyCard x:Name="CardLolia" Title="Lolia 公网映射" Margin="0,0,0,15" Visibility="Collapsed">
+                    <StackPanel Margin="25,39,25,16">
+                        <DockPanel LastChildFill="True">
+                            <local:MyTextButton x:Name="BtnLoliaLogout" DockPanel.Dock="Right" Text="退出登录" VerticalAlignment="Center" Margin="14,0,0,0" Visibility="Collapsed"/>
+                            <local:MyTextButton x:Name="BtnLoliaDashboard" DockPanel.Dock="Right" Text="管理隧道" VerticalAlignment="Center" Margin="12,0,0,0"/>
+                            <TextBlock x:Name="LoliaIdentity" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" FontWeight="SemiBold"/>
+                        </DockPanel>
+                        <TextBlock Text="映射会公开此服务器的游戏端口，流量计入你的 Lolia 账号。好友可用公网地址直接加入。" Margin="0,5,0,2" TextWrapping="Wrap" TextTrimming="None" Foreground="{DynamicResource ColorBrushGray3}"/>
+                        <DockPanel x:Name="LoliaCodeRow" Visibility="Collapsed" Margin="0,10,0,2">
+                            <local:MyTextButton DockPanel.Dock="Right" x:Name="BtnLoliaVerify" Text="打开授权页" VerticalAlignment="Center" Margin="10,0,0,0"/>
+                            <local:MyTextButton DockPanel.Dock="Right" x:Name="BtnLoliaCodeCopy" Text="复制设备码" VerticalAlignment="Center" Margin="10,0,0,0"/>
+                            <TextBlock Text="设备码" Width="88" VerticalAlignment="Center"/>
+                            <TextBox x:Name="LoliaCode" IsReadOnly="True" IsUndoEnabled="False" FontSize="16" FontWeight="SemiBold" Background="Transparent" BorderThickness="0" Foreground="{DynamicResource ColorBrush3}" VerticalContentAlignment="Center"/>
+                        </DockPanel>
+                        <DockPanel x:Name="LoliaTunnelRow" Visibility="Collapsed" Margin="0,12,0,0">
+                            <local:MyIconButton x:Name="BtnLoliaRefresh" ToolTip="刷新" AutomationProperties.Name="刷新" Width="28" Height="28"
+                                LogoScale="0.85" DockPanel.Dock="Right" VerticalAlignment="Center" Margin="8,0,0,0"/>
+                            <TextBlock Text="TCP 隧道" Width="88" VerticalAlignment="Center"/>
+                            <local:MyComboBox x:Name="LoliaTunnels" Height="28" MaxDropDownHeight="220"/>
+                        </DockPanel>
+                        <TextBlock x:Name="LoliaNotice" Margin="0,8,0,0" TextWrapping="Wrap" TextTrimming="None" Visibility="Collapsed"/>
+                        <TextBox x:Name="LoliaAddress" Visibility="Collapsed" IsReadOnly="True" IsUndoEnabled="False" Background="Transparent" BorderThickness="0" Padding="0" Margin="0,7,0,0" FontWeight="SemiBold" Foreground="{DynamicResource ColorBrush3}"/>
+                        <WrapPanel Margin="0,12,0,-6">
+                            <local:MyButton x:Name="BtnLoliaMap" Text="启动映射" Height="35" MinWidth="124" Padding="10,0" ColorType="Highlight" Margin="0,0,12,8" Visibility="Collapsed"/>
+                            <local:MyButton x:Name="BtnLoliaCopy" Text="复制公网地址" Height="35" MinWidth="124" Margin="0,0,12,8" Visibility="Collapsed"/>
+                            <local:MyButton x:Name="BtnLoliaAccount" Text="登录 Lolia" Height="35" MinWidth="124" ColorType="Highlight" Margin="0,0,12,8"/>
+                        </WrapPanel>
+                    </StackPanel>
+                </local:MyCard>
+                <local:MyCard Title="控制台" Margin="0,0,0,15">
+                    <StackPanel Margin="25,40,25,18">
+                        <TextBox x:Name="ServerLog" IsReadOnly="True" BorderThickness="0" Background="Transparent" Height="158"
+                                 VerticalScrollBarVisibility="Auto" TextWrapping="Wrap" FontSize="12" FontFamily="Consolas, Microsoft YaHei UI"
+                                 Foreground="{DynamicResource ColorBrush1}" IsUndoEnabled="False" />
+                        <DockPanel Margin="0,10,0,0">
+                            <local:MyButton DockPanel.Dock="Right" x:Name="BtnSend" Text="发送" Width="86" Height="35" Margin="12,0,0,0"/>
+                            <local:MyTextBox x:Name="CommandText" HintText="输入命令，按 Enter 发送" VerticalAlignment="Center" Height="28"/>
+                        </DockPanel>
+                    </StackPanel>
+                </local:MyCard>
+                <local:MyCard Title="服务器文件" Margin="0,0,0,15">
+                    <WrapPanel Margin="25,40,10,12">
+                        <local:MyButton x:Name="BtnFolder" Text="服务器文件夹" Height="35" Width="140" Margin="0,0,16,8"/>
+                        <local:MyButton x:Name="BtnWorld" Text="存档文件夹" Height="35" Width="140" Margin="0,0,16,8"/>
+                        <local:MyButton x:Name="BtnMods" Text="Mod 文件夹" Height="35" Width="140" Margin="0,0,16,8"/>
+                        <local:MyButton x:Name="BtnArchive" Text="移至回收目录" ColorType="Red" Height="35" Width="140" Margin="0,0,16,8"/>
+                    </WrapPanel>
+                </local:MyCard>
+            </StackPanel>
+            <local:MyCard x:Name="CardForm" Title="新建服务器" Margin="0,0,0,15" Visibility="Collapsed">
+                <StackPanel Margin="25,40,25,14">
+                    <StackPanel x:Name="Fields">
+                    <DockPanel  Margin="0,0,0,12">
+                        <TextBlock Text="服务器名称" VerticalAlignment="Center" Width="110"/>
+                        <local:MyTextBox x:Name="NameBox" Height="28" MaxLength="64" HintText="我的服务器"/>
+                    </DockPanel>
+                    <StackPanel x:Name="CreateFields">
+                    <DockPanel  Margin="0,0,0,12">
+                        <TextBlock Text="服务端核心" VerticalAlignment="Center" Width="110"/>
+                        <local:MyComboBox x:Name="CoreBox" Height="28">
+                            <local:MyComboBoxItem Tag="Vanilla" Content="原版"/>
+                            <local:MyComboBoxItem Tag="Fabric" Content="Fabric"/>
+                            <local:MyComboBoxItem Tag="Paper" Content="Paper"/>
+                            <local:MyComboBoxItem Tag="Forge" Content="Forge"/>
+                            <local:MyComboBoxItem Tag="NeoForge" Content="NeoForge"/>
+                            <local:MyComboBoxItem Tag="Custom" Content="自定义 JAR"/>
+                        </local:MyComboBox>
+                    </DockPanel>
+                    <DockPanel  Margin="0,0,0,12">
+                        <TextBlock Text="游戏版本" VerticalAlignment="Center" Width="110"/>
+                        <DockPanel>
+                            <local:MyIconButton x:Name="BtnRefresh" ToolTip="刷新" AutomationProperties.Name="刷新" Width="28" Height="28"
+                                LogoScale="0.85" DockPanel.Dock="Right" VerticalAlignment="Center" Margin="8,0,0,0"/>
+                            <local:MyComboBox x:Name="VersionBox" Height="28" MaxDropDownHeight="260"/>
+                        </DockPanel>
+                    </DockPanel>
+                    <DockPanel x:Name="JarRow" Visibility="Collapsed" Margin="0,0,0,12">
+                        <TextBlock Text="服务端文件" VerticalAlignment="Center" Width="110"/>
+                        <DockPanel>
+                            <local:MyButton DockPanel.Dock="Right" x:Name="BtnJar" Text="选择文件" Width="100" Height="32" Margin="12,0,0,0"/>
+                            <local:MyTextBox x:Name="JarPath" IsReadOnly="True" HintText="可独立启动的 JAR" Height="28" VerticalAlignment="Center"/>
+                        </DockPanel>
+                    </DockPanel>
+                    </StackPanel>
+                    <DockPanel  Margin="0,0,0,12">
+                        <TextBlock Text="端口" VerticalAlignment="Center" Width="110"/>
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/>
+                            </Grid.ColumnDefinitions>
+                            <local:MyTextBox x:Name="PortBox" Height="28" MaxLength="5"/>
+                            <TextBlock Grid.Column="1" Margin="16,0,12,0" Text="内存 (MB)" VerticalAlignment="Center"/>
+                            <local:MyTextBox Grid.Column="2" x:Name="MemoryBox" Height="28" MaxLength="7"/>
+                        </Grid>
+                    </DockPanel>
+                    <DockPanel Margin="0,0,0,12">
+                        <TextBlock Text="联机方式" VerticalAlignment="Center" Width="110"/>
+                        <local:MyComboBox x:Name="ShareMethod" Height="28">
+                            <local:MyComboBoxItem Tag="terracotta" Content="陶瓦联机（房间码）"/>
+                            <local:MyComboBoxItem Tag="lolia" Content="Lolia 公网映射"/>
+                        </local:MyComboBox>
+                    </DockPanel>
+                    <StackPanel x:Name="EditFields">
+                    <DockPanel  Margin="0,0,0,12">
+                        <TextBlock Text="服务器描述" VerticalAlignment="Center" Width="110"/>
+                        <local:MyTextBox x:Name="MotdBox" Height="28" MaxLength="120"/>
+                    </DockPanel>
+                    <DockPanel  Margin="0,0,0,12">
+                        <TextBlock Text="玩家上限" VerticalAlignment="Center" Width="110"/>
+                        <local:MyTextBox x:Name="PlayersBox" Height="28" MaxLength="5"/>
+                    </DockPanel>
+                    <DockPanel  Margin="0,0,0,12">
+                        <TextBlock Text="游戏模式" VerticalAlignment="Center" Width="110"/>
+                        <local:MyComboBox x:Name="ModeBox" Height="28">
+                            <local:MyComboBoxItem Tag="survival" Content="生存"/>
+                            <local:MyComboBoxItem Tag="creative" Content="创造"/>
+                            <local:MyComboBoxItem Tag="adventure" Content="冒险"/>
+                            <local:MyComboBoxItem Tag="spectator" Content="旁观"/>
+                        </local:MyComboBox>
+                    </DockPanel>
+                    <DockPanel  Margin="0,0,0,12">
+                        <TextBlock Text="难度" VerticalAlignment="Center" Width="110"/>
+                        <local:MyComboBox x:Name="DifficultyBox" Height="28">
+                            <local:MyComboBoxItem Tag="peaceful" Content="和平"/>
+                            <local:MyComboBoxItem Tag="easy" Content="简单"/>
+                            <local:MyComboBoxItem Tag="normal" Content="普通"/>
+                            <local:MyComboBoxItem Tag="hard" Content="困难"/>
+                        </local:MyComboBox>
+                    </DockPanel>
+                    <WrapPanel Margin="0,2,0,10">
+                        <local:MyCheckBox x:Name="PvpBox" Text="允许玩家互相攻击" Height="22" Margin="0,0,20,0"/>
+                        <local:MyCheckBox x:Name="WhitelistBox" Text="启用白名单" Height="22"/>
+                    </WrapPanel>
+                    </StackPanel>
+                    <StackPanel x:Name="Terms">
+                        <TextBlock x:Name="CreateHelp" Text="自动准备服务端和 Java。默认开启正版验证，好友可以通过陶瓦房间加入。" TextWrapping="Wrap" TextTrimming="None" Opacity="0.7" Margin="0,2,0,10"/>
+                        <WrapPanel>
+                            <local:MyCheckBox x:Name="AcceptEula" Text="我已阅读并同意" Height="24"/>
+                            <local:MyTextButton Text="Minecraft EULA" Padding="5,0" Height="24" VerticalContentAlignment="Center" local:CustomEventService.EventType="打开网页" local:CustomEventService.EventData="https://aka.ms/MinecraftEULA"/>
+                        </WrapPanel>
+                    </StackPanel>
+                    </StackPanel>
+                    <TextBlock x:Name="FormStatus" Margin="0,10,0,0" TextWrapping="Wrap" TextTrimming="None" Visibility="Collapsed"/>
+                    <WrapPanel Margin="0,14,0,0">
+                        <local:MyButton x:Name="BtnSave" Text="创建并启动" ColorType="Highlight" Height="35" Width="142" Margin="0,0,12,8"/>
+                        <local:MyButton x:Name="BtnCancel" Text="取消创建" Height="35" Width="140" Margin="0,0,16,8" Visibility="Collapsed"/>
+                    </WrapPanel>
+                </StackPanel>
+            </local:MyCard>
+        </StackPanel>
+    </local:MyScrollViewer>
+</local:MyPageRight>

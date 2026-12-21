@@ -701,7 +701,8 @@ Restart:
             Else
                 LoaderTaskbarProgress = LoaderTaskbarProgress * 0.9 + NewProgress * 0.1
             End If
-            RunInUi(Sub() FrmMain.BtnExtraDownload.Progress = LoaderTaskbarProgress)
+            ' A live room or server keeps the task button visible without a download percentage.
+            RunInUi(Sub() FrmMain.BtnExtraDownload.Progress = If(PageSpeedRight.HasLinkTasks AndAlso Not HasDownloadingTask(), 0.0, LoaderTaskbarProgress))
             '更新任务栏信息
             If Not LoaderTaskbar.Any() OrElse LoaderTaskbarProgress = 1 Then
                 NewState = Shell.TaskbarItemProgressState.None

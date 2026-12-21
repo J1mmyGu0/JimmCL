@@ -13,6 +13,9 @@ $projects = @(
     'official-port\Runtime\ThemePort.Runtime.csproj',
     'official-port\Bootstrap\ThemePort.Bootstrap.csproj',
     'official-port\Features.Tests\Features.Tests.csproj',
+    'official-port\Terracotta.Tests\Terracotta.Tests.vbproj',
+    'official-port\Lolia.Tests\AccountTests\AccountTests.vbproj',
+    'official-port\Lolia.Tests\WorkerTests\WorkerTests.vbproj',
     'official-port\Standalone.Tests\Standalone.Tests.csproj',
     'official-port\Tests\Tests.csproj',
     'official-port\Skins.Tests\Skins.Tests.csproj'
