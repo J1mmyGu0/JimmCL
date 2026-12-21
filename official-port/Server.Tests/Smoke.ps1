@@ -131,6 +131,7 @@ class ServerFixture {
                 return;
             }
             System.out.println("GOT:" + cmd);
+            System.out.println("INPUT:" + java.util.Arrays.toString(cmd.codePoints().toArray()) + " OUTPUT:" + System.out.charset());
         }
     }
 }
@@ -150,7 +151,15 @@ class ServerFixture {
     Assert-Fixture ($store.StopAll(10000) -and !$store.IsRunning($item)) 'Graceful asynchronous stop'
     Assert-Ended $item 'normal stop'
     $output = $store.LogText($item)
-    Assert-Fixture ($output.Contains("GOT:$cmd") -and $output.Contains('SAVED')) 'UTF-8 console and final output'
+    # Keep input, output and shutdown checks separate so an encoding failure
+    # on a different Windows code page is distinguishable from dropped output.
+    Assert-Fixture ($output.Contains('SAVED')) 'Final console output drained on stop'
+    if (!$output.Contains("GOT:$cmd")) {
+        $diagnostic = ($output -split '\r?\n' | Where-Object { $_ -like 'INPUT:*' }) -join ' '
+        $echo = ($output -split '\r?\n' | Where-Object { $_ -like 'GOT:*' }) -join ' '
+        throw "UTF-8 console mismatch. $diagnostic ECHO: $([BitConverter]::ToString($encoding.GetBytes($echo)))"
+    }
+    Assert-Fixture ($output.Contains("GOT:$cmd")) 'UTF-8 command round trip'
     Start-Fixture $item
     $store.SendCommand($item, 'fixture-crash')
     Assert-Ended $item 'abnormal process exit'
