@@ -1627,7 +1627,7 @@ OnLoaded:
                     End If
                 End If
                 If Rule("os")("arch") IsNot Nothing Then '操作系统架构
-                    IsRightRule = IsRightRule AndAlso Rule("os")("arch").ToString <> "x86" AndAlso Not Rule("os")("arch").Contains("arm")
+                    IsRightRule = IsRightRule AndAlso Rule("os")("arch").ToString <> "x86" AndAlso Not Rule("os")("arch").ToString.Contains("arm")
                 End If
             End If
             If Not IsNothing(Rule("features")) Then '标签
@@ -1811,6 +1811,14 @@ OnLoaded:
                 ResultArray.Add(Key, BasicArray(i))
             End If
         Next
+
+        'Cleanroom 等新版本的 ICU4J 与旧版 icu4j-core-mojang 存在同名类冲突，保留新版
+        If ResultArray.Values.Any(Function(e) e.Name = "com.ibm.icu:icu4j") Then
+            For Each Key As String In ResultArray.Keys.Where(Function(k) ResultArray(k).Name = "com.ibm.icu:icu4j-core-mojang").ToList
+                Logger.Info($"发现新版 ICU4J，已忽略旧版：{ResultArray(Key).OriginalName}")
+                ResultArray.Remove(Key)
+            Next
+        End If
 
         '替换受影响的 FreeType 文件
         For Each Entry In ResultArray.Values

@@ -194,5 +194,17 @@ static class MoreLoadersChecks
         ((System.Windows.Controls.ComboBox)pageFields.First(f => f.Name.Contains("ComboSearchLoader")).GetValue(packPage)).SelectedIndex = 0;
         var inputPackCleanroom = loaderInput.Invoke(packPage, null);
         check(LoadersOf(inputPackCleanroom) == Bits("Cleanroom") && SourcesOf(inputPackCleanroom) == 3, "Cleanroom source selection searches both modpack sources with the Cleanroom loader filter");
+
+        // Cleanroom 启动兼容：按 os.arch 正确挑选 x64 原生库，并且不与旧版 ICU 冲突
+        var minecraftModule = asm.GetType("PCL.ModMinecraft");
+        var ruleCheck = minecraftModule.GetMethod("McJsonRuleCheck", BindingFlags.Public | BindingFlags.Static);
+        bool RuleOk(string arch) => (bool)ruleCheck.Invoke(null, new object[] { JArray.Parse("[{\"action\":\"allow\",\"os\":{\"name\":\"windows\",\"arch\":\"" + arch + "\"}}]") });
+        check(RuleOk("x64") && !RuleOk("arm64") && !RuleOk("x86"), "os.arch library rules accept x64 natives and reject arm64/x86 ones");
+        JObject IcuLib(string name, string rel) => JObject.Parse("{\"name\":\"" + name + "\",\"downloads\":{\"artifact\":{\"path\":\"" + rel + "\",\"url\":\"https://example.invalid/a.jar\",\"size\":1,\"sha1\":\"x\"}}}");
+        var icuJson = new JObject { ["libraries"] = new JArray(IcuLib("com.ibm.icu:icu4j-core-mojang:51.2", "a.jar"), IcuLib("com.ibm.icu:icu4j:78.3", "b.jar")) };
+        var listWithJson = minecraftModule.GetMethod("McLibListGetWithJson", BindingFlags.Public | BindingFlags.Static);
+        var icuResults = ((IEnumerable)listWithJson.Invoke(null, new object[] { icuJson, false, "C:\\e2e\\" })).Cast<object>()
+            .Select(e => (string)e.GetType().GetField("OriginalName", BindingFlags.Public | BindingFlags.Instance).GetValue(e)).ToList();
+        check(icuResults.Contains("com.ibm.icu:icu4j:78.3") && !icuResults.Any(n => n.StartsWith("com.ibm.icu:icu4j-core-mojang:")), "newer icu4j replaces Mojang's conflicting icu4j-core-mojang entry");
     }
 }
