@@ -1,6 +1,6 @@
 <p align="center"><img src="assets/jimmcl-logo.png" width="112" alt="JimmCL"></p>
 
-# Jimm Craft Launcher
+# PCL- Jimm Craft Launcher
 
 [English](README.md) · [简体中文](README.zh-CN.md) · [繁體中文](README.zh-TW.md)
 
