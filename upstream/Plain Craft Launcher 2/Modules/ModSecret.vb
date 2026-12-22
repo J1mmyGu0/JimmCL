@@ -135,9 +135,7 @@ Friend Module ModSecret
             Brush.GradientStops.Add(New GradientStop With {.Offset = 1, .Color = New MyColor().FromHSL2(ColorHue, ColorSat, 48 + ColorLightAdjust)})
             FrmMain.PanTitle.Background = Brush
             FrmMain.PanTitle.Background.Freeze()
-            '隐藏主题的标题栏纹理（包括铁杆粉的星星）。
-            FrmMain.ImgTitle.Source = If(ThemeNow = 42, $"{PathImage}Themes/{ThemeNow}.png", Nothing)
-            FrmMain.ImgTitle.Opacity = 0.5
+            FrmMain.PanTitleSnow.Visibility = If(ThemeNow = 42, Visibility.Visible, Visibility.Collapsed)
             '主页面背景
             If Settings.Get(Of Boolean)("UiBackgroundColorful") Then
                 Brush = New LinearGradientBrush With {.EndPoint = New Point(0.1, 1), .StartPoint = New Point(0.9, 0)}

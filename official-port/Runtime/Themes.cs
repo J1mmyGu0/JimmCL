@@ -61,9 +61,8 @@ namespace ThemePort
             var brush=new LinearGradientBrush{StartPoint=new Point(0,0),EndPoint=new Point(1,0)};
             {Stop(brush,0,Hsl(h+deltas[0],s,48+l));Stop(brush,.5,Hsl(h+deltas[1],s,54+l));Stop(brush,1,Hsl(h+deltas[2],s,48+l));}
             brush.Freeze();((Panel)main.FindName("PanTitle")).Background=brush;
-            var image=(MyImage)main.FindName("ImgTitle");
-            image.Source=now==42?ModBase.PathImage+"Themes/"+now+".png":null;
-            image.Opacity=.5;
+            var snow = (FrameworkElement)main.FindName("PanTitleSnow");
+            snow.Visibility = now == 42 ? Visibility.Visible : Visibility.Collapsed;
             Brush background=new SolidColorBrush(Color.FromRgb(245,245,245));
             if(Settings.Get<bool>("UiBackgroundColorful")){
                 var colored=new LinearGradientBrush{StartPoint=new Point(.9,0),EndPoint=new Point(.1,1)};
