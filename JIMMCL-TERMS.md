@@ -1,6 +1,6 @@
 # JimmCL 使用条款 / Terms of use
 
-Jimm Craft Launcher（JimmCL）使用条款 · 第 1 版
+JimmCL使用条款 · 第 1 版
 
 1. 项目身份与支持
 JimmCL 是叶满径基于 Plain Craft Launcher（PCL）公开源码独立修改、维护和发布的第三方改版，不是 PCL 官方发行版。本项目的修改、打包、发布和支持由 JimmCL 维护者负责；PCL 原作者龙腾猫跃未参与或为本改版背书。遇到本改版的问题，请前往 https://github.com/J1mmyGu0/JimmCL/issues，不要提交到 PCL 上游仓库。
@@ -22,7 +22,7 @@ JimmCL 使用独立的本机配置和账号缓存。在线登录、下载、资�
 
 ---
 
-Jimm Craft Launcher (JimmCL) terms of use · Revision 1
+JimmCL terms of use · Revision 1
 
 1. Identity and support
 JimmCL is a third-party modification of the public Plain Craft Launcher (PCL) source, independently modified, maintained and distributed by 叶满径. It is not an official PCL release. JimmCL's maintainer handles this modification, its packages and support. Original PCL author 龙腾猫跃 did not develop or endorse this modification. Report JimmCL problems at https://github.com/J1mmyGu0/JimmCL/issues, not in the upstream PCL repository.

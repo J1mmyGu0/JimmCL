@@ -246,19 +246,20 @@ class Program
             return 0;
         }
         var product=asm.GetType("PCL.JimmBranding");
-        Check((string)product.GetField("ProductName").GetRawConstantValue()=="Jimm Craft Launcher"&&(string)product.GetField("ProductVersion").GetRawConstantValue()=="1.3.0","JimmCL product identity and version embedded");
+        Check((string)product.GetField("ProductName").GetRawConstantValue()=="JimmCL"&&(string)product.GetField("ProductVersion").GetRawConstantValue()=="1.3.0","JimmCL product identity and version embedded");
         Check((string)product.GetField("VersionLabel").GetRawConstantValue()=="1.3.0 (PCL 2.99.1.1)","product version displays upstream version separately");
         var fileInfo=System.Diagnostics.FileVersionInfo.GetVersionInfo(Path.GetFullPath(args[0]));
-        Check(fileInfo.ProductName=="Jimm Craft Launcher"&&fileInfo.FileVersion=="1.3.0.0"&&fileInfo.ProductVersion=="1.3.0","Windows EXE metadata matches the release");
+        Check(fileInfo.ProductName=="JimmCL"&&fileInfo.FileVersion=="1.3.0.0"&&fileInfo.ProductVersion=="1.3.0","Windows EXE metadata matches the release");
         var about=(FrameworkElement)Activator.CreateInstance(asm.GetType("PCL.PageOtherAbout"));
         about.GetType().GetMethod("PageOtherAbout_Loaded",F).Invoke(about,new object[]{about,new RoutedEventArgs()});
         var author=about.FindName("ItemAboutJimmAuthor");
-        Check((string)author.GetType().GetProperty("Title").GetValue(author)=="叶满径"&&(string)author.GetType().GetProperty("Info").GetValue(author)=="Jimm Craft Launcher的开发者","about page identifies requested developer and biography");
+        Check((string)author.GetType().GetProperty("Title").GetValue(author)=="叶满径"&&(string)author.GetType().GetProperty("Info").GetValue(author)=="JimmCL 的开发者","about page identifies requested developer and biography");
         var ownAvatar=(Image)about.FindName("ImageAboutJimmAuthor");
         Check(((System.Windows.Media.Imaging.BitmapSource)ownAvatar.Source).PixelWidth==1080,"supplied developer avatar loads from embedded resources");
         var aboutVersion=(TextBlock)about.FindName("LabAboutVersion");
         Check(aboutVersion.Text.Contains("1.3.0 (PCL 2.99.1.1)"),"live about page resolves correct product and base versions");
-        Check(Descendants(about).Any(e=>e.GetType().Name=="MyListItem"&&(string)e.GetType().GetProperty("Title").GetValue(e)=="龙腾猫跃"),"original author attribution remains visible");
+        var firstAuthor=Descendants(about).First(e=>e.GetType().Name=="MyListItem");
+        Check((string)firstAuthor.GetType().GetProperty("Title").GetValue(firstAuthor)=="龙腾猫跃" && Grid.GetRow((UIElement)firstAuthor)==0 && Grid.GetRow((UIElement)author)==1,"original PCL author appears before the JimmCL developer");
         using(var icon=Application.GetResourceStream(new Uri("pack://application:,,,/Plain Craft Launcher 2;component/Images/Branding/JimmCL.ico")).Stream){var header=new byte[6];icon.Read(header,0,6);Check(header[2]==1&&header[4]==7,"new J icon embeds seven Windows icon resolutions");}
         if(args.Contains("--preview")){
           var surface=new Border{Background=Brushes.White,Child=about};surface.Measure(new Size(1000,650));surface.Arrange(new Rect(0,0,1000,650));surface.UpdateLayout();

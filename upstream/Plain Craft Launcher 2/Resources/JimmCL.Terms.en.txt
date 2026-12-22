@@ -1,4 +1,4 @@
-Jimm Craft Launcher (JimmCL) terms of use · Revision 1
+JimmCL terms of use · Revision 1
 
 1. Identity and support
 JimmCL is a third-party modification of the public Plain Craft Launcher (PCL) source, independently modified, maintained and distributed by 叶满径. It is not an official PCL release. JimmCL's maintainer handles this modification, its packages and support. Original PCL author 龙腾猫跃 did not develop or endorse this modification. Report JimmCL problems at https://github.com/J1mmyGu0/JimmCL/issues, not in the upstream PCL repository.

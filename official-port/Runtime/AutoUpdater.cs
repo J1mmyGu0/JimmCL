@@ -300,7 +300,7 @@ try {
                     .OrderByDescending(file => file.LastWriteTimeUtc))
                 {
                     var info = FileVersionInfo.GetVersionInfo(backup.FullName);
-                    if (info.ProductName == "Jimm Craft Launcher" &&
+                    if ((info.ProductName == "JimmCL" || info.ProductName == "Jimm Craft Launcher") &&
                         Version.TryParse(info.ProductVersion, out var oldVersion) &&
                         oldVersion < new Version(current))
                         return info.ProductVersion;

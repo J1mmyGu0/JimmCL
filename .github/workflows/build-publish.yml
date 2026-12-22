@@ -94,7 +94,7 @@ jobs:
           $tag = [string]$manifest.tag
           if ($tag -notmatch '^v\d+\.\d+\.\d+$') { throw 'Invalid release tag' }
           $version = (Get-Item -LiteralPath $exe).VersionInfo
-          if ($version.ProductName -ne 'Jimm Craft Launcher' -or $version.ProductVersion.Trim() -ne $tag.Substring(1)) {
+          if ($version.ProductName -ne 'JimmCL' -or $version.ProductVersion.Trim() -ne $tag.Substring(1)) {
             throw "Built product does not match release tag $tag"
           }
           $hash = (Get-FileHash -LiteralPath $exe -Algorithm SHA256).Hash.ToLowerInvariant()

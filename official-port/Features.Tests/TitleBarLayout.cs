@@ -61,7 +61,6 @@ static class TitleBarLayout
             var bar=(Grid)window.FindName("PanTitle");var main=(Grid)window.FindName("PanTitleMain");
             var logo=(FrameworkElement)window.FindName("ShapeTitleLogo");
             var brand=(FrameworkElement)window.FindName("PanTitleBrand");
-            var prefix=(FrameworkElement)window.FindName("ShapeTitlePrefix");
             var strip=(Panel)window.FindName("PanTitleSelect");
             var tabs=Enumerable.Range(0,5).Select(i=>(FrameworkElement)window.FindName("BtnTitleSelect"+i)).ToArray();
             var first=tabs.First();var last=tabs.Last();
@@ -114,7 +113,7 @@ static class TitleBarLayout
                 var captions=language=="en-US" ? new[]{"Launch","Resources","Multiplayer","Settings","More"} : new[]{"启动","资源","联机","设置","更多"};
                 check(labels.Select(label=>label.Text).SequenceEqual(captions) && labels.All(label=>!Shown(label)) &&
                       icons.All(icon=>Shown(icon) && Bounds(icon).Width>0),"all five localized actions show only their icons at rest: "+language+" at "+width);
-                check(Shown(brand) && Shown(logo) && !Shown(prefix) && Bounds(logo).Left>=0 && Bounds(logo).Left<30,
+                check(Shown(brand) && Shown(logo) && Bounds(logo).Left>=0 && Bounds(logo).Left<30,
                       "default JimmCL wordmark rests at the left without its hover prefix");
                 check(Bounds(first).Left-Bounds(logo).Right>=6,"live refreshed wordmark clears first tab: "+language+" at "+width);
                 check(Bounds(last).Right<=Bounds(minimize).Left-4,"live refreshed navigation clears window controls: "+language+" at "+width);
@@ -143,7 +142,7 @@ static class TitleBarLayout
                 set("UiLogoType",mode);set("UiLogoLeft",alignLeft);set("UiLogoText","Custom JimmCL");set("UiPresentationLanguage","en-US");
                 refresh.Invoke(window,null);presentation.GetMethod("ApplyTree").Invoke(null,new object[]{root});Layout(810);
                 check(Bounds(last).Right<=Bounds(minimize).Left-4,"live logo mode preserves navigation space: "+mode+" / "+alignLeft);
-                check(Shown(logo)==(mode==1) && !Shown(prefix),"only the default logo mode displays the JimmCL wordmark");
+                check(Shown(logo)==(mode==1),"only the default logo mode displays the JimmCL wordmark");
                 if(mode==0 && alignLeft)
                     check(Bounds(first).Left>=0 && Bounds(first).Left<30,"explicit left alignment with no logo remains available");
                 else
@@ -192,10 +191,10 @@ static class TitleBarLayout
                   labels.All(label=>!Shown(label)),"fast consecutive hovers settle without stray labels or extra space");
             var origin=Bounds(logo).Left;
             Hover(brand,true);Advance(24);
-            check(Shown(prefix) && Bounds(prefix).Right<Bounds(logo).Left && Bounds(logo).Left>origin+40 &&
-                  Bounds(logo).Right<Bounds(first).Left && Centered(tabs),"PCL prefix moves only the wordmark");
+            check(window.FindName("PanTitlePrefix")==null && Math.Abs(Bounds(logo).Left-origin)<.25 &&
+                  Bounds(logo).Right<Bounds(first).Left && Centered(tabs),"hover keeps JimmCL unprefixed and the navigation centered");
             Hover(brand,false);Advance(24);
-            check(!Shown(prefix) && Math.Abs(Bounds(logo).Left-origin)<.25,"wordmark returns to its original position");
+            check(Math.Abs(Bounds(logo).Left-origin)<.25,"wordmark returns to its original position");
             // Use the same margin/opacity animation primitives as page return.
             var aaX=animation.GetMethod("AaX",F);var aaOpacity=animation.GetMethod("AaOpacity",F);
             var start=animation.GetMethods(F).Single(m=>m.Name=="AniStart"&&m.GetParameters().Length==3&&m.GetParameters()[0].ParameterType==typeof(System.Collections.IList));
@@ -206,7 +205,7 @@ static class TitleBarLayout
             Advance(40);
             refresh.Invoke(window,null);Layout(810);
             check(Math.Abs(main.Margin.Left)<0.1&&Math.Abs(main.Opacity-1)<0.01&&Centered(tabs)&&
-                  Bounds(last).Right<=Bounds(minimize).Left-4&&labels.All(label=>!Shown(label))&&!Shown(prefix),
+                  Bounds(last).Right<=Bounds(minimize).Left-4&&labels.All(label=>!Shown(label)),
                   "subpage return and subsequent refresh restore a centered, compact header");
             HideTabs(5,810);
             check(Centered(new[]{tabs[0],tabs[2],tabs[4]}),"subpage return leaves a centered group when nonadjacent pages are hidden");
