@@ -556,8 +556,8 @@ EndHint:
                 IsEvent = True
                 If IsBuiltIn AndAlso Path.GetFileName(FilePath).StartsWith("解锁主题", StringComparison.Ordinal) Then
                     Title = "主题选择"
-                    Desc = "仅提供原版蓝和星空蓝，更多主题请使用 PCL 官方快照版"
-                    EventData = "主题选择|JimmCL 仅提供原版蓝和星空蓝。更多主题请使用 PCL 官方快照版。"
+                    Desc = "仅提供原版蓝和圣诞夜，更多主题请使用 PCL 官方快照版"
+                    EventData = "主题选择|JimmCL 仅提供原版蓝和圣诞夜。更多主题请使用 PCL 官方快照版。"
                 End If
             Else
                 Dim XamlAddress As String = Path.ChangeExtension(FilePath, ".xaml")

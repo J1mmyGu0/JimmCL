@@ -59,6 +59,32 @@ static class TitleBarLayout
                       "different-width toasts settle flush against the same launcher edge");
             } finally { fields[0].SetValue(null,previousWindow); }
             var bar=(Grid)window.FindName("PanTitle");var main=(Grid)window.FindName("PanTitleMain");
+            var snow=(Grid)window.FindName("PanTitleSnow");
+            check(bar.Children[0]==snow && snow.ClipToBounds && !snow.IsHitTestVisible &&
+                  snow.Visibility==Visibility.Collapsed, "title snow starts hidden behind controls and cannot intercept input");
+            // Host just the background offscreen. Check the actual rendered transforms,
+            // since a running storyboard alone doesn't prove that its target is moving.
+            using(var host=new System.Windows.Interop.HwndSource(new System.Windows.Interop.HwndSourceParameters("Title snow",810,48){
+                WindowStyle=unchecked((int)0x80000000)
+            })){
+                var layerHost=(Grid)Activator.CreateInstance(snow.GetType());
+                host.RootVisual=layerHost;
+                layerHost.Dispatcher.Invoke(System.Windows.Threading.DispatcherPriority.ApplicationIdle,new Action(()=>{}));
+                var layers=layerHost.Children.Cast<FrameworkElement>().Select(e=>(TranslateTransform)e.RenderTransform).ToArray();
+                check(layers.Length>1,"snow has multiple depth layers");
+                var speed=(double)asm.GetType("PCL.ModAnimation").GetProperty("AniSpeed",F).GetValue(null);
+                if(SystemParameters.ClientAreaAnimation && speed<=10){
+                    var motion=(System.Windows.Media.Animation.Storyboard)snow.GetType().GetField("Motion",F).GetValue(layerHost);
+                    motion.SeekAlignedToLastTick(layerHost,TimeSpan.FromSeconds(1),System.Windows.Media.Animation.TimeSeekOrigin.BeginTime);
+                    check(layers.All(t=>t.Y>0) && layers.Select(t=>t.Y).Distinct().Count()>1,"snow falls at different speeds");
+                }else{
+                    check(layers.All(t=>!t.HasAnimatedProperties),"disabled animation keeps the snow still");
+                }
+                layerHost.Visibility=Visibility.Collapsed;
+                layerHost.Visibility=Visibility.Visible;
+                check(layerHost.Children.Count==layers.Length,"showing the title again reuses its snow layers");
+                host.RootVisual=null;
+            }
             var logo=(FrameworkElement)window.FindName("ShapeTitleLogo");
             var brand=(FrameworkElement)window.FindName("PanTitleBrand");
             var prefix=(FrameworkElement)window.FindName("ShapeTitlePrefix");

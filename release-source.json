@@ -1,5 +1,5 @@
 {
-  "tag": "v1.3.0",
+  "tag": "v1.3.001",
   "prerelease": false,
-  "notes": "Host a server and manage its plugins in JimmCL. Invite friends with a Terracotta room code or share a public address through your own Lolia account. Hover over the title bar icons to reveal their labels. The task panel now shows rooms, servers, tunnels and launcher update progress, and lets you cancel update downloads.\n\nFixed multiplayer disconnections when starting or exiting a game. Server plugins no longer default to the client folder.\n\n简体：在 JimmCL 里就能开服、装插件啦喵！联机换成了陶瓦，发个房间码就能邀请好友，也可以用自己的 Lolia 账号把服务器映射到公网。\n摸摸标题栏的小图标，名字就会探出头来～ 右下角的任务球能看房间、服务器和映射状态，还能查看更新进度、取消更新下载。\n修好了进出游戏时联机意外断开的问题，服务端插件也不会再默认跑到客户端文件夹里啦喵\n\n繁體：在 JimmCL 裡就能開服、裝外掛啦喵！連線換成了陶瓦，傳個房間碼就能邀請好友，也可以用自己的 Lolia 帳號把伺服器映射到公網。\n摸摸標題列的小圖示，名字就會探出頭來～ 右下角的任務球能看房間、伺服器和映射狀態，還能查看更新進度、取消下載更新。\n修好了進出遊戲時連線意外中斷的問題，伺服器外掛也不會再預設跑到用戶端資料夾裡啦喵\n\nRemoved Herobrine. / 移除了 Herobrine。 / 移除了 Herobrine。"
+  "notes": "Starry Blue is now Christmas Eve. Snow drifts across the title bar and stays still when animations are off. The updater now recognizes v1.3.1 as newer than v1.3.001.\n\n简体：星空蓝换了个名字，叫「圣诞夜」。标题栏下雪啦，关掉动画就能把雪留在半空喵\n更新器也能分清版本先后了，以后从 v1.3.001 升到 v1.3.1 不会漏掉更新。\n\n繁體：星空藍換了個名字，叫「聖誕夜」。標題列下雪啦，關掉動畫就能把雪留在半空喵\n更新程式也能分清版本先後了，以後從 v1.3.001 升到 v1.3.1 不會漏掉更新。\n\nRemoved Herobrine. / 移除了 Herobrine。 / 移除了 Herobrine。"
 }

@@ -13,7 +13,7 @@ JimmCL is a launcher for Minecraft Java Edition on Windows. **叶满径** mainta
 
 [Clients](#clients) · [Resources](#resources) · [Skins and capes](#skins) · [Rooms](#rooms) · [Servers and plugins](#servers) · [Migration](#move) · [Appearance](#look) · [Toolbox](#tools) · [Updates](#updates)
 
-![The JimmCL wordmark slides right to reveal PCL-JimmCL on hover. The pointer then reveals Launch, Resources, Multiplayer, Settings and More in order.](assets/screenshots/navigation-66fdb929.gif)
+![Snow falls across the Christmas Eve title bar. The JimmCL wordmark slides right to reveal PCL-JimmCL on hover. The pointer then reveals Launch, Resources, Multiplayer, Settings and More in order.](assets/screenshots/title-snow-1.3.001.gif)
 
 ### What changes from PCL?
 
@@ -142,13 +142,13 @@ JimmCL keeps separate preferences, caches, login data and instance settings. If 
 
 ## English menus with your own date format
 
-| Interface language and regional format | Two blue themes, independent fonts and a server MOTD preview |
+| Interface language and regional format | Original blue and Christmas Eve themes, independent fonts and a server MOTD preview |
 | :---: | :---: |
-| ![Interface language and regional format](assets/screenshots/language.png) | ![Two blue themes, independent fonts and a server MOTD preview](assets/screenshots/fonts.png) |
+| ![Interface language and regional format](assets/screenshots/language.png) | ![Original blue and Christmas Eve themes, independent fonts and a server MOTD preview](assets/screenshots/fonts-christmas-eve.png) |
 
 - **Settings → Language** — Follow the system or select English, Simplified Chinese or Traditional Chinese. Pick a separate regional format for mainland China, Taiwan, the US or the UK. Built-in help and tutorials are translated. Your instance names stay as you wrote them.
-- **Settings → Personalization** — Set or reset the launcher font and server MOTD font independently. Enter a Java server address to read and preview its message. New installs use Starry blue. The two available themes are original blue and Starry blue.
-- **Title bar** — Hover over JimmCL to reveal **PCL-JimmCL**. Hover over any of the five icons to reveal its label. Hidden tabs leave the others centered. Detail pages use the title bar for a back arrow and page name. Long version names, launch steps and download speeds end in an ellipsis when space runs out.
+- **Settings → Personalization** — Set or reset the launcher font and server MOTD font independently. Enter a Java server address to read and preview its message. New installs use Christmas Eve by default. You can switch to Original blue here.
+- **Title bar** — With the Christmas Eve theme, snow drifts behind the icons at different speeds. Turn off animations to keep the snow still. Hover over JimmCL to reveal **PCL-JimmCL**. Hover over any of the five icons to reveal its label. Hidden tabs leave the others centered. Detail pages use the title bar for a back arrow and page name. Long version names, launch steps and download speeds end in an ellipsis when space runs out.
 
 <a name="tools"></a>
 
@@ -169,7 +169,7 @@ Open **More → Toolbox** and click Echo Cave. Watch the next of 735 original PC
 
 ![Choose an update source and schedule, check manually or read the release notes](assets/screenshots/updates.png)
 
-In **Settings → Software update**, let JimmCL choose the source or select GitHub or GitCode. Download in the background and install on exit, get notifications only or disable automatic checks. Manual checks and release notes remain available. JimmCL checks file size and SHA-256 and keeps a backup of the previous executable. Read the notes before and after updating.
+In **Settings → Software update**, let JimmCL choose the source or select GitHub or GitCode. Download in the background and install on exit, get notifications only or disable automatic checks. Manual checks and release notes remain available. JimmCL checks file size and SHA-256 and keeps a backup of the previous executable. The updater treats v1.3.001 as a revision between v1.3.0 and v1.3.1. You can read the release notes before and after updating.
 
 The standalone Microsoft app preview has been discontinued. Stable builds retain the Microsoft sign-in configuration from v1.0.18. See the [feature notes in Chinese](official-port/FEATURES.md) for more details.
 

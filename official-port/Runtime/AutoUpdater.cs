@@ -301,8 +301,7 @@ try {
                 {
                     var info = FileVersionInfo.GetVersionInfo(backup.FullName);
                     if ((info.ProductName == "JimmCL" || info.ProductName == "Jimm Craft Launcher") &&
-                        Version.TryParse(info.ProductVersion, out var oldVersion) &&
-                        oldVersion < new Version(current))
+                        Customization.IsNewerVersion(current, info.ProductVersion))
                         return info.ProductVersion;
                 }
             }
@@ -318,7 +317,7 @@ try {
             if (previous == current) return;
             if (string.IsNullOrWhiteSpace(previous)) previous = PreviousBackupVersion(current);
             Settings.Set("SystemJimmLastSeenVersion", current);
-            if (Version.TryParse(previous, out var oldVersion) && oldVersion < new Version(current))
+            if (Customization.IsNewerVersion(current, previous))
                 ModMain.MyMsgBox(WithReleaseNotes(UpdateText("JimmCL 已从 v{0} 更新到 v{1}。", previous, current), EmbeddedNotes(Customization.CurrentTag)),
                     UpdateText("更新完成"));
         }

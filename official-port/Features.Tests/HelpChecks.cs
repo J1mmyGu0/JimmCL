@@ -58,7 +58,7 @@ static class HelpChecks
         var setup=(FrameworkElement)Activator.CreateInstance(asm.GetType("PCL.PageSetupUI"));
         var runtime=AppDomain.CurrentDomain.GetAssemblies().Single(a=>a.GetName().Name=="PCL.ThemePort.Embedded.Runtime");var themes=runtime.GetType("ThemePort.Themes");themes.GetMethod("ApplyUi").Invoke(null,new object[]{setup});presentation.GetMethod("ApplyTree").Invoke(null,new object[]{setup});
         var grid=(Grid)setup.FindName("PanLauncherTheme");
-        check(grid.Children.OfType<FrameworkElement>().Where(c=>c.GetType().Name=="MyRadioBox"&&c.Visibility==Visibility.Visible&&c.IsEnabled).Select(c=>c.Name).OrderBy(x=>x).SequenceEqual(new[]{"RadioLauncherTheme0","RadioLauncherTheme42"}),"only Original blue and Star blue are selectable");
+        check(grid.Children.OfType<FrameworkElement>().Where(c=>c.GetType().Name=="MyRadioBox"&&c.Visibility==Visibility.Visible&&c.IsEnabled).Select(c=>c.Name).OrderBy(x=>x).SequenceEqual(new[]{"RadioLauncherTheme0","RadioLauncherTheme42"}),"only Original blue and Christmas Eve are selectable");
         check(setup.FindName("BtnOfficialSnapshot")!=null,"official snapshot entry uses native PCL control");
         if(preview){
             var card=(FrameworkElement)setup.FindName("CardLauncher");card.Measure(new Size(850,500));card.Arrange(new Rect(0,0,850,500));card.UpdateLayout();

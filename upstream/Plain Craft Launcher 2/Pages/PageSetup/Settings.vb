@@ -33,7 +33,7 @@ Public Class Settings
         New Setting("SystemHighestAlphaVersionReg", 0, Source:=Sources.Registry, Encrypted:=True),
         New Setting("SystemHelpVersion", 0, Source:=Sources.Registry),
         New Setting("SystemDebugMode", False, Source:=Sources.Registry, OnChanged:=Sub() Logger.Instance.MinLevel = If(ModeDebug, LogLevel.Trace, LogLevel.Info)),
-        New Setting("SystemDebugAnim", 9, Source:=Sources.Registry),
+        New Setting("SystemDebugAnim", 9, Source:=Sources.Registry, OnChanged:=Sub() RunInUi(Sub() FrmMain?.PanTitleSnow?.RefreshMotion())),
         New Setting("SystemDebugDelay", False, Source:=Sources.Registry),
         New Setting("SystemDebugSkipCopy", False, Source:=Sources.Registry),
         New Setting("SystemSystemCache", "", Source:=Sources.Registry),

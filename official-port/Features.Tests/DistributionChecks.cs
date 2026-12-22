@@ -82,7 +82,7 @@ static class DistributionChecks
                 var bmp=new RenderTargetBitmap(800,430,96,96,PixelFormats.Pbgra32);bmp.Render(surface);var encoder=new PngBitmapEncoder();encoder.Frames.Add(BitmapFrame.Create(bmp));using(var file=File.Create("evidence/jimmcl-106-terms-"+language+".png"))encoder.Save(file);
             }
         }
-        check((string)settings.GetMethod("GetDefault").Invoke(null,new object[]{"UiLauncherTheme"})=="42","new configurations default to star blue theme 42");
+        check((string)settings.GetMethod("GetDefault").Invoke(null,new object[]{"UiLauncherTheme"})=="42","new configurations default to Christmas Eve theme 42");
         var oldTheme=Get("UiLauncherTheme");try{
             set("UiLauncherTheme",0);promptMethod.Invoke(null,new object[]{Decide(2)});check(Get("UiLauncherTheme")==0,"consent does not overwrite an existing allowed theme");
         }finally{set("UiLauncherTheme",oldTheme);}

@@ -490,10 +490,10 @@
   "解锁主题使用": "Choose a launcher theme",
   "使用 PCL 个性化页面中的主题切换功能": "Select one of JimmCL's available blue themes",
   "解锁主题切换": "Launcher themes",
-  "主题功能仅对 PCL 的赞助者开放。\n在爱发电赞助后，爱发电私信发送【下载】，按说明操作即可使用主题功能！\n多谢各位的支持啦……\n\n爱发电：https://meloong.com/afd/a/LTCat": "JimmCL offers Original blue and Star blue.\nFor additional themes, use the official PCL snapshot edition.\nThe official snapshot is maintained separately by PCL's authors.",
+  "主题功能仅对 PCL 的赞助者开放。\n在爱发电赞助后，爱发电私信发送【下载】，按说明操作即可使用主题功能！\n多谢各位的支持啦……\n\n爱发电：https://meloong.com/afd/a/LTCat": "JimmCL offers Original blue and Christmas Eve.\nFor additional themes, use the official PCL snapshot edition.\nThe official snapshot is maintained separately by PCL's authors.",
   "解锁隐藏主题": "Choose a blue theme",
-  "使用 PCL 个性化页面中的隐藏主题": "Use JimmCL's Original blue or Star blue theme",
-  "你可以在帮助页面最上方的赞助与内测指南中找到非解密的隐藏主题的解锁方式。\n至于需要解密的隐藏主题……自己加油吧！": "Open Settings → Personalization to choose Original blue or Star blue. Additional themes are available through the official PCL snapshot edition.",
+  "使用 PCL 个性化页面中的隐藏主题": "Use JimmCL's Original blue or Christmas Eve theme",
+  "你可以在帮助页面最上方的赞助与内测指南中找到非解密的隐藏主题的解锁方式。\n至于需要解密的隐藏主题……自己加油吧！": "Open Settings → Personalization to choose Original blue or Christmas Eve. Additional themes are available through the official PCL snapshot edition.",
   "使用 GitHub Desktop 获取帮助库": "Get the help repository with GitHub Desktop",
   "使用 GitHub Desktop 软件获取 PCL 帮助库并提交": "Use GitHub Desktop to edit the upstream PCL help repository",
   "该帮助页面还需要优化排版与文案。如果你感兴趣也可以来帮帮忙！": "This inherited page still needs editorial and layout improvements. Contributions are welcome.",
@@ -717,6 +717,6 @@
   "新版已下载并校验，将在退出后自动更新。": "The update has been downloaded and verified. It will be installed after you exit.",
   "发现 JimmCL 新版本，请点击检查更新以自动下载安装。": "A new JimmCL release is available. Click Check for updates to download and install it.",
   "主题选择": "Choose a theme",
-  "仅提供原版蓝和星空蓝，更多主题请使用 PCL 官方快照版": "Only Original blue and Star blue are available. For more themes, use the official PCL snapshot.",
-  "JimmCL 仅提供原版蓝和星空蓝。更多主题请使用 PCL 官方快照版。": "JimmCL offers Original blue and Star blue. For additional themes, use the official PCL snapshot edition."
+  "仅提供原版蓝和圣诞夜，更多主题请使用 PCL 官方快照版": "Only Original blue and Christmas Eve are available. For more themes, use the official PCL snapshot.",
+  "JimmCL 仅提供原版蓝和圣诞夜。更多主题请使用 PCL 官方快照版。": "JimmCL offers Original blue and Christmas Eve. For additional themes, use the official PCL snapshot edition."
 }

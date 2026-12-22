@@ -55,12 +55,12 @@ class Program
             }
             if(args.Length==2 && args[1]=="--fresh-default"){
                 Check(!(bool)settings.GetMethod("HasSaved",flags).Invoke(null,new object[]{"UiLauncherTheme",null}),"fresh isolated host has no saved theme choice");
-                Check((int)getSetting.Invoke(null,new object[]{"UiLauncherTheme",null})==42,"first run chooses star blue theme 42");
+                Check((int)getSetting.Invoke(null,new object[]{"UiLauncherTheme",null})==42,"first run chooses Christmas Eve theme 42");
                 Check((string)settings.GetMethod("GetDefault",flags).Invoke(null,new object[]{"UiPresentationLanguage"})=="system","fresh installation defaults to system display language");
                 var resolved=(string)assembly.GetType("PCL.LauncherPresentation").GetMethod("CurrentLanguage").Invoke(null,null);
                 Check(new[]{"zh-CN","zh-TW","en-US"}.Contains(resolved),"fresh system language resolves to a supported locale");
                 refresh.Invoke(null,new object[]{42});
-                Check((int)secret.GetField("ColorHue",flags).GetValue(null)==225,"fresh star blue default uses its original palette");
+                Check((int)secret.GetField("ColorHue",flags).GetValue(null)==225,"fresh Christmas Eve default uses its original palette");
                 Console.WriteLine("TOTAL FRESH DEFAULT PASS: "+checks);app.Shutdown();Environment.Exit(0);return 0;
             }
             if(args.Length==2 && args[1]=="--star-persisted"){
@@ -93,6 +93,14 @@ class Program
             Check((string)customization.GetField("LatestApi").GetRawConstantValue()=="https://api.github.com/repositories/1495679693/releases/latest","update checks target owned repository ID");
             var evaluate=customization.GetMethod("NewReleaseUrl");
             string currentTag=(string)customization.GetField("CurrentTag").GetRawConstantValue();
+            var compare=customization.GetMethod("IsNewerVersion",BindingFlags.NonPublic|BindingFlags.Static);
+            bool Newer(string next,string installed)=>(bool)compare.Invoke(null,new object[]{next,installed});
+            string[] order={"1.2.10","1.3.0","1.3.001","1.3.002","1.3.009","1.3.010","1.3.1","1.3.2","1.3.10","1.4.0","2.0.0"};
+            for(int i=0;i<order.Length;i++)
+                for(int j=0;j<order.Length;j++)
+                    Check(Newer(order[i],order[j])==(i>j),$"version order {order[i]} vs {order[j]}");
+            Check(!Newer("1.3.1-beta","1.3.001") && !Newer("1.3.1","") &&
+                  !Newer("1.3.2147483648","1.3.001"),"invalid or overflowing releases do not trigger updates");
             var currentVersion=new Version(currentTag.Substring(1));
             string nextTag=$"v{currentVersion.Major}.{currentVersion.Minor}.{currentVersion.Build+1}";
             string releaseUrl="https://github.com/J1mmyGu0/JimmCL/releases/tag/"+nextTag;
@@ -102,14 +110,14 @@ class Program
             Check(evaluate.Invoke(null,new object[]{"{\"tag_name\":\"v0.9.9\",\"html_url\":\""+releaseUrl+"\"}"})==null,"older JimmCL SemVer is not an update");
             Check(evaluate.Invoke(null,new object[]{"{\"tag_name\":\""+currentTag+"\",\"prerelease\":true,\"html_url\":\""+releaseUrl+"\"}"})==null,"preview JimmCL release is not a stable update");
             var star=page.FindName("RadioLauncherTheme42") as FrameworkElement;
-            Check(star!=null && (string)star.GetType().GetProperty("Text").GetValue(star,null)=="星空蓝","star blue is listed");
+            Check(star!=null && (string)star.GetType().GetProperty("Text").GetValue(star,null)=="圣诞夜","Christmas Eve is listed");
             var grid=(System.Windows.Controls.Grid)page.FindName("PanLauncherTheme");
             Check(grid.Height>=30&&grid.RowDefinitions.Count==1&&System.Windows.Controls.Grid.GetColumn(star)==2,"two blue themes fit one readable row");
             runtime.GetType("ThemePort.Themes").GetMethod("ApplyUi").Invoke(null,new object[]{page});
-            Check(grid.Children.OfType<FrameworkElement>().Count(c=>c.Name=="RadioLauncherTheme42")==1,"theme list refresh does not duplicate star blue");
+            Check(grid.Children.OfType<FrameworkElement>().Count(c=>c.Name=="RadioLauncherTheme42")==1,"theme list refresh does not duplicate Christmas Eve");
             star.GetType().GetMethod("SetChecked").Invoke(star,new object[]{true,true});
-            Check((int)getSetting.Invoke(null,new object[]{"UiLauncherTheme",null})==42,"selecting star blue saves theme ID 42");
-            Check((int)secret.GetField("ThemeNow",flags).GetValue(null)==42,"star blue selection refreshes theme");
+            Check((int)getSetting.Invoke(null,new object[]{"UiLauncherTheme",null})==42,"selecting Christmas Eve saves theme ID 42");
+            Check((int)secret.GetField("ThemeNow",flags).GetValue(null)==42,"Christmas Eve selection refreshes theme");
             Console.WriteLine("TOTAL STANDALONE PASS: "+checks);
             app.Shutdown();Environment.Exit(0);return 0;
         }
