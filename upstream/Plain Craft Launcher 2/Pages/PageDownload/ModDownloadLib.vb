@@ -2026,6 +2026,21 @@ Retry:
         If Not Request.IsIntermediateOutput Then
             LoaderList.Add(New LoaderTask(Of Integer, Integer)("删除忽略标识", Sub() FileUtils.Delete(VersionFolder & ".pclignore")) With {.Show = False})
         End If
+        'Cleanroom 安装完成后询问是否立即补全首次启动准备
+        If CleanroomVersion IsNot Nothing AndAlso Not Request.IsIntermediateOutput Then
+            LoaderList.Add(New LoaderTask(Of Integer, Integer)("补全 Cleanroom 首次启动",
+            Sub(Task As LoaderTask(Of Integer, Integer))
+                If Not CleanroomShouldCompleteInstall() Then
+                    Logger.Info("Cleanroom 安装完成：用户选择暂不补全，首次启动时自动补全")
+                    Return
+                End If
+                Logger.Info("Cleanroom 安装完成：用户选择立即补全首次启动准备")
+                Dim CleanroomInstance As New McInstance(VersionFolder)
+                CleanroomInstance.Load()
+                CleanroomCompleteInstall(CleanroomInstance, Task.CreateCancellationToken, Task.CreateSyncProgressProvider)
+                Task.Progress = 1
+            End Sub) With {.Show = False, .ProgressWeight = 0.01})
+        End If
         '总加载器
         Return LoaderList
     End Function
@@ -2248,6 +2263,17 @@ Retry:
             FileUtils.GetInfo(Path.Combine(TargetFolder, File.RelativePath)).LastWriteTimeUtc, File.Component)).ToList()
         Configs.McInstallManifest.Set(New McInstallManifest(NewManifest.SchemaVersion, NewManifest.Components, NewManifest.LastModifiedUtc, ManagedFiles), Instance.Config)
         Instance.Config.Save()
+        'Cleanroom：修改安装提交后同样准备好首次启动（幂等，仅写实例配置）
+        Try
+            If NewManifest.Components.ModLoaderVersions.ContainsKey(ModLoaders.Cleanroom) Then
+                Dim CommittedInstance As New McInstance(Instance.PathVersion)
+                CommittedInstance.Load()
+                CleanroomDisableSplash(CommittedInstance)
+                CleanroomApplyInstanceJava(CommittedInstance)
+            End If
+        Catch ex As Exception
+            Logger.Warn(ex, "Cleanroom 修改安装后准备首次启动失败")
+        End Try
     End Sub
 
     ''' <summary>

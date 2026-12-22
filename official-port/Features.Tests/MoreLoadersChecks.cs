@@ -1,5 +1,6 @@
 using System;
 using System.Collections;
+using System.IO;
 using System.Linq;
 using System.Reflection;
 using Newtonsoft.Json.Linq;
@@ -206,5 +207,97 @@ static class MoreLoadersChecks
         var icuResults = ((IEnumerable)listWithJson.Invoke(null, new object[] { icuJson, false, "C:\\e2e\\" })).Cast<object>()
             .Select(e => (string)e.GetType().GetField("OriginalName", BindingFlags.Public | BindingFlags.Instance).GetValue(e)).ToList();
         check(icuResults.Contains("com.ibm.icu:icu4j:78.3") && !icuResults.Any(n => n.StartsWith("com.ibm.icu:icu4j-core-mojang:")), "newer icu4j replaces Mojang's conflicting icu4j-core-mojang entry");
+
+        // Cleanroom 安装完成后补全：splash 配置、实例 Java 25 范围、幂等性与非 Cleanroom 守卫
+        var tempRoot = Path.Combine(Path.GetTempPath(), "jimmcl-cleanroom-checks-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            var versionsDir = Path.Combine(tempRoot, "versions");
+            Directory.CreateDirectory(Path.Combine(versionsDir, "1.12.2"));
+            File.WriteAllText(Path.Combine(versionsDir, "1.12.2", "1.12.2.json"),
+                "{\"id\":\"1.12.2\",\"type\":\"release\",\"mainClass\":\"net.minecraft.client.main.Main\",\"libraries\":[]}");
+            var cleanDir = Path.Combine(versionsDir, "CleanroomCheck");
+            Directory.CreateDirectory(cleanDir);
+            File.WriteAllText(Path.Combine(cleanDir, "CleanroomCheck.json"),
+                "{\"id\":\"CleanroomCheck\",\"inheritsFrom\":\"1.12.2\",\"releaseTime\":\"2017-09-18T00:00:00+00:00\",\"type\":\"release\"," +
+                "\"mainClass\":\"top.outlands.foundation.boot.Foundation\",\"javaVersion\":{\"component\":\"java-runtime-epsilon\",\"majorVersion\":25}," +
+                "\"libraries\":[{\"name\":\"com.cleanroommc:cleanroom:0.7.21-alpha:universal\"}]}");
+            var vanillaDir = Path.Combine(versionsDir, "VanillaCheck");
+            Directory.CreateDirectory(vanillaDir);
+            File.WriteAllText(Path.Combine(vanillaDir, "VanillaCheck.json"),
+                "{\"id\":\"VanillaCheck\",\"inheritsFrom\":\"1.12.2\",\"releaseTime\":\"2017-09-18T00:00:00+00:00\",\"type\":\"release\",\"mainClass\":\"net.minecraft.client.main.Main\",\"libraries\":[]}");
+
+            var mcInstanceType = asm.GetTypes().First(t => t.Name == "McInstance");
+            object MakeInstance(string dir)
+            {
+                var i = Activator.CreateInstance(mcInstanceType, new[] { (object)dir });
+                mcInstanceType.GetMethod("Load", BindingFlags.Public | BindingFlags.Instance).Invoke(i, null);
+                return i;
+            }
+            var cleanInstance = MakeInstance(cleanDir);
+            var vanillaInstance = MakeInstance(vanillaDir);
+            var launchModule = asm.GetType("PCL.ModLaunch");
+            var disableSplash = launchModule.GetMethod("CleanroomDisableSplash", BindingFlags.Public | BindingFlags.Static);
+            var applyJava = launchModule.GetMethod("CleanroomApplyInstanceJava", BindingFlags.Public | BindingFlags.Static);
+
+            // 把版本隔离固定为使用版本文件夹本身，避免按全局设置把测试文件写进真实游戏目录
+            var settingsType = asm.GetType("PCL.Settings");
+            var setSetting = settingsType.GetMethod("Set", BindingFlags.Public | BindingFlags.Static);
+            var hasSaved = settingsType.GetMethod("HasSaved", BindingFlags.Public | BindingFlags.Static);
+            var getGeneric = settingsType.GetMethods(BindingFlags.Public | BindingFlags.Static).First(m => m.Name == "Get" && m.IsGenericMethodDefinition && m.GetParameters().Length == 2);
+            T GetSetting<T>(string key, object instance) => (T)getGeneric.MakeGenericMethod(typeof(T)).Invoke(null, new object[] { key, instance });
+            setSetting.Invoke(null, new object[] { "VersionArgumentIndieV2", true, cleanInstance });
+            setSetting.Invoke(null, new object[] { "VersionArgumentIndieV2", true, vanillaInstance });
+
+            var splash = Path.Combine(cleanDir, "config", "splash.properties");
+            disableSplash.Invoke(null, new object[] { cleanInstance });
+            check(File.Exists(splash) && File.ReadAllText(splash).Trim() == "enabled=false", "Cleanroom install completion writes splash.properties with enabled=false when missing");
+            File.WriteAllText(splash, "enabled=true\r\nbar=0xCB3D35\r\nrotate=false\r\n");
+            disableSplash.Invoke(null, new object[] { cleanInstance });
+            var splashAfter = File.ReadAllText(splash);
+            check(splashAfter.Contains("enabled=false") && !splashAfter.Contains("enabled=true") && splashAfter.Contains("bar=0xCB3D35") && splashAfter.Contains("rotate=false"), "Cleanroom install completion disables an existing splash screen and keeps other settings");
+            var beforeAgain = File.ReadAllText(splash);
+            disableSplash.Invoke(null, new object[] { cleanInstance });
+            check(File.ReadAllText(splash) == beforeAgain, "disabling the Cleanroom splash screen a second time is idempotent");
+            File.WriteAllText(splash, "bar=0xCB3D35\r\n");
+            disableSplash.Invoke(null, new object[] { cleanInstance });
+            check(File.ReadAllText(splash).Contains("enabled=false") && File.ReadAllText(splash).Contains("bar=0xCB3D35"), "splash.properties without an enabled key gets one appended");
+
+            check(!(bool)hasSaved.Invoke(null, new object[] { "VersionArgumentJavaV2", cleanInstance }), "fresh Cleanroom instance starts without a saved Java selection");
+            applyJava.Invoke(null, new object[] { cleanInstance });
+            var javaMode = GetSetting<int>("VersionArgumentJavaV2", cleanInstance);
+            var rangeText = GetSetting<string>("VersionArgumentJavaRange", cleanInstance);
+            check(javaMode == 1, "Cleanroom install completion switches the instance to automatic Java range selection");
+            var coreAssembly = AppDomain.CurrentDomain.GetAssemblies().Single(a => a.GetName().Name == "MeloongCore");
+            var rangeType = coreAssembly.GetType("MeloongCore.ValueRange`1").MakeGenericType(typeof(System.Version));
+            var fromString = rangeType.GetMethod("FromString", BindingFlags.Public | BindingFlags.Static);
+            Func<string, System.Version> parseVersion = s => new System.Version(s);
+            var range = fromString.Invoke(null, new object[] { rangeText, parseVersion });
+            var contains = rangeType.GetMethod("Contains", BindingFlags.Public | BindingFlags.Instance);
+            check((bool)contains.Invoke(range, new object[] { new System.Version(25, 0) }) && !(bool)contains.Invoke(range, new object[] { new System.Version(24, 0) }), "the recorded Cleanroom Java range accepts Java 25 and rejects Java 24 (range: " + rangeText + ")");
+
+            setSetting.Invoke(null, new object[] { "VersionArgumentJavaRange", "[21.0, )", cleanInstance });
+            applyJava.Invoke(null, new object[] { cleanInstance });
+            check(GetSetting<string>("VersionArgumentJavaRange", cleanInstance) == "[21.0, )", "existing instance Java settings are not overwritten by Cleanroom install completion");
+            setSetting.Invoke(null, new object[] { "VersionArgumentJavaV2", 0, cleanInstance });
+            applyJava.Invoke(null, new object[] { cleanInstance });
+            check(GetSetting<int>("VersionArgumentJavaV2", cleanInstance) == 1 && GetSetting<string>("VersionArgumentJavaRange", cleanInstance) == "[25.0, )", "an instance migrated to automatic (0) mode during install gets the explicit Cleanroom Java 25+ range");
+
+            disableSplash.Invoke(null, new object[] { vanillaInstance });
+            applyJava.Invoke(null, new object[] { vanillaInstance });
+            check(!File.Exists(Path.Combine(vanillaDir, "config", "splash.properties")) && !(bool)hasSaved.Invoke(null, new object[] { "VersionArgumentJavaV2", vanillaInstance }), "Cleanroom install completion leaves non-Cleanroom instances untouched");
+
+            var shouldComplete = launchModule.GetMethod("CleanroomShouldCompleteInstall", BindingFlags.Public | BindingFlags.Static);
+            var promptTextMethod = launchModule.GetMethod("CleanroomInstallPromptText", BindingFlags.Public | BindingFlags.Static);
+            check(shouldComplete.GetParameters()[0].ParameterType == typeof(Func<int>), "the Cleanroom install prompt reuses MyMsgBox and accepts an injectable answer");
+            check((bool)shouldComplete.Invoke(null, new object[] { (Func<int>)(() => 1) }), "clicking the first MyMsgBox button chooses to complete the Cleanroom first-launch preparation");
+            check(!(bool)shouldComplete.Invoke(null, new object[] { (Func<int>)(() => 2) }) && !(bool)shouldComplete.Invoke(null, new object[] { (Func<int>)(() => 0) }), "declining or closing the MyMsgBox skips the Cleanroom install-time completion");
+            var promptText = (string)promptTextMethod.Invoke(null, null);
+            check(promptText.Contains("是否现在补全") && promptText.Contains("也会自动补全") && promptText.Contains("拖慢启动速度"), "the install-complete prompt reminds that skipping it defers automatic completion to launch and slows startup");
+        }
+        finally
+        {
+            try { Directory.Delete(tempRoot, true); } catch { }
+        }
     }
 }

@@ -1741,27 +1741,102 @@ NextInstance:
 
 #End Region
 
+#Region "Cleanroom 安装补全"
+
+    ''' <summary>
+    ''' Cleanroom 使用 LWJGL3，与 Forge 1.12.2 的 SplashProgress 启动画面线程不兼容，关闭启动画面避免崩溃。
+    ''' 安装完成后补全阶段与启动前都会调用，可重复调用。
+    ''' </summary>
+    Public Sub CleanroomDisableSplash(Instance As McInstance)
+        Try
+            If Instance.Version Is Nothing OrElse Not Instance.Version.ModLoaders.HasFlagF(ModLoaders.Cleanroom) Then Return
+            Dim SplashFile As String = Instance.PathIndie & "config\splash.properties"
+            Dim SplashText As String = If(FileUtils.Exists(SplashFile), FileUtils.ReadAsString(SplashFile), "")
+            If SplashText = "" Then
+                DirectoryUtils.Create(IO.Path.GetDirectoryName(SplashFile))
+                FileUtils.Write(SplashFile, "enabled=false" & vbCrLf)
+            ElseIf System.Text.RegularExpressions.Regex.IsMatch(SplashText, "(?m)^\s*enabled\s*=\s*true\s*$") Then
+                FileUtils.Write(SplashFile, System.Text.RegularExpressions.Regex.Replace(SplashText, "(?m)^\s*enabled\s*=\s*true\s*$", "enabled=false"))
+            ElseIf Not System.Text.RegularExpressions.Regex.IsMatch(SplashText, "(?m)^\s*enabled\s*=") Then
+                FileUtils.Write(SplashFile, SplashText.TrimEnd & vbCrLf & "enabled=false" & vbCrLf)
+            End If
+            Logger.Info("已为 Cleanroom 关闭 Forge 启动画面")
+        Catch ex As Exception
+            Logger.Warn(ex, "关闭 Cleanroom 的 Forge 启动画面失败")
+        End Try
+    End Sub
+
+    ''' <summary>
+    ''' 为刚安装的 Cleanroom 实例记录 Java 25 以上的自动选择范围；用户已有的指定 Java、版本文件夹 Java 或自定义范围不会被覆盖。
+    ''' </summary>
+    Public Sub CleanroomApplyInstanceJava(Instance As McInstance)
+        Try
+            If Instance.Version Is Nothing OrElse Not Instance.Version.ModLoaders.HasFlagF(ModLoaders.Cleanroom) Then Return
+            '安装后首次调用时 PCL 的 Java 迁移会把新实例设为 0（自动选择）；此时补上显式的 Java 25+ 范围，其余已有设置不覆盖
+            If Settings.HasSaved("VersionArgumentJavaV2", Instance) AndAlso Settings.Get(Of Integer)("VersionArgumentJavaV2", Instance) <> 0 Then Return
+            Dim Requirement = GetJavaRequirement(Instance).Range
+            If Requirement Is Nothing OrElse Requirement.IsEmpty Then Return
+            Settings.Set("VersionArgumentJavaRange", Requirement.ToString.Replace("-∞", "").Replace("+∞", ""), Instance)
+            Settings.Set("VersionArgumentJavaV2", 1, Instance)
+            Logger.Info($"已为 Cleanroom 实例 {Instance.Name} 设置自动选择 Java 范围：{Requirement}")
+        Catch ex As Exception
+            Logger.Warn(ex, "记录 Cleanroom 的 Java 版本要求失败")
+        End Try
+    End Sub
+
+    ''' <summary>
+    ''' 安装完成后询问是否立即补全 Cleanroom 首次启动准备的提示内容。
+    ''' </summary>
+    Public Function CleanroomInstallPromptText() As String
+        Return "Cleanroom 已安装完成。" & vbCrLf & vbCrLf &
+               "是否现在补全首次启动准备？" & vbCrLf &
+               "将补全缺失的游戏文件、关闭 Forge 启动画面，并确认可用的 Java 25（需要时会自动下载）。" & vbCrLf & vbCrLf &
+               "如果不补全，首次启动时也会自动补全，但会拖慢启动速度。"
+    End Function
+
+    ''' <summary>
+    ''' 询问是否立即补全 Cleanroom 首次启动准备（复用启动器的 MyMsgBox 弹窗）。
+    ''' 仅点击「立即补全」返回 True；可在测试中传入 Ask 来模拟用户选择。
+    ''' </summary>
+    Public Function CleanroomShouldCompleteInstall(Optional Ask As Func(Of Integer) = Nothing) As Boolean
+        If Ask Is Nothing Then
+            Ask = Function() RunInUiWait(Function() MyMsgBox(CleanroomInstallPromptText(), "Cleanroom 安装完成", "立即补全", "暂不补全"))
+        End If
+        Return Ask() = 1
+    End Function
+
+    ''' <summary>
+    ''' 安装完成后补全 Cleanroom 的首次启动准备：补全缺失文件、关闭 Forge 启动画面、确认 Java 25。
+    ''' 与运行时自动补全使用同一套逻辑；任一步失败只记警告，不影响安装结果。
+    ''' </summary>
+    Public Sub CleanroomCompleteInstall(Instance As McInstance, c As Threading.CancellationToken, p As ProgressProvider)
+        '补全文件（与启动时的「补全文件」加载器相同：检查/下载缺失的支持库与资源文件）
+        Try
+            Dim FixLoaders As List(Of LoaderBase) = DlClientFix(Instance, False, True)
+            Dim FixLoader As New LoaderCombo(Of String)(Instance.Name & " 补全文件", FixLoaders)
+            FixLoader.WaitForExit(c:=c)
+        Catch ex As Exception
+            Logger.Warn(ex, "Cleanroom 安装后补全文件失败，首次启动时仍会重试")
+        End Try
+        CleanroomDisableSplash(Instance)
+        Try
+            SelectOrDownloadJava(Instance, True, c, p)
+        Catch ex As Exception
+            Logger.Warn(ex, "Cleanroom 安装后确认 Java 25 失败，首次启动时仍会重试")
+        End Try
+        '放在 SelectOrDownloadJava 之后：它内部的 Java 迁移会先把新实例的 Java 设置写成 0（自动选择）
+        CleanroomApplyInstanceJava(Instance)
+    End Sub
+
+#End Region
+
 #Region "启动与前后处理"
 
     Private Sub McLaunchPrerun()
 
         'Cleanroom 使用 LWJGL3，与 Forge 1.12.2 的 SplashProgress 启动画面线程不兼容，关闭启动画面避免崩溃
         If McInstanceSelected.Version.ModLoaders.HasFlagF(ModLoaders.Cleanroom) Then
-            Try
-                Dim SplashFile As String = McInstanceSelected.PathIndie & "config\splash.properties"
-                Dim SplashText As String = If(FileUtils.Exists(SplashFile), FileUtils.ReadAsString(SplashFile), "")
-                If SplashText = "" Then
-                    DirectoryUtils.Create(IO.Path.GetDirectoryName(SplashFile))
-                    FileUtils.Write(SplashFile, "enabled=false" & vbCrLf)
-                ElseIf System.Text.RegularExpressions.Regex.IsMatch(SplashText, "(?m)^\s*enabled\s*=\s*true\s*$") Then
-                    FileUtils.Write(SplashFile, System.Text.RegularExpressions.Regex.Replace(SplashText, "(?m)^\s*enabled\s*=\s*true\s*$", "enabled=false"))
-                ElseIf Not System.Text.RegularExpressions.Regex.IsMatch(SplashText, "(?m)^\s*enabled\s*=") Then
-                    FileUtils.Write(SplashFile, SplashText.TrimEnd & vbCrLf & "enabled=false" & vbCrLf)
-                End If
-                McLaunchLog("已为 Cleanroom 关闭 Forge 启动画面")
-            Catch ex As Exception
-                Logger.Warn(ex, "关闭 Cleanroom 的 Forge 启动画面失败")
-            End Try
+            CleanroomDisableSplash(McInstanceSelected)
         End If
 
         '使用高性能显卡
