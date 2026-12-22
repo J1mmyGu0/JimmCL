@@ -1,5 +1,5 @@
 {
-  "tag": "v1.3.002",
+  "tag": "v1.3.003",
   "prerelease": false,
-  "notes": "Launcher animations now follow the display refresh rate up to 120 FPS. Switching pages and scrolling through long lists are smoother, and the launcher does less work when idle.\n\n简体：启动器动画会跟着屏幕刷新率走，最高 120 帧。切页和滚动长列表更顺滑，闲下来也更省资源了喵\n\n繁體：啟動器動畫會跟著螢幕更新率走，最高 120 幀。切換頁面和捲動長清單更順暢，閒置時也更省資源了喵\n\nRemoved Herobrine. / 移除了 Herobrine。 / 移除了 Herobrine。"
+  "notes": "Mod files now appear under All and match the selected Minecraft version and loader. Launch status text no longer flickers back to Chinese.\n\n简体：修好了「全部」里消失的 Mod 文件，打开详情就能自动匹配当前游戏版本和加载器。启动进度也不会闪回中文了喵\n\n繁體：修好了「全部」裡消失的 Mod 檔案，開啟詳情就能自動配對目前的遊戲版本和載入器。啟動進度也不會閃回中文了喵\n\nRemoved Herobrine. / 移除了 Herobrine。 / 移除了 Herobrine。"
 }

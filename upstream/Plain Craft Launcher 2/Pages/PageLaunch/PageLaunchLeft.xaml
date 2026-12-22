@@ -91,7 +91,7 @@
                     <SkewTransform AngleX="-3"/>
                 </TextBlock.RenderTransform>
             </TextBlock>
-            <TextBlock Name="LabLaunchingName" Margin="40,5,40,0" FontSize="13.5" Text="Forge 1.12.2-15.8.0.1560" HorizontalAlignment="Center" TextTrimming="CharacterEllipsis" Foreground="{DynamicResource ColorBrush3}" RenderTransformOrigin="0.5,0.5">
+            <TextBlock Name="LabLaunchingName" Tag="JimmCL.UserData" Margin="40,5,40,0" FontSize="13.5" Text="Forge 1.12.2-15.8.0.1560" HorizontalAlignment="Center" TextTrimming="CharacterEllipsis" Foreground="{DynamicResource ColorBrush3}" RenderTransformOrigin="0.5,0.5">
                 <TextBlock.RenderTransform>
                     <SkewTransform AngleX="-3"/>
                 </TextBlock.RenderTransform>

@@ -72,6 +72,30 @@
             Logger.Info($"按下资源工程列表项：{LabTitle.Text}")
         End If
     End Sub
+    '只补全详情页缺失的条件，不修改搜索框，也不把另一个游戏版本的加载器带过来。
+    Friend Shared Sub CompleteModTarget(ByRef GameVersion As String, ByRef Loaders As ModLoaders, Profile As LunarIntegration.Profile)
+        If Not String.IsNullOrEmpty(GameVersion) AndAlso Loaders <> ModLoaders.None Then Return
+        If Profile Is Nothing Then
+            If HorizonIntegration.SelectedBuild() IsNot Nothing Then Return
+            Profile = LunarIntegration.SelectedProfile()
+        End If
+        Dim CurrentVersion As String
+        Dim CurrentLoaders As ModLoaders
+        If Profile IsNot Nothing Then
+            CurrentVersion = Profile.GameVersion
+            CurrentLoaders = LunarIntegration.ModLoaderFor(Profile)
+        Else
+            Dim Instance = McInstanceSelected
+            If Instance Is Nothing OrElse Instance.State = McInstance.McInstanceState.Error Then Return
+            Dim Info = Instance.Version
+            CurrentVersion = Info.VanillaName
+            CurrentLoaders = Info.ModLoaders
+        End If
+        If String.IsNullOrWhiteSpace(CurrentVersion) OrElse CurrentVersion = "Unknown" Then Return
+        If String.IsNullOrEmpty(GameVersion) Then GameVersion = CurrentVersion
+        If Loaders = ModLoaders.None AndAlso GameVersion = CurrentVersion Then Loaders = CurrentLoaders
+    End Sub
+
     Private Sub MyResourceItem_Click(sender As MyResourceItem, e As EventArgs) Handles Me.Click
         'Horizon Mod 由独立的目录页处理，不能按其 Tag 为 ResourceProject 打开社区详情。
         If TypeOf sender.Tag Is HorizonStore.ModProjectInfo Then Return
@@ -79,7 +103,7 @@
         Dim Titles As New List(Of String)
         If FrmMain.PageCurrent.Page = FormMain.PageType.ResourceDetail Then
             For Each Card As MyCard In FrmDownloadResourceDetail.PanResults.Children
-                If Card.Title <> "" AndAlso Not Card.IsSwapped Then Titles.Add(Card.Title)
+                If Not Card.IsSwapped Then Titles.Add(If(TryCast(Card.Tag, String), Card.Title))
             Next
             Logger.Info($"记录当前已展开的卡片：{String.Join("、", Titles)}")
         End If
@@ -96,6 +120,7 @@
                     lunar = FrmDownloadMod.Content.DownloadLunarProfile
                     TargetInstance = FrmDownloadMod.Content.Loader.Input.GameVersion
                     TargetLoader = FrmDownloadMod.Content.Loader.Input.ModLoaders
+                    CompleteModTarget(TargetInstance, TargetLoader, lunar)
                 Case FormMain.PageSubType.DownloadPack
                     TargetType = ResourceTypes.ModPack
                     TargetInstance = FrmDownloadPack.Content.Loader.Input.GameVersion

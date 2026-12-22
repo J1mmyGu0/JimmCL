@@ -387,17 +387,28 @@ Public Class ResourceVersion
                 .Logo = $"{PathImage}ReleaseTypes/{ReleaseType}.png"
                 AddHandler .Click, ClickHandler
                 If ResourceType = ResourceTypes.Map AndAlso SaveAsButtonHandler IsNot Nothing Then .ToolTip = "安装世界"
-                '描述
-                .Info =
-                Iterator Function()
-                    If ModLoaders <> ModLoaders.None Then Yield ModLoaders.Flags.Join("、"c)
+                '只格式化界面文案，文件名和发布者提供的标题保持原样。
+                Dim English = LauncherPresentation.CurrentLanguage() = "en-US"
+                Dim Separator = If(English, ", ", "、")
+                Dim Details =
+                Iterator Function() As IEnumerable(Of String)
+                    If ModLoaders <> ModLoaders.None Then Yield String.Join(Separator, ModLoaders.Flags.Select(Function(f) f.ToString()))
                     If .Title <> PathUtils.GetFileNameWithoutExtension(FileName) Then Yield PathUtils.GetFileNameWithoutExtension(FileName)
-                    If Dependencies.Any Then Yield $"{Dependencies.Count} 项前置"
-                    If GameVersions.All(Function(v) Not v.Contains(".") OrElse {"w", "snapshot", "rc", "pre", "experimental", "-"}.Any(Function(s) v.ContainsIgnoreCase(s))) Then Yield $"游戏版本 {GameVersions.Join("、"c)}"
-                    If DownloadCount > 0 Then Yield $"下载 {If(DownloadCount > 100000, Math.Round(DownloadCount / 10000) & " 万", DownloadCount.ToString() + " ")}次" 'CurseForge 的下载次数经常错误地返回 0
-                    If ReleaseDate <> Date.MinValue Then Yield $"更新于 {StringUtils.FormatTimeSpan(ReleaseDate - Date.Now, False)}"
-                    If ReleaseType <> ReleaseTypes.Release Then Yield ReleaseTypeDisplay
-                End Function().Join("，"c)
+                    If Dependencies.Any Then Yield If(English, $"Dependencies: {Dependencies.Count}", $"{Dependencies.Count} 项前置")
+                    If GameVersions.All(Function(v) Not v.Contains(".") OrElse {"w", "snapshot", "rc", "pre", "experimental", "-"}.Any(Function(s) v.ContainsIgnoreCase(s))) Then
+                        Yield If(English, "Minecraft " & String.Join(Separator, GameVersions.Select(Function(v) LauncherPresentation.Translate(v, "en-US"))), $"游戏版本 {GameVersions.Join("、"c)}")
+                    End If
+                    If English Then
+                        If DownloadCount > 0 Then Yield DownloadCount.ToString("N0", Globalization.CultureInfo.InvariantCulture) & If(DownloadCount = 1, " download", " downloads")
+                        If ReleaseDate <> Date.MinValue Then Yield "Updated " & ReleaseDate.ToString("yyyy-MM-dd", Globalization.CultureInfo.InvariantCulture)
+                        If ReleaseType <> ReleaseTypes.Release Then Yield ReleaseType.ToString()
+                    Else
+                        If DownloadCount > 0 Then Yield $"下载 {If(DownloadCount > 100000, Math.Round(DownloadCount / 10000) & " 万", DownloadCount.ToString() + " ")}次"
+                        If ReleaseDate <> Date.MinValue Then Yield $"更新于 {StringUtils.FormatTimeSpan(ReleaseDate - Date.Now, False)}"
+                        If ReleaseType <> ReleaseTypes.Release Then Yield ReleaseTypeDisplay
+                    End If
+                End Function
+                .Info = String.Join(If(English, " · ", "，"), Details())
 
                 '另存为按钮
                 If SaveAsButtonHandler IsNot Nothing Then
