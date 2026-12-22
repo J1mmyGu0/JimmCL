@@ -142,8 +142,8 @@ Public Class PageLaunchLeft
         '初始化页面
         LabLaunchingName.Text = If(SelectedHorizon IsNot Nothing, "Horizon · " & SelectedHorizon.Name,
             If(McInstanceSelected Is Nothing, "Minecraft", McInstanceSelected.Name))
-        LabLaunchingStage.Text = LauncherPresentation.Caption(LabLaunchingStage, "Text", "初始化")
-        LabLaunchingTitle.Text = If(CurrentLaunchOptions?.SaveBatch Is Nothing, "正在启动游戏", "正在导出启动脚本")
+        SetLaunchCaption(LabLaunchingStage, "初始化")
+        SetLaunchCaption(LabLaunchingTitle, If(CurrentLaunchOptions?.SaveBatch Is Nothing, "正在启动游戏", "正在导出启动脚本"))
         LabLaunchingProgress.Text = "0.00 %"
         LabLaunchingProgress.Opacity = 1
         LabLaunchingDownload.Visibility = Visibility.Visible
@@ -162,7 +162,7 @@ Public Class PageLaunchLeft
         McLaunchProcess = Nothing
         McLaunchWatcher = Nothing
         '获取 “你知道吗” 提示
-        LabLaunchingHint.Text = PageOtherTest.GetRandomHint()
+        SetLaunchCaption(LabLaunchingHint, PageOtherTest.GetRandomHint())
         '初始化其他页面
         PanInput.IsHitTestVisible = False
         PanLaunching.IsHitTestVisible = False
@@ -942,6 +942,13 @@ ExitRefresh:
         FrmMain.PageChange(FormMain.PageType.InstanceSetup, 0)
     End Sub
     ''' <summary>
+    ''' 先翻译再写入，避免每次刷新都短暂显示原文，并引发信息栏宽度动画。
+    ''' </summary>
+    Private Shared Sub SetLaunchCaption(Label As TextBlock, Source As String)
+        Dim Caption = LauncherPresentation.Caption(Label, "Text", Source)
+        If Label.Text <> Caption Then Label.Text = Caption
+    End Sub
+    ''' <summary>
     ''' 每 0.1s 执行一次，刷新启动的数据 UI 显示。
     ''' </summary>
     Public Sub LaunchingRefresh()
@@ -952,26 +959,28 @@ ExitRefresh:
             Try
                 For Each Loader In McLaunchLoaderReal.GetLoaderList(False)
                     If Loader.State = LoadState.Loading OrElse Loader.State = LoadState.Waiting Then
-                        LabLaunchingStage.Text = Loader.Name
-                        IsLaunched = Loader.Name = "等待游戏窗口出现" OrElse Loader.Name = "结束处理"
+                        Dim Stage = Loader.Name
+                        SetLaunchCaption(LabLaunchingStage, Stage)
+                        IsLaunched = Stage = "等待游戏窗口出现" OrElse Stage = "结束处理"
                         Exit Try
                     End If
                 Next
-                LabLaunchingStage.Text = LauncherPresentation.Caption(LabLaunchingStage, "Text", "已完成")
+                SetLaunchCaption(LabLaunchingStage, "已完成")
             Catch ex As Exception
                 Logger.Warn(ex, "获取是否启动完成失败，可能是由于启动状态改变导致集合已修改")
                 Return
             End Try
-            LabLaunchingTitle.Text = If(IsLaunched OrElse McLaunchLoaderReal.State = LoadState.Finished,
+            SetLaunchCaption(LabLaunchingTitle, If(IsLaunched OrElse McLaunchLoaderReal.State = LoadState.Finished,
                 "已启动游戏",
-                If(CurrentLaunchOptions.SaveBatch Is Nothing, "正在启动游戏", "正在导出启动脚本"))
+                If(CurrentLaunchOptions?.SaveBatch Is Nothing, "正在启动游戏", "正在导出启动脚本")))
             If AniIsRun("Launch State Page") Then IsLaunched = False '等待页面切换动画完成
             '更新进度
             Dim ActualProgress = McLaunchLoaderReal.Progress
             If ActualProgress >= ShowProgress Then ShowProgress += (ActualProgress - ShowProgress) * 0.1 + 0.0025 '向实际进度靠一点
             If ActualProgress <= ShowProgress Then ShowProgress = ActualProgress '原来或处理后变得比实际进度高，直接回退
             If IsLaunched Then ShowProgress = 1 '如果已经完成了，就不卖关子了
-            LabLaunchingProgress.Text = (ShowProgress * 100).ToString("0.00") & " %"
+            Dim ProgressText = (ShowProgress * 100).ToString("0.00") & " %"
+            If LabLaunchingProgress.Text <> ProgressText Then LabLaunchingProgress.Text = ProgressText
             '更新下载速度
             Dim HasLaunchDownloader As Boolean = False
             Try
@@ -987,7 +996,8 @@ ExitRefresh:
                 Logger.Warn(ex, "获取 Minecraft 启动下载器失败，可能是因为启动被取消")
                 HasLaunchDownloader = False
             End Try
-            LabLaunchingDownload.Text = StringUtils.FormatByteSize(NetManager.Speed) & "/s"
+            Dim SpeedText = StringUtils.FormatByteSize(NetManager.Speed) & "/s"
+            If LabLaunchingDownload.Text <> SpeedText Then LabLaunchingDownload.Text = SpeedText
             '进度改变动画
             Dim AnimList As New List(Of AniData) From {
                  AaGridLengthWidth(ProgressLaunchingFinished, ShowProgress - ProgressLaunchingFinished.Width.Value, 130,, New AniEaseOutFluent),

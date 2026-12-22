@@ -16,7 +16,6 @@ Public Class PageDownloadResourceDetail
         Project = FrmMain.PageCurrent.Additional(0)
         TargetVersion = FrmMain.PageCurrent.Additional(2)
         TargetLoaders = CType(FrmMain.PageCurrent.Additional(3), ModLoaders)
-        If TargetLoaders <> ModLoaders.None AndAlso Not TargetLoaders.Flags.IsSingle Then TargetLoaders = TargetLoaders.Flags.First() '强制取第一个
         TargetResourceType = FrmMain.PageCurrent.Additional(4)
         Dim arguments = TryCast(FrmMain.PageCurrent.Additional, Object())
         LunarDownloadProfile = If(arguments IsNot Nothing AndAlso arguments.Length > 5, TryCast(arguments(5), LunarIntegration.Profile), Nothing)
@@ -93,6 +92,19 @@ Public Class PageDownloadResourceDetail
         End Select
         Return Results
     End Function
+    Private Function MatchesTarget(File As ResourceVersion) As Boolean
+        If String.IsNullOrEmpty(TargetVersion) OrElse Not File.GameVersions.Contains(TargetVersion) Then Return False
+        If TargetLoaders = ModLoaders.None Then Return True
+        Dim Loaders = File.ModLoaders
+        If Loaders = ModLoaders.None AndAlso Project.ModLoaders.Flags.IsSingle Then Loaders = Project.ModLoaders
+        Return (Loaders And TargetLoaders) <> ModLoaders.None
+    End Function
+
+    Private Sub Filter_Checked(sender As MyRadioButton, raiseByMouse As Boolean)
+        VersionFilter = DirectCast(sender.Tag, String)
+        UpdateFilterResult()
+    End Sub
+
     Private Sub Load_OnFinish()
         Dim Results = GetResults()
 
@@ -120,39 +132,22 @@ GroupDone:
 
         'UI 化筛选器
         PanFilter.Children.Clear()
+        VersionFilter = Nothing
         If Filters.Count < 2 Then
             CardFilter.Visibility = Visibility.Collapsed
-            VersionFilter = Nothing
         Else
             CardFilter.Visibility = Visibility.Visible
-            Filters.Insert(0, "全部")
-            '转化为按钮
+            If Results.Any(AddressOf MatchesTarget) Then VersionFilter = GetGroupedVersionName(TargetVersion, GroupedDrop, GroupedOld)
+            '显示文本会被本地化。使用原始分组作为键，Nothing 表示全部，切换语言不改变筛选。
+            Filters.Insert(0, Nothing)
             For Each Version As String In Filters
                 Dim NewButton As New MyRadioButton With {
-                    .Text = Version, .Margin = New Thickness(2, 0, 2, 0), .ColorType = MyRadioButton.ColorState.Highlight}
+                    .Tag = Version, .Text = If(Version, "全部"), .Margin = New Thickness(2, 0, 2, 0), .ColorType = MyRadioButton.ColorState.Highlight}
                 NewButton.LabText.Margin = New Thickness(-2, 0, 10, 0)
-                AddHandler NewButton.Check,
-                Sub(sender As MyRadioButton, raiseByMouse As Boolean)
-                    VersionFilter = If(sender.Text = "全部", Nothing, sender.Text)
-                    UpdateFilterResult()
-                End Sub
                 PanFilter.Children.Add(NewButton)
+                If Version = VersionFilter Then NewButton.Checked = True
+                AddHandler NewButton.Check, AddressOf Filter_Checked
             Next
-            '自动选择
-            Dim ToCheck As MyRadioButton = Nothing
-            If TargetVersion <> "" Then
-                Dim TargetFile = Results.FirstOrDefault(Function(v) v.GameVersions.Contains(TargetVersion))
-                If TargetFile IsNot Nothing Then
-                    Dim TargetGroup = GetGroupedVersionName(TargetVersion, GroupedDrop, GroupedOld)
-                    For Each Button As MyRadioButton In PanFilter.Children
-                        If Button.Text <> TargetGroup Then Continue For
-                        ToCheck = Button
-                        Exit For
-                    Next
-                End If
-            End If
-            If ToCheck Is Nothing Then ToCheck = PanFilter.Children(0)
-            ToCheck.Checked = True
         End If
 
         '更新筛选结果（文件列表 UI 化）
@@ -161,8 +156,13 @@ GroupDone:
     Private Sub UpdateFilterResult()
         Dim Results = GetResults()
 
-        Dim TargetCardName As String = If(TargetVersion <> "" OrElse TargetLoaders <> ModLoaders.None,
-            $"{If(TargetLoaders <> ModLoaders.None, TargetLoaders.ToString + " ", "")}{TargetVersion}（所选版本）", "")
+        Dim SelectedFiles As New List(Of ResourceVersion)
+        If Not String.IsNullOrEmpty(TargetVersion) AndAlso
+            (VersionFilter Is Nothing OrElse GetGroupedVersionName(TargetVersion, GroupedDrop, GroupedOld) = VersionFilter) Then
+            SelectedFiles = Results.Where(AddressOf MatchesTarget).Distinct().ToList()
+        End If
+        Dim TargetGroupKey = If(TargetLoaders <> ModLoaders.None, TargetLoaders.ToString & " ", "") & TargetVersion
+        Dim TargetCardName As String = If(SelectedFiles.Any(), TargetGroupKey & "（所选版本）", "")
         '归类到卡片下
         Dim Dict As New SortedDictionary(Of String, List(Of ResourceVersion))(New CardSorter(TargetCardName))
         Dict.Add("其他", New List(Of ResourceVersion))
@@ -189,27 +189,18 @@ GroupDone:
                 Next
             Next
         Next
-        '添加筛选的版本的卡片
-        If TargetCardName <> "" AndAlso (VersionFilter Is Nothing OrElse GetGroupedVersionName(TargetVersion, GroupedDrop, GroupedOld).StartsWithF(VersionFilter)) Then
-            Dict.Add(TargetCardName, New List(Of ResourceVersion))
-            For Each Version As ResourceVersion In Results
-                If Version.GameVersions.Contains(TargetVersion) AndAlso
-                   (TargetLoaders = ModLoaders.None OrElse TargetLoaders.Flags.Intersect(Version.ModLoaders.Flags).Any) Then
-                    '检查是否符合版本筛选器
-                    If VersionFilter IsNot Nothing AndAlso
-                        Not Version.GameVersions.Any(Function(v) GetGroupedVersionName(v, GroupedDrop, GroupedOld) = VersionFilter) Then Continue For
-                    If Not Dict(TargetCardName).Contains(Version) Then Dict(TargetCardName).Add(Version)
-                End If
-            Next
-        End If
+        '只有存在匹配文件时才置顶；不匹配时仍可浏览所有其他文件。
+        If SelectedFiles.Any() Then Dict.Add(TargetCardName, SelectedFiles)
         '转化为 UI
         Try
             PanResults.Children.Clear()
             For Each Pair As KeyValuePair(Of String, List(Of ResourceVersion)) In Dict
                 If Not Pair.Value.Any() Then Continue For
-                If Pair.Key = TargetCardName.Replace("（所选版本）", "") Then Continue For
+                If Pair.Key <> TargetCardName AndAlso SelectedFiles.Any() AndAlso
+                    (Pair.Key = TargetVersion OrElse Pair.Key = TargetGroupKey) AndAlso
+                    Pair.Value.SequenceEqual(SelectedFiles) Then Continue For
                 '增加卡片
-                Dim NewCard As New MyCard With {.Title = Pair.Key, .Margin = New Thickness(0, 0, 0, 15)}
+                Dim NewCard As New MyCard With {.Tag = Pair.Key, .Title = Pair.Key, .Margin = New Thickness(0, 0, 0, 15)}
                 Dim NewStack As New StackPanel With {.Margin = New Thickness(20, MyCard.SwapedHeight, 18, 0), .VerticalAlignment = VerticalAlignment.Top, .RenderTransform = New TranslateTransform(0, 0), .Tag = Pair.Value}
                 NewCard.Children.Add(NewStack)
                 NewCard.SwapControl = NewStack
@@ -218,7 +209,7 @@ GroupDone:
                 '确定卡片是否默认展开
                 If Pair.Key = TargetCardName OrElse
                    (FrmMain.PageCurrent.Additional IsNot Nothing AndAlso '#2761
-                   CType(FrmMain.PageCurrent.Additional(1), List(Of String)).Contains(NewCard.Title)) Then
+                   CType(FrmMain.PageCurrent.Additional(1), List(Of String)).Contains(Pair.Key)) Then
                     NewCard.BuildContent()
                 Else
                     NewCard.IsSwapped = True
@@ -248,7 +239,8 @@ GroupDone:
     ''' 根据卡片中的 StackPanel.Tag 将资源版本列表数据实例化为 UI。
     ''' </summary>
     Private Sub InitializeStackResourceVersions(Stack As StackPanel)
-        Dim Versions = CType(Stack.Tag, List(Of ResourceVersion)).SortByComparison(Function(a, b) a.ReleaseDate > b.ReleaseDate)
+        '展开置顶卡片后，仍要用原始文件列表判断后面的分组是否重复。
+        Dim Versions = CType(Stack.Tag, List(Of ResourceVersion)).OrderByDescending(Function(v) v.ReleaseDate).ToList()
         Dim HasDuplicates = Versions.DistinctBy(Function(a) a.Display).Count <> Versions.Count
         Dim Dependences As List(Of String)
         '获取并添加前置信息
