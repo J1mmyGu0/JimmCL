@@ -13,7 +13,7 @@ JimmCL 是 **叶满径** 基於 **龙腾猫跃**的 [Plain Craft Launcher](https
 
 [用戶端](#clients) · [資源與世界](#resources) · [外觀與披風](#skins) · [連線](#rooms) · [架服與外掛程式](#servers) · [資料移轉](#move) · [介面與語言](#look) · [百寶箱](#tools) · [軟體更新](#updates)
 
-![滑鼠移到連線圖示上，文字向右展開，移開後重新置中](assets/screenshots/navigation.gif)
+![游標從 JimmCL 標誌向右移動，依序展開啟動、資源、連線、設定和更多，移開後圖示收合並置中](assets/screenshots/navigation.gif)
 
 ### 和原版 PCL 相比
 
