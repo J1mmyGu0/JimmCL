@@ -6,6 +6,39 @@
     PanScroll="PanBack" RenderOptions.BitmapScalingMode="LowQuality">
     <local:MyScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" x:Name="PanBack">
         <StackPanel x:Name="PanMain" Margin="25,10" Grid.IsSharedSizeScope="True">
+            <local:MyCard Margin="0,15,0,0" Title="关于">
+                <Grid Margin="21,40,21,16">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="50" />
+                        <RowDefinition Height="45" />
+                        <RowDefinition Height="45" />
+                    </Grid.RowDefinitions>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="40" />
+                        <ColumnDefinition />
+                        <ColumnDefinition Width="150" />
+                    </Grid.ColumnDefinitions>
+                    <local:MyListItem IsHitTestVisible="False" Title="龙腾猫跃" Margin="-5,0,15,0" Info="PCL 原作者" Grid.Row="0" Grid.Column="1" />
+                    <Image Source="/Plain Craft Launcher 2;component/Images/Heads/LTCat.jpg" Grid.Row="0" Margin="3">
+                        <Image.Clip>
+                            <EllipseGeometry Center="17 17" RadiusX="17" RadiusY="17" />
+                        </Image.Clip>
+                    </Image>
+                    <local:MyButton Text="赞助 PCL !" Grid.Column="2" Grid.Row="0" Height="35" ColorType="Highlight"
+                                    local:CustomEventService.EventType="打开网页" local:CustomEventService.EventData="https://meloong.com/afd/a/LTCat" />
+                    <local:MyListItem x:Name="ItemAboutJimmAuthor" IsHitTestVisible="False" Title="叶满径" Margin="-5,0,15,0" Info="JimmCL 的开发者" Grid.Row="1" Grid.Column="1" />
+                    <Image x:Name="ImageAboutJimmAuthor" Source="/Plain Craft Launcher 2;component/Images/Branding/Developer.jpg" Grid.Row="1" Margin="3" RenderOptions.BitmapScalingMode="HighQuality">
+                        <Image.Clip><EllipseGeometry Center="17 17" RadiusX="17" RadiusY="17" /></Image.Clip>
+                    </Image>
+                    <local:MyButton Text="GitHub 仓库" Grid.Row="1" Grid.Column="2" Height="35" local:CustomEventService.EventType="打开网页" local:CustomEventService.EventData="https://github.com/J1mmyGu0/JimmCL" />
+                    <local:MyListItem IsHitTestVisible="False" Title="HerobrineXia" Margin="-5,0,15,0" Info="Plain Craft Launcher 的协力开发者！" Grid.Row="2" Grid.Column="1" />
+                    <Image Source="/Plain Craft Launcher 2;component/Images/Heads/HerobrineXia.png" Grid.Row="2" Margin="3">
+                        <Image.Clip>
+                            <EllipseGeometry Center="17 17" RadiusX="17" RadiusY="17" />
+                        </Image.Clip>
+                    </Image>
+                </Grid>
+            </local:MyCard>
             <local:MyCard Margin="0,15,0,0">
                 <StackPanel Margin="21,20">
                     <Grid>
@@ -16,7 +49,7 @@
                         <Image Width="50" Height="50" Margin="0,0,15,0" VerticalAlignment="Center"
                                Source="/Plain Craft Launcher 2;component/Images/Branding/JimmCL.png" />
                         <StackPanel Grid.Column="1">
-                            <TextBlock Text="Jimm Craft Launcher" FontSize="22" FontWeight="SemiBold" TextWrapping="Wrap" />
+                            <TextBlock Text="JimmCL" FontSize="22" FontWeight="SemiBold" TextWrapping="Wrap" />
                             <TextBlock x:Name="LabAboutVersion" Text="%VERSION%" Margin="0,2,0,0" TextWrapping="Wrap" Opacity="0.72" />
                         </StackPanel>
                     </Grid>
@@ -30,39 +63,6 @@
                     <local:MyButton Text="查看 JimmCL 条款" Width="160" Height="35" Margin="0,0,15,8" local:CustomEventService.EventType="打开网页" local:CustomEventService.EventData="https://github.com/J1mmyGu0/JimmCL/blob/main/JIMMCL-TERMS.md" />
                     <local:MyButton Text="反馈 JimmCL 问题" Width="160" Height="35" Margin="0,0,0,8" local:CustomEventService.EventType="打开网页" local:CustomEventService.EventData="https://github.com/J1mmyGu0/JimmCL/issues" />
                 </WrapPanel>
-            </local:MyCard>
-            <local:MyCard Margin="0,15" Title="关于">
-                <Grid Margin="21,40,21,16">
-                    <Grid.RowDefinitions>
-                        <RowDefinition Height="50" />
-                        <RowDefinition Height="45" />
-                        <RowDefinition Height="45" />
-                    </Grid.RowDefinitions>
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="40" />
-                        <ColumnDefinition />
-                        <ColumnDefinition Width="150" />
-                    </Grid.ColumnDefinitions>
-                    <local:MyListItem x:Name="ItemAboutJimmAuthor" IsHitTestVisible="False" Title="叶满径" Margin="-5,0,15,0" Info="Jimm Craft Launcher的开发者" Grid.Row="0" Grid.Column="1" />
-                    <Image x:Name="ImageAboutJimmAuthor" Source="/Plain Craft Launcher 2;component/Images/Branding/Developer.jpg" Grid.Row="0" Margin="3" RenderOptions.BitmapScalingMode="HighQuality">
-                        <Image.Clip><EllipseGeometry Center="17 17" RadiusX="17" RadiusY="17" /></Image.Clip>
-                    </Image>
-                    <local:MyButton Text="GitHub 仓库" Grid.Row="0" Grid.Column="2" Height="35" local:CustomEventService.EventType="打开网页" local:CustomEventService.EventData="https://github.com/J1mmyGu0/JimmCL" />
-                    <local:MyListItem IsHitTestVisible="False" Title="龙腾猫跃" Margin="-5,0,15,0" Info="PCL 原作者" Grid.Row="1" Grid.Column="1" />
-                    <local:MyListItem IsHitTestVisible="False" Title="HerobrineXia" Margin="-5,0,15,0" Info="Plain Craft Launcher 的协力开发者！" Grid.Row="2" Grid.Column="1" />
-                    <Image Source="/Plain Craft Launcher 2;component/Images/Heads/LTCat.jpg" Grid.Row="1" Margin="3">
-                        <Image.Clip>
-                            <EllipseGeometry Center="17 17" RadiusX="17" RadiusY="17" />
-                        </Image.Clip>
-                    </Image>
-                    <Image Source="/Plain Craft Launcher 2;component/Images/Heads/HerobrineXia.png" Grid.Row="2" Margin="3">
-                        <Image.Clip>
-                            <EllipseGeometry Center="17 17" RadiusX="17" RadiusY="17" />
-                        </Image.Clip>
-                    </Image>
-                    <local:MyButton Text="赞助 PCL !" Grid.Column="2" Grid.Row="1" Height="35" ColorType="Highlight"
-                                    local:CustomEventService.EventType="打开网页" local:CustomEventService.EventData="https://meloong.com/afd/a/LTCat" />
-                </Grid>
             </local:MyCard>
             <local:MyCard Margin="0,0,0,15" Title="特别鸣谢">
                 <Grid Margin="21,40,21,16">

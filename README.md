@@ -1,26 +1,72 @@
-<p align="center"><img src="assets/jimmcl-logo.png" width="112" alt="JimmCL"></p>
+<p align="center"><img src="assets/jimmcl-logo.png" width="104" alt="JimmCL"></p>
 
-# PCL- Jimm Craft Launcher
+<h1 align="center">PCL-JimmCL</h1>
 
-[English](README.md) · [简体中文](README.zh-CN.md) · [繁體中文](README.zh-TW.md)
+<p align="center"><a href="README.md">English</a> · <a href="README.zh-CN.md">简体中文</a> · <a href="README.zh-TW.md">繁體中文</a></p>
 
-[GitHub](https://github.com/J1mmyGu0/JimmCL) · [GitCode mirror / downloads](https://gitcode.com/J1mmyGu0/JimmCL/releases)
+<p align="center"><strong>A few things I wanted in PCL, one small change at a time.</strong></p>
+<p align="center"><a href="https://github.com/J1mmyGu0/JimmCL/releases/latest">Download on GitHub</a> · <a href="https://gitcode.com/J1mmyGu0/JimmCL/releases">GitCode mirror</a> · <a href="https://github.com/J1mmyGu0/JimmCL/issues">Report an issue</a></p>
 
-PCL, with a few extras I wanted.
+JimmCL is a launcher for Minecraft Java Edition on Windows. **叶满径** maintains it independently as a fork of [Plain Craft Launcher](https://github.com/Meloong-Git/PCL) by **龙腾猫跃**.
 
-## A few things on top of PCL
+## Invite friends into your world
 
-- **Multiplayer** — Set up a local Java server and invite friends with a [Terracotta](https://github.com/burningtnt/Terracotta) room code or a public address from the host’s own [Lolia](https://lolia.link/) account.
-- **More resources:** worlds and server plugins, plus LittleSkin search and downloads.
-- **Horizon:** install and launch Rust Minecraft builds from Resources, and browse or install Horizon content Mods. Horizon files stay in `.horizionminecraft`; online-mode servers still need a signed-in Horizon account.
-- **Wardrobe:** import and rename skins, preview layered fronts and backs, and equip or remove Java Edition capes from your Microsoft account.
-- **Languages:** English, Simplified Chinese and Traditional Chinese, including bundled help.
-- **Fonts:** separate choices for the launcher and server MOTD.
-- **Your own space:** separate launcher data, plus an importer for PCL preferences and media.
-- **Updates:** background downloads install when you exit. Release notes appear before you confirm an update and after it installs.
+Open your single-player world, press Esc and choose **Open to LAN**. In JimmCL, open **Multiplayer**, create a [Terracotta](https://github.com/burningtnt/Terracotta) room and send the invitation to your friends. They can paste the whole message to join.
 
-JimmCL has discontinued its standalone Microsoft app preview. Stable releases use the same Microsoft sign-in configuration as v1.0.18.
+![Host a LAN world or paste an invitation to join a Terracotta room](assets/screenshots/rooms.png)
 
-Made by **叶满径**. Based on [PCL](https://github.com/Meloong-Git/PCL) by **龙腾猫跃**, with contributions from **HerobrineXia**. Independently maintained; please report JimmCL issues here.
+JimmCL downloads and verifies Terracotta the first time you use it. Keep the launcher running while you play. It manages the room as you enter and leave the game. Legacy invitation codes and manual node settings have been retired.
 
-Thanks to MeloongCore, Terracotta (Burning_TNT), EasyTier, BMCLAPI, MC百科 and the upstream contributors. The J logo was inspired by Patrick's PCL hexagon icon. Original credits and [licenses](LICENCE) are preserved.
+## Host a server
+
+Go to **Multiplayer → Server → New server**. Pick a version, port and memory limit, then review and accept the Minecraft EULA. JimmCL prepares Java and the server files for Vanilla, Fabric, Paper, Forge and NeoForge. You can also supply a standalone server JAR.
+
+| Create a server | Share a public address |
+| :---: | :---: |
+| ![Server software, game version and connection options](assets/screenshots/server.png) | ![Select a TCP tunnel under the host’s Lolia account](assets/screenshots/lolia.png) |
+
+- **Room code** — Start the server and create a Terracotta room to invite friends.
+- **Public address** — Choose [Lolia](https://lolia.link/). JimmCL copies your device code when you sign in. Authorize your account, select a TCP tunnel pointing to your server port and start forwarding. Traffic counts against your account. Consider enabling the allowlist. Sign-in credentials are encrypted locally and you can sign out at any time.
+- **Server controls** — Read the console, send commands and open server files. Stop the server to change the player limit, difficulty, game mode, PvP, allowlist or server description. Archived servers go to `JimmCL/Servers/Archive`.
+
+## Install plugins in the right place
+
+Pick a file under **Resources → Server plugins**. JimmCL shows compatible servers and preselects the one you were managing or the last compatible server you started successfully. You can also save the file elsewhere.
+
+![Search plugins and manage several selections at once](assets/screenshots/plugins.png)
+
+On Paper and custom servers with a plugins folder, you can search, install local files or download new plugins. Stop the server before enabling, disabling or moving several plugins to the Recycle Bin at once.
+
+## Keep an eye on everything
+
+Click the round task button in the lower right to copy a room code, local server address or Lolia public address. You can also track downloads and cancel a launcher update in progress.
+
+![Room and server tasks alongside download progress](assets/screenshots/tasks.png)
+
+Hover over a navigation icon to reveal its label. Hide any tabs you don’t use and the rest stay centered.
+
+![Navigation labels appear on hover](assets/screenshots/navigation.gif)
+
+## More to explore
+
+- **Resources** — Search CurseForge, Modrinth and 构筑者 together or pick one source. When installing a world, JimmCL extracts the archive and places the actual world folder in `saves`.
+- **Horizon and Lunar** — Download and run the Rust-based Horizon client. JimmCL prepares missing game files and the runtime on first launch. Each instance has its own worlds and mods, with a browser for Horizon content mods. You can also download the official Lunar Client installer and launch saved Lunar profiles.
+- **Wardrobe** — Search LittleSkin, import or rename skins, preview both sides in 3D and equip or remove Java Edition capes from your Microsoft account.
+- **Language and fonts** — Switch between English, Simplified Chinese and Traditional Chinese, including built-in guides. Choose separate fonts for the launcher and server MOTDs.
+- **Moving from PCL** — Under **More → Data migration**, preview and import preferences, backgrounds, music and your homepage. Changes apply immediately. You can also opt to **move** `.minecraft` to `JimmCL/Minecraft`. Accounts and credentials stay behind.
+- **Tools and updates** — Echo Cave reveals messages one character at a time. Review files before cleanup. Download updates in the background, install on exit and read the release notes before and after each update.
+
+<details>
+<summary>Before you start</summary>
+
+Horizon stores its files in `.horizionminecraft`. Online-mode servers require a Horizon account and native mods require Horizon’s build tools. The standalone Microsoft app preview has been discontinued. Stable builds retain the Microsoft sign-in configuration from v1.0.18.
+
+Screenshots use sample accounts, servers and plugins. See the [feature notes in Chinese](official-port/FEATURES.md) for details.
+
+</details>
+
+## Credits
+
+Original author **龙腾猫跃** · [Support PCL](https://meloong.com/afd/a/LTCat) · Contributing developer **HerobrineXia**
+
+Thanks to MeloongCore, Terracotta (Burning_TNT), EasyTier, BMCLAPI, MC 百科 and all contributors. Patrick’s PCL hexagon icon inspired the J logo. Original credits and [licenses](LICENCE) are preserved. Please report JimmCL issues in this repository.
