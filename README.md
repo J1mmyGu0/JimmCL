@@ -13,7 +13,7 @@ JimmCL is a launcher for Minecraft Java Edition on Windows. **叶满径** mainta
 
 [Clients](#clients) · [Resources](#resources) · [Skins and capes](#skins) · [Rooms](#rooms) · [Servers and plugins](#servers) · [Migration](#move) · [Appearance](#look) · [Toolbox](#tools) · [Updates](#updates)
 
-![The JimmCL wordmark slides right to reveal PCL-JimmCL on hover. The pointer then reveals Launch, Resources, Multiplayer, Settings and More in order.](assets/screenshots/navigation.gif)
+![The JimmCL wordmark slides right to reveal PCL-JimmCL on hover. The pointer then reveals Launch, Resources, Multiplayer, Settings and More in order.](assets/screenshots/navigation-66fdb929.gif)
 
 ### What changes from PCL?
 
@@ -148,7 +148,7 @@ JimmCL keeps separate preferences, caches, login data and instance settings. If 
 
 - **Settings → Language** — Follow the system or select English, Simplified Chinese or Traditional Chinese. Pick a separate regional format for mainland China, Taiwan, the US or the UK. Built-in help and tutorials are translated. Your instance names stay as you wrote them.
 - **Settings → Personalization** — Set or reset the launcher font and server MOTD font independently. Enter a Java server address to read and preview its message. New installs use Starry blue. The two available themes are original blue and Starry blue.
-- **Title bar** — Hover over any of the five icons to reveal its label. Hidden tabs leave the others centered. Detail pages use the title bar for a back arrow and page name. Long version names, launch steps and download speeds end in an ellipsis when space runs out.
+- **Title bar** — Hover over JimmCL to reveal **PCL-JimmCL**. Hover over any of the five icons to reveal its label. Hidden tabs leave the others centered. Detail pages use the title bar for a back arrow and page name. Long version names, launch steps and download speeds end in an ellipsis when space runs out.
 
 <a name="tools"></a>
 
