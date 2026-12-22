@@ -848,6 +848,7 @@ Public Class FormMain
 
     Private Const CompactTabWidth As Double = 32
     Private Const TitleLeaveAnimation As String = "FrmMain Title Leave"
+    Private Const TitleBrandAnimation As String = "FrmMain Title Brand"
     Private HoveredTitleTab As MyRadioButton
 
     ' 保留原生单选按钮和同级关系，避免改动选中动画、切页及隐藏设置。
@@ -917,6 +918,22 @@ Public Class FormMain
             If(expanded, AaOpacity(label, 1 - label.Opacity, 125, 92, New AniEaseInoutFluent(AniEasePower.Weak)),
                          AaOpacity(label, -label.Opacity, 86,, New AniEaseOutFluent(AniEasePower.Weak)))
         }, "FrmMain Title Tab " & tab.Uuid)
+    End Sub
+
+    Private Sub AnimateTitleBrand(sender As Object, e As MouseEventArgs) Handles PanTitleBrand.MouseEnter, PanTitleBrand.MouseLeave
+        Dim expanded = e.RoutedEvent Is Mouse.MouseEnterEvent
+        AniStart({
+            AaWidth(PanTitlePrefix, If(expanded, ShapeTitlePrefix.Width + ShapeTitlePrefix.Margin.Right, 0) - PanTitlePrefix.Width,
+                    If(expanded, 270, 220),, New AniEaseInoutFluent(AniEasePower.Middle, 0.25)),
+            AaOpacity(PanTitlePrefix, If(expanded, 1, 0) - PanTitlePrefix.Opacity, If(expanded, 165, 105), If(expanded, 40, 0))
+        }, TitleBrandAnimation)
+    End Sub
+
+    Private Sub ResetTitleBrand(sender As Object, e As DependencyPropertyChangedEventArgs) Handles PanTitleBrand.IsVisibleChanged
+        If CBool(e.NewValue) Then Return
+        AniStop(TitleBrandAnimation)
+        PanTitlePrefix.Width = 0
+        PanTitlePrefix.Opacity = 0
     End Sub
 
 #End Region

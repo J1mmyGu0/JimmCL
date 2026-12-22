@@ -13,7 +13,7 @@ JimmCL is a launcher for Minecraft Java Edition on Windows. **叶满径** mainta
 
 [Clients](#clients) · [Resources](#resources) · [Skins and capes](#skins) · [Rooms](#rooms) · [Servers and plugins](#servers) · [Migration](#move) · [Appearance](#look) · [Toolbox](#tools) · [Updates](#updates)
 
-![The pointer moves from JimmCL across Launch, Resources, Multiplayer, Settings and More. Each label expands in turn, then the icons return to the center.](assets/screenshots/navigation.gif)
+![The JimmCL wordmark slides right to reveal PCL-JimmCL on hover. The pointer then reveals Launch, Resources, Multiplayer, Settings and More in order.](assets/screenshots/navigation.gif)
 
 ### What changes from PCL?
 

@@ -116,6 +116,11 @@ AllowDrop="True" Topmost="True" Title="JimmCL 1.3.0 (PCL 2.99.1.1)" AllowsTransp
                         </Grid.ColumnDefinitions>
                         <StackPanel x:Name="PanTitleBrand" Orientation="Horizontal" HorizontalAlignment="Left" VerticalAlignment="Center"
                                     Margin="16,0,0,0" Height="34" Background="Transparent" ClipToBounds="True">
+                            <Grid x:Name="PanTitlePrefix" Width="0" ClipToBounds="True" IsHitTestVisible="False" Opacity="0">
+                                <Path x:Name="ShapeTitlePrefix" Width="50" Height="20" Stretch="Uniform" Stroke="White" StrokeThickness="2.7"
+                                      StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,3,0"
+                                      Data="M3 28 V3 H13 C24 3 24 17 13 17 H3 M49 7 C44 0 32 2 30 13 C28 25 40 32 49 25 M60 3 V28 H75 M83 16 H94" />
+                            </Grid>
                             <Path x:Name="ShapeTitleLogo" Width="78" Height="20" Stretch="Uniform" Stroke="White" StrokeThickness="2.7" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" IsHitTestVisible="False" HorizontalAlignment="Left" VerticalAlignment="Center" Data="M3 5 H18 V21 C18 31 3 31 3 22 M29 12 V28 M29 3 V3.2 M40 28 V12 M40 17 C40 10 51 9 51 17 V28 M51 17 C51 10 62 10 62 17 V28 M73 28 V12 M73 17 C73 10 84 10 84 17 V28 M84 17 C84 10 95 10 95 17 V28 M123 7 C118 0 106 2 104 13 C102 25 114 32 123 25 M134 3 V28 H149" />
                         </StackPanel>
                         <TextBlock x:Name="LabTitleLogo" Visibility="Collapsed" SnapsToDevicePixels="False" UseLayoutRounding="False" IsHitTestVisible="False" HorizontalAlignment="Left" Margin="18,0,0,0" Foreground="White" FontSize="17" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
