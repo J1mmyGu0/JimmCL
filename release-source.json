@@ -1,5 +1,5 @@
 {
-  "tag": "v1.3.001",
+  "tag": "v1.3.002",
   "prerelease": false,
-  "notes": "Starry Blue is now Christmas Eve. Snow drifts across the title bar and stays still when animations are off. The updater now recognizes v1.3.1 as newer than v1.3.001.\n\n简体：星空蓝换了个名字，叫「圣诞夜」。标题栏下雪啦，关掉动画就能把雪留在半空喵\n更新器也能分清版本先后了，以后从 v1.3.001 升到 v1.3.1 不会漏掉更新。\n\n繁體：星空藍換了個名字，叫「聖誕夜」。標題列下雪啦，關掉動畫就能把雪留在半空喵\n更新程式也能分清版本先後了，以後從 v1.3.001 升到 v1.3.1 不會漏掉更新。\n\nRemoved Herobrine. / 移除了 Herobrine。 / 移除了 Herobrine。"
+  "notes": "Launcher animations now follow the display refresh rate up to 120 FPS. Switching pages and scrolling through long lists are smoother, and the launcher does less work when idle.\n\n简体：启动器动画会跟着屏幕刷新率走，最高 120 帧。切页和滚动长列表更顺滑，闲下来也更省资源了喵\n\n繁體：啟動器動畫會跟著螢幕更新率走，最高 120 幀。切換頁面和捲動長清單更順暢，閒置時也更省資源了喵\n\nRemoved Herobrine. / 移除了 Herobrine。 / 移除了 Herobrine。"
 }

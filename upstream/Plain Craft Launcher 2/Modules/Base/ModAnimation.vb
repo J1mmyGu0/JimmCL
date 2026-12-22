@@ -2,6 +2,9 @@
 '使用 Ani 作为方法或属性的开头，使用 Aa 作为单个动画对象的开头（便于自动补全）
 
 Imports System.Windows.Media.Effects
+Imports System.Windows.Threading
+Imports System.Runtime.InteropServices
+Imports Microsoft.Win32.SafeHandles
 
 Public Module ModAnimation
 
@@ -751,9 +754,8 @@ Public Module ModAnimation
     ''' <param name="AniGroup">由 Aa 开头的函数初始化的 AniData 对象集合。</param>
     ''' <param name="Name">动画组的名称。如果重复会直接停止同名动画组。</param>
     Public Sub AniStart(AniGroup As IList, Optional Name As String = "", Optional RefreshTime As Boolean = False)
-        If RefreshTime Then AniLastTick = GetTimeMs() '避免处理动画时已经造成了极大的延迟，导致动画突然结束
         '添加到正在执行的动画组
-        Dim AllAnis = New List(Of AniData)
+        Dim AllAnis = New List(Of AniData)(AniGroup.Count)
         For Each Element In AniGroup
             If TypeOf Element Is ICollection Then
                 AllAnis.AddRange(Element)
@@ -761,32 +763,43 @@ Public Module ModAnimation
                 AllAnis.Add(Element)
             End If
         Next
+        EnqueueAnimations(AllAnis, Name, RefreshTime)
+    End Sub
+    Private Sub EnqueueAnimations(AllAnis As List(Of AniData), Name As String, RefreshTime As Boolean)
         Dim NewEntry As New AniGroupEntry With {.Data = AllAnis, .StartTick = GetTimeMs()}
-        If Name = "" Then
-            Name = NewEntry.Uuid
-        Else
-            AniStop(Name)
-        End If
-        AniGroups.Add(Name, NewEntry)
+        If Name = "" Then Name = NewEntry.Uuid
+        SyncLock AniGroups
+            Dim WasIdle = AniGroups.Count = 0
+            AniGroups(Name) = NewEntry
+            If RefreshTime OrElse WasIdle Then ResetElapsed()
+            If WasIdle AndAlso AniRunning Then
+                Pacer.Reset()
+                WakeClock.Set()
+            End If
+        End SyncLock
     End Sub
     ''' <summary>
     ''' 开始一个动画组。
     ''' </summary>
     Public Sub AniStart(AniGroup As AniData, Optional Name As String = "", Optional RefreshTime As Boolean = False)
-        AniStart(New List(Of AniData) From {AniGroup}, Name, RefreshTime)
+        EnqueueAnimations(New List(Of AniData)(1) From {AniGroup}, Name, RefreshTime)
     End Sub
     ''' <summary>
     ''' 直接停止一个动画组。
     ''' </summary>
     ''' <param name="name">需要停止的动画组的名称。</param>
     Public Sub AniStop(Name As String)
-        AniGroups.Remove(Name)
+        SyncLock AniGroups
+            AniGroups.Remove(Name)
+        End SyncLock
     End Sub
     ''' <summary>
     ''' 获取动画是否正在进行中。
     ''' </summary>
     Public Function AniIsRun(Name As String) As Boolean
-        Return AniGroups.ContainsKey(Name)
+        SyncLock AniGroups
+            Return AniGroups.ContainsKey(Name)
+        End SyncLock
     End Function
 
 #End Region
@@ -803,124 +816,252 @@ Public Module ModAnimation
     ''' 开始动画执行。
     ''' </summary>
     Public Sub AniStart()
-        '初始化计时器
-        AniLastTick = GetTimeMs()
-        AniFPSTimer = AniLastTick
-        AniRunning = True '标记动画执行开始
-
-        RunInNewThread(
-        Sub()
-            Try
-                Logger.Info("动画线程开始")
-                Do While True
-                    '两帧之间的间隔时间
-                    Dim DeltaTime As Long = (GetTimeMs() - AniLastTick).Clamp(0, 100000)
-                    If DeltaTime < 3 Then GoTo Sleeper
-                    AniLastTick = GetTimeMs()
-                    '记录 FPS
-                    If ModeDebug Then
-                        If (AniLastTick - AniFPSTimer).Clamp(0, 100000) >= 500 Then
-                            AniFPS = AniFPSCounter
-                            AniFPSCounter = 0
-                            AniFPSTimer = AniLastTick
-                        End If
-                        AniFPSCounter += 2
-                    End If
-                    '执行动画
-                    RunInUiWait(
-                    Sub()
-                        AniCount = 0
-                        AniTimer(DeltaTime * AniSpeed)
-                        If RandomInteger(0, 64 * If(ModeDebug, 5, 30)) = 0 AndAlso ((AniFPS < 62 AndAlso AniFPS > 0) OrElse AniCount > 4 OrElse NetManager.FileRemain <> 0) Then
-                            Logger.Info($"FPS {AniFPS}, 动画 {AniCount}, 下载中 {NetManager.FileRemain}（{StringUtils.FormatByteSize(NetManager.Speed)}/s）")
-                            If NetManager.FileRemain < 5 Then
-                                For Each File In NetManager.AllFiles.Values
-                                    If File.State < NetState.Finished Then Logger.Trace($"- {File.State} {StringUtils.FormatByteSize(File.Speed)}/s {File.LocalPath}")
-                                Next
-                            End If
-                        End If
-                    End Sub)
-Sleeper:
-                    '控制 FPS
-                    Thread.Sleep(1)
-                Loop
-            Catch ex As Exception
-                Logger.Error(ex, "动画帧执行失败", LogBehavior.AlertThenCrash)
-            End Try
-        End Sub, "Animation", ThreadPriority.AboveNormal)
+        SyncLock AniGroups
+            If AniRunning Then Return
+            AniRunning = True
+            Dim UI = Application.Current.Dispatcher
+            If FrmMain IsNot Nothing Then
+                AddHandler FrmMain.IsVisibleChanged, AddressOf RefreshFrameRate
+                AddHandler FrmMain.StateChanged, AddressOf RefreshFrameRate
+                AddHandler FrmMain.LocationChanged, AddressOf CheckMonitor
+            End If
+            RefreshFrameRate()
+            ResetElapsed()
+            AniFPSTimer = AniLastTick
+            AddHandler UI.ShutdownStarted, Sub() WakeClock.Set()
+            Dim Worker As New Thread(Sub() RunFrameClock(UI)) With {.IsBackground = True, .Name = "Animation"}
+            Worker.Start()
+            If AniGroups.Count > 0 Then WakeClock.Set() '窗口入场动画可能已经入队
+        End SyncLock
     End Sub
 
-    ''' <summary>
-    ''' 动画定时器事件。
-    ''' </summary>
+    '按当前显示器刷新率安排每一帧。保留目标时刻的小数部分，避免整毫秒舍入导致漂移。
+    Friend NotInheritable Class FramePacer
+        Private Const MaxFps As Integer = 120
+        Private Period As Double = 1000.0 / MaxFps
+        Private LastRender As Double = -1
+        Private NextDue As Double
+
+        Friend Sub SetRefreshRate(Hertz As Integer)
+            Period = 1000.0 / If(Hertz > 1, Math.Min(Hertz, MaxFps), MaxFps)
+            Reset()
+        End Sub
+
+        Friend Sub Reset()
+            LastRender = -1
+            NextDue = 0
+        End Sub
+
+        Friend Function DelayUntilNext(Stamp As TimeSpan) As Double
+            '上一帧耗尽预算时让出一个周期给输入和布局，避免连续抢占 UI 线程。
+            Dim Remaining = NextDue - Stamp.TotalMilliseconds
+            Return If(Remaining < 1, Period, Remaining)
+        End Function
+
+        Friend Function IsDue(RenderTime As TimeSpan) As Boolean
+            Dim Stamp = RenderTime.TotalMilliseconds
+            If Stamp = LastRender Then Return False
+            If LastRender < 0 OrElse Stamp < LastRender Then NextDue = Stamp
+            LastRender = Stamp
+            If Stamp + 0.1 < NextDue Then Return False
+            '掉帧后从当前帧继续，不在同一次绘制里补跑历史帧。
+            If Stamp >= NextDue + Period Then NextDue = Stamp
+            NextDue += Period
+            Return True
+        End Function
+    End Class
+
+    Private ReadOnly Pacer As New FramePacer()
+    Private ReadOnly WakeClock As New AutoResetEvent(False)
+    Private LastFrameStamp As Long
+    Private LastMonitor As String
+
+    'DEVMODEW 中仅用到 dmSize 与 dmDisplayFrequency，不更改任何显示设置。
+    <StructLayout(LayoutKind.Explicit, Size:=220)>
+    Private Structure DisplayMode
+        <FieldOffset(68)> Public Size As UShort
+        <FieldOffset(184)> Public Frequency As Integer
+    End Structure
+    Private Declare Unicode Function EnumDisplaySettings Lib "user32.dll" Alias "EnumDisplaySettingsW" (
+        DeviceName As String, ModeNumber As Integer, ByRef Mode As DisplayMode) As Boolean
+
+    Private Function MonitorName() As String
+        Dim Hwnd = If(FrmMain Is Nothing, IntPtr.Zero, New Interop.WindowInteropHelper(FrmMain).Handle)
+        Return System.Windows.Forms.Screen.FromHandle(Hwnd).DeviceName
+    End Function
+
+    Private Sub CheckMonitor()
+        UpdateFrameRate(False)
+    End Sub
+
+    Friend Sub RefreshFrameRate()
+        UpdateFrameRate(True)
+    End Sub
+
+    Private Sub UpdateFrameRate(Force As Boolean)
+        Dim Rate As Integer = 60
+        Try
+            Dim CurrentMonitor = MonitorName()
+            If Not Force AndAlso LastMonitor = CurrentMonitor Then Return
+            LastMonitor = CurrentMonitor
+            Dim Mode As New DisplayMode With {.Size = CUShort(Marshal.SizeOf(GetType(DisplayMode)))}
+            If EnumDisplaySettings(LastMonitor, -1, Mode) AndAlso Mode.Frequency > 1 Then Rate = Mode.Frequency
+        Catch ex As Exception
+            Logger.Warn(ex, "读取显示器刷新率失败，使用 60 Hz")
+        End Try
+        If FrmMain IsNot Nothing AndAlso FrmMain.IsLoaded AndAlso (Not FrmMain.IsVisible OrElse FrmMain.WindowState = WindowState.Minimized) Then
+            Rate = Math.Min(Rate, 30) '最小化后还要继续执行 AaCode 等回调
+        End If
+        SyncLock AniGroups
+            Pacer.SetRefreshRate(Rate)
+        End SyncLock
+    End Sub
+
+    Private Sub ResetElapsed()
+        AniLastTick = GetTimeMs()
+        LastFrameStamp = Stopwatch.GetTimestamp()
+    End Sub
+
+    '只在有动画时单次等待，不改变系统计时器精度。老系统没有高精度计时器时用普通等待。
+    Private NotInheritable Class FrameDelay
+        Inherits System.Threading.WaitHandle
+        Private Declare Unicode Function CreateWaitableTimerEx Lib "kernel32.dll" Alias "CreateWaitableTimerExW" (
+            Attributes As IntPtr, Name As String, Flags As Integer, Access As Integer) As SafeWaitHandle
+        Private Declare Function SetWaitableTimer Lib "kernel32.dll" (
+            Timer As SafeWaitHandle, ByRef Due As Long, Period As Integer, Callback As IntPtr, Arg As IntPtr, ResumeSystem As Boolean) As Boolean
+
+        Public Sub New()
+            Const HighResolution As Integer = 2, SynchronizeAndModify As Integer = &H100002
+            SafeWaitHandle = CreateWaitableTimerEx(IntPtr.Zero, Nothing, HighResolution, SynchronizeAndModify)
+        End Sub
+
+        Public Sub WaitFor(Milliseconds As Double)
+            If Milliseconds <= 0 Then Return
+            Dim Due As Long = -Math.Max(1L, CLng(Milliseconds * TimeSpan.TicksPerMillisecond))
+            If Not SafeWaitHandle.IsInvalid AndAlso SetWaitableTimer(SafeWaitHandle, Due, 0, IntPtr.Zero, IntPtr.Zero, False) Then
+                WaitOne()
+            Else
+                Thread.Sleep(CInt(Math.Ceiling(Milliseconds)))
+            End If
+        End Sub
+    End Class
+
+    Private Function FrameTime() As TimeSpan
+        Return TimeSpan.FromTicks(CLng(Stopwatch.GetTimestamp() * (TimeSpan.TicksPerSecond / CDbl(Stopwatch.Frequency))))
+    End Function
+
+    Private Sub RunFrameClock(UI As Dispatcher)
+        Try
+            Dim Advance As Action = AddressOf AdvanceFrame
+            Using Delay As New FrameDelay()
+                While Not UI.HasShutdownStarted
+                    WakeClock.WaitOne()
+                    While Not UI.HasShutdownStarted
+                        Dim Remaining As Double
+                        SyncLock AniGroups
+                            If AniGroups.Count = 0 Then Exit While
+                            Remaining = Pacer.DelayUntilNext(FrameTime())
+                        End SyncLock
+                        Delay.WaitFor(Remaining)
+                        UI.Invoke(Advance, DispatcherPriority.Render)
+                    End While
+                End While
+            End Using
+        Catch ex As Exception When UI.HasShutdownStarted
+            Return
+        Catch ex As Exception
+            Logger.Error(ex, "动画时钟执行失败", LogBehavior.AlertThenCrash)
+        End Try
+    End Sub
+
+    Private Sub AdvanceFrame()
+        Try
+            Dim Tick As Long
+            Dim DeltaTime As Double
+            SyncLock AniGroups
+                If AniGroups.Count = 0 OrElse Not Pacer.IsDue(FrameTime()) Then Return
+                Dim Stamp = Stopwatch.GetTimestamp()
+                DeltaTime = (Stamp - LastFrameStamp) * 1000.0 / Stopwatch.Frequency
+                If DeltaTime <= 0 Then Return
+                LastFrameStamp = Stamp
+                Tick = GetTimeMs()
+                AniLastTick = Tick
+            End SyncLock
+            If ModeDebug Then
+                If Tick - AniFPSTimer >= 500 Then
+                    AniFPS = CInt(AniFPSCounter * 1000.0 / (Tick - AniFPSTimer))
+                    AniFPSCounter = 0
+                    AniFPSTimer = Tick
+                End If
+                AniFPSCounter += 1
+            End If
+            AniCount = 0
+            AniTimer(DeltaTime * AniSpeed)
+            If RandomInteger(0, 64 * If(ModeDebug, 5, 30)) = 0 AndAlso ((AniFPS < 62 AndAlso AniFPS > 0) OrElse AniCount > 4 OrElse NetManager.FileRemain <> 0) Then
+                Logger.Info($"FPS {AniFPS}, 动画 {AniCount}, 下载中 {NetManager.FileRemain}（{StringUtils.FormatByteSize(NetManager.Speed)}/s）")
+                If NetManager.FileRemain < 5 Then
+                    For Each Pair In NetManager.AllFiles
+                        Dim File = Pair.Value
+                        If File.State < NetState.Finished Then Logger.Trace($"- {File.State} {StringUtils.FormatByteSize(File.Speed)}/s {File.LocalPath}")
+                    Next
+                End If
+            End If
+        Catch ex As Exception
+            Logger.Error(ex, "动画帧执行失败", LogBehavior.AlertThenCrash)
+        End Try
+    End Sub
+
+    '动画回调可以停止或替换任意组。每帧只遍历一次字典，回调期间不持锁。
+    Private FrameEntries As New List(Of KeyValuePair(Of String, AniGroupEntry))
+
     Public Sub AniTimer(DeltaTick As Double)
+        Dim Entries = FrameEntries
+        FrameEntries = Nothing '防止嵌套调度复用当前快照
+        If Entries Is Nothing Then Entries = New List(Of KeyValuePair(Of String, AniGroupEntry))
         Try
             If DeltaTick / AniSpeed > 100 Then Logger.Info($"两个动画帧间隔 {DeltaTick} ms")
-            Dim i As Integer = -1
-            '循环每个动画组
-            Do While i + 1 < AniGroups.Count
-                i += 1
-                '初始化
-                Dim Entry As AniGroupEntry = AniGroups.Values(i)
-                If Entry.StartTick > AniLastTick Then Continue Do '跳过本刻之后开始的动画
-                Dim CanRemoveAfter = True '是否应该去除“之后”标记
-                Dim ii = 0
-
-                '循环每个动画
-                Do While ii < Entry.Data.Count
-                    Dim Anim As AniData = Entry.Data(ii)
-                    '执行种类
-                    If Anim.IsAfter = False Then '之前
-                        CanRemoveAfter = False '取消“之后”标记 
-                        '增加执行时间
-                        Anim.TimeFinished += DeltaTick
-                        '执行动画
-                        If Anim.TimeFinished > 0 Then
-                            Anim = AniRun(Anim)
-                            AniCount += 1
-                        End If
-                        '如果当前动画已执行完毕
-                        If Anim.TimeFinished >= Anim.TimeTotal Then
-                            '如果是去向颜色资源的动画，设置引用
-                            If Anim.TypeMain = AniType.Color AndAlso Not Anim.Obj(2) = "" Then Anim.Obj(0).SetResourceReference(Anim.Obj(1), Anim.Obj(2))
-                            '删除
-                            Entry.Data.RemoveAt(ii)
-                            GoTo NextAni
-                        End If
-                        Entry.Data(ii) = Anim
-                    Else '之后
-                        If CanRemoveAfter Then
-                            '之后改为之前
-                            CanRemoveAfter = False
-                            Anim.IsAfter = False
-                            Entry.Data(ii) = Anim
-                            '重新循环该动画
-                            GoTo NextAni
-                        Else
-                            '不能去除该“之后”标记，结束该动画组
-                            Exit Do
-                        End If
+            SyncLock AniGroups
+                Entries.AddRange(AniGroups)
+            End SyncLock
+            For Each Pair In Entries
+                Dim Entry = Pair.Value
+                Dim Active As AniGroupEntry = Nothing
+                SyncLock AniGroups
+                    If Entry.StartTick > AniLastTick OrElse Not AniGroups.TryGetValue(Pair.Key, Active) OrElse Active IsNot Entry Then Continue For
+                End SyncLock
+                '只处理第一段并行动画。After 必须在帧开始时排在首位，才可开始下一段。
+                '把未完成的动画向前压紧，一次移除空位，避免逐项 RemoveAt 搬动整段列表。
+                Dim Processed As Integer = 0, Kept As Integer = 0
+                While Processed < Entry.Data.Count
+                    Dim Anim = Entry.Data(Processed)
+                    If Anim.IsAfter AndAlso Processed > 0 Then Exit While
+                    Anim.IsAfter = False
+                    Anim.TimeFinished += DeltaTick
+                    If Anim.TimeFinished > 0 Then
+                        Anim = AniRun(Anim)
+                        AniCount += 1
                     End If
-                    ii += 1
-NextAni:
-                Loop
-
-                '如果当前动画组都执行完毕则删除
-                If Not Entry.Data.Any() Then
-                    '为了避免新添加的动画影响顺序，不能 RemoveAt(i)
-                    '为了允许动画在执行中添加同名动画组，不能按名字移除
-                    For Current = 0 To AniGroups.Count - 1
-                        If AniGroups.ElementAt(Current).Value.Uuid = Entry.Uuid Then
-                            AniGroups.Remove(AniGroups.ElementAt(Current).Key)
-                            Exit For
-                        End If
-                    Next
-                    i -= 1
+                    If Anim.TimeFinished < Anim.TimeTotal Then
+                        Entry.Data(Kept) = Anim
+                        Kept += 1
+                    ElseIf Anim.TypeMain = AniType.Color Then
+                        Dim Args = DirectCast(Anim.Obj, Object())
+                        If CStr(Args(2)) <> "" Then DirectCast(Args(0), FrameworkElement).SetResourceReference(DirectCast(Args(1), DependencyProperty), Args(2))
+                    End If
+                    Processed += 1
+                End While
+                If Processed > Kept Then Entry.Data.RemoveRange(Kept, Processed - Kept)
+                If Entry.Data.Count = 0 Then
+                    SyncLock AniGroups
+                        If AniGroups.TryGetValue(Pair.Key, Active) AndAlso Active Is Entry Then AniGroups.Remove(Pair.Key)
+                    End SyncLock
                 End If
-            Loop
-
+            Next
         Catch ex As Exception
             Logger.Error(ex, "动画刻执行失败", LogBehavior.Toast)
+        Finally
+            Entries.Clear()
+            FrameEntries = Entries
         End Try
     End Sub
 
@@ -940,22 +1081,30 @@ NextAni:
                                 If TypeOf Ani.Obj Is Window Then
                                     CType(Ani.Obj, Window).Left += Delta
                                 Else
-                                    Select Case Ani.Obj.HorizontalAlignment
+                                    Dim Obj As FrameworkElement = Ani.Obj
+                                    Dim Margin = Obj.Margin
+                                    Select Case Obj.HorizontalAlignment
                                         Case HorizontalAlignment.Left, HorizontalAlignment.Stretch
-                                            Ani.Obj.Margin = New Thickness(Ani.Obj.Margin.Left + Delta, Ani.Obj.Margin.Top, Ani.Obj.Margin.Right, Ani.Obj.Margin.Bottom)
+                                            Margin.Left += Delta
+                                            Obj.Margin = Margin
                                         Case HorizontalAlignment.Right
-                                            Ani.Obj.Margin = New Thickness(Ani.Obj.Margin.Left, Ani.Obj.Margin.Top, Ani.Obj.Margin.Right - Delta, Ani.Obj.Margin.Bottom)
+                                            Margin.Right -= Delta
+                                            Obj.Margin = Margin
                                     End Select
                                 End If
                             Case AniTypeSub.Y
                                 If TypeOf Ani.Obj Is Window Then
                                     CType(Ani.Obj, Window).Top += Delta
                                 Else
-                                    Select Case Ani.Obj.VerticalAlignment
+                                    Dim Obj As FrameworkElement = Ani.Obj
+                                    Dim Margin = Obj.Margin
+                                    Select Case Obj.VerticalAlignment
                                         Case VerticalAlignment.Top
-                                            Ani.Obj.Margin = New Thickness(Ani.Obj.Margin.Left, Ani.Obj.Margin.Top + Delta, Ani.Obj.Margin.Right, Ani.Obj.Margin.Bottom)
+                                            Margin.Top += Delta
+                                            Obj.Margin = Margin
                                         Case VerticalAlignment.Bottom
-                                            Ani.Obj.Margin = New Thickness(Ani.Obj.Margin.Left, Ani.Obj.Margin.Top, Ani.Obj.Margin.Right, Ani.Obj.Margin.Bottom - Delta)
+                                            Margin.Bottom -= Delta
+                                            Obj.Margin = Margin
                                     End Select
                                 End If
                             Case AniTypeSub.Opacity
@@ -980,14 +1129,23 @@ NextAni:
                                 Ani.Obj.StrokeThickness = Math.Max(Ani.Obj.StrokeThickness + Delta, 0)
                             Case AniTypeSub.BorderThickness
                                 Ani.Obj.BorderThickness = New Thickness(CType(Ani.Obj.BorderThickness, Thickness).Bottom + Delta)
-                            Case AniTypeSub.TranslateX
-                                If IsNothing(Ani.Obj.RenderTransform) OrElse TypeOf Ani.Obj.RenderTransform IsNot TranslateTransform Then Ani.Obj.RenderTransform = New TranslateTransform(0, 0)
-                                CType(Ani.Obj.RenderTransform, TranslateTransform).X += Delta
-                            Case AniTypeSub.TranslateY
-                                If IsNothing(Ani.Obj.RenderTransform) OrElse TypeOf Ani.Obj.RenderTransform IsNot TranslateTransform Then Ani.Obj.RenderTransform = New TranslateTransform(0, 0)
-                                CType(Ani.Obj.RenderTransform, TranslateTransform).Y += Delta
+                            Case AniTypeSub.TranslateX, AniTypeSub.TranslateY
+                                Dim Obj As UIElement = Ani.Obj
+                                Dim Transform = TryCast(Obj.RenderTransform, TranslateTransform)
+                                If Transform Is Nothing Then
+                                    Transform = New TranslateTransform()
+                                    Obj.RenderTransform = Transform
+                                End If
+                                If Ani.TypeSub = AniTypeSub.TranslateX Then
+                                    Transform.X += Delta
+                                Else
+                                    Transform.Y += Delta
+                                End If
                             Case AniTypeSub.Double
-                                Ani.Obj(0).SetValue(Ani.Obj(1), Ani.Obj(0).GetValue(Ani.Obj(1)) + Delta)
+                                Dim Args = DirectCast(Ani.Obj, Object())
+                                Dim Target = DirectCast(Args(0), DependencyObject)
+                                Dim Prop = DirectCast(Args(1), DependencyProperty)
+                                Target.SetValue(Prop, CDbl(Target.GetValue(Prop)) + Delta)
                             Case AniTypeSub.DoubleParam
                                 CType(Ani.Obj, ParameterizedThreadStart)(Delta)
                             Case AniTypeSub.GridLengthWidth
@@ -998,8 +1156,9 @@ NextAni:
                 Case AniType.Color
                     '利用 Last 记录了余下的小数值
                     Dim Delta As MyColor = MyColor.Lerp(New MyColor(0, 0, 0, 0), Ani.Value, Ani.Ease.GetDelta(Ani.TimeFinished / Ani.TimeTotal, Ani.TimePercent)) + Ani.ValueLast
-                    Dim Obj As FrameworkElement = Ani.Obj(0)
-                    Dim Prop As DependencyProperty = Ani.Obj(1)
+                    Dim Args = DirectCast(Ani.Obj, Object())
+                    Dim Obj As FrameworkElement = Args(0)
+                    Dim Prop As DependencyProperty = Args(1)
                     Dim NewColor As MyColor = New MyColor(Obj.GetValue(Prop)) + Delta
                     Obj.SetValue(Prop, If(Prop.PropertyType.Name = "Color", CType(NewColor, Color), CType(NewColor, SolidColorBrush)))
                     Ani.ValueLast = NewColor - New MyColor(Obj.GetValue(Prop))

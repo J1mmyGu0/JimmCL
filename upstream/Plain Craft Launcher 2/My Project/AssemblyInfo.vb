@@ -13,7 +13,7 @@ Imports System.Runtime.InteropServices
 <Assembly: AssemblyCompany("叶满径")>
 <Assembly: AssemblyProduct("JimmCL")>
 <Assembly: AssemblyCopyright("Copyright © 成都瓜皮龙科技有限公司")>
-<Assembly: AssemblyInformationalVersion("1.3.001")>
+<Assembly: AssemblyInformationalVersion("1.3.002")>
 <Assembly: AssemblyConfiguration("PCL2 Config Mark")>
 <Assembly: ComVisible(False)>
 
@@ -53,7 +53,7 @@ Imports System.Runtime.InteropServices
 ' 方法是按如下所示使用“*”
 
 <Assembly: AssemblyVersion("2.99.1.1")>
-<Assembly: AssemblyFileVersion("1.3.0.1")>
+<Assembly: AssemblyFileVersion("1.3.0.2")>
 <Assembly: NeutralResourcesLanguage("")>
 
 

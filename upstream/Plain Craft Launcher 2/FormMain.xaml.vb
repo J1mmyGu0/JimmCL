@@ -1248,6 +1248,8 @@ Public Class FormMain
                 Logger.Info($"系统时间修改为：{NowDate.ToLongDateString} {NowDate.ToLongTimeString}")
                 IsSystemTimeChanged = True
             End If
+        ElseIf msg = &H7E Then 'WM_DISPLAYCHANGE
+            RefreshFrameRate()
         ElseIf msg = 400 * 16 + 2 Then
             Logger.Info($"收到置顶信息：{hwnd.ToInt64}")
             If Not IsWindowLoadFinished Then

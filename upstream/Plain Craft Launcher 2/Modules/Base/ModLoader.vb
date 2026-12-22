@@ -685,10 +685,18 @@ Restart:
     Public Sub LoaderTaskbarProgressRefresh()
         Try
             Dim NewState As Shell.TaskbarItemProgressState
-            Dim NewProgress As Double = LoaderTaskbarProgressGet()
+            '空闲时无需重复复制任务列表。联机状态仍可能单独改变。
+            If LoaderTaskbar.Count = 0 AndAlso LoaderTaskbarProgress = 1 AndAlso LoaderTaskbarProgressLast = Shell.TaskbarItemProgressState.None Then
+                FrmMain.BtnExtraDownload.Progress = If(PageSpeedRight.HasLinkTasks, 0.0, 1.0)
+                Return
+            End If
+            '进度与清理使用同一批任务，刷新期间新加入的任务留到下一刻。
+            Dim Snapshot = LoaderTaskbar.ToList()
+            Dim NewProgress As Double = CalculateTaskbarProgress(Snapshot)
             '若单个任务已中止，或全部任务已完成，则刷新并移除
-            For Each Task In LoaderTaskbar
-                If LoaderTaskbar.All(Function(l) l.State <> LoadState.Loading) OrElse
+            Dim AllDone = Snapshot.All(Function(l) l.State <> LoadState.Loading)
+            For Each Task In Snapshot
+                If (AllDone AndAlso Task.State <> LoadState.Loading) OrElse
                    (Task.State = LoadState.Waiting OrElse Task.State = LoadState.Canceled) Then
                     FrmSpeedLeft?.TaskRefresh(Task)
                     LoaderTaskbar.Remove(Task)
@@ -722,9 +730,12 @@ Restart:
         End Try
     End Sub
     Public Function LoaderTaskbarProgressGet() As Double
+        Return CalculateTaskbarProgress(LoaderTaskbar.ToList())
+    End Function
+    Private Function CalculateTaskbarProgress(Snapshot As List(Of LoaderBase)) As Double
         Try
-            If Not LoaderTaskbar.Any Then Return 1
-            Return LoaderTaskbar.Select(Function(l) l.Progress).Average().Clamp(0, 1)
+            If Snapshot.Count = 0 Then Return 1
+            Return Snapshot.Average(Function(l) l.Progress).Clamp(0, 1)
         Catch ex As Exception
             Logger.Error(ex, "获取任务栏进度出错")
             Return 0.5
