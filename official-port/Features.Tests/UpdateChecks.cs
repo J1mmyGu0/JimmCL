@@ -50,7 +50,26 @@ static class UpdateChecks
         string root=Path.GetFullPath("evidence/updater/"+Guid.NewGuid().ToString("N")+"/路径 with ' quote");Directory.CreateDirectory(root);
         byte[] payload=new byte[1048576];new Random(109).NextBytes(payload);payload[0]=77;payload[1]=90;
         string expectedFile=Path.Combine(root,"expected.bin");File.WriteAllBytes(expectedFile,payload);string digest=(string)hash.Invoke(null,new object[]{expectedFile});
-        JObject Release()=>new JObject{["tag_name"]="v1.3.002",["html_url"]="https://github.com/J1mmyGu0/JimmCL/releases/tag/v1.3.002",["assets"]=new JArray(new JObject{["name"]="JimmCL-v1.3.002.exe",["browser_download_url"]="https://github.com/J1mmyGu0/JimmCL/releases/download/v1.3.002/JimmCL-v1.3.002.exe",["size"]=payload.Length,["digest"]="sha256:"+digest})};
+        JObject Release(string tag="v1.3.002",string host="github.com") => new JObject {
+            ["tag_name"]=tag,
+            ["html_url"]=host=="github.com" ? $"https://github.com/J1mmyGu0/JimmCL/releases/tag/{tag}" : null,
+            ["assets"]=new JArray(new JObject {
+                ["name"]=$"JimmCL-{tag}.exe",
+                ["browser_download_url"]=$"https://{host}/J1mmyGu0/JimmCL/releases/download/{tag}/JimmCL-{tag}.exe",
+                ["size"]=payload.Length, ["digest"]="sha256:"+digest
+            })
+        };
+        foreach(string host in new[]{"github.com","gitcode.com"}){
+            object Candidate(string tag)=>parse.Invoke(null,new object[]{Release(tag,host).ToString()});
+            check(Candidate("v1.3.0")==null && Candidate("v1.3.001")==null && Candidate("v1.3.1-beta")==null,
+                  "updater ignores older, installed and non-stable versions on "+host);
+            foreach(string tag in new[]{"v1.3.002","v1.3.1"}){
+                var next=Candidate(tag);
+                check(next!=null && (string)candidateType.GetField("Version").GetValue(next)==tag &&
+                      ((string)candidateType.GetField("Url").GetValue(next)).EndsWith("/JimmCL-"+tag+".exe",StringComparison.Ordinal),
+                      "updater preserves the exact newer tag and asset on "+host+" "+tag);
+            }
+        }
         var valid=Release();var candidate=parse.Invoke(null,new object[]{valid.ToString()});check(candidate!=null,"updater selects a newer standalone EXE and GitHub SHA-256 digest");
         check((bool)updater.GetMethod("PreferGitCode").Invoke(null,new object[]{"CN"}) && !(bool)updater.GetMethod("PreferGitCode").Invoke(null,new object[]{"US"}),"China selects GitCode and overseas selects GitHub");
         var sourceOrder=updater.GetMethod("Sources",BindingFlags.NonPublic | BindingFlags.Static);
@@ -79,8 +98,6 @@ static class UpdateChecks
               installedNotes.Contains("Removed Herobrine.") &&
               embedded.Invoke(null, new object[] { "v0.0.0" }) == null,
               "installed update notes are embedded and tied to the running version without a network request");
-        var mirror=Release();mirror["html_url"]=JValue.CreateNull();mirror["assets"][0]["browser_download_url"]="https://gitcode.com/J1mmyGu0/JimmCL/releases/download/v1.3.002/JimmCL-v1.3.002.exe";
-        check(parse.Invoke(null,new object[]{mirror.ToString()})!=null,"anonymous GitCode release metadata retains mandatory SHA-256 verification");
         bool Rejected(JObject json){try{parse.Invoke(null,new object[]{json.ToString()});return false;}catch(TargetInvocationException){return true;}}
         var bad=Release();bad["assets"][0]["digest"]="sha256:bad";check(Rejected(bad),"updater rejects missing or invalid checksums");
         bad=Release();bad["assets"][0]["browser_download_url"]="https://example.invalid/JimmCL.exe";check(Rejected(bad),"updater rejects untrusted attachment destinations");

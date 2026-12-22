@@ -93,6 +93,14 @@ class Program
             Check((string)customization.GetField("LatestApi").GetRawConstantValue()=="https://api.github.com/repositories/1495679693/releases/latest","update checks target owned repository ID");
             var evaluate=customization.GetMethod("NewReleaseUrl");
             string currentTag=(string)customization.GetField("CurrentTag").GetRawConstantValue();
+            var compare=customization.GetMethod("IsNewerVersion",BindingFlags.NonPublic|BindingFlags.Static);
+            bool Newer(string next,string installed)=>(bool)compare.Invoke(null,new object[]{next,installed});
+            string[] order={"1.2.10","1.3.0","1.3.001","1.3.002","1.3.009","1.3.010","1.3.1","1.3.2","1.3.10","1.4.0","2.0.0"};
+            for(int i=0;i<order.Length;i++)
+                for(int j=0;j<order.Length;j++)
+                    Check(Newer(order[i],order[j])==(i>j),$"version order {order[i]} vs {order[j]}");
+            Check(!Newer("1.3.1-beta","1.3.001") && !Newer("1.3.1","") &&
+                  !Newer("1.3.2147483648","1.3.001"),"invalid or overflowing releases do not trigger updates");
             var currentVersion=new Version(currentTag.Substring(1));
             string nextTag=$"v{currentVersion.Major}.{currentVersion.Minor}.{currentVersion.Build+1}";
             string releaseUrl="https://github.com/J1mmyGu0/JimmCL/releases/tag/"+nextTag;

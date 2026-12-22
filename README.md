@@ -169,7 +169,7 @@ Open **More → Toolbox** and click Echo Cave. Watch the next of 735 original PC
 
 ![Choose an update source and schedule, check manually or read the release notes](assets/screenshots/updates.png)
 
-In **Settings → Software update**, let JimmCL choose the source or select GitHub or GitCode. Download in the background and install on exit, get notifications only or disable automatic checks. Manual checks and release notes remain available. JimmCL checks file size and SHA-256 and keeps a backup of the previous executable. Read the notes before and after updating.
+In **Settings → Software update**, let JimmCL choose the source or select GitHub or GitCode. Download in the background and install on exit, get notifications only or disable automatic checks. Manual checks and release notes remain available. JimmCL checks file size and SHA-256 and keeps a backup of the previous executable. The updater treats v1.3.001 as a revision between v1.3.0 and v1.3.1. You can read the release notes before and after updating.
 
 The standalone Microsoft app preview has been discontinued. Stable builds retain the Microsoft sign-in configuration from v1.0.18. See the [feature notes in Chinese](official-port/FEATURES.md) for more details.
 

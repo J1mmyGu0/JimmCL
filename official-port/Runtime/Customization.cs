@@ -31,17 +31,32 @@ namespace ThemePort
             }
         }
         public static void ConfigureUpdates(){Settings.Set("SystemSystemUpdate",3);if(IsLocalPreview)return;if(ModMain.FrmMain!=null)AutoUpdater.Attach(ModMain.FrmMain);}
+        // The third component can be a zero-prefixed revision between patches 0 and 1.
+        // Keep the original spelling in URLs and UI. Only the ordering key has four parts.
+        static Version ReleaseOrder(string text)
+        {
+            if (text == null || !System.Text.RegularExpressions.Regex.IsMatch(text, @"\A[0-9]+\.[0-9]+\.[0-9]+\z") ||
+                !Version.TryParse(text, out var version)) return null;
+            return text[text.LastIndexOf('.') + 1] == '0'
+                ? new Version(version.Major, version.Minor, 0, version.Build)
+                : new Version(version.Major, version.Minor, version.Build, 0);
+        }
+
+        internal static bool IsNewerVersion(string candidate, string installed)
+        {
+            var next = ReleaseOrder(candidate);
+            var current = ReleaseOrder(installed);
+            return next != null && current != null && next > current;
+        }
+
         public static string NewReleaseUrl(string json)
         {
             var release=JObject.Parse(json);
             string tag=(string)release["tag_name"],url=(string)release["html_url"];
             if(string.IsNullOrWhiteSpace(tag)||string.IsNullOrWhiteSpace(url)|| (bool?)release["draft"]==true || (bool?)release["prerelease"]==true)return null;
             if(!Uri.TryCreate(url,UriKind.Absolute,out var uri)||uri.Scheme!="https"||uri.Host!="github.com")throw new InvalidOperationException("更新地址不是 GitHub。");
-            var next=System.Text.RegularExpressions.Regex.Match(tag,@"^v(\d+\.\d+\.\d+)$");
-            if(!next.Success)return null;
-            var current=new Version(CurrentTag.Substring(1).Split('-')[0]);
-            if(new Version(next.Groups[1].Value)<=current)return null;
-            return url;
+            if (!tag.StartsWith("v", StringComparison.Ordinal)) return null;
+            return IsNewerVersion(tag.Substring(1), CurrentTag.Substring(1).Split('-')[0]) ? url : null;
         }
         public static async void CheckUpdate()
         {

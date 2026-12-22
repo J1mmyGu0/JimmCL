@@ -249,7 +249,7 @@ class Program
         Check((string)product.GetField("ProductName").GetRawConstantValue()=="JimmCL"&&(string)product.GetField("ProductVersion").GetRawConstantValue()=="1.3.001","JimmCL product identity and version embedded");
         Check((string)product.GetField("VersionLabel").GetRawConstantValue()=="1.3.001 (PCL 2.99.1.1)","product version displays upstream version separately");
         var fileInfo=System.Diagnostics.FileVersionInfo.GetVersionInfo(Path.GetFullPath(args[0]));
-        Check(fileInfo.ProductName=="JimmCL"&&fileInfo.FileVersion=="1.3.1.0"&&fileInfo.ProductVersion=="1.3.001","Windows EXE metadata matches the release");
+        Check(fileInfo.ProductName=="JimmCL"&&fileInfo.FileVersion=="1.3.0.1"&&fileInfo.ProductVersion=="1.3.001","Windows EXE metadata matches the release");
         var about=(FrameworkElement)Activator.CreateInstance(asm.GetType("PCL.PageOtherAbout"));
         about.GetType().GetMethod("PageOtherAbout_Loaded",F).Invoke(about,new object[]{about,new RoutedEventArgs()});
         var author=about.FindName("ItemAboutJimmAuthor");
