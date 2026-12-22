@@ -78,7 +78,7 @@ Friend Module ModSecret
             ThemeDontClick = 0
             If NewTheme >= 0 Then ThemeNow = NewTheme
 
-            'Only the original blue and star blue palettes are supported.
+            'Only the original blue and Christmas Eve palettes are supported.
             ColorHueTopbarDelta = 0
             If ThemeNow = 42 Then
                 ColorHue = 225 : ColorSat = 60 : ColorLightAdjust = -15

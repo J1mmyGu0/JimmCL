@@ -56,7 +56,7 @@ namespace ThemePort
             var main=ModMain.FrmMain;
             if(main==null || !main.IsLoaded)return;
             if(!main.Dispatcher.CheckAccess()){main.Dispatcher.Invoke(new Action(RefreshMain));return;}
-            main.Title="JimmCL 1.3.0 (PCL 2.99.1.1)";
+            main.Title="JimmCL 1.3.001 (PCL 2.99.1.1)";
             int now=Get<int>("ThemeNow"),h=Get<int>("ColorHue"),s=Get<int>("ColorSat"),l=Get<int>("ColorLightAdjust");
             var brush=new LinearGradientBrush{StartPoint=new Point(0,0),EndPoint=new Point(1,0)};
             {Stop(brush,0,Hsl(h+deltas[0],s,48+l));Stop(brush,.5,Hsl(h+deltas[1],s,54+l));Stop(brush,1,Hsl(h+deltas[2],s,48+l));}
@@ -75,7 +75,7 @@ namespace ThemePort
             if(page==null)return;
             var grid=page.FindName("PanLauncherTheme") as Grid;
             if(grid!=null && page.FindName("RadioLauncherTheme42")==null){
-                var star=new MyRadioBox{Name="RadioLauncherTheme42",Text="星空蓝"};
+                var star=new MyRadioBox{Name="RadioLauncherTheme42",Text="圣诞夜"};
                 SettingService.SetKey(star,"UiLauncherTheme");
                 SettingService.SetValue(star,"42");
                 while(grid.RowDefinitions.Count<4)grid.RowDefinitions.Add(new RowDefinition());

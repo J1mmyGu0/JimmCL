@@ -42,7 +42,7 @@ class Program
             }
             Settings.Set("UiLauncherHue",317);Settings.Set("UiLauncherSat",63);Settings.Set("UiLauncherLight",27);Settings.Set("UiLauncherDelta",155);
             refresh.Invoke(null,new object[]{14});
-            Check((int)secret.GetField("ThemeNow",Flags).GetValue(null)==42,"custom palette falls back to star blue");
+            Check((int)secret.GetField("ThemeNow",Flags).GetValue(null)==42,"custom palette falls back to Christmas Eve");
             refresh.Invoke(null,new object[]{12});int hue=(int)secret.GetField("ColorHue",Flags).GetValue(null);
             refresh.Invoke(null,new object[]{-1});
             Check((int)secret.GetField("ColorHue",Flags).GetValue(null)==225,"animated palette cannot bypass blue-only policy");

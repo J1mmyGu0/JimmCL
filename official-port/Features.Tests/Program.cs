@@ -246,10 +246,10 @@ class Program
             return 0;
         }
         var product=asm.GetType("PCL.JimmBranding");
-        Check((string)product.GetField("ProductName").GetRawConstantValue()=="JimmCL"&&(string)product.GetField("ProductVersion").GetRawConstantValue()=="1.3.0","JimmCL product identity and version embedded");
-        Check((string)product.GetField("VersionLabel").GetRawConstantValue()=="1.3.0 (PCL 2.99.1.1)","product version displays upstream version separately");
+        Check((string)product.GetField("ProductName").GetRawConstantValue()=="JimmCL"&&(string)product.GetField("ProductVersion").GetRawConstantValue()=="1.3.001","JimmCL product identity and version embedded");
+        Check((string)product.GetField("VersionLabel").GetRawConstantValue()=="1.3.001 (PCL 2.99.1.1)","product version displays upstream version separately");
         var fileInfo=System.Diagnostics.FileVersionInfo.GetVersionInfo(Path.GetFullPath(args[0]));
-        Check(fileInfo.ProductName=="JimmCL"&&fileInfo.FileVersion=="1.3.0.0"&&fileInfo.ProductVersion=="1.3.0","Windows EXE metadata matches the release");
+        Check(fileInfo.ProductName=="JimmCL"&&fileInfo.FileVersion=="1.3.1.0"&&fileInfo.ProductVersion=="1.3.001","Windows EXE metadata matches the release");
         var about=(FrameworkElement)Activator.CreateInstance(asm.GetType("PCL.PageOtherAbout"));
         about.GetType().GetMethod("PageOtherAbout_Loaded",F).Invoke(about,new object[]{about,new RoutedEventArgs()});
         var author=about.FindName("ItemAboutJimmAuthor");
@@ -257,7 +257,7 @@ class Program
         var ownAvatar=(Image)about.FindName("ImageAboutJimmAuthor");
         Check(((System.Windows.Media.Imaging.BitmapSource)ownAvatar.Source).PixelWidth==1080,"supplied developer avatar loads from embedded resources");
         var aboutVersion=(TextBlock)about.FindName("LabAboutVersion");
-        Check(aboutVersion.Text.Contains("1.3.0 (PCL 2.99.1.1)"),"live about page resolves correct product and base versions");
+        Check(aboutVersion.Text.Contains("1.3.001 (PCL 2.99.1.1)"),"live about page resolves correct product and base versions");
         var firstAuthor=Descendants(about).First(e=>e.GetType().Name=="MyListItem");
         Check((string)firstAuthor.GetType().GetProperty("Title").GetValue(firstAuthor)=="龙腾猫跃" && Grid.GetRow((UIElement)firstAuthor)==0 && Grid.GetRow((UIElement)author)==1,"original PCL author appears before the JimmCL developer");
         using(var icon=Application.GetResourceStream(new Uri("pack://application:,,,/Plain Craft Launcher 2;component/Images/Branding/JimmCL.ico")).Stream){var header=new byte[6];icon.Read(header,0,6);Check(header[2]==1&&header[4]==7,"new J icon embeds seven Windows icon resolutions");}
@@ -272,6 +272,8 @@ class Program
         Action<string,object> Set=(key,value)=>set.Invoke(null,new object[]{key,value,null});
         var presentation=asm.GetType("PCL.LauncherPresentation");
         Check((string)presentation.GetMethod("Translate").Invoke(null,new object[]{"启动","en-US"})=="Launch","English launch caption");
+        Check((string)presentation.GetMethod("Translate").Invoke(null,new object[]{"圣诞夜","en-US"})=="Christmas Eve" &&
+              (string)presentation.GetMethod("Translate").Invoke(null,new object[]{"圣诞夜","zh-TW"})=="聖誕夜","Christmas Eve theme name is localized");
         var traditional=(string)presentation.GetMethod("Translate").Invoke(null,new object[]{"下载","zh-TW"});Console.WriteLine("Traditional mapping code points: "+string.Join(",",traditional.Select(c=>((int)c).ToString("X4"))));
         Check(traditional=="下載","traditional Chinese conversion");
         var setupLeft=(FrameworkElement)Activator.CreateInstance(asm.GetType("PCL.PageSetupLeft"));

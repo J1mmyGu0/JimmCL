@@ -181,6 +181,8 @@ Public Module LauncherPresentation
         If text Is Nothing Then Return text
         If language = "zh-TW" Then
             If text.Length = 0 Then Return text
+            'Windows 的繁体转换可能保留「圣」字。
+            text = text.Replace("圣诞夜", "聖誕夜")
             Dim target As New System.Text.StringBuilder(text.Length + 1)
             If LCMapStringEx("zh-TW", &H4000000UI, text, -1, target, target.Capacity, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero) > 0 Then Return target.ToString()
             Return text

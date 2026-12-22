@@ -1,7 +1,7 @@
 ﻿Imports System.ComponentModel
 Imports System.Windows.Media.Animation
 
-'星空蓝标题栏。每层只生成一次雪点，WPF 只移动整层，不需要逐帧更新控件。
+'圣诞夜标题栏。每层只生成一次雪点，WPF 只移动整层，不需要逐帧更新控件。
 Public Class TitleSnow
     Inherits Grid
 
