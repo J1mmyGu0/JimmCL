@@ -1155,6 +1155,10 @@ Public Class PageDownloadInstall
     ''' 获取 Fabric 的加载异常信息。若正常则返回 Nothing。
     ''' </summary>
     Public Function LoadFabricGetError() As String
+        'Fabric 与其它加载器互斥（Quilt 基于 Fabric，Cleanroom/Legacy Fabric 也会造成安装配置冲突）
+        If SelectedQuilt IsNot Nothing Then Return "与 Quilt 不兼容"
+        If SelectedLegacyFabric IsNot Nothing Then Return "与 Legacy Fabric 不兼容"
+        If SelectedCleanroom IsNot Nothing Then Return "与 Cleanroom 不兼容"
         '检查 OptiFine 1.20.5+：没有 OptiFabric 故全部不兼容
         If SelectedOptiFine IsNot Nothing AndAlso McUtils.CompareVersionGE(VanillaName, "1.20.5") Then Return "与 OptiFine 不兼容"
         '检查 Loader

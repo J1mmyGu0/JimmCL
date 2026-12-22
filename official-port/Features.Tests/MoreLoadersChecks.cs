@@ -1,5 +1,6 @@
 using System;
 using System.Collections;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Reflection;
@@ -294,6 +295,60 @@ static class MoreLoadersChecks
             check(!(bool)shouldComplete.Invoke(null, new object[] { (Func<int>)(() => 2) }) && !(bool)shouldComplete.Invoke(null, new object[] { (Func<int>)(() => 0) }), "declining or closing the MyMsgBox skips the Cleanroom install-time completion");
             var promptText = (string)promptTextMethod.Invoke(null, null);
             check(promptText.Contains("是否现在补全") && promptText.Contains("也会自动补全") && promptText.Contains("拖慢启动速度"), "the install-complete prompt reminds that skipping it defers automatic completion to launch and slows startup");
+
+            // 加载器互斥：先选 Quilt / Legacy Fabric / Cleanroom 后 Fabric 不能再被选中
+            var installPageType = asm.GetTypes().First(t => t.Name == "PageDownloadInstall");
+            var installPage = System.Runtime.Serialization.FormatterServices.GetUninitializedObject(installPageType);
+            var fabricError = installPageType.GetMethod("LoadFabricGetError", BindingFlags.Public | BindingFlags.Instance);
+            var quiltField = installPageType.GetField("SelectedQuilt", BindingFlags.Public | BindingFlags.Instance);
+            var legacyField = installPageType.GetField("SelectedLegacyFabric", BindingFlags.Public | BindingFlags.Instance);
+            var cleanroomField = installPageType.GetField("SelectedCleanroom", BindingFlags.Public | BindingFlags.Instance);
+            quiltField.SetValue(installPage, "0.24.0");
+            check((string)fabricError.Invoke(installPage, null) == "与 Quilt 不兼容", "Fabric cannot be selected after Quilt (loader exclusion)");
+            quiltField.SetValue(installPage, null);
+            legacyField.SetValue(installPage, "0.20.1");
+            check((string)fabricError.Invoke(installPage, null) == "与 Legacy Fabric 不兼容", "Fabric cannot be selected after Legacy Fabric (loader exclusion)");
+            legacyField.SetValue(installPage, null);
+            var cleanroomEntryType = asm.GetTypes().First(t => t.Name == "DlCleanroomListEntry");
+            cleanroomField.SetValue(installPage, System.Runtime.Serialization.FormatterServices.GetUninitializedObject(cleanroomEntryType));
+            check((string)fabricError.Invoke(installPage, null) == "与 Cleanroom 不兼容", "Fabric cannot be selected after Cleanroom (loader exclusion)");
+
+            // Cleanroom 启动 classpath 顺序：LWJGL3 → lwjgly 兼容层 → 旧 LWJGL2（否则 lwjgl64.dll 的 JNI 同名符号会错绑 LWJGL3 原生方法）
+            var libEntryType = asm.GetTypes().First(t => t.Name == "McLibEntry");
+            object Lib(string name, bool natives = false)
+            {
+                var e = Activator.CreateInstance(libEntryType);
+                libEntryType.GetField("OriginalName").SetValue(e, name);
+                libEntryType.GetField("LocalPath").SetValue(e, "C:\\libs\\" + name.Replace(':', '_') + (natives ? "-natives.jar" : ".jar"));
+                libEntryType.GetField("IsNatives").SetValue(e, natives);
+                return e;
+            }
+            object Ordered(params object[] entries)
+            {
+                var array = Array.CreateInstance(libEntryType, entries.Length);
+                for (var i = 0; i < entries.Length; i++) array.SetValue(entries[i], i);
+                var method = launchModule.GetMethod("McLaunchClasspathOrder", BindingFlags.NonPublic | BindingFlags.Static);
+                return ((IEnumerable)method.Invoke(null, new object[] { array })).Cast<string>().ToList();
+            }
+            List<string> OrderedList(params object[] entries) => (List<string>)Ordered(entries);
+            string LibPath(object e) => (string)libEntryType.GetField("LocalPath").GetValue(e);
+            var oldLib = Lib("org.lwjgl.lwjgl:lwjgl:2.9.4-nightly-20150209");
+            var oldUtil = Lib("org.lwjgl.lwjgl:lwjgl_util:2.9.4-nightly-20150209");
+            var oldNatives = Lib("org.lwjgl.lwjgl:lwjgl-platform:2.9.4-nightly-20150209", true);
+            var lwjgl3OpenGl = Lib("org.lwjgl:lwjgl-opengl:3.4.3");
+            var lwjgl3Core = Lib("org.lwjgl:lwjgl:3.4.3");
+            var lwjgl3Natives = Lib("org.lwjgl:lwjgl:3.4.3:natives-windows", true);
+            var lwjgly = Lib("com.cleanroommc:lwjgly:2.8.0");
+            var cleanroomCore = Lib("com.cleanroommc:cleanroom:0.7.21-alpha:universal");
+            var cleanroomOrder = OrderedList(oldLib, oldUtil, oldNatives, cleanroomCore, lwjgly, lwjgl3OpenGl, lwjgl3Core, lwjgl3Natives);
+            int IndexOf(string path) => cleanroomOrder.IndexOf(path);
+            check(IndexOf(LibPath(lwjgl3OpenGl)) < IndexOf(LibPath(lwjgly)) && IndexOf(LibPath(lwjgl3Core)) < IndexOf(LibPath(lwjgly)) && IndexOf(LibPath(lwjgl3Natives)) < IndexOf(LibPath(lwjgly)),
+                "Cleanroom classpath puts every LWJGL3 jar before the lwjgly compatibility class");
+            check(IndexOf(LibPath(lwjgly)) < IndexOf(LibPath(oldLib)) && IndexOf(LibPath(lwjgly)) < IndexOf(LibPath(oldUtil)) && !cleanroomOrder.Contains(LibPath(oldNatives)),
+                "Cleanroom classpath puts lwjgly before legacy LWJGL2 jars and keeps LWJGL2 natives out of the classpath");
+            var plainA = Lib("a:b:1"); var plainOld = Lib("org.lwjgl.lwjgl:lwjgl:2.9.4-nightly-20150209"); var plainB = Lib("c:d:1");
+            var plainOrder = OrderedList(plainA, plainOld, plainB);
+            check(plainOrder.SequenceEqual(new[] { LibPath(plainA), LibPath(plainOld), LibPath(plainB) }), "non-LWJGL3 classpath order is unchanged");
         }
         finally
         {
