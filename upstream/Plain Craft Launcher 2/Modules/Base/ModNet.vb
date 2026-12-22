@@ -791,8 +791,8 @@ Retry:
                 SyncLock LockSource
                     If NetTaskThreadCount >= NetTaskThreadLimit OrElse Not HasAvailableSource() OrElse
                         (IsNoSplit AndAlso Threads IsNot Nothing AndAlso Threads.State <> NetState.Canceled) Then Return Nothing
-                    If State >= NetState.Merging OrElse State = NetState.WaitingToCheck Then Return Nothing
                     SyncLock LockState
+                        If State >= NetState.Merging OrElse State = NetState.WaitingToCheck Then Return Nothing
                         If State < NetState.Connecting Then State = NetState.Connecting
                     End SyncLock
                     '初始化参数
@@ -804,7 +804,10 @@ Retry:
                         If SourcesOnce.First.SingleThread IsNot Nothing AndAlso SourcesOnce.First.SingleThread.State <> NetState.Canceled Then Return Nothing
 StartSingleThreadDownload:
                         Reset()
-                        State = NetState.Reading
+                        SyncLock LockState
+                            If State >= NetState.Merging Then Return Nothing
+                            State = NetState.Reading
+                        End SyncLock
                     End If
                 End SyncLock
                 SyncLock LockChain
@@ -977,8 +980,10 @@ NotSupportRange:
                     If HttpDataCount = 0 Then Exit While
                     '限速
                     While NetTaskSpeedLimitHigh > 0 AndAlso NetTaskSpeedLimitLeft <= 0
+                        If State >= NetState.Merging OrElse IsProgramEnding Then Exit While
                         Threading.Thread.Sleep(16)
                     End While
+                    If State >= NetState.Merging OrElse IsProgramEnding Then Exit While
                     Dim RealDataCount As Integer = If(IsUnknownSize, HttpDataCount, Math.Min(HttpDataCount, Th.DownloadUndone))
                     If NetTaskSpeedLimitHigh > 0 Then Interlocked.Add(NetTaskSpeedLimitLeft, -RealDataCount)
                     Dim DeltaTime = GetTimeMs() - Th.LastReceiveTime
@@ -1101,13 +1106,13 @@ SourceBreak:
                         End SyncLock
                         Reset()
                         SyncLock LockState
-                            State = NetState.WaitingToDownload
+                            If State < NetState.Finished Then State = NetState.WaitingToDownload
                         End SyncLock
                     ElseIf HasAvailableSource() AndAlso IsMergeFailure Then
                         '合并失败且单个源失败：继续下一个源
                         Reset()
                         SyncLock LockState
-                            State = NetState.WaitingToDownload
+                            If State < NetState.Finished Then State = NetState.WaitingToDownload
                         End SyncLock
                     Else
                         '失败
@@ -1250,11 +1255,9 @@ Retry:
         ''' 取消下载。
         ''' </summary>
         Public Sub Cancel(CanceledTask As LoaderDownload)
-            '从特定任务中移除，如果它还属于其他任务，则继续下载
-            Tasks.Remove(CanceledTask)
-            If Tasks.Any Then Return
-            '确认中断
             SyncLock LockState
+                '取消可能早于任务登记，未登记的文件不能扣减全局计数。共享文件保留给其他任务。
+                If Not Tasks.Remove(CanceledTask) OrElse Tasks.Count > 0 Then Return
                 If State >= NetState.Finished Then Return
                 Logger.Info($"{LocalName}：已中断，当前状态 {State}")
                 State = NetState.Canceled
@@ -1379,24 +1382,38 @@ FinishExCatch:
             Files = New ConcurrentQueue(Of NetFile)(FileTasks)
         End Sub
         Public Overrides Sub Start(Optional Input As Object = Nothing, Optional IsForceRestart As Boolean = False)
-            If Input IsNot Nothing Then Files = New ConcurrentQueue(Of NetFile)(CType(Input, IEnumerable(Of NetFile)))
-            '去重
-            Files = New ConcurrentQueue(Of NetFile)(Files.DistinctBy(Function(a) PathUtils.ForCompare(a.LocalPath).Lower()))
-            '设置剩余文件数
-            SyncLock FileRemainLock
-                FileRemain += Files.Where(Function(f) f.State <> NetState.Finished).Count
+            Dim Batch As ConcurrentQueue(Of NetFile)
+            SyncLock LockState
+                If State = LoadState.Loading Then Return
+                '重试时不能沿用上一轮的剩余数、失败源或文件终态。
+                Dim Requested = If(Input Is Nothing, Files, DirectCast(Input, IEnumerable(Of NetFile)))
+                Batch = New ConcurrentQueue(Of NetFile)()
+                For Each File In Requested.DistinctBy(Function(f) PathUtils.ForCompare(f.LocalPath).Lower())
+                    If File.State = NetState.Finished AndAlso Not IsForceRestart Then Continue For
+                    If File.State >= NetState.Finished Then
+                        Batch.Enqueue(New NetFile(File.Sources.Select(Function(Source) Source.Url), File.LocalPath, File.Check, File.SimulateBrowserHeaders))
+                    Else
+                        Batch.Enqueue(File)
+                    End If
+                Next
+                Files = Batch
+                SyncLock FileRemainLock
+                    FileRemain = Batch.Count
+                End SyncLock
+                _Progress = 0
+                _FailCount = 0
+                State = LoadState.Loading
             End SyncLock
-            State = LoadState.Loading
             '开始执行
             RunInNewThread(
             Sub()
                 Try
                     '输入检测
-                    If Not Files.Any() Then
-                        OnFinish()
+                    If Batch.IsEmpty Then
+                        If Files Is Batch AndAlso State = LoadState.Loading Then OnFinish()
                         Return
                     End If
-                    For Each File As NetFile In Files
+                    For Each File As NetFile In Batch
                         If File Is Nothing Then Throw New ArgumentException("存在空文件请求！")
                         For Each Source As NetSource In File.Sources
                             If Not (Source.Url.StartsWithF("https://", True) OrElse Source.Url.StartsWithF("http://", True)) Then
@@ -1411,8 +1428,7 @@ FinishExCatch:
                         DirectoryUtils.Create(PathUtils.RemoveLastPart(File.LocalPath)) '创建目标文件夹
                     Next
                     '接入下载管理器，获取新开始下载的文件列表
-                    Dim NewFiles = NetManager.Start(Me)
-
+                    Dim NewFiles = NetManager.Start(Me, Batch)
 
                     '====================================
                     ' 已存在文件查找
@@ -1424,7 +1440,8 @@ FinishExCatch:
                         If File.Check IsNot Nothing Then
                             FilesToCheck.Add(File)
                         Else '没有校验信息，直接开始下载
-                            SyncLock LockState
+                            SyncLock File.LockState
+                                If File.State <> NetState.WaitingToCheck Then Continue For
                                 File.State = NetState.WaitingToDownload
                                 File.IsCopy = False
                             End SyncLock
@@ -1482,7 +1499,8 @@ FinishExCatch:
                         End Try
                     End If
                     '回退到下载
-                    SyncLock LockState
+                    SyncLock File.LockState
+                        If File.State <> NetState.WaitingToCheck Then Continue For
                         File.State = NetState.WaitingToDownload
                         File.IsCopy = False
                     End SyncLock
@@ -1633,7 +1651,15 @@ FinishExCatch:
         ''' <summary>
         ''' 当前的所有下载任务。
         ''' </summary>
-        Public Tasks As New ConcurrentBag(Of LoaderDownload)
+        Public ReadOnly Property Tasks As LoaderDownload()
+            Get
+                SyncLock ActiveTasks
+                    Return ActiveTasks.ToArray()
+                End SyncLock
+            End Get
+        End Property
+        Private ReadOnly ActiveTasks As New List(Of LoaderDownload)
+        Private ReadOnly DownloadPending As New ManualResetEvent(False)
 
         ''' <summary>
         ''' 已下载完成的大小。
@@ -1688,9 +1714,27 @@ FinishExCatch:
                 End If
 #End Region
 #Region "刷新下载任务属性"
-                For Each Task In Tasks
-                    Task.RefreshStat()
+                '只保留活跃任务，避免重复统计历史文件或长时间持有其父加载器。
+                Dim Pending As LoaderDownload()
+                SyncLock ActiveTasks
+                    ActiveTasks.RemoveAll(Function(Item) Item.State >= LoadState.Finished)
+                    Pending = ActiveTasks.ToArray()
+                End SyncLock
+                For Each Task In Pending
+                    If Task.State = LoadState.Loading Then Task.RefreshStat()
                 Next
+                If Pending.Length = 0 AndAlso FileRemain = 0 AndAlso DownloadPending.WaitOne(0) Then
+                    '与新任务登记互斥，不能在写入文件与增加计数之间清空字典。
+                    SyncLock DownloadCacheLock
+                        SyncLock ActiveTasks
+                            '在快照之后新登记的任务也可能已经完成，留到下一轮移除后再休眠。
+                            If FileRemain = 0 AndAlso ActiveTasks.Count = 0 Then
+                                AllFiles.Clear()
+                                DownloadPending.Reset()
+                            End If
+                        End SyncLock
+                    End SyncLock
+                End If
 #End Region
             Catch ex As Exception
                 Logger.Warn(ex, "刷新下载公开属性失败")
@@ -1708,13 +1752,17 @@ FinishExCatch:
             Dim ThreadStarter =
             Sub(Id As Integer) '0 或 1
                 Try
+                    Dim WaitingFiles As New List(Of NetFile)
+                    Dim OngoingFiles As New List(Of NetFile)
                     While True
+                        WaitingFiles.Clear()
+                        OngoingFiles.Clear()
+                        DownloadPending.WaitOne()
                         Thread.Sleep(20)
-                        '获取文件列表
-                        Dim WaitingFiles As New List(Of NetFile)
-                        Dim OngoingFiles As New List(Of NetFile)
-                        If Id = 0 AndAlso FileRemain = 0 Then AllFiles.Clear() '若已完成，则清空
-                        For Each File As NetFile In AllFiles.Values
+                        If FileRemain = 0 OrElse NetTaskThreadCount >= NetTaskThreadLimit Then Continue While
+                        '直接枚举并发字典，避免每个调度线程每 20 ms 复制所有文件。
+                        For Each Pair In AllFiles
+                            Dim File = Pair.Value
                             If File.Uuid Mod 2 = Id Then Continue For
                             If File.State = NetState.WaitingToDownload Then
                                 WaitingFiles.Add(File)
@@ -1759,7 +1807,14 @@ FinishExCatch:
             Sub()
                 Try
                     Dim NextTick As Long = GetTimeMs()
+                    RefreshStatLast = NextTick - 100
                     While True
+                        '速度平滑衰减后休眠，新任务入队时重新计时，避免补算空闲时间。
+                        If Speed = 0 AndAlso NetTaskThreadCount = 0 AndAlso Not DownloadPending.WaitOne(0) Then
+                            DownloadPending.WaitOne()
+                            NextTick = GetTimeMs()
+                            RefreshStatLast = NextTick - 100
+                        End If
                         '增加限速余量
                         If NetTaskSpeedLimitHigh > 0 Then Interlocked.Add(NetTaskSpeedLimitLeft, CLng(NetTaskSpeedLimitHigh / 10))
                         '刷新公开属性
@@ -1784,10 +1839,9 @@ FinishExCatch:
         ''' <summary>
         ''' 开始一个下载任务。
         ''' </summary>
-        Public Function Start(Task As LoaderDownload) As List(Of NetFile)
-            StartManager()
-            '清理缓存
-            SyncLock DownloadCacheLock '防止同时开启多个下载任务时重复清理
+        Public Function Start(Task As LoaderDownload, Batch As ConcurrentQueue(Of NetFile)) As List(Of NetFile)
+            SyncLock DownloadCacheLock '串行注册，避免并发创建监控线程或重复下载同一个文件
+                StartManager()
                 If Not IsDownloadCacheCleared Then
                     Try
                         Logger.Info("开始清理下载缓存")
@@ -1798,29 +1852,38 @@ FinishExCatch:
                     End Try
                     IsDownloadCacheCleared = True
                 End If
+                Dim NewFiles As New List(Of NetFile)
+                '取消与登记互斥，让 Cancel 始终拿到已经替换好共享文件的队列。
+                SyncLock Task.LockState
+                    If Task.State <> LoadState.Loading OrElse Task.Files IsNot Batch Then Return NewFiles
+                    Dim Registered As New ConcurrentQueue(Of NetFile)
+                    For Each File In Task.Files
+                        Dim OngoingFile As NetFile = Nothing
+                        If AllFiles.TryGetValue(File.LocalPath, OngoingFile) Then
+                            SyncLock OngoingFile.LockState
+                                If OngoingFile.State < NetState.Finished Then
+                                    '与完成、取消共用同一把锁，避免在最后一次通知之后才加入任务。
+                                    OngoingFile.Tasks.Add(Task)
+                                    Registered.Enqueue(OngoingFile)
+                                    Continue For
+                                End If
+                            End SyncLock
+                        End If
+                        Logger.Trace(Function() $"{File.LocalName}：开始，目标 {File.LocalPath}")
+                        File.Tasks.Add(Task)
+                        Registered.Enqueue(File)
+                        NewFiles.Add(File)
+                        Interlocked.Increment(FileRemain)
+                        AllFiles(File.LocalPath) = File
+                    Next
+                    Task.Files = Registered
+                    SyncLock ActiveTasks
+                        If Not ActiveTasks.Contains(Task) Then ActiveTasks.Add(Task)
+                    End SyncLock
+                End SyncLock
+                DownloadPending.Set()
+                Return NewFiles
             End SyncLock
-            '添加每个文件
-            Dim NewFiles As New List(Of NetFile)
-            Dim NewFilesList As New List(Of NetFile)
-            For Each File In Task.Files
-                Dim OngoingFile As NetFile = Nothing
-                If AllFiles.TryGetValue(File.LocalPath, OngoingFile) AndAlso OngoingFile.State < NetState.Finished Then
-                    '该文件正在被另一个任务下载
-                    Logger.Trace(Function() $"{File.LocalName}：无需开始，该文件已在下载中，目标 {File.LocalPath}")
-                    File = OngoingFile '将列表中的文件替换成下载中的文件，即两个任务指向同一个文件；抛弃现在的 File 对象
-                Else
-                    '常规情况（该文件可能已在其他任务中下载完成，但这并不影响）
-                    Logger.Trace(Function() $"{File.LocalName}：开始，目标 {File.LocalPath}")
-                    AllFiles(File.LocalPath) = File
-                    NewFiles.Add(File)
-                    Interlocked.Increment(FileRemain)
-                End If
-                NewFilesList.Add(File)
-                File.Tasks.Add(Task)
-            Next
-            Task.Files = New ConcurrentQueue(Of NetFile)(NewFilesList)
-            Tasks.Add(Task)
-            Return NewFiles
         End Function
 
     End Class

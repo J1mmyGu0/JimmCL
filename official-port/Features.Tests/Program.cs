@@ -381,6 +381,7 @@ class Program
         ExportLifecycle.Run(asm,Check);
         PresentationRegression.Run(asm,Set,Check,args.Contains("--preview"));
         TitleBarLayout.Run(asm,Set,Check,args.Contains("--preview"));
+        AnimationRegression.Run(asm,Check);
         DistributionChecks.Run(asm,args[0],Set,Check,args.Contains("--preview"));
         WorldInstallation.Run(asm, Check);
         HorizonChecks.Run(asm, Check, args.Contains("--network"), args.Contains("--horizon-integration"), args.Contains("--horizon-force-fallback"));

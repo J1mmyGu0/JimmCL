@@ -629,15 +629,13 @@ Public Module ModBase
     ''' 获取搜索文本的相似度。
     ''' </summary>
     ''' <param name="Source">被搜索的长内容。</param>
-    ''' <param name="Query">用户输入的搜索文本。</param>
+    ''' <param name="Query">已转小写、去空格的搜索文本。</param>
     Private Function SearchSimilarity(Source As String, Query As String) As Double
         If String.IsNullOrEmpty(Source) OrElse String.IsNullOrEmpty(Query) Then Return 0
         Dim qp As Integer = 0, lenSum As Double = 0
         Dim str As New StringBuilder(Source.Length)
         str.Append(Source.Lower().Replace(" ", ""))
-        Query = Query.Lower().Replace(" ", "")
         Dim sourceLength As Integer = str.Length, queryLength As Integer = Query.Length '用于计算最后因数的长度缓存
-        If queryLength = 0 Then Return 0
         Do While qp < queryLength
             '对 qp 作为开始位置计算
             Dim sp As Integer = 0, lenMax As Integer = 0, spMax As Integer = 0
@@ -651,12 +649,13 @@ Public Module ModBase
                 If len > lenMax Then
                     lenMax = len
                     spMax = sp
+                    If qp + lenMax = queryLength Then Exit Do '剩余查询已全部命中，不可能有更长的匹配
                 End If
                 '根据结果增加 sp
                 sp += If(len > 0, len, 1)
             Loop
             If lenMax > 0 Then
-                str.Remove(spMax, lenMax) '将源中的对应字段移除
+                If qp + lenMax < queryLength Then str.Remove(spMax, lenMax)
                 '存储 lenSum
                 Dim IncWeight = (Math.Pow(1.4, 3 + lenMax) - 3.6) '根据长度加成
                 IncWeight *= 1 + 0.3 * Math.Max(0, 3 - Math.Abs(qp - spMax)) '根据位置加成
@@ -674,12 +673,33 @@ Public Module ModBase
         Dim TotalWeight As Double = 0
         Dim Sum As Double = 0
         For Each Pair In Source
-            If Pair.Aliases.Any Then
-                Sum += Pair.Aliases.Max(Function(a) SearchSimilarity(a, Query)) * Pair.Weight
+            If Pair.Aliases.Length > 0 Then
+                Dim Best As Double = 0
+                For Each AliasText As String In Pair.Aliases
+                    Best = Math.Max(Best, SearchSimilarity(AliasText, Query))
+                Next
+                Sum += Best * Pair.Weight
             End If
             TotalWeight += Pair.Weight
         Next
         Return Sum / TotalWeight
+    End Function
+    '每个搜索词都须完整出现在至少一个别名中，允许不同词命中不同的来源。
+    Private Function SearchMatchesAll(Sources As List(Of SearchSource), QueryParts As String()) As Boolean
+        For Each Part As String In QueryParts
+            Dim Found As Boolean = False
+            For Each Source As SearchSource In Sources
+                For Each AliasText As String In Source.Aliases
+                    If AliasText.Replace(" ", "").ContainsIgnoreCase(Part) Then
+                        Found = True
+                        Exit For
+                    End If
+                Next
+                If Found Then Exit For
+            Next
+            If Not Found Then Return False
+        Next
+        Return True
     End Function
     ''' <summary>
     ''' 用于搜索的项目。
@@ -734,21 +754,23 @@ Public Module ModBase
         If Not Entries.Any() Then Return ResultList
         '进行搜索，获取相似信息
         Dim QueryParts = Query.Split(" ", True)
+        Dim NormalizedQuery = Query.Lower().Replace(" ", "")
         Dim Candidates As New List(Of SearchEntry(Of T))
         For Each Entry In Entries
-            Entry.Similarity = SearchSimilarityWeighted(Entry.SearchSource, Query)
-            Entry.AbsoluteRight =
-                QueryParts.All( '对于按空格分割的每一段
-                Function(QueryPart) Entry.SearchSource.Any( '若与任意一个搜索源完全匹配，则标记为完全匹配项
-                Function(Source) Source.Aliases.Any(
-                Function([Alias]) [Alias].Replace(" ", "").ContainsIgnoreCase(QueryPart))))
+            Entry.Similarity = SearchSimilarityWeighted(Entry.SearchSource, NormalizedQuery)
+            Entry.AbsoluteRight = SearchMatchesAll(Entry.SearchSource, QueryParts)
             If Entry.AbsoluteRight OrElse Entry.Similarity >= MinBlurSimilarity Then Candidates.Add(Entry)
         Next
-        '按照相似度进行排序
-        Candidates = Candidates.SortByComparison(Function(Left, Right) If(Left.AbsoluteRight <> Right.AbsoluteRight, Left.AbsoluteRight, Left.Similarity > Right.Similarity))
+        '稳定排序，完全匹配优先，同分保持输入顺序。零总权重产生的 NaN 沿用原有比较语义。
+        Dim Ranked As IEnumerable(Of SearchEntry(Of T))
+        If Candidates.Any(Function(Entry) Double.IsNaN(Entry.Similarity)) Then
+            Ranked = Candidates.SortByComparison(Function(Left, Right) If(Left.AbsoluteRight <> Right.AbsoluteRight, Left.AbsoluteRight, Left.Similarity > Right.Similarity))
+        Else
+            Ranked = Candidates.OrderByDescending(Function(Entry) Entry.AbsoluteRight).ThenByDescending(Function(Entry) Entry.Similarity)
+        End If
         '返回结果
         Dim BlurCount As Integer = 0
-        For Each Entry In Candidates
+        For Each Entry In Ranked
             If Entry.AbsoluteRight Then
                 ResultList.Add(Entry) '完全匹配，直接加入
             Else

@@ -18,11 +18,15 @@ Public Module LauncherPresentation
     Private Applying As Integer
     Private ReadOnly SystemCulture As CultureInfo = CultureInfo.CurrentCulture
     Private ReadOnly SystemUiCulture As CultureInfo = CultureInfo.CurrentUICulture
+    Private ReadOnly TraditionalCultures As String() = {"zh-TW", "zh-HK", "zh-MO", "zh-CHT"}
     Public Function ResolveLanguage(selection As String, Optional displayCulture As CultureInfo = Nothing) As String
-        If {"zh-CN", "zh-TW", "en-US"}.Contains(selection) Then Return selection
+        Select Case selection
+            Case "zh-CN", "zh-TW", "en-US"
+                Return selection
+        End Select
         Dim name = If(displayCulture, SystemUiCulture).Name
         If name.StartsWith("zh", StringComparison.OrdinalIgnoreCase) Then
-            If name.IndexOf("Hant", StringComparison.OrdinalIgnoreCase) >= 0 OrElse {"zh-TW", "zh-HK", "zh-MO", "zh-CHT"}.Contains(name, StringComparer.OrdinalIgnoreCase) Then Return "zh-TW"
+            If name.IndexOf("Hant", StringComparison.OrdinalIgnoreCase) >= 0 OrElse TraditionalCultures.Contains(name, StringComparer.OrdinalIgnoreCase) Then Return "zh-TW"
             Return "zh-CN"
         End If
         Return "en-US"
@@ -41,15 +45,14 @@ Public Module LauncherPresentation
     Private Sub OnCaptionLoaded(sender As Object, e As RoutedEventArgs)
         Dim element = TryCast(sender, FrameworkElement)
         If element Is Nothing Then Return
-        ApplyElement(element)
+        ApplyElement(element, CurrentLanguage())
         ' Native Loaded/selection handlers can replace captions after this
         ' handler. Refresh the owning page once, after that batch has completed.
         If TypeOf element Is MyPageRight OrElse TypeOf element Is MyPageLeft OrElse TypeOf element Is Window Then
             QueueRefresh(element)
         End If
-        WatchCaption(element)
     End Sub
-    Private Sub TrackElement(element As FrameworkElement)
+    Private Sub TrackElement(element As FrameworkElement, isData As Boolean)
         Dim marker As Object = Nothing
         If Not TrackedElements.TryGetValue(element, marker) Then
             TrackedElements.Add(element, New Object)
@@ -59,10 +62,10 @@ Public Module LauncherPresentation
             AddHandler element.Loaded, AddressOf OnCaptionLoaded
             AddHandler element.Unloaded, AddressOf OnCaptionUnloaded
         End If
-        If element.IsLoaded Then WatchCaption(element)
+        If element.IsLoaded AndAlso Not isData Then WatchCaption(element)
     End Sub
     Private Sub WatchCaption(element As FrameworkElement)
-        If IsInstanceData(element) OrElse TypeOf element Is TextBox Then Return
+        If TypeOf element Is TextBox Then Return
         Dim dp = If(TypeOf element Is TextBlock, TextBlock.TextProperty, If(TypeOf element Is ContentControl AndAlso Not TypeOf element Is ComboBox, ContentControl.ContentProperty, Nothing))
         Dim existing As CaptionWatch = Nothing
         If dp Is Nothing OrElse Watches.TryGetValue(element, existing) Then Return
@@ -92,16 +95,27 @@ Public Module LauncherPresentation
             ApplyTree(element)
         End Sub))
     End Sub
-    Private ReadOnly English As Dictionary(Of String, String) = LoadEnglish()
+    ' Do not parse the English catalog and build regular expressions at startup for Chinese users.
+    Private ReadOnly English As New Lazy(Of Dictionary(Of String, String))(AddressOf LoadEnglish)
     Private Class CaptionTemplate
+        Public Prefix As String
+        Public Suffix As String
         Public Pattern As Regex
         Public Format As String
     End Class
-    Private ReadOnly Templates As CaptionTemplate() = English.Where(Function(p) Regex.IsMatch(p.Key, "\{\d+\}")).OrderByDescending(Function(p) Regex.Replace(p.Key, "\{\d+\}", "").Length).Select(Function(p)
-        Dim pattern = Regex.Escape(p.Key)
-        pattern = Regex.Replace(pattern, "\\\{(\d+)}", Function(m) "(?<arg" & m.Groups(1).Value & ">[\s\S]*?)")
-        Return New CaptionTemplate With {.Pattern = New Regex("\A" & pattern & "\z", RegexOptions.CultureInvariant), .Format = p.Value}
-    End Function).ToArray()
+    Private ReadOnly Templates As New Lazy(Of CaptionTemplate())(AddressOf LoadTemplates)
+    Private Function LoadTemplates() As CaptionTemplate()
+        Return English.Value.Where(Function(p) Regex.IsMatch(p.Key, "\{\d+\}")).OrderByDescending(Function(p) Regex.Replace(p.Key, "\{\d+\}", "").Length).Select(Function(p)
+            Dim pattern = Regex.Escape(p.Key)
+            pattern = Regex.Replace(pattern, "\\\{(\d+)}", Function(m) "(?<arg" & m.Groups(1).Value & ">[\s\S]*?)")
+            Return New CaptionTemplate With {
+                .Prefix = p.Key.Substring(0, p.Key.IndexOf("{"c)),
+                .Suffix = p.Key.Substring(p.Key.LastIndexOf("}"c) + 1),
+                .Pattern = New Regex("\A" & pattern & "\z", RegexOptions.CultureInvariant),
+                .Format = p.Value
+            }
+        End Function).ToArray()
+    End Function
     Private Class ThemeLayout
         Public ReadOnly Columns As ColumnDefinition()
         Public ReadOnly Rows As RowDefinition()
@@ -146,22 +160,26 @@ Public Module LauncherPresentation
         End Using
     End Function
     Private Function Normalize(value As String) As String
-        Return System.Net.WebUtility.HtmlDecode(value).Replace(vbCrLf, vbLf).Replace(vbCr, vbLf)
+        If value.IndexOf("&"c) >= 0 Then value = System.Net.WebUtility.HtmlDecode(value)
+        Return If(value.Contains(vbCr), value.Replace(vbCrLf, vbLf).Replace(vbCr, vbLf), value)
     End Function
     ' Called by native caption setters as well as the initial tree pass. This keeps
     ' asynchronous status changes localized without polling or changing user data.
     Public Function Caption(element As FrameworkElement, name As String, value As String) As String
         If Not Installed OrElse value Is Nothing Then Return value
+        Return LocalizeCaption(element, name, value, CurrentLanguage())
+    End Function
+    Private Function LocalizeCaption(element As FrameworkElement, name As String, value As String, language As String) As String
         Dim original = Originals.GetOrCreateValue(element)
-        Dim source = value
-        If original.ContainsKey(name & ".last") AndAlso original(name & ".last") = value Then source = original(name)
-        Dim result = Translate(source, CurrentLanguage())
-        If CurrentLanguage() = "en-US" Then
+        Dim source = value, lastKey = name & ".last", lastValue As String = Nothing
+        If original.TryGetValue(lastKey, lastValue) AndAlso lastValue = value Then source = original(name)
+        Dim result = Translate(source, language)
+        If language = "en-US" Then
             If TypeOf element Is ComboBoxItem AndAlso source = "关闭" Then result = "Disabled"
             If element.Name = "BtnVersion" Then result = "Versions"
             If element.Name = "BtnMore" Then result = "Manage"
         End If
-        original(name) = source : original(name & ".last") = result
+        original(name) = source : original(lastKey) = result
         Return result
     End Function
     Public Sub Initialize(window As Window)
@@ -176,6 +194,9 @@ Public Module LauncherPresentation
         End If
         ApplyAll()
     End Sub
+    Private ReadOnly CaptionPrefixes As String() = {"正式版 ", "预发布版 ", "快照版 ", "远古版 ", "未知版本", "可安装 Mod", "常规版本", "不常用版本", "愚人节版本", "收藏夹", "版本设置 - ", "当前版本：", "启动游戏", "正在加载", "全部版本 (", "背景图片（", "背景音乐（"}
+    Private ReadOnly BulletChars As Char() = {"•"c, "·"c}
+    Private ReadOnly SentenceEnds As Char() = {"。"c, "！"c, "？"c}
     Public Function Translate(text As String, language As String) As String
         language = ResolveLanguage(language)
         If text Is Nothing Then Return text
@@ -189,25 +210,37 @@ Public Module LauncherPresentation
         End If
         If language <> "en-US" Then Return text
         Dim result As String = Nothing
-        If English.TryGetValue(Normalize(text), result) Then Return result
-        If English.TryGetValue(Normalize(text.Trim()), result) Then Return result
+        Dim catalog = English.Value
+        Dim normalized = Normalize(text)
+        If catalog.TryGetValue(normalized, result) Then Return result
+        Dim trimmed = text.Trim()
+        If trimmed.Length <> text.Length AndAlso catalog.TryGetValue(Normalize(trimmed), result) Then Return result
         If text.StartsWith("{") Then Return text
-        For Each template In Templates
-            Dim match = template.Pattern.Match(Normalize(text))
+        For Each template In Templates.Value
+            ' Templates are anchored. Keep the existing priority, including patterns starting with a placeholder.
+            If Not normalized.StartsWith(template.Prefix, StringComparison.Ordinal) Then Continue For
+            If Not normalized.EndsWith(template.Suffix, StringComparison.Ordinal) Then Continue For
+            Dim match = template.Pattern.Match(normalized)
             If Not match.Success Then Continue For
             Return Regex.Replace(template.Format, "\{(\d+)\}", Function(m) match.Groups("arg" & m.Groups(1).Value).Value)
         Next
         ' Dialogs combine independent sentences and bullet points at runtime.
         ' Translate only catalogued sentences; captured names/paths stay intact.
-        If text.Contains(vbLf) Then Return String.Join(vbLf, Normalize(text).Split({vbLf}, StringSplitOptions.None).Select(Function(line) Translate(line, language)))
-        Dim bullet = Regex.Match(text, "^(\s*[•·]\s*)(.+)$")
-        If bullet.Success Then Return bullet.Groups(1).Value & Translate(bullet.Groups(2).Value, language)
-        Dim sentences = Regex.Split(text, "(?<=[。！？])(?=.)")
-        If sentences.Length > 1 Then Return String.Concat(sentences.Select(Function(sentence) Translate(sentence, language)))
-        Dim selected = Regex.Match(text, "^已选择 (\d+) 个文件$")
-        If selected.Success Then Return selected.Groups(1).Value & " files selected"
-        For Each prefix In {"正式版 ", "预发布版 ", "快照版 ", "远古版 ", "未知版本", "可安装 Mod", "常规版本", "不常用版本", "愚人节版本", "收藏夹", "版本设置 - ", "当前版本：", "启动游戏", "正在加载", "全部版本 (", "背景图片（", "背景音乐（"}
-            If text.StartsWith(prefix, StringComparison.Ordinal) AndAlso English.TryGetValue(prefix.Trim(), result) Then Return result & If(prefix.EndsWith(" "), " ", "") & text.Substring(prefix.Length)
+        If text.Contains(vbLf) Then Return String.Join(vbLf, normalized.Split({vbLf}, StringSplitOptions.None).Select(Function(line) Translate(line, language)))
+        If text.IndexOfAny(BulletChars) >= 0 Then
+            Dim bullet = Regex.Match(text, "^(\s*[•·]\s*)(.+)$")
+            If bullet.Success Then Return bullet.Groups(1).Value & Translate(bullet.Groups(2).Value, language)
+        End If
+        If text.IndexOfAny(SentenceEnds) >= 0 Then
+            Dim sentences = Regex.Split(text, "(?<=[。！？])(?=.)")
+            If sentences.Length > 1 Then Return String.Concat(sentences.Select(Function(sentence) Translate(sentence, language)))
+        End If
+        If text.StartsWith("已选择 ", StringComparison.Ordinal) Then
+            Dim selected = Regex.Match(text, "^已选择 (\d+) 个文件$")
+            If selected.Success Then Return selected.Groups(1).Value & " files selected"
+        End If
+        For Each prefix In CaptionPrefixes
+            If text.StartsWith(prefix, StringComparison.Ordinal) AndAlso catalog.TryGetValue(prefix.Trim(), result) Then Return result & If(prefix.EndsWith(" "), " ", "") & text.Substring(prefix.Length)
         Next
         Return text
     End Function
@@ -228,7 +261,8 @@ Public Module LauncherPresentation
         Return String.Equals(TryCast(element.Tag, String), "JimmCL.UserData", StringComparison.Ordinal) OrElse element.Name = "LabName"
     End Function
     Private Sub TranslateRuns(inlines As Documents.InlineCollection, language As String)
-        For Each inline As Documents.Inline In inlines
+        ' Replacing Run.Text invalidates WPF's live InlineCollection enumerator.
+        For Each inline As Documents.Inline In inlines.ToArray()
             If TypeOf inline Is Documents.Run Then
                 Dim run = CType(inline, Documents.Run)
                 Dim saved = Originals.GetOrCreateValue(run)
@@ -242,10 +276,7 @@ Public Module LauncherPresentation
             End If
         Next
     End Sub
-    Private Sub ApplyElement(element As FrameworkElement)
-        If element Is Nothing Then Return
-        TrackElement(element)
-        Dim language = CurrentLanguage()
+    Private Sub RefreshResourceLanguage(element As FrameworkElement, language As String)
         Dim original = Originals.GetOrCreateValue(element)
         If Not original.ContainsKey("resource.locale") OrElse original("resource.locale") <> language Then
             original("resource.locale") = language
@@ -260,21 +291,39 @@ Public Module LauncherPresentation
                     If(project.DownloadCount > 100000, Math.Floor(project.DownloadCount / 10000) & " 万", project.DownloadCount.ToString())))
             End If
         End If
+    End Sub
+
+    ' Cache only type metadata. Tags, parent chains, text and fonts can change when controls are reused.
+    Private ReadOnly CaptionProperties As New System.Collections.Concurrent.ConcurrentDictionary(Of Type, PropertyInfo())
+    Private ReadOnly DescribeCaptions As Func(Of Type, PropertyInfo()) = AddressOf GetCaptionProperties
+    Private Function GetCaptionProperties(controlType As Type) As PropertyInfo()
+        Dim result As New List(Of PropertyInfo)
+        For Each name In {"Text", "Title", "Header", "Content", "ToolTip", "HintText", "Info"}
+            ' Selector.Text and editable input are state. Changing them can also clear the selection.
+            If (name = "Text" OrElse name = "Content") AndAlso GetType(ComboBox).IsAssignableFrom(controlType) Then Continue For
+            If name = "Text" AndAlso GetType(TextBox).IsAssignableFrom(controlType) Then Continue For
+            Dim prop = controlType.GetProperty(name, BindingFlags.Public Or BindingFlags.Instance)
+            If prop IsNot Nothing AndAlso prop.CanRead AndAlso prop.CanWrite AndAlso prop.GetIndexParameters().Length = 0 Then result.Add(prop)
+        Next
+        Return result.ToArray()
+    End Function
+    Private Sub ApplyElement(element As FrameworkElement, language As String)
+        If element Is Nothing Then Return
+        Dim isData = IsInstanceData(element)
+        TrackElement(element, isData)
+        If TypeOf element Is MyLocalModItem OrElse TypeOf element Is MyResourceItem Then RefreshResourceLanguage(element, language)
         If element.Name = "PanLauncherTheme" AndAlso TypeOf element Is Grid Then LayoutThemes(CType(element, Grid), language)
         Dim isMotd = String.Equals(TryCast(element.Tag, String), "PCL.MOTD", StringComparison.Ordinal) OrElse element.Name.IndexOf("motd", StringComparison.OrdinalIgnoreCase) >= 0
-        If TypeOf element Is TextBlock AndAlso Not isMotd AndAlso Not IsInstanceData(element) AndAlso CType(element, TextBlock).Inlines.Count > 1 Then TranslateRuns(CType(element, TextBlock).Inlines, language)
-        For Each name In {"Text", "Title", "Header", "Content", "ToolTip", "HintText", "Info"}
-            ' Selector.Text is state, not a caption. Changing it clears selection and
-            ' raises SelectionChanged synchronously (including SelectedIndex = -1).
-            If TypeOf element Is ComboBox AndAlso (name = "Text" OrElse name = "Content") Then Continue For
-            If (TypeOf element Is TextBox AndAlso name = "Text") OrElse (isMotd AndAlso name = "Text") Then Continue For
-            If IsInstanceData(element) AndAlso name <> "ToolTip" Then Continue For
-            If TypeOf element Is TextBlock AndAlso CType(element, TextBlock).Inlines.Count > 1 AndAlso name = "Text" Then Continue For
-            Dim prop = element.GetType().GetProperty(name, BindingFlags.Public Or BindingFlags.Instance)
-            If prop Is Nothing OrElse Not prop.CanRead OrElse Not prop.CanWrite OrElse prop.GetIndexParameters().Length <> 0 Then Continue For
+        Dim block = TryCast(element, TextBlock)
+        Dim hasRuns = block IsNot Nothing AndAlso Not isMotd AndAlso Not isData AndAlso block.Inlines.Count > 1
+        If hasRuns Then TranslateRuns(block.Inlines, language)
+        For Each prop In CaptionProperties.GetOrAdd(element.GetType(), DescribeCaptions)
+            Dim name = prop.Name
+            If isData AndAlso name <> "ToolTip" Then Continue For
+            If (isMotd OrElse hasRuns) AndAlso name = "Text" Then Continue For
             Dim current = TryCast(prop.GetValue(element, Nothing), String)
             If current Is Nothing Then Continue For
-            Dim translated = Caption(element, name, current)
+            Dim translated = LocalizeCaption(element, name, current, language)
             If current <> translated Then
                 Dim descriptor = System.ComponentModel.DependencyPropertyDescriptor.FromName(name, element.GetType(), element.GetType())
                 If descriptor IsNot Nothing AndAlso Not descriptor.IsReadOnly AndAlso BindingOperations.IsDataBound(element, descriptor.DependencyProperty) Then
@@ -284,14 +333,16 @@ Public Module LauncherPresentation
                 End If
             End If
         Next
-        Dim font = Settings.Get(Of String)(If(isMotd, "UiMotdFont", "UiGlobalFont"))
         Dim fontProperty = If(TypeOf element Is TextBlock, TextBlock.FontFamilyProperty, If(TypeOf element Is Control, Control.FontFamilyProperty, Nothing))
         If fontProperty Is Nothing Then Return
+        Dim font = Settings.Get(Of String)(If(isMotd, "UiMotdFont", "UiGlobalFont"))
+        Dim original As Dictionary(Of String, String) = Nothing
         If Not String.IsNullOrWhiteSpace(font) Then
+            original = Originals.GetOrCreateValue(element)
             If Not original.ContainsKey("font") Then original("font") = If(element.ReadLocalValue(fontProperty) Is DependencyProperty.UnsetValue, "", CType(element.GetValue(fontProperty), FontFamily).Source)
             If CType(element.GetValue(fontProperty), FontFamily).Source <> font Then element.SetCurrentValue(fontProperty, New FontFamily(font))
             original("font.applied") = "yes"
-        ElseIf original.ContainsKey("font.applied") Then
+        ElseIf Originals.TryGetValue(element, original) AndAlso original.ContainsKey("font.applied") Then
             If original("font") = "" Then
                 element.ClearValue(fontProperty)
             Else
@@ -304,27 +355,27 @@ Public Module LauncherPresentation
         If node Is Nothing OrElse Not Installed Then Return
         Applying += 1
         Try
-            ApplyBranch(node, New HashSet(Of DependencyObject))
+            ApplyBranch(node, New HashSet(Of DependencyObject), CurrentLanguage())
         Finally
             Applying -= 1
         End Try
     End Sub
-    Private Sub ApplyBranch(node As DependencyObject, visited As HashSet(Of DependencyObject))
+    Private Sub ApplyBranch(node As DependencyObject, visited As HashSet(Of DependencyObject), language As String)
         If node Is Nothing OrElse Not visited.Add(node) Then Return
-        ApplyElement(TryCast(node, FrameworkElement))
+        ApplyElement(TryCast(node, FrameworkElement), language)
         For Each child In LogicalTreeHelper.GetChildren(node).OfType(Of DependencyObject).ToArray()
-            ApplyBranch(child, visited)
+            ApplyBranch(child, visited, language)
         Next
         ' Selector items in unopened popups and template visuals are not reliably
         ' part of the logical tree. Never assign ComboBox.Text or SelectedIndex.
         If TypeOf node Is ItemsControl Then
             For Each child In CType(node, ItemsControl).Items.OfType(Of DependencyObject).ToArray()
-                ApplyBranch(child, visited)
+                ApplyBranch(child, visited, language)
             Next
         End If
         If TypeOf node Is Visual OrElse TypeOf node Is Media3D.Visual3D Then
             For i = 0 To VisualTreeHelper.GetChildrenCount(node) - 1
-                ApplyBranch(VisualTreeHelper.GetChild(node, i), visited)
+                ApplyBranch(VisualTreeHelper.GetChild(node, i), visited, language)
             Next
         End If
     End Sub

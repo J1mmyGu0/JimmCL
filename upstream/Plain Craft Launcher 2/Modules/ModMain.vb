@@ -1101,18 +1101,14 @@ NextFile:
             End Try
         End If
     End Sub
+    Private MainClock As DispatcherTimer
     Public Sub TimerMainStart()
-        RunInNewThread(
-        Sub()
-            Try
-                Do While True
-                    RunInUiWait(AddressOf TimerMain)
-                    Thread.Sleep(50 * 0.98)
-                Loop
-            Catch ex As Exception
-                Logger.Error(ex, "程序主时钟出错")
-            End Try
-        End Sub, "Timer Main")
+        If MainClock IsNot Nothing Then Return
+        '主时钟只做界面工作，直接排在输入队列中，不再由工作线程同步抢占 UI。
+        MainClock = New DispatcherTimer(DispatcherPriority.Input, Application.Current.Dispatcher) With {
+            .Interval = TimeSpan.FromMilliseconds(50)}
+        AddHandler MainClock.Tick, AddressOf TimerMain
+        MainClock.Start()
         If Not IsAprilEnabled Then Return
         RunInNewThread(
         Sub()
