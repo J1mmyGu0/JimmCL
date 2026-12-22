@@ -1557,11 +1557,23 @@ NextInstance:
         Yield ("${resolution_height}", Math.Round(TargetSize.Height))
 
         '支持库
+        Yield ("${classpath}", McLaunchClasspathOrder(McLibListGet(McInstanceSelected, True)).Select(Function(c) PathUtils.ToShortPath(c)).Join(";"c))
+    End Function
+
+    ''' <summary>
+    ''' 生成启动 classpath 的库顺序：LWJGL3 主库与 natives → Cleanroom 的 lwjgly 兼容层 → 其它库。
+    ''' lwjgly 的 org.lwjgl.Sys/Display 等实现必须先于旧 LWJGL2 库取到，否则会加载 lwjgl64.dll 并与 LWJGL3 的原生方法发生同名 JNI 符号冲突。
+    ''' </summary>
+    Private Function McLaunchClasspathOrder(Libraries As IEnumerable(Of McLibEntry)) As List(Of String)
+        Dim Libs As List(Of McLibEntry) = Libraries.ToList()
+        Dim HasLwjgl3 As Boolean = Libs.Any(Function(e) e.OriginalName IsNot Nothing AndAlso e.OriginalName.StartsWith("org.lwjgl:", StringComparison.Ordinal))
         Dim Lwjgl3Cps As New List(Of String)
+        Dim LwjglCompatCps As New List(Of String)
         Dim OtherCps As New List(Of String)
         Dim OptiFineCp As String = Nothing
-        For Each Library As McLibEntry In McLibListGet(McInstanceSelected, True)
+        For Each Library As McLibEntry In Libs
             Dim IsLwjgl3 As Boolean = Library.OriginalName IsNot Nothing AndAlso Library.OriginalName.StartsWith("org.lwjgl:", StringComparison.Ordinal)
+            Dim IsLwjgly As Boolean = Library.OriginalName IsNot Nothing AndAlso Library.OriginalName.StartsWith("com.cleanroommc:lwjgly:", StringComparison.OrdinalIgnoreCase)
             If Library.IsNatives Then
                 'LWJGL3（Cleanroom）的原生库需要留在 classpath 中，由 LWJGL 自行从 jar 解压
                 If IsLwjgl3 Then Lwjgl3Cps.Add(Library.LocalPath)
@@ -1571,14 +1583,22 @@ NextInstance:
                 OptiFineCp = Library.LocalPath
             ElseIf IsLwjgl3 Then
                 Lwjgl3Cps.Add(Library.LocalPath)
+            ElseIf IsLwjgly AndAlso HasLwjgl3 Then
+                LwjglCompatCps.Add(Library.LocalPath)
             Else
                 OtherCps.Add(Library.LocalPath)
             End If
         Next
         If OptiFineCp IsNot Nothing Then OtherCps.Insert(Math.Max(0, OtherCps.Count - 2), OptiFineCp) 'OptiFine 的总是需要放到倒数第二位
-        'LWJGL3（Cleanroom）的 org.lwjgl.PointerBuffer 与 LWJGL2 的同名类冲突，必须排在 LWJGL2 之前
-        Dim Cps As List(Of String) = If(Lwjgl3Cps.Count > 0, Lwjgl3Cps.Concat(OtherCps).ToList(), OtherCps)
-        Yield ("${classpath}", Cps.Select(Function(c) PathUtils.ToShortPath(c)).Join(";"c))
+        Dim Cps As New List(Of String)
+        If HasLwjgl3 Then
+            'LWJGL3（Cleanroom）的 org.lwjgl.PointerBuffer 与 LWJGL2 的同名类冲突，必须排在 LWJGL2 之前
+            Cps.AddRange(Lwjgl3Cps)
+            'lwjgly 的兼容类（Sys、Display 等）必须排在旧 LWJGL2 库之前，否则会加载 LWJGL2 的 lwjgl64.dll 并与 LWJGL3 的原生方法发生同名 JNI 符号冲突
+            Cps.AddRange(LwjglCompatCps)
+        End If
+        Cps.AddRange(OtherCps)
+        Return Cps
     End Function
 
     ''' <summary>
