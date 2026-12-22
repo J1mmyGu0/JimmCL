@@ -50,7 +50,7 @@ static class UpdateChecks
         string root=Path.GetFullPath("evidence/updater/"+Guid.NewGuid().ToString("N")+"/路径 with ' quote");Directory.CreateDirectory(root);
         byte[] payload=new byte[1048576];new Random(109).NextBytes(payload);payload[0]=77;payload[1]=90;
         string expectedFile=Path.Combine(root,"expected.bin");File.WriteAllBytes(expectedFile,payload);string digest=(string)hash.Invoke(null,new object[]{expectedFile});
-        JObject Release()=>new JObject{["tag_name"]="v1.2.10",["html_url"]="https://github.com/J1mmyGu0/JimmCL/releases/tag/v1.2.10",["assets"]=new JArray(new JObject{["name"]="JimmCL-v1.2.10.exe",["browser_download_url"]="https://github.com/J1mmyGu0/JimmCL/releases/download/v1.2.10/JimmCL-v1.2.10.exe",["size"]=payload.Length,["digest"]="sha256:"+digest})};
+        JObject Release()=>new JObject{["tag_name"]="v1.3.1",["html_url"]="https://github.com/J1mmyGu0/JimmCL/releases/tag/v1.3.1",["assets"]=new JArray(new JObject{["name"]="JimmCL-v1.3.1.exe",["browser_download_url"]="https://github.com/J1mmyGu0/JimmCL/releases/download/v1.3.1/JimmCL-v1.3.1.exe",["size"]=payload.Length,["digest"]="sha256:"+digest})};
         var valid=Release();var candidate=parse.Invoke(null,new object[]{valid.ToString()});check(candidate!=null,"updater selects a newer standalone EXE and GitHub SHA-256 digest");
         check((bool)updater.GetMethod("PreferGitCode").Invoke(null,new object[]{"CN"}) && !(bool)updater.GetMethod("PreferGitCode").Invoke(null,new object[]{"US"}),"China selects GitCode and overseas selects GitHub");
         var sourceOrder=updater.GetMethod("Sources",BindingFlags.NonPublic | BindingFlags.Static);
@@ -72,10 +72,14 @@ static class UpdateChecks
               "missing notes and oversized notes have safe dialog handling");
         var embedded = updater.GetMethod("EmbeddedNotes", BindingFlags.NonPublic | BindingFlags.Static);
         string version = (string)runtime.GetType("ThemePort.Customization").GetField("CurrentTag").GetRawConstantValue();
-        check(NotesFor((string)embedded.Invoke(null, new object[] { version }), "en-US")?.Contains("Builder Mod") == true &&
+        string installedNotes = (string)embedded.Invoke(null, new object[] { version });
+        check(NotesFor(installedNotes, "en-US")?.Contains("Terracotta") == true &&
+              NotesFor(installedNotes, "zh-CN")?.Contains("陶瓦") == true &&
+              NotesFor(installedNotes, "zh-TW")?.Contains("伺服器") == true &&
+              installedNotes.Contains("Removed Herobrine.") &&
               embedded.Invoke(null, new object[] { "v0.0.0" }) == null,
               "installed update notes are embedded and tied to the running version without a network request");
-        var mirror=Release();mirror["html_url"]=JValue.CreateNull();mirror["assets"][0]["browser_download_url"]="https://gitcode.com/J1mmyGu0/JimmCL/releases/download/v1.2.10/JimmCL-v1.2.10.exe";
+        var mirror=Release();mirror["html_url"]=JValue.CreateNull();mirror["assets"][0]["browser_download_url"]="https://gitcode.com/J1mmyGu0/JimmCL/releases/download/v1.3.1/JimmCL-v1.3.1.exe";
         check(parse.Invoke(null,new object[]{mirror.ToString()})!=null,"anonymous GitCode release metadata retains mandatory SHA-256 verification");
         bool Rejected(JObject json){try{parse.Invoke(null,new object[]{json.ToString()});return false;}catch(TargetInvocationException){return true;}}
         var bad=Release();bad["assets"][0]["digest"]="sha256:bad";check(Rejected(bad),"updater rejects missing or invalid checksums");
@@ -157,9 +161,9 @@ static class UpdateChecks
             }
             object ItemOf(object entry)=>((System.Collections.IEnumerable)entry.GetType().GetField("Loaders",F).GetValue(entry)).Cast<object>().Single();
             object StateOf(object value)=>value.GetType().GetProperty("State",F).GetValue(value);
-            object[] started=NewTask("软件更新","正在后台下载 JimmCL v1.2.9 更新……");var bridge=started[0];var entry=started[1];var item=ItemOf(entry);
+            object[] started=NewTask("软件更新","正在后台下载 JimmCL v1.3.0 更新……");var bridge=started[0];var entry=started[1];var item=ItemOf(entry);
             check((string)entry.GetType().GetField("Name",F).GetValue(entry)=="软件更新"&&
-                  (string)item.GetType().GetField("Name",F).GetValue(item)=="正在后台下载 JimmCL v1.2.9 更新……"&&
+                  (string)item.GetType().GetField("Name",F).GetValue(item)=="正在后台下载 JimmCL v1.3.0 更新……"&&
                   (int)StateOf(entry)==1&&(int)StateOf(item)==1,
                   "active self-update download is listed in task manager as an ordinary loading task");
             check(HasDownloading()&&ShowCheck(),"download floating button is shown while the self-update is downloading");
@@ -176,7 +180,7 @@ static class UpdateChecks
                   "finished self-update task leaves the taskbar and hides the download floating button");
             bridgeType.GetMethod("Dispose",F).Invoke(bridge,null);
 
-            started=NewTask("软件更新","正在后台下载 JimmCL v1.2.9 更新……");bridge=started[0];entry=started[1];item=ItemOf(entry);
+            started=NewTask("软件更新","正在后台下载 JimmCL v1.3.0 更新……");bridge=started[0];entry=started[1];item=ItemOf(entry);
             bridgeType.GetMethod("Report",F).Invoke(bridge,new object[]{(long)131072});
             bridgeType.GetMethod("Fail",F).Invoke(bridge,new object[]{new InvalidDataException("Update SHA-256 mismatch")});
             var taskError=item.GetType().GetProperty("Error",F).GetValue(item);
@@ -188,7 +192,7 @@ static class UpdateChecks
                   "failed self-update task leaves the taskbar after its failure is recorded");
             bridgeType.GetMethod("Dispose",F).Invoke(bridge,null);
 
-            started=NewTask("软件更新","正在后台下载 JimmCL v1.2.9 更新……");bridge=started[0];entry=started[1];item=ItemOf(entry);
+            started=NewTask("软件更新","正在后台下载 JimmCL v1.3.0 更新……");bridge=started[0];entry=started[1];item=ItemOf(entry);
             var token=(CancellationToken)bridgeType.GetProperty("Token",F).GetValue(bridge);
             entry.GetType().GetMethod("Cancel",F).Invoke(entry,null);
             check(SpinWait.SpinUntil(()=>token.IsCancellationRequested,5000)&&(bool)bridgeType.GetProperty("IsCanceled",F).GetValue(bridge)&&

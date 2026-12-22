@@ -1,6 +1,6 @@
 # Jimm Craft Launcher 功能说明
 
-JimmCL 1.2.9（PCL 2.99.1.1）以原版 PCL VB 源码为基础，面向个人使用习惯扩展功能。原版 Mod 管理器与既有启动 / 下载功能保留，不使用 CE Core 或 CE Mod 管理器。
+JimmCL 1.3.0（PCL 2.99.1.1）以原版 PCL VB 源码为基础，面向个人使用习惯扩展功能。原版 Mod 管理器与既有启动 / 下载功能保留，不使用 CE Core 或 CE Mod 管理器。
 
 ## 构筑者 Mod 源（1.2.9）
 

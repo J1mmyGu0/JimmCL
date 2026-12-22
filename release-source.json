@@ -1,5 +1,5 @@
 {
-  "tag": "v1.2.9",
+  "tag": "v1.3.0",
   "prerelease": false,
-  "notes": "Restored the Builder Mod catalog in official builds. Search Builder directly or through All without local configuration.\n\n简体：修复 v1.2.8 遗漏构筑者源配置的问题。更新后可直接搜索构筑者 Mod，「全部」也会包含该源，无需手动设置 API Key。\n\n繁體：修復 v1.2.8 遺漏構築者來源設定的問題。更新後可直接搜尋構築者 Mod，「全部」也會包含該來源，無需手動設定 API Key。"
+  "notes": "Host a server and manage its plugins in JimmCL. Invite friends with a Terracotta room code or share a public address through your own Lolia account. Hover over the title bar icons to reveal their labels. The task panel now shows rooms, servers, tunnels and launcher update progress, and lets you cancel update downloads.\n\nFixed multiplayer disconnections when starting or exiting a game. Server plugins no longer default to the client folder.\n\n简体：在 JimmCL 里就能开服、装插件啦喵！联机换成了陶瓦，发个房间码就能邀请好友，也可以用自己的 Lolia 账号把服务器映射到公网。\n摸摸标题栏的小图标，名字就会探出头来～ 右下角的任务球能看房间、服务器和映射状态，还能查看更新进度、取消更新下载。\n修好了进出游戏时联机意外断开的问题，服务端插件也不会再默认跑到客户端文件夹里啦喵\n\n繁體：在 JimmCL 裡就能開服、裝外掛啦喵！連線換成了陶瓦，傳個房間碼就能邀請好友，也可以用自己的 Lolia 帳號把伺服器映射到公網。\n摸摸標題列的小圖示，名字就會探出頭來～ 右下角的任務球能看房間、伺服器和映射狀態，還能查看更新進度、取消下載更新。\n修好了進出遊戲時連線意外中斷的問題，伺服器外掛也不會再預設跑到用戶端資料夾裡啦喵\n\nRemoved Herobrine. / 移除了 Herobrine。 / 移除了 Herobrine。"
 }

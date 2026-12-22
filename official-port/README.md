@@ -1,6 +1,6 @@
 # JimmCL 构建与验证
 
-产品为 Jimm Craft Launcher（JimmCL）1.2.9，基础版本 PCL 2.99.1.1。主程序从原版 VB 源码编译，不以 CE 作为产品基础。
+产品为 Jimm Craft Launcher（JimmCL）1.3.0，基础版本 PCL 2.99.1.1。主程序从原版 VB 源码编译，不以 CE 作为产品基础。
 
 ## 构建
 
