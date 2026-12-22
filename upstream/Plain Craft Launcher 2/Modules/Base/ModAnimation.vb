@@ -3,6 +3,8 @@
 
 Imports System.Windows.Media.Effects
 Imports System.Windows.Threading
+Imports System.Runtime.InteropServices
+Imports Microsoft.Win32.SafeHandles
 
 Public Module ModAnimation
 
@@ -767,9 +769,13 @@ Public Module ModAnimation
         Dim NewEntry As New AniGroupEntry With {.Data = AllAnis, .StartTick = GetTimeMs()}
         If Name = "" Then Name = NewEntry.Uuid
         SyncLock AniGroups
+            Dim WasIdle = AniGroups.Count = 0
             AniGroups(Name) = NewEntry
-            If RefreshTime Then AniLastTick = NewEntry.StartTick
-            StartFrameClock()
+            If RefreshTime OrElse WasIdle Then ResetElapsed()
+            If WasIdle AndAlso AniRunning Then
+                Pacer.Reset()
+                WakeClock.Set()
+            End If
         End SyncLock
     End Sub
     ''' <summary>
@@ -785,7 +791,6 @@ Public Module ModAnimation
     Public Sub AniStop(Name As String)
         SyncLock AniGroups
             AniGroups.Remove(Name)
-            If AniGroups.Count = 0 Then FrameClock?.Stop()
         End SyncLock
     End Sub
     ''' <summary>
@@ -813,37 +818,182 @@ Public Module ModAnimation
     Public Sub AniStart()
         SyncLock AniGroups
             If AniRunning Then Return
-            FrameClock = New DispatcherTimer(DispatcherPriority.Input, Application.Current.Dispatcher) With {
-                .Interval = TimeSpan.FromMilliseconds(8)}
-            AddHandler FrameClock.Tick, AddressOf OnAnimationFrame
             AniRunning = True
-            StartFrameClock() '窗口入场动画可能已经入队
+            Dim UI = Application.Current.Dispatcher
+            If FrmMain IsNot Nothing Then
+                AddHandler FrmMain.IsVisibleChanged, AddressOf RefreshFrameRate
+                AddHandler FrmMain.StateChanged, AddressOf RefreshFrameRate
+                AddHandler FrmMain.LocationChanged, AddressOf CheckMonitor
+            End If
+            RefreshFrameRate()
+            ResetElapsed()
+            AniFPSTimer = AniLastTick
+            AddHandler UI.ShutdownStarted, Sub() WakeClock.Set()
+            Dim Worker As New Thread(Sub() RunFrameClock(UI)) With {.IsBackground = True, .Name = "Animation"}
+            Worker.Start()
+            If AniGroups.Count > 0 Then WakeClock.Set() '窗口入场动画可能已经入队
         End SyncLock
     End Sub
 
-    '没有动画时完全停止计时。使用 Dispatcher 而不是依赖窗口重绘，最小化时也能执行 AaCode。
-    Private FrameClock As DispatcherTimer
-    Private Sub StartFrameClock()
-        If FrameClock Is Nothing OrElse FrameClock.IsEnabled OrElse AniGroups.Count = 0 Then Return
-        AniLastTick = GetTimeMs()
-        AniFPSTimer = AniLastTick
-        AniFPSCounter = 0
-        FrameClock.Start()
+    '按当前显示器刷新率安排每一帧。保留目标时刻的小数部分，避免整毫秒舍入导致漂移。
+    Friend NotInheritable Class FramePacer
+        Private Const MaxFps As Integer = 120
+        Private Period As Double = 1000.0 / MaxFps
+        Private LastRender As Double = -1
+        Private NextDue As Double
+
+        Friend Sub SetRefreshRate(Hertz As Integer)
+            Period = 1000.0 / If(Hertz > 1, Math.Min(Hertz, MaxFps), MaxFps)
+            Reset()
+        End Sub
+
+        Friend Sub Reset()
+            LastRender = -1
+            NextDue = 0
+        End Sub
+
+        Friend Function DelayUntilNext(Stamp As TimeSpan) As Double
+            '上一帧耗尽预算时让出一个周期给输入和布局，避免连续抢占 UI 线程。
+            Dim Remaining = NextDue - Stamp.TotalMilliseconds
+            Return If(Remaining < 1, Period, Remaining)
+        End Function
+
+        Friend Function IsDue(RenderTime As TimeSpan) As Boolean
+            Dim Stamp = RenderTime.TotalMilliseconds
+            If Stamp = LastRender Then Return False
+            If LastRender < 0 OrElse Stamp < LastRender Then NextDue = Stamp
+            LastRender = Stamp
+            If Stamp + 0.1 < NextDue Then Return False
+            '掉帧后从当前帧继续，不在同一次绘制里补跑历史帧。
+            If Stamp >= NextDue + Period Then NextDue = Stamp
+            NextDue += Period
+            Return True
+        End Function
+    End Class
+
+    Private ReadOnly Pacer As New FramePacer()
+    Private ReadOnly WakeClock As New AutoResetEvent(False)
+    Private LastFrameStamp As Long
+    Private LastMonitor As String
+
+    'DEVMODEW 中仅用到 dmSize 与 dmDisplayFrequency，不更改任何显示设置。
+    <StructLayout(LayoutKind.Explicit, Size:=220)>
+    Private Structure DisplayMode
+        <FieldOffset(68)> Public Size As UShort
+        <FieldOffset(184)> Public Frequency As Integer
+    End Structure
+    Private Declare Unicode Function EnumDisplaySettings Lib "user32.dll" Alias "EnumDisplaySettingsW" (
+        DeviceName As String, ModeNumber As Integer, ByRef Mode As DisplayMode) As Boolean
+
+    Private Function MonitorName() As String
+        Dim Hwnd = If(FrmMain Is Nothing, IntPtr.Zero, New Interop.WindowInteropHelper(FrmMain).Handle)
+        Return System.Windows.Forms.Screen.FromHandle(Hwnd).DeviceName
+    End Function
+
+    Private Sub CheckMonitor()
+        UpdateFrameRate(False)
     End Sub
 
-    Private Sub OnAnimationFrame(sender As Object, e As EventArgs)
+    Friend Sub RefreshFrameRate()
+        UpdateFrameRate(True)
+    End Sub
+
+    Private Sub UpdateFrameRate(Force As Boolean)
+        Dim Rate As Integer = 60
         Try
-            Dim Tick = GetTimeMs()
-            Dim DeltaTime = (Tick - AniLastTick).Clamp(0, 100000)
-            If DeltaTime = 0 Then Return
-            AniLastTick = Tick
+            Dim CurrentMonitor = MonitorName()
+            If Not Force AndAlso LastMonitor = CurrentMonitor Then Return
+            LastMonitor = CurrentMonitor
+            Dim Mode As New DisplayMode With {.Size = CUShort(Marshal.SizeOf(GetType(DisplayMode)))}
+            If EnumDisplaySettings(LastMonitor, -1, Mode) AndAlso Mode.Frequency > 1 Then Rate = Mode.Frequency
+        Catch ex As Exception
+            Logger.Warn(ex, "读取显示器刷新率失败，使用 60 Hz")
+        End Try
+        If FrmMain IsNot Nothing AndAlso FrmMain.IsLoaded AndAlso (Not FrmMain.IsVisible OrElse FrmMain.WindowState = WindowState.Minimized) Then
+            Rate = Math.Min(Rate, 30) '最小化后还要继续执行 AaCode 等回调
+        End If
+        SyncLock AniGroups
+            Pacer.SetRefreshRate(Rate)
+        End SyncLock
+    End Sub
+
+    Private Sub ResetElapsed()
+        AniLastTick = GetTimeMs()
+        LastFrameStamp = Stopwatch.GetTimestamp()
+    End Sub
+
+    '只在有动画时单次等待，不改变系统计时器精度。老系统没有高精度计时器时用普通等待。
+    Private NotInheritable Class FrameDelay
+        Inherits System.Threading.WaitHandle
+        Private Declare Unicode Function CreateWaitableTimerEx Lib "kernel32.dll" Alias "CreateWaitableTimerExW" (
+            Attributes As IntPtr, Name As String, Flags As Integer, Access As Integer) As SafeWaitHandle
+        Private Declare Function SetWaitableTimer Lib "kernel32.dll" (
+            Timer As SafeWaitHandle, ByRef Due As Long, Period As Integer, Callback As IntPtr, Arg As IntPtr, ResumeSystem As Boolean) As Boolean
+
+        Public Sub New()
+            Const HighResolution As Integer = 2, SynchronizeAndModify As Integer = &H100002
+            SafeWaitHandle = CreateWaitableTimerEx(IntPtr.Zero, Nothing, HighResolution, SynchronizeAndModify)
+        End Sub
+
+        Public Sub WaitFor(Milliseconds As Double)
+            If Milliseconds <= 0 Then Return
+            Dim Due As Long = -Math.Max(1L, CLng(Milliseconds * TimeSpan.TicksPerMillisecond))
+            If Not SafeWaitHandle.IsInvalid AndAlso SetWaitableTimer(SafeWaitHandle, Due, 0, IntPtr.Zero, IntPtr.Zero, False) Then
+                WaitOne()
+            Else
+                Thread.Sleep(CInt(Math.Ceiling(Milliseconds)))
+            End If
+        End Sub
+    End Class
+
+    Private Function FrameTime() As TimeSpan
+        Return TimeSpan.FromTicks(CLng(Stopwatch.GetTimestamp() * (TimeSpan.TicksPerSecond / CDbl(Stopwatch.Frequency))))
+    End Function
+
+    Private Sub RunFrameClock(UI As Dispatcher)
+        Try
+            Dim Advance As Action = AddressOf AdvanceFrame
+            Using Delay As New FrameDelay()
+                While Not UI.HasShutdownStarted
+                    WakeClock.WaitOne()
+                    While Not UI.HasShutdownStarted
+                        Dim Remaining As Double
+                        SyncLock AniGroups
+                            If AniGroups.Count = 0 Then Exit While
+                            Remaining = Pacer.DelayUntilNext(FrameTime())
+                        End SyncLock
+                        Delay.WaitFor(Remaining)
+                        UI.Invoke(Advance, DispatcherPriority.Render)
+                    End While
+                End While
+            End Using
+        Catch ex As Exception When UI.HasShutdownStarted
+            Return
+        Catch ex As Exception
+            Logger.Error(ex, "动画时钟执行失败", LogBehavior.AlertThenCrash)
+        End Try
+    End Sub
+
+    Private Sub AdvanceFrame()
+        Try
+            Dim Tick As Long
+            Dim DeltaTime As Double
+            SyncLock AniGroups
+                If AniGroups.Count = 0 OrElse Not Pacer.IsDue(FrameTime()) Then Return
+                Dim Stamp = Stopwatch.GetTimestamp()
+                DeltaTime = (Stamp - LastFrameStamp) * 1000.0 / Stopwatch.Frequency
+                If DeltaTime <= 0 Then Return
+                LastFrameStamp = Stamp
+                Tick = GetTimeMs()
+                AniLastTick = Tick
+            End SyncLock
             If ModeDebug Then
                 If Tick - AniFPSTimer >= 500 Then
-                    AniFPS = AniFPSCounter
+                    AniFPS = CInt(AniFPSCounter * 1000.0 / (Tick - AniFPSTimer))
                     AniFPSCounter = 0
                     AniFPSTimer = Tick
                 End If
-                AniFPSCounter += 2
+                AniFPSCounter += 1
             End If
             AniCount = 0
             AniTimer(DeltaTime * AniSpeed)
@@ -858,10 +1008,6 @@ Public Module ModAnimation
             End If
         Catch ex As Exception
             Logger.Error(ex, "动画帧执行失败", LogBehavior.AlertThenCrash)
-        Finally
-            SyncLock AniGroups
-                If AniGroups.Count = 0 Then FrameClock.Stop()
-            End SyncLock
         End Try
     End Sub
 

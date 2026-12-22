@@ -12,9 +12,35 @@ using System.Windows.Media;
 static class AnimationRegression
 {
     const BindingFlags F = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static;
+    static void CheckCadence(Type anim, Action<bool,string> check)
+    {
+        const BindingFlags instance = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance;
+        var type = anim.GetNestedType("FramePacer", BindingFlags.Public | BindingFlags.NonPublic);
+        var pacer = Activator.CreateInstance(type, true);
+        var configure = (Action<int>)Delegate.CreateDelegate(typeof(Action<int>), pacer, type.GetMethod("SetRefreshRate", instance));
+        var due = (Func<TimeSpan,bool>)Delegate.CreateDelegate(typeof(Func<TimeSpan,bool>), pacer, type.GetMethod("IsDue", instance));
+
+        // Simulate a busy clock on each display, using the same pacer across monitor changes.
+        foreach (int hz in new[] { 30, 60, 90, 120, 144, 240, 60, 30 }) {
+            configure(hz);
+            int count = 0;
+            bool duplicate = false;
+            for (int i = 0; i < 480; i++) {
+                var stamp = TimeSpan.FromTicks((long)Math.Round(i * (double)TimeSpan.TicksPerSecond / 240));
+                if (due(stamp)) count++;
+                duplicate |= due(stamp);
+            }
+            check(!duplicate && count == Math.Min(hz, 120) * 2, $"animation pacing at {hz} Hz");
+        }
+        var resumed = TimeSpan.FromSeconds(10);
+        check(due(resumed) && !due(resumed + TimeSpan.FromMilliseconds(1)) &&
+              due(resumed + TimeSpan.FromMilliseconds(34)), "30 Hz resumes without replaying missed frames");
+    }
+
     public static void Run(Assembly asm, Action<bool,string> check)
     {
         var anim = asm.GetType("PCL.ModAnimation", true);
+        CheckCadence(anim, check);
         var groups = anim.GetField("AniGroups", F);
         var tick = anim.GetField("AniLastTick", F);
         var saved = groups.GetValue(null);
