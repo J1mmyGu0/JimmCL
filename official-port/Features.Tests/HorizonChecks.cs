@@ -195,6 +195,12 @@ static class HorizonChecks
             ReleaseArchive(storeType, store, tag, releaseArchive, releaseSha, releaseArchive.LongLength);
             var release = NewRelease(releaseType, tag, "Nightly test", releaseSha, releaseArchive.LongLength);
             var installRelease = storeType.GetMethod("InstallRelease", F);
+            Set(release, "MinecraftVersion", "test-other");
+            bool mismatch = false;
+            try { installRelease.Invoke(store, new object[] { release, null, null }); }
+            catch (TargetInvocationException ex) { mismatch = ex.InnerException is InvalidDataException; }
+            check(mismatch && !Directory.Exists(Path.Combine(root, "versions", tag)), "Horizon rejects a mismatched game lock before installation");
+            Set(release, "MinecraftVersion", "26.3");
             var installed = installRelease.Invoke(store, new object[] { release, "My Horizon", null });
             var installedDir = Path.Combine(root, "versions", tag);
             check(Text(installed, "Tag") == tag && Text(installed, "Name") == "My Horizon" && Text(installed, "MinecraftVersion") == "26.3" &&
@@ -548,17 +554,17 @@ static class HorizonChecks
             // Downloading the same release again creates a new instance instead of reusing the first one.
             var resourcesDir = Path.Combine(Text(store, "ResourcesDir"), tag);
             WriteFile(resourcesDir, "prepared/horizon-resources.json", Encoding.UTF8.GetBytes("{}"));
-            setDisplay.Invoke(store, new object[] { tag, Text(release, "Title") });
+            setDisplay.Invoke(store, new object[] { tag, "Horizon 26.3" });
             var suggestName = storeType.GetMethod("SuggestInstanceName", F);
             var repeatName = (string)suggestName.Invoke(store, new object[] { release });
-            check(repeatName == "Nightly test (2)", "a repeated Horizon download suggests a distinct default name");
+            check(repeatName == "Horizon 26.3 (2)", "a repeated Horizon download suggests a distinct default name");
             var installAnother = storeType.GetMethod("InstallAnotherReleaseInstance", F);
             var repeatArchive = ReleaseArchive(storeType, store, tag, releaseArchive, releaseSha, releaseArchive.LongLength);
             var second = installAnother.Invoke(store, new object[] { release, repeatArchive, repeatName });
             var copyTag = Text(second, "Tag");
             var copyDir = Text(second, "VersionDir");
             var copyGameDir = Text(second, "GameDir");
-            check(copyTag == tag + "-2" && Text(second, "BuildTag") == tag && Text(second, "Name") == "Nightly test (2)" &&
+            check(copyTag == tag + "-2" && Text(second, "BuildTag") == tag && Text(second, "Name") == "Horizon 26.3 (2)" &&
                   Directory.Exists(copyGameDir) && copyGameDir != gameDir &&
                   File.Exists(Path.Combine(copyDir, "horizon-client.exe")) &&
                   !File.Exists(Path.Combine(copyGameDir, "horizon-mods", "demo.hmod")) &&
@@ -657,6 +663,20 @@ static class HorizonChecks
             var horizonModPage = pageGet.Invoke(sidebar, new[] { horizonModSub });
             check(horizonPage != null && horizonPage.GetType().Name == "PageDownloadInstall" && (bool)horizonPage.GetType().GetField("_HorizonMode", F).GetValue(horizonPage),
                   "Horizon resource tab reuses the original vanilla install page in Horizon mode");
+            check(PropText(itemHorizon, "Logo").EndsWith("Icons/Horizon.png"), "Horizon uses its own sidebar icon");
+            var games = (System.Windows.Controls.ComboBox)((System.Windows.FrameworkElement)horizonPage).FindName("ComboHorizonGame");
+            var targets = (System.Collections.IList)Get(horizonPage, "HorizonReleases");
+            var otherGame = NewRelease(releaseType, "other", "Other", releaseSha, releaseArchive.LongLength);
+            Set(otherGame, "MinecraftVersion", "test-other");
+            targets.Add(otherGame); targets.Add(badRelease); targets.Add(release);
+            Set(horizonPage, "_HorizonRelease", release);
+            horizonPage.GetType().GetMethod("PopulateHorizonGames", F).Invoke(horizonPage, null);
+            check(games.Items.Count == 2 && games.SelectedIndex == 1 && ReferenceEquals(((System.Windows.FrameworkElement)games.SelectedItem).Tag, release),
+                  "Horizon groups builds by Minecraft version and preserves the selected nightly");
+            games.SelectedIndex = 0;
+            check(ReferenceEquals(Get(horizonPage, "_HorizonRelease"), otherGame), "Changing Minecraft selects the matching Horizon package");
+            games.SelectedIndex = 1;
+            check(ReferenceEquals(Get(horizonPage, "_HorizonRelease"), release), "Switching back restores the original nightly");
             check(horizonModPage != null && horizonModPage.GetType().Name == "PageDownloadHorizonMod" &&
                   ((System.Windows.FrameworkElement)horizonModPage).FindName("TextSearchName") != null && ((System.Windows.FrameworkElement)horizonModPage).FindName("ComboSearchTag") != null && ((System.Windows.FrameworkElement)horizonModPage).FindName("PanDetailVersions") != null,
                   "Horizon Mod resource tab exposes search, category filter, results and version detail controls");

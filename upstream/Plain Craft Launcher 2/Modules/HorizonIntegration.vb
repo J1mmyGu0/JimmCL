@@ -288,7 +288,7 @@ Public NotInheritable Class HorizonStore
         For Each token In tags.OfType(Of JObject)()
             Dim tag = CStr(token("tag"))
             Dim minecraft = CStr(token("minecraft"))
-            If String.IsNullOrWhiteSpace(tag) OrElse String.IsNullOrWhiteSpace(minecraft) Then Continue For
+            If Not ValidTag(tag) OrElse Not ValidTag(minecraft) Then Continue For
             Dim files = TryCast(token("files"), JArray)
             If files Is Nothing Then Continue For
             Dim archive = files.OfType(Of JObject)().FirstOrDefault(Function(file) String.Equals(CStr(file("name")), "horizon-windows-x64.zip", StringComparison.OrdinalIgnoreCase))
@@ -611,8 +611,8 @@ Public NotInheritable Class HorizonStore
 
     Public Function SuggestInstanceName(release As ReleaseInfo) As String
         If release Is Nothing Then Return ""
-        Dim baseName = If(String.IsNullOrWhiteSpace(release.Title), "Horizon", release.Title.Trim)
-        Dim existingNames As New HashSet(Of String)(GetInstancesForRelease(release.Tag).Select(Function(build) build.Name), StringComparer.OrdinalIgnoreCase)
+        Dim baseName = "Horizon " & release.MinecraftVersion
+        Dim existingNames As New HashSet(Of String)(GetInstalledBuilds().Select(Function(build) build.Name), StringComparer.OrdinalIgnoreCase)
         If Not existingNames.Contains(baseName) Then Return baseName
         Dim index = 2
         Do
@@ -681,13 +681,17 @@ Public NotInheritable Class HorizonStore
             If Not IO.File.Exists(Path.Combine(source, "horizon-client.exe")) OrElse Not IO.File.Exists(Path.Combine(source, "horizon-prepare.exe")) OrElse Not IO.File.Exists(Path.Combine(source, "research-lock.json")) Then
                 Throw New InvalidDataException("The Horizon archive does not contain a complete Windows x64 build.")
             End If
+            Dim pinnedVersion = JObject.Parse(IO.File.ReadAllText(Path.Combine(source, "research-lock.json"))).SelectToken("minecraft.version")
+            If Not String.Equals(CStr(pinnedVersion), release.MinecraftVersion, StringComparison.Ordinal) Then
+                Throw New InvalidDataException("Horizon package does not match Minecraft " & release.MinecraftVersion)
+            End If
             If Directory.Exists(finalDir) Then Throw New IOException("The Horizon build folder already exists.")
             Directory.Move(source, finalDir)
             If Directory.Exists(staging) Then Directory.Delete(ExtendedPath(staging), True)
             Dim gameRelative = "instances/" & instanceTag & "/game"
             Directory.CreateDirectory(Path.Combine(Root, gameRelative.Replace("/"c, "\"c)))
             Dim meta As New JObject From {
-                {"tag", instanceTag}, {"buildTag", release.Tag}, {"name", If(String.IsNullOrWhiteSpace(displayName), release.Title, displayName.Trim)},
+                {"tag", instanceTag}, {"buildTag", release.Tag}, {"name", If(String.IsNullOrWhiteSpace(displayName), SuggestInstanceName(release), displayName.Trim)},
                 {"minecraft", release.MinecraftVersion}, {"sha256", release.Sha256}, {"archive", release.FileName},
                 {"gameDir", gameRelative}, {"installedAtUtcTicks", CStr(Date.UtcNow.Ticks)}
             }
@@ -1809,7 +1813,7 @@ Public NotInheritable Class HorizonIntegration
 
     Public Shared ReadOnly Property HorizonLogo As String
         Get
-            Return PathImage & "Blocks/Grass.png"
+            Return PathImage & "Icons/Horizon.png"
         End Get
     End Property
 

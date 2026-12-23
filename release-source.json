@@ -1,5 +1,5 @@
 {
-  "tag": "v1.3.005",
+  "tag": "v1.3.006",
   "prerelease": false,
-  "notes": "You can now hide Multiplayer in the main navigation and Settings independently. Press F12 to temporarily show hidden pages.\n\n简体：主导航和设置里的联机入口可以分别隐藏了，按 F12 就能临时显示喵\n\n繁體：主導覽和設定裡的連線入口可以分別隱藏了，按 F12 就能暫時顯示喵\n\nRemoved Herobrine. / 移除了 Herobrine。 / 移除了 Herobrine。"
+  "notes": "Choose a Minecraft version supported by Horizon. Current builds support 26.3 only.\n\n简体：Horizon 换上了新图标，可选择支持的 Minecraft 版本，目前仅支持 26.3 喵\n\n繁體：Horizon 換上了新圖示，可選擇支援的 Minecraft 版本，目前僅支援 26.3 喵\n\nRemoved Herobrine. / 移除了 Herobrine。 / 移除了 Herobrine。"
 }
