@@ -1652,17 +1652,8 @@ Public NotInheritable Class HorizonStore
         Return resources
     End Function
 
-    Private Shared Function CurrentPlayerName() As String
-        Try
-            Dim name = McLoginName()
-            If Not String.IsNullOrWhiteSpace(name) Then Return name.Trim
-        Catch
-        End Try
-        Return "Player"
-    End Function
-
     Public Shared Function BuildSessionJson(session As LaunchSession) As String
-        If session Is Nothing Then Throw New ArgumentNullException(NameOf(session))
+        If session Is Nothing OrElse session.UserType <> "msa" Then Throw New InvalidOperationException(HText("Rust 版不支持离线启动"))
         If String.IsNullOrWhiteSpace(session.Name) OrElse String.IsNullOrWhiteSpace(session.Uuid) OrElse
            String.IsNullOrWhiteSpace(session.AccessToken) Then
             Throw New ArgumentException("A Horizon Microsoft session needs a name, UUID and access token.")
@@ -1671,22 +1662,20 @@ Public NotInheritable Class HorizonStore
             {"name", session.Name.Trim()},
             {"uuid", session.Uuid.Replace("-", "").Trim()},
             {"access_token", session.AccessToken.Trim()},
-            {"user_type", If(String.IsNullOrWhiteSpace(session.UserType), "msa", session.UserType)}
+            {"user_type", "msa"}
         }
         If Not String.IsNullOrWhiteSpace(session.Xuid) Then value("xuid") = session.Xuid.Trim()
         Return value.ToString(Newtonsoft.Json.Formatting.None)
     End Function
 
     Public Function Launch(build As InstalledBuild, Optional minecraftBaseOverride As String = Nothing, Optional javaHomeOverride As String = Nothing, Optional playerNameOverride As String = Nothing, Optional startProcess As Boolean = True, Optional preparedResources As String = Nothing, Optional session As LaunchSession = Nothing) As LaunchPlan
+        Dim sessionJson = BuildSessionJson(session)
         Dim installed = If(build Is Nothing, Nothing, GetInstalledBuild(build.Tag))
         If installed Is Nothing Then Throw New InvalidOperationException(HText("Horizon 版本尚未安装。"))
         Dim resources = If(String.IsNullOrWhiteSpace(preparedResources), PrepareResources(installed, minecraftBaseOverride, javaHomeOverride), preparedResources)
         Dim instanceGameDir = installed.GameDir
         Directory.CreateDirectory(instanceGameDir)
-        Dim playerName = If(session IsNot Nothing AndAlso Not String.IsNullOrWhiteSpace(session.Name), session.Name.Trim(),
-            If(String.IsNullOrWhiteSpace(playerNameOverride), CurrentPlayerName(), playerNameOverride.Trim))
-        Dim arguments = BuildLaunchArguments(resources, instanceGameDir, playerName)
-        If session IsNot Nothing Then arguments &= " --session-stdin"
+        Dim arguments = BuildLaunchArguments(resources, instanceGameDir, session.Name.Trim()) & " --session-stdin"
         Dim plan As New LaunchPlan With {
             .Executable = Path.Combine(installed.VersionDir, "horizon-client.exe"),
             .Arguments = arguments, .WorkingDirectory = instanceGameDir, .ResourcesDirectory = resources
@@ -1695,24 +1684,21 @@ Public NotInheritable Class HorizonStore
         If startProcess Then
             Dim info As New ProcessStartInfo(plan.Executable, plan.Arguments) With {
                 .UseShellExecute = False, .WorkingDirectory = instanceGameDir, .CreateNoWindow = True,
-                .RedirectStandardInput = session IsNot Nothing
+                .RedirectStandardInput = True
             }
             info.EnvironmentVariables("HORIZON_HOME") = instanceGameDir
             plan.StartedProcess = Process.Start(info)
-            If session IsNot Nothing Then
+            Try
+                Using writer = plan.StartedProcess.StandardInput
+                    writer.Write(sessionJson)
+                End Using
+            Catch
                 Try
-                    Using writer = plan.StartedProcess.StandardInput
-                        writer.Write(BuildSessionJson(session))
-                        writer.Close()
-                    End Using
+                    If plan.StartedProcess IsNot Nothing AndAlso Not plan.StartedProcess.HasExited Then plan.StartedProcess.Kill()
                 Catch
-                    Try
-                        If plan.StartedProcess IsNot Nothing AndAlso Not plan.StartedProcess.HasExited Then plan.StartedProcess.Kill()
-                    Catch
-                    End Try
-                    Throw
                 End Try
-            End If
+                Throw
+            End Try
         End If
         Return plan
     End Function

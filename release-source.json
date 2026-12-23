@@ -1,5 +1,5 @@
 {
-  "tag": "v1.3.003",
+  "tag": "v1.3.004",
   "prerelease": false,
-  "notes": "Mod files now appear under All and match the selected Minecraft version and loader. Launch status text no longer flickers back to Chinese.\n\n简体：修好了「全部」里消失的 Mod 文件，打开详情就能自动匹配当前游戏版本和加载器。启动进度也不会闪回中文了喵\n\n繁體：修好了「全部」裡消失的 Mod 檔案，開啟詳情就能自動配對目前的遊戲版本和載入器。啟動進度也不會閃回中文了喵\n\nRemoved Herobrine. / 移除了 Herobrine。 / 移除了 Herobrine。"
+  "notes": "Horizon (Rust edition) now requires Microsoft sign-in. Java Edition offline launch is unchanged.\n\n简体：Horizon（Rust 版）现在仅支持微软正版登录，离线启动时会弹出说明。Java 版不受影响喵\n\n繁體：Horizon（Rust 版）現在僅支援微軟正版登入，離線啟動時會顯示說明。Java 版不受影響喵\n\nRemoved Herobrine. / 移除了 Herobrine。 / 移除了 Herobrine。"
 }
