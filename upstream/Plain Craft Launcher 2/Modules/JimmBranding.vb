@@ -2,7 +2,7 @@
 Public Module JimmBranding
     Public Const ProductName As String = "JimmCL"
     Public Const ShortName As String = ProductName
-    Public Const ProductVersion As String = "1.3.006"
+    Public Const ProductVersion As String = "1.3.007"
     Public Const UpstreamVersion As String = "2.99.1.1"
     Public Const VersionLabel As String = ProductVersion & " (PCL " & UpstreamVersion & ")"
     Public Const WindowTitle As String = ProductName & " " & VersionLabel
