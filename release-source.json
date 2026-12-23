@@ -1,5 +1,5 @@
 {
-  "tag": "v1.3.004",
+  "tag": "v1.3.005",
   "prerelease": false,
-  "notes": "Horizon (Rust edition) now requires Microsoft sign-in. Java Edition offline launch is unchanged.\n\n简体：Horizon（Rust 版）现在仅支持微软正版登录，离线启动时会弹出说明。Java 版不受影响喵\n\n繁體：Horizon（Rust 版）現在僅支援微軟正版登入，離線啟動時會顯示說明。Java 版不受影響喵\n\nRemoved Herobrine. / 移除了 Herobrine。 / 移除了 Herobrine。"
+  "notes": "You can now hide Multiplayer in the main navigation and Settings independently. Press F12 to temporarily show hidden pages.\n\n简体：主导航和设置里的联机入口可以分别隐藏了，按 F12 就能临时显示喵\n\n繁體：主導覽和設定裡的連線入口可以分別隱藏了，按 F12 就能暫時顯示喵\n\nRemoved Herobrine. / 移除了 Herobrine。 / 移除了 Herobrine。"
 }
