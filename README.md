@@ -42,7 +42,7 @@ Browse Windows x64 nightly builds under **Resources → Horizon**. Download one,
 
 - **Install a second copy** of the same build to keep a survival world apart from a mod experiment. Each instance has its own saves and mods. Instances of the same build share prepared resources. Rename, favorite or open a folder from the overview. Removing an instance keeps its saves and mods. The last removal clears that build’s shared resources.
 - **Find mods** under **Resources → Horizon Mod**. Search by name, filter by category, browse pages and open a version to install it in a specific instance. In the mod manager, select several entries to enable, disable or remove them together. The demo searches for `Zoom` and resets the filters.
-- **Before launching** — Files live in `.horizionminecraft`. Choose offline play or Microsoft sign-in. Online-mode servers require a valid session. Install content mods directly. Native mods are browse-only here and require Horizon Launcher’s Rust toolchain to install.
+- **Before launching** — Files live in `.horizionminecraft`. Horizon requires Microsoft sign-in with an account that owns Minecraft. Install content mods directly. Native mods are browse-only here and require Horizon Launcher’s Rust toolchain to install.
 
 ![Filtering the sample Horizon catalog for Zoom and resetting the search](assets/screenshots/search.gif)
 

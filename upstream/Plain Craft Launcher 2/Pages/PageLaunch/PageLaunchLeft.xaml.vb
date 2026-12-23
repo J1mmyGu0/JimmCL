@@ -136,8 +136,7 @@ Public Class PageLaunchLeft
                 LabLaunchingMethod.Text = "Authlib-Injector"
         End Select
         If SelectedHorizon IsNot Nothing Then
-            Dim horizonLoginType = Settings.Get(Of McLoginType)("LoginType")
-            LabLaunchingMethod.Text = PageDownloadSkin.L(If(horizonLoginType = McLoginType.Ms, "Horizon 正版登录", "Horizon 离线启动"))
+            LabLaunchingMethod.Text = PageDownloadSkin.L("Horizon 正版登录")
         End If
         '初始化页面
         LabLaunchingName.Text = If(SelectedHorizon IsNot Nothing, "Horizon · " & SelectedHorizon.Name,
@@ -664,6 +663,11 @@ Finish:
             Hint("已有游戏正在启动中！", HintType.Red)
             Return
         End If
+        If Settings.Get(Of McLoginType)("LoginType") <> McLoginType.Ms Then
+            MyMsgBox(PageDownloadSkin.L("Horizon（Rust 版）涉及修改游戏本体代码。离线启动可能涉及破解或盗版，因此 JimmCL 不支持以离线模式启动该版本。") & vbCrLf & vbCrLf &
+                     PageDownloadSkin.L("请在启动页选择「正版」，使用拥有 Minecraft 的微软账号登录后再试。"), "Rust 版不支持离线启动")
+            Return
+        End If
         Logger.Info($"开始启动 Horizon 版本：{Build.Tag}")
         FrmMain.AprilGiveup()
         FrmMain.PageStack = FrmMain.PageStack.Where(Function(p) p.Page <> FormMain.PageType.InstanceSelect).ToList
@@ -688,12 +692,7 @@ Finish:
 
     Private Sub HorizonLaunchLogin(Task As LoaderTask(Of Object, Object))
         HorizonLaunchSession = Nothing
-        Dim loginType As McLoginType = McLoginType.Legacy
-        Try
-            loginType = Settings.Get(Of McLoginType)("LoginType")
-        Catch
-        End Try
-        If loginType <> McLoginType.Ms Then Return
+        If Settings.Get(Of McLoginType)("LoginType") <> McLoginType.Ms Then Throw New InvalidOperationException(PageDownloadSkin.L("Rust 版不支持离线启动"))
         Try
             If McLoginLoader.State <> LoadState.Loading Then McLoginLoader.Start()
             Do While McLoginLoader.State = LoadState.Loading
@@ -710,7 +709,7 @@ Finish:
                 Throw New Exception("Microsoft 登录失败。")
             End If
             Dim result = McLoginLoader.Output
-            If String.IsNullOrWhiteSpace(result.AccessToken) OrElse String.IsNullOrWhiteSpace(result.Name) OrElse String.IsNullOrWhiteSpace(result.Uuid) Then
+            If result.Type <> "Microsoft" OrElse String.IsNullOrWhiteSpace(result.AccessToken) OrElse String.IsNullOrWhiteSpace(result.Name) OrElse String.IsNullOrWhiteSpace(result.Uuid) Then
                 Throw New Exception("Microsoft 登录未返回完整的正版会话。")
             End If
             HorizonLaunchSession = New HorizonStore.LaunchSession With {

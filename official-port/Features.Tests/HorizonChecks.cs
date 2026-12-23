@@ -410,9 +410,9 @@ static class HorizonChecks
                     optionsField.SetValue(null, Activator.CreateInstance(launchOptionsType));
                     launchPageType.GetMethod("PageChangeToLaunching", F).Invoke(launchPage, null);
                     check(((TextBlock)launchPage.FindName("LabLaunchingName")).Text == "Horizon · nightly-select-test" &&
-                          ((TextBlock)launchPage.FindName("LabLaunchingMethod")).Text == (string)asm.GetType("PCL.PageDownloadSkin").GetMethod("L", F).Invoke(null, new object[] { "Horizon 离线启动" }) &&
+                          ((TextBlock)launchPage.FindName("LabLaunchingMethod")).Text == (string)asm.GetType("PCL.PageDownloadSkin").GetMethod("L", F).Invoke(null, new object[] { "Horizon 正版登录" }) &&
                           ((FrameworkElement)launchPage.FindName("PanLaunching")).Visibility == Visibility.Visible,
-                          "Horizon launch uses the native launching page with its own name and offline mode");
+                          "Horizon launch uses the native launching page with its own name and Microsoft sign-in");
                     var trimmedLaunchLabels = new[] { "LabLaunchingName", "LabLaunchingStage", "LabLaunchingMethod", "LabLaunchingProgress", "LabLaunchingDownload" }
                         .Select(name => (TextBlock)launchPage.FindName(name)).ToArray();
                     var launchInfo = (Grid)launchPage.FindName("PanLaunchingInfo");
@@ -425,40 +425,14 @@ static class HorizonChecks
                 var CommandInterpreter = Path.Combine(Environment.SystemDirectory, "cmd.exe");
                 File.Copy(CommandInterpreter, Path.Combine(defaultVersion, "horizon-client.exe"), true);
                 File.Copy(CommandInterpreter, Path.Combine(defaultVersion, "horizon-prepare.exe"), true);
-                using (var isolated = new IsolatedMainHost(asm))
-                {
-                    try
-                    {
-                        var liveLeft = (FrameworkElement)asm.GetType("PCL.ModMain").GetField("FrmLaunchLeft", F).GetValue(null);
-                        var pageCurrentField = liveLeft.GetType().GetField("PageCurrent", F);
-                        pageCurrentField.SetValue(liveLeft, Enum.Parse(pageCurrentField.FieldType, "Legacy"));
-                        liveLeft.GetType().GetMethod("LaunchHorizonBuild", F).Invoke(liveLeft, new object[] { chosen });
-                        Action pump = () =>
-                        {
-                            var frame = new DispatcherFrame();
-                            Dispatcher.CurrentDispatcher.BeginInvoke(DispatcherPriority.Background, new Action(() => frame.Continue = false));
-                            Dispatcher.PushFrame(frame);
-                        };
-                        var launchUntil = DateTime.UtcNow.AddSeconds(30);
-                        var launchBusyProperty = integrationType.GetProperty("LaunchBusy", F);
-                        while ((bool)launchBusyProperty.GetValue(null, null) && DateTime.UtcNow < launchUntil) { pump(); Thread.Sleep(30); }
-                        for (var settle = 0; settle < 8; settle++) { pump(); Thread.Sleep(30); }
-                        var launchLoader = liveLeft.GetType().GetField("HorizonLaunchLoader", F).GetValue(liveLeft);
-                        check(!(bool)launchBusyProperty.GetValue(null, null) && launchLoader.GetType().GetProperty("State").GetValue(launchLoader, null).ToString() == "Finished" &&
-                              (bool)liveLeft.FindName("BtnLaunch").GetType().GetProperty("IsEnabled").GetValue(liveLeft.FindName("BtnLaunch"), null) &&
-                              ((FrameworkElement)liveLeft.FindName("PanInput")).Visibility == Visibility.Visible,
-                              "Horizon launch finishes through the native launching lifecycle and restores the launch button");
-                    }
-                    finally
-                    {
-                        try
-                        {
-                            var launched = asm.GetType("PCL.ModLaunch").GetField("McLaunchProcess", F).GetValue(null) as Process;
-                            if (launched != null && !launched.HasExited) launched.Kill();
-                        }
-                        catch { }
-                    }
-                }
+                var queue = asm.GetType("PCL.ModMain").GetField("WaitingMyMsgBox", F).GetValue(null);
+                var before = Items(queue).Count();
+                launchPageType.GetMethod("LaunchHorizonBuild", F).Invoke(launchPage, new object[] { chosen });
+                var notice = Items(queue).Skip(before).Single();
+                check(Text(notice, "Title").Contains("Rust") &&
+                      !(bool)integrationType.GetProperty("LaunchBusy", F).GetValue(null, null) &&
+                      launchPageType.GetField("HorizonLaunchLoader", F).GetValue(launchPage) == null,
+                      "Offline Horizon launch queues a Rust notice before creating a launch task");
                 // Fully exercise the Microsoft-account path using a cached, unexpired fake session.
                 var loginKeys = new[] { "LoginType", "CacheMsV2Access", "CacheMsV2OAuthRefresh", "CacheMsV2Uuid", "CacheMsV2Name", "CacheMsV2ProfileJson", "CacheMsV2Expires" };
                 var oldLoginValues = loginKeys.ToDictionary(k => k, k => rawGetSetting.Invoke(null, new object[] { k, null }));
@@ -608,6 +582,21 @@ static class HorizonChecks
                   (string)sessionJson["access_token"] == "secret-token-value" && (string)sessionJson["user_type"] == "msa",
                   "Horizon Microsoft session JSON matches the signed-in account format");
             var launch = storeType.GetMethod("Launch", F);
+            foreach (var invalid in new[] { null, "Legacy", "Incomplete" })
+            {
+                Set(session, "UserType", invalid == "Legacy" ? "legacy" : "msa");
+                Set(session, "AccessToken", invalid == "Incomplete" ? " " : "secret-token-value");
+                try
+                {
+                    launch.Invoke(store, new object[] { installed, null, null, "Ignored", false, "prepared", invalid == null ? null : session });
+                    throw new Exception("Invalid Horizon session accepted");
+                }
+                catch (TargetInvocationException e) when (e.InnerException is InvalidOperationException || e.InnerException is ArgumentException)
+                {
+                    check(true, "Horizon rejects " + (invalid ?? "missing") + " session before preparing resources");
+                }
+            }
+            Set(session, "AccessToken", "secret-token-value");
             var sessionPlan = launch.Invoke(store, new object[] { installed, null, null, "Ignored", false, "C:\\prepared\\resources", session });
             check(Text(sessionPlan, "Arguments").Contains("--session-stdin") && !Text(sessionPlan, "Arguments").Contains("secret-token-value") &&
                   Text(sessionPlan, "WorkingDirectory") == gameDir,
@@ -747,9 +736,13 @@ static class HorizonChecks
                 check(Directory.Exists(resources) && File.Exists(Path.Combine(resources, "horizon-resources.json")) && Directory.GetFiles(resources, "*", SearchOption.AllDirectories).Length > 1000,
                       "integration: horizon-prepare creates complete Minecraft 26.3 game resources, reusing local files when available");
                 var launch = storeType.GetMethod("Launch", F);
-                var plan = launch.Invoke(live, new object[] { installed, null, null, "Integration Tester", false, Type.Missing, Type.Missing });
+                var testSession = Activator.CreateInstance(storeType.GetNestedType("LaunchSession", BindingFlags.Public));
+                Set(testSession, "Name", "Integration Tester");
+                Set(testSession, "Uuid", "069a79f444e94726a5befca90e38aaf5");
+                Set(testSession, "AccessToken", "test-only");
+                var plan = launch.Invoke(live, new object[] { installed, null, null, "Integration Tester", false, Type.Missing, testSession });
                 check(Text(plan, "WorkingDirectory") == Text(installed, "GameDir") && Text(plan, "Arguments").Contains("--resources") && Text(plan, "Arguments").Contains(Text(installed, "GameDir")) &&
-                      !Text(plan, "Arguments").Contains("--session"), "integration: prepared Horizon build produces a direct isolated launch plan without starting the GUI");
+                      Text(plan, "Arguments").Contains("--session-stdin"), "integration: prepared Horizon build produces a direct isolated launch plan without starting the GUI");
             }
             finally { DeleteTree(Path.GetDirectoryName(integrationRoot)); }
         }

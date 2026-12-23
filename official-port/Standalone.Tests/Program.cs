@@ -95,7 +95,7 @@ class Program
             string currentTag=(string)customization.GetField("CurrentTag").GetRawConstantValue();
             var compare=customization.GetMethod("IsNewerVersion",BindingFlags.NonPublic|BindingFlags.Static);
             bool Newer(string next,string installed)=>(bool)compare.Invoke(null,new object[]{next,installed});
-            string[] order={"1.2.10","1.3.0","1.3.001","1.3.002","1.3.003","1.3.009","1.3.010","1.3.1","1.3.2","1.3.10","1.4.0","2.0.0"};
+            string[] order={"1.2.10","1.3.0","1.3.001","1.3.002","1.3.003","1.3.004","1.3.009","1.3.010","1.3.1","1.3.2","1.3.10","1.4.0","2.0.0"};
             for(int i=0;i<order.Length;i++)
                 for(int j=0;j<order.Length;j++)
                     Check(Newer(order[i],order[j])==(i>j),$"version order {order[i]} vs {order[j]}");

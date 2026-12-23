@@ -42,7 +42,7 @@ JimmCL 是 **叶满径** 基於 **龙腾猫跃**的 [Plain Craft Launcher](https
 
 - **再裝一份**　同一建置版本可以重複安裝。一份玩生存、一份測試模組，各有各的存檔和模組，共用準備好的資源。可以重新命名、加入收藏、開啟版本或遊戲目錄。刪除版本時保留存檔和模組，刪除該版本最後一個實例時才清理共用資源。
 - **替 Horizon 裝模組**　在「資源 → Horizon Mod」按名稱、分類篩選，翻頁、看詳情、選版本安裝。到實例的「Mod 管理」裡多選啟用、停用或刪除。下圖示範搜尋 `Zoom` 再重設條件。
-- **啟動前留意**　檔案放在 `.horizionminecraft`。可以離線啟動，也可以使用啟動頁的微軟正版登入。進入開啟線上驗證的伺服器需要有效登入。內容模組可以直接安裝，原生模組只能瀏覽和查看版本，安裝要用 Horizon Launcher 的 Rust 工具鏈。
+- **啟動前留意**　檔案放在 `.horizionminecraft`。Horizon 僅支援使用擁有 Minecraft 的微軟帳號正版登入。內容模組可以直接安裝，原生模組只能瀏覽和查看版本，安裝要用 Horizon Launcher 的 Rust 工具鏈。
 
 ![在 Horizon Mod 的範例目錄中篩出 Zoom 再恢復完整清單](assets/screenshots/search.gif)
 

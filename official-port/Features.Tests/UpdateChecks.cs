@@ -50,7 +50,7 @@ static class UpdateChecks
         string root=Path.GetFullPath("evidence/updater/"+Guid.NewGuid().ToString("N")+"/路径 with ' quote");Directory.CreateDirectory(root);
         byte[] payload=new byte[1048576];new Random(109).NextBytes(payload);payload[0]=77;payload[1]=90;
         string expectedFile=Path.Combine(root,"expected.bin");File.WriteAllBytes(expectedFile,payload);string digest=(string)hash.Invoke(null,new object[]{expectedFile});
-        JObject Release(string tag="v1.3.004",string host="github.com") => new JObject {
+        JObject Release(string tag="v1.3.005",string host="github.com") => new JObject {
             ["tag_name"]=tag,
             ["html_url"]=host=="github.com" ? $"https://github.com/J1mmyGu0/JimmCL/releases/tag/{tag}" : null,
             ["assets"]=new JArray(new JObject {
@@ -61,9 +61,9 @@ static class UpdateChecks
         };
         foreach(string host in new[]{"github.com","gitcode.com"}){
             object Candidate(string tag)=>parse.Invoke(null,new object[]{Release(tag,host).ToString()});
-            check(Candidate("v1.3.0")==null && Candidate("v1.3.002")==null && Candidate("v1.3.003")==null && Candidate("v1.3.1-beta")==null,
+            check(Candidate("v1.3.0")==null && Candidate("v1.3.003")==null && Candidate("v1.3.004")==null && Candidate("v1.3.1-beta")==null,
                   "updater ignores older, installed and non-stable versions on "+host);
-            foreach(string tag in new[]{"v1.3.004","v1.3.1"}){
+            foreach(string tag in new[]{"v1.3.005","v1.3.1"}){
                 var next=Candidate(tag);
                 check(next!=null && (string)candidateType.GetField("Version").GetValue(next)==tag &&
                       ((string)candidateType.GetField("Url").GetValue(next)).EndsWith("/JimmCL-"+tag+".exe",StringComparison.Ordinal),
@@ -178,9 +178,9 @@ static class UpdateChecks
             }
             object ItemOf(object entry)=>((System.Collections.IEnumerable)entry.GetType().GetField("Loaders",F).GetValue(entry)).Cast<object>().Single();
             object StateOf(object value)=>value.GetType().GetProperty("State",F).GetValue(value);
-            object[] started=NewTask("软件更新","正在后台下载 JimmCL v1.3.004 更新……");var bridge=started[0];var entry=started[1];var item=ItemOf(entry);
+            object[] started=NewTask("软件更新","正在后台下载 JimmCL v1.3.005 更新……");var bridge=started[0];var entry=started[1];var item=ItemOf(entry);
             check((string)entry.GetType().GetField("Name",F).GetValue(entry)=="软件更新"&&
-                  (string)item.GetType().GetField("Name",F).GetValue(item)=="正在后台下载 JimmCL v1.3.004 更新……"&&
+                  (string)item.GetType().GetField("Name",F).GetValue(item)=="正在后台下载 JimmCL v1.3.005 更新……"&&
                   (int)StateOf(entry)==1&&(int)StateOf(item)==1,
                   "active self-update download is listed in task manager as an ordinary loading task");
             check(HasDownloading()&&ShowCheck(),"download floating button is shown while the self-update is downloading");
@@ -197,7 +197,7 @@ static class UpdateChecks
                   "finished self-update task leaves the taskbar and hides the download floating button");
             bridgeType.GetMethod("Dispose",F).Invoke(bridge,null);
 
-            started=NewTask("软件更新","正在后台下载 JimmCL v1.3.004 更新……");bridge=started[0];entry=started[1];item=ItemOf(entry);
+            started=NewTask("软件更新","正在后台下载 JimmCL v1.3.005 更新……");bridge=started[0];entry=started[1];item=ItemOf(entry);
             bridgeType.GetMethod("Report",F).Invoke(bridge,new object[]{(long)131072});
             bridgeType.GetMethod("Fail",F).Invoke(bridge,new object[]{new InvalidDataException("Update SHA-256 mismatch")});
             var taskError=item.GetType().GetProperty("Error",F).GetValue(item);
@@ -209,7 +209,7 @@ static class UpdateChecks
                   "failed self-update task leaves the taskbar after its failure is recorded");
             bridgeType.GetMethod("Dispose",F).Invoke(bridge,null);
 
-            started=NewTask("软件更新","正在后台下载 JimmCL v1.3.004 更新……");bridge=started[0];entry=started[1];item=ItemOf(entry);
+            started=NewTask("软件更新","正在后台下载 JimmCL v1.3.005 更新……");bridge=started[0];entry=started[1];item=ItemOf(entry);
             var token=(CancellationToken)bridgeType.GetProperty("Token",F).GetValue(bridge);
             entry.GetType().GetMethod("Cancel",F).Invoke(entry,null);
             check(SpinWait.SpinUntil(()=>token.IsCancellationRequested,5000)&&(bool)bridgeType.GetProperty("IsCanceled",F).GetValue(bridge)&&
