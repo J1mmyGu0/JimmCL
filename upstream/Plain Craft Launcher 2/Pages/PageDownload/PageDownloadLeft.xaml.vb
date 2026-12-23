@@ -16,8 +16,8 @@ Public Class PageDownloadLeft
     Public Sub New()
         InitializeComponent()
         LunarVersionList.UseIcon(ItemLunar, PageDownloadLunar.LunarMark, 23)
-        ItemHorizon.Logo = ItemInstall.Logo
-        ItemHorizon.LogoScale = ItemInstall.LogoScale
+        ItemHorizon.Logo = HorizonIntegration.HorizonLogo
+        ItemHorizon.LogoScale = 1
         ItemHorizonMod.Logo = ItemMod.Logo
         ItemHorizonMod.LogoScale = ItemMod.LogoScale
         ItemHorizon.Buttons = {HorizonRefreshButton("11")}

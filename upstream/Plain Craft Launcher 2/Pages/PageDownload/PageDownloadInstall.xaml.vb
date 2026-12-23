@@ -605,11 +605,32 @@ Public Class PageDownloadInstall
     Private Sub HorizonSelected(sender As MyListItem, e As MouseButtonEventArgs)
         _HorizonRelease = TryCast(sender.Tag, HorizonStore.ReleaseInfo)
         If _HorizonRelease Is Nothing Then Return
+        PopulateHorizonGames()
         VanillaName = _HorizonRelease.Title
         VanillaData = Nothing
         VanillaIcon = HorizonIntegration.HorizonLogo
         LabMinecraftVersion.Text = _HorizonRelease.Title
         EnterHorizonSelectPage()
+    End Sub
+
+    Private Sub PopulateHorizonGames()
+        ComboHorizonGame.Items.Clear()
+        For Each targets In HorizonReleases.GroupBy(Function(build) build.MinecraftVersion)
+            ' Keep the chosen nightly when switching back. Other versions default to their newest build.
+            Dim target = If(targets.Key = _HorizonRelease.MinecraftVersion, _HorizonRelease, targets.First())
+            Dim choice As New MyComboBoxItem With {.Content = targets.Key, .Tag = target}
+            ComboHorizonGame.Items.Add(choice)
+            If target Is _HorizonRelease Then ComboHorizonGame.SelectedItem = choice
+        Next
+        CardHorizonGame.Visibility = Visibility.Visible
+    End Sub
+
+    Private Sub HorizonGameChanged(sender As Object, e As SelectionChangedEventArgs) Handles ComboHorizonGame.SelectionChanged
+        Dim choice = TryCast(ComboHorizonGame.SelectedItem, MyComboBoxItem)
+        If choice Is Nothing OrElse choice.Tag Is _HorizonRelease Then Return
+        _HorizonRelease = DirectCast(choice.Tag, HorizonStore.ReleaseInfo)
+        VanillaName = _HorizonRelease.Title
+        ReloadSelected()
     End Sub
 
     Private Sub EnterHorizonSelectPage()
@@ -1366,6 +1387,7 @@ Public Class PageDownloadInstall
             _HorizonInstalling = True
             BtnStart.IsEnabled = False
             TextSelectName.IsEnabled = False
+            ComboHorizonGame.IsEnabled = False
             BtnStart.Text = PageDownloadSkin.L("下载中……")
             Dim Archive = Store.ReleaseArchivePath(Release)
             Dim Steps As New List(Of LoaderBase)
@@ -1386,6 +1408,7 @@ Public Class PageDownloadInstall
                                      _HorizonInstallJob = Nothing
                                      BtnStart.IsEnabled = True
                                      TextSelectName.IsEnabled = True
+                                     ComboHorizonGame.IsEnabled = True
                                      BtnStart.Text = PreviousButtonText
                                      Select Case loader.State
                                          Case LoadState.Finished
@@ -1414,6 +1437,7 @@ Public Class PageDownloadInstall
             BtnStart.IsEnabled = True
             BtnStart.Text = PreviousButtonText
             TextSelectName.IsEnabled = True
+            ComboHorizonGame.IsEnabled = True
             Logger.Error(ex, "安装 Horizon 版本失败")
             Hint(PageDownloadSkin.L("Horizon 版本下载或安装失败：") & ex.Message, HintType.Red)
         End Try

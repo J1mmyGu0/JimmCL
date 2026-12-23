@@ -63,7 +63,7 @@
 <ItemGroup><Resource Include="Images\Heads\Logo.png" /></ItemGroup>
 <ItemGroup><None Include="Resources\transformer.jar" /></ItemGroup>
 <ItemGroup><Resource Include="Images\ReleaseTypes\Alpha.png" /><Resource Include="Images\ReleaseTypes\Beta.png" /><Resource Include="Images\ReleaseTypes\Release.png" /></ItemGroup>
-<ItemGroup><Resource Include="Images\Icons\NoIcon.png" /></ItemGroup>
+<ItemGroup><Resource Include="Images\Icons\NoIcon.png" /><Resource Include="Images\Icons\Horizon.png" /></ItemGroup>
 <ItemGroup><Resource Include="Images\Heads\PCL2.png" /></ItemGroup>
 <ItemGroup><Resource Include="Images\Heads\00ll00.png" /></ItemGroup>
 <ItemGroup><Resource Include="Images\Heads\bangbang93.png" /></ItemGroup>
