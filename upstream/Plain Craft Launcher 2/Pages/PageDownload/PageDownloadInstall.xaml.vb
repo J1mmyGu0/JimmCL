@@ -24,7 +24,7 @@ Public Class PageDownloadInstall
     End Sub
 
     Private Sub HorizonReleaseLoad(Task As LoaderTask(Of Boolean, List(Of HorizonStore.ReleaseInfo)))
-        Task.Output = HorizonIntegration.Store.FetchReleases(Task.Input)
+        Task.Output = HorizonIntegration.Store.FetchCatalog(Task.Input)
     End Sub
 
     Public Sub HorizonReload()
@@ -533,12 +533,21 @@ Public Class PageDownloadInstall
                 Dim Installed = Matches.FirstOrDefault(Function(Build) String.Equals(Build.Tag, Release.Tag, StringComparison.OrdinalIgnoreCase))
                 If Installed Is Nothing Then Installed = Matches.FirstOrDefault()
                 Dim Info = "Minecraft " & Release.MinecraftVersion & " · " & Math.Round(Release.Size / 1048576, 1) & " MB"
+                If Release.Archived Then
+                    Info = "Minecraft " & Release.MinecraftVersion & " · " &
+                        PageDownloadSkin.L(If(Release.CanInstall, "可从本地缓存安装", "暂无 Windows 下载"))
+                End If
                 If Installed IsNot Nothing Then Info = PageDownloadSkin.L("已安装") & If(Matches.Count() > 1, " (" & Matches.Count() & ")", "") & " · " & Info
                 Dim Item As New MyListItem With {
                     .Logo = HorizonIntegration.HorizonLogo, .SnapsToDevicePixels = True, .Title = Release.Title,
                     .Info = Info, .Height = 46, .Type = MyListItem.CheckType.Clickable, .Tag = Release
                 }
-                AddHandler Item.Click, Sub(Sender, Args) HorizonSelected(Item, Args)
+                If Release.CanInstall Then
+                    AddHandler Item.Click, Sub(Sender, Args) HorizonSelected(Item, Args)
+                Else
+                    Item.Type = MyListItem.CheckType.None
+                    Item.Opacity = 0.65
+                End If
                 If Installed IsNot Nothing Then
                     Item.MinPaddingRight = 55
                     Dim DeleteButton As New MyIconButton With {
@@ -594,7 +603,7 @@ Public Class PageDownloadInstall
                 OthersCard.Children.Add(OthersStack)
                 OthersCard.SwapControl = OthersStack
                 OthersCard.SetContentBuilder(HorizonReleases.Skip(1).ToList(), Function(Release) HorizonVersionItem(Release, InstalledByRelease))
-                OthersCard.IsSwapped = True
+                OthersCard.BuildContent()
                 PanMinecraft.Children.Add(OthersCard)
             End If
         Catch ex As Exception
@@ -603,8 +612,9 @@ Public Class PageDownloadInstall
     End Sub
 
     Private Sub HorizonSelected(sender As MyListItem, e As MouseButtonEventArgs)
-        _HorizonRelease = TryCast(sender.Tag, HorizonStore.ReleaseInfo)
-        If _HorizonRelease Is Nothing Then Return
+        Dim selected = TryCast(sender.Tag, HorizonStore.ReleaseInfo)
+        If selected Is Nothing OrElse Not selected.CanInstall OrElse _HorizonInstalling Then Return
+        _HorizonRelease = selected
         PopulateHorizonGames()
         VanillaName = _HorizonRelease.Title
         VanillaData = Nothing
@@ -614,22 +624,35 @@ Public Class PageDownloadInstall
     End Sub
 
     Private Sub PopulateHorizonGames()
-        ComboHorizonGame.Items.Clear()
-        For Each targets In HorizonReleases.GroupBy(Function(build) build.MinecraftVersion)
+        CardHorizonGame.IsSwapped = True
+        PanHorizonGames.Children.Clear()
+        For Each targets In HorizonReleases.Where(Function(build) build.CanInstall).OrderBy(Function(build) build.Archived).GroupBy(Function(build) build.MinecraftVersion)
             ' Keep the chosen nightly when switching back. Other versions default to their newest build.
             Dim target = If(targets.Key = _HorizonRelease.MinecraftVersion, _HorizonRelease, targets.First())
-            Dim choice As New MyComboBoxItem With {.Content = targets.Key, .Tag = target}
-            ComboHorizonGame.Items.Add(choice)
-            If target Is _HorizonRelease Then ComboHorizonGame.SelectedItem = choice
+            Dim item As New MyListItem With {
+                .Title = target.MinecraftVersion, .Info = target.Title, .Tag = target,
+                .Type = MyListItem.CheckType.Clickable, .Height = 46, .Logo = HorizonIntegration.HorizonLogo
+            }
+            AddHandler item.Click, AddressOf HorizonGameSelected
+            PanHorizonGames.Children.Add(item)
         Next
         CardHorizonGame.Visibility = Visibility.Visible
+        RefreshHorizonGameHeader()
     End Sub
 
-    Private Sub HorizonGameChanged(sender As Object, e As SelectionChangedEventArgs) Handles ComboHorizonGame.SelectionChanged
-        Dim choice = TryCast(ComboHorizonGame.SelectedItem, MyComboBoxItem)
-        If choice Is Nothing OrElse choice.Tag Is _HorizonRelease Then Return
-        _HorizonRelease = DirectCast(choice.Tag, HorizonStore.ReleaseInfo)
+    Private Sub RefreshHorizonGameHeader() Handles CardHorizonGame.Swap
+        If _HorizonRelease Is Nothing Then Return
+        LabHorizonGame.Text = _HorizonRelease.MinecraftVersion
+        BtnStart.Text = PageDownloadSkin.L(If(_HorizonRelease.Archived, "从本地安装", "开始下载"))
+        SetPanelVisibility(PanHorizonGameInfo, CardHorizonGame.IsSwapped)
+    End Sub
+
+    Private Sub HorizonGameSelected(sender As Object, e As MouseButtonEventArgs)
+        If _HorizonInstalling Then Return
+        _HorizonRelease = DirectCast(DirectCast(sender, MyListItem).Tag, HorizonStore.ReleaseInfo)
         VanillaName = _HorizonRelease.Title
+        CardHorizonGame.IsSwapped = True
+        RefreshHorizonGameHeader()
         ReloadSelected()
     End Sub
 
@@ -638,7 +661,7 @@ Public Class PageDownloadInstall
         AutoSelectedFabricApi = False
         AutoSelectedOptiFabric = False
         PrepareSelectPage()
-        BtnStart.Text = PageDownloadSkin.L("开始下载")
+        RefreshHorizonGameHeader()
         TextSelectName.Text = HorizonIntegration.Store.SuggestInstanceName(_HorizonRelease)
         PanMinecraftInfo.Margin = New Thickness(100, 11, 35, 0)
         IsSelectNameEdited = False
@@ -1387,11 +1410,12 @@ Public Class PageDownloadInstall
             _HorizonInstalling = True
             BtnStart.IsEnabled = False
             TextSelectName.IsEnabled = False
-            ComboHorizonGame.IsEnabled = False
-            BtnStart.Text = PageDownloadSkin.L("下载中……")
+            CardHorizonGame.IsEnabled = False
+            BtnStart.Text = PageDownloadSkin.L(If(Release.Archived, "正在安装……", "下载中……"))
             Dim Archive = Store.ReleaseArchivePath(Release)
             Dim Steps As New List(Of LoaderBase)
             If Not Store.IsReleaseArchiveValid(Release, Archive) Then
+                If Release.Archived Then Throw New InvalidDataException(PageDownloadSkin.L("本地安装包不可用，请刷新版本列表。"))
                 Steps.Add(New LoaderDownload(PageDownloadSkin.L("下载 Horizon 版本 ") & Release.Title, New List(Of NetFile) From {
                     New NetFile(New String() {Release.DownloadUrl}, Archive, New FileChecker With {.ActualSize = Release.Size, .Hash = Release.Sha256})
                 }) With {.ProgressWeight = 10})
@@ -1408,7 +1432,7 @@ Public Class PageDownloadInstall
                                      _HorizonInstallJob = Nothing
                                      BtnStart.IsEnabled = True
                                      TextSelectName.IsEnabled = True
-                                     ComboHorizonGame.IsEnabled = True
+                                     CardHorizonGame.IsEnabled = True
                                      BtnStart.Text = PreviousButtonText
                                      Select Case loader.State
                                          Case LoadState.Finished
@@ -1426,7 +1450,7 @@ Public Class PageDownloadInstall
                                              Hint(PageDownloadSkin.L("已取消下载 Horizon 版本。"), HintType.Blue)
                                      End Select
                                  End Sub
-            Hint(PageDownloadSkin.L("正在下载 Horizon……") & " " & Release.Title)
+            Hint(PageDownloadSkin.L(If(Release.Archived, "正在安装……", "正在下载 Horizon……")) & " " & Release.Title)
             Job.Start()
             LoaderTaskbarAdd(Job)
             FrmMain.BtnExtraDownload.ShowRefresh()
@@ -1437,7 +1461,7 @@ Public Class PageDownloadInstall
             BtnStart.IsEnabled = True
             BtnStart.Text = PreviousButtonText
             TextSelectName.IsEnabled = True
-            ComboHorizonGame.IsEnabled = True
+            CardHorizonGame.IsEnabled = True
             Logger.Error(ex, "安装 Horizon 版本失败")
             Hint(PageDownloadSkin.L("Horizon 版本下载或安装失败：") & ex.Message, HintType.Red)
         End Try

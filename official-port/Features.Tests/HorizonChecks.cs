@@ -155,6 +155,28 @@ static class HorizonChecks
                   Text(releases[1], "Tag") == "nightly-2026-12-06-11cd443" && (bool)Get(releases[1], "IsLegacy"),
                   "Horizon release parser carries the pinned asset URL, size and legacy flag");
 
+            // Older nightlies can retain only sdk.json after the Windows binary is retired.
+            var retiredTag = "nightly-2026-11-22-f1bb66f";
+            var retiredZip = Encoding.UTF8.GetBytes("cached archive");
+            var retiredHash = Hex(retiredZip, "SHA256").ToLowerInvariant();
+            var sumsBytes = Encoding.UTF8.GetBytes(retiredHash + "  horizon-windows-x64.zip\n");
+            var history = (JObject)releaseJson.DeepClone();
+            ((JArray)history["tags"]).Add(new JObject {
+                ["tag"] = retiredTag, ["minecraft"] = "26.3", ["sums"] = Hex(sumsBytes, "SHA256"),
+                ["files"] = new JArray(new JObject { ["name"] = "sdk.json" })
+            });
+            Func<object> retired = () => Items(storeType.GetMethod("ResolveCatalog", F).Invoke(store, new object[] { history })).Last();
+            var historicalBuild = retired();
+            var canInstall = releaseType.GetProperty("CanInstall", F);
+            check(Text(historicalBuild, "Tag") == retiredTag && !(bool)canInstall.GetValue(historicalBuild) && Get(historicalBuild, "DownloadUrl") == null,
+                  "SDK-only Horizon nightlies stay visible without a fake game download");
+            var cacheDownloads = Path.Combine(root, "cache", "downloads");
+            WriteFile(cacheDownloads, retiredTag + "-SHA256SUMS", sumsBytes);
+            var cachedArchive = WriteFile(cacheDownloads, retiredTag + "-" + retiredHash.Substring(0, 12) + ".zip", retiredZip);
+            check((bool)canInstall.GetValue(retired()), "A verified old Horizon ZIP is installable from cache");
+            File.WriteAllBytes(cachedArchive, Encoding.UTF8.GetBytes("damaged archive"));
+            check(!(bool)canInstall.GetValue(retired()), "Horizon history rejects a corrupted cached ZIP");
+
             var clientField = storeType.GetField("Client", F);
             var downloadVerified = storeType.GetMethod("DownloadVerified", F);
             byte[] payload = Encoding.UTF8.GetBytes("Horizon verified payload 12345");
@@ -664,19 +686,31 @@ static class HorizonChecks
             check(horizonPage != null && horizonPage.GetType().Name == "PageDownloadInstall" && (bool)horizonPage.GetType().GetField("_HorizonMode", F).GetValue(horizonPage),
                   "Horizon resource tab reuses the original vanilla install page in Horizon mode");
             check(PropText(itemHorizon, "Logo").EndsWith("Icons/Horizon.png"), "Horizon uses its own sidebar icon");
-            var games = (System.Windows.Controls.ComboBox)((System.Windows.FrameworkElement)horizonPage).FindName("ComboHorizonGame");
+            var gamePage = (FrameworkElement)horizonPage;
+            var gameCard = gamePage.FindName("CardHorizonGame");
+            var games = (StackPanel)gamePage.FindName("PanHorizonGames");
+            var gameHeader = (TextBlock)gamePage.FindName("LabHorizonGame");
+            var folded = gameCard.GetType().GetProperty("IsSwapped", F);
+            var choose = horizonPage.GetType().GetMethod("HorizonGameSelected", F);
             var targets = (System.Collections.IList)Get(horizonPage, "HorizonReleases");
             var otherGame = NewRelease(releaseType, "other", "Other", releaseSha, releaseArchive.LongLength);
             Set(otherGame, "MinecraftVersion", "test-other");
             targets.Add(otherGame); targets.Add(badRelease); targets.Add(release);
             Set(horizonPage, "_HorizonRelease", release);
             horizonPage.GetType().GetMethod("PopulateHorizonGames", F).Invoke(horizonPage, null);
-            check(games.Items.Count == 2 && games.SelectedIndex == 1 && ReferenceEquals(((System.Windows.FrameworkElement)games.SelectedItem).Tag, release),
+            check((bool)folded.GetValue(gameCard) && (bool)gameCard.GetType().GetProperty("CanSwap", F).GetValue(gameCard) &&
+                  (bool)gameCard.GetType().GetProperty("SwapLogoRight", F).GetValue(gameCard) && gameHeader.Text == "26.3",
+                  "Minecraft starts as a folded loader-style card with a right arrow and the selected version");
+            check(games.Children.Count == 2 && ReferenceEquals(((FrameworkElement)games.Children[1]).Tag, release),
                   "Horizon groups builds by Minecraft version and preserves the selected nightly");
-            games.SelectedIndex = 0;
-            check(ReferenceEquals(Get(horizonPage, "_HorizonRelease"), otherGame), "Changing Minecraft selects the matching Horizon package");
-            games.SelectedIndex = 1;
-            check(ReferenceEquals(Get(horizonPage, "_HorizonRelease"), release), "Switching back restores the original nightly");
+            folded.SetValue(gameCard, false);
+            choose.Invoke(horizonPage, new object[] { games.Children[0], null });
+            check(ReferenceEquals(Get(horizonPage, "_HorizonRelease"), otherGame) && gameHeader.Text == "test-other" && (bool)folded.GetValue(gameCard),
+                  "Changing Minecraft selects the matching Horizon package and folds the card");
+            folded.SetValue(gameCard, false);
+            choose.Invoke(horizonPage, new object[] { games.Children[1], null });
+            check(ReferenceEquals(Get(horizonPage, "_HorizonRelease"), release) && gameHeader.Text == "26.3" && (bool)folded.GetValue(gameCard),
+                  "Switching back restores the original nightly");
             check(horizonModPage != null && horizonModPage.GetType().Name == "PageDownloadHorizonMod" &&
                   ((System.Windows.FrameworkElement)horizonModPage).FindName("TextSearchName") != null && ((System.Windows.FrameworkElement)horizonModPage).FindName("ComboSearchTag") != null && ((System.Windows.FrameworkElement)horizonModPage).FindName("PanDetailVersions") != null,
                   "Horizon Mod resource tab exposes search, category filter, results and version detail controls");

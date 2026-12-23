@@ -1,5 +1,5 @@
 {
-  "tag": "v1.3.006",
+  "tag": "v1.3.007",
   "prerelease": false,
-  "notes": "Choose a Minecraft version supported by Horizon. Current builds support 26.3 only.\n\n简体：Horizon 换上了新图标，可选择支持的 Minecraft 版本，目前仅支持 26.3 喵\n\n繁體：Horizon 換上了新圖示，可選擇支援的 Minecraft 版本，目前僅支援 26.3 喵\n\nRemoved Herobrine. / 移除了 Herobrine。 / 移除了 Herobrine。"
+  "notes": "Horizon now has an expandable Minecraft version card and lists older builds again. You can install retired builds from verified local packages.\n\n简体：点击 Minecraft 卡片即可选择版本，Horizon 历史版本也回来了，有校验通过的本地安装包就能安装旧版喵\n\n繁體：點選 Minecraft 卡片即可選擇版本，Horizon 歷史版本也回來了，有通過驗證的本機安裝包就能安裝舊版喵\n\nRemoved Herobrine. / 移除了 Herobrine。 / 移除了 Herobrine。"
 }
