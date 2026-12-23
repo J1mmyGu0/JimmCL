@@ -49,6 +49,13 @@ Public NotInheritable Class HorizonStore
         Public Sha256 As String
         Public Size As Long
         Public IsLegacy As Boolean
+        Public Archived As Boolean
+        Friend ChecksumsHash As String
+        Public ReadOnly Property CanInstall As Boolean
+            Get
+                Return Not Archived OrElse (Size > 0 AndAlso Not String.IsNullOrEmpty(Sha256))
+            End Get
+        End Property
     End Class
 
     Public Class ModFileInfo
@@ -292,7 +299,16 @@ Public NotInheritable Class HorizonStore
             Dim files = TryCast(token("files"), JArray)
             If files Is Nothing Then Continue For
             Dim archive = files.OfType(Of JObject)().FirstOrDefault(Function(file) String.Equals(CStr(file("name")), "horizon-windows-x64.zip", StringComparison.OrdinalIgnoreCase))
-            If archive Is Nothing Then Continue For
+            If archive Is Nothing Then
+                ' Retired nightlies may list only sdk.json. Never use the SDK as a game package.
+                If tag.StartsWith("nightly-", StringComparison.OrdinalIgnoreCase) Then
+                    result.Add(New ReleaseInfo With {
+                        .Tag = tag, .MinecraftVersion = minecraft, .Title = If(CStr(token("title")), tag),
+                        .Archived = True, .IsLegacy = True, .ChecksumsHash = CStr(token("sums"))
+                    })
+                End If
+                Continue For
+            End If
             Dim sha = CStr(archive("sha256"))
             Dim size = CLng(Val(archive("size")?.ToString))
             If sha.Length <> 64 OrElse size <= 0 Then Continue For
@@ -312,23 +328,66 @@ Public NotInheritable Class HorizonStore
         Return result
     End Function
 
+    Private Function ResolveCatalog(payload As JObject) As List(Of ReleaseInfo)
+        Dim releases = ParseReleases(payload)
+        Dim downloads = Path.Combine(CacheDir, "downloads")
+        If Not Directory.Exists(downloads) Then Return releases
+        For Each entry In releases.Where(Function(item) item.Archived)
+            Try
+                If Not Directory.EnumerateFiles(downloads, entry.Tag & "-*.zip").Any() Then Continue For
+                Dim expected = entry.ChecksumsHash
+                If String.IsNullOrEmpty(expected) OrElse expected.Length <> 64 OrElse Not expected.All(Function(ch) Uri.IsHexDigit(ch)) Then Continue For
+                Dim sumsFile = Path.Combine(downloads, entry.Tag & "-SHA256SUMS")
+                Dim sums As String
+                If IO.File.Exists(sumsFile) AndAlso Sha256File(sumsFile).Equals(expected, StringComparison.OrdinalIgnoreCase) Then
+                    sums = IO.File.ReadAllText(sumsFile)
+                Else
+                    Using request As New HttpClient With {.Timeout = TimeSpan.FromSeconds(5)}
+                        sums = GetText(request, FillAddress(ReleaseBaseAddress, entry.Tag, "SHA256SUMS"), 65536)
+                    End Using
+                    Using hash = SHA256.Create()
+                        Dim actual = BitConverter.ToString(hash.ComputeHash(Encoding.UTF8.GetBytes(sums))).Replace("-", "")
+                        If Not actual.Equals(expected, StringComparison.OrdinalIgnoreCase) Then Continue For
+                    End Using
+                    WriteTextAtomic(sumsFile, sums)
+                End If
+                Dim match = System.Text.RegularExpressions.Regex.Match(sums, "(?m)^([0-9a-fA-F]{64})[ \t]+[*]?horizon-windows-x64\.zip\r?$")
+                If Not match.Success Then Continue For
+                Dim digest = match.Groups(1).Value.ToLowerInvariant()
+                Dim archive = Path.Combine(downloads, entry.Tag & "-" & digest.Substring(0, 12) & ".zip")
+                If Not IO.File.Exists(archive) OrElse Sha256File(archive) <> digest Then Continue For
+                entry.FileName = "horizon-windows-x64.zip"
+                entry.Sha256 = digest
+                entry.Size = New IO.FileInfo(archive).Length
+            Catch ex As Exception
+                ' Offline or invalid cache: keep this row visible without offering an install.
+                Logger.Warn(ex, "Horizon archive: " & entry.Tag)
+            End Try
+        Next
+        Return releases
+    End Function
+
     Public Function FetchReleases(Optional force As Boolean = False) As List(Of ReleaseInfo)
+        Return FetchCatalog(force).Where(Function(item) Not item.Archived).ToList()
+    End Function
+
+    Public Function FetchCatalog(Optional force As Boolean = False) As List(Of ReleaseInfo)
         Dim cache = Path.Combine(CacheDir, "horizon-releases.json")
         If Not force AndAlso IsFresh(cache) Then
             Try
-                Return ParseReleases(DecodeEnvelope(IO.File.ReadAllText(cache)))
+                Return ResolveCatalog(DecodeEnvelope(IO.File.ReadAllText(cache)))
             Catch
             End Try
         End If
         Try
             Dim text = GetText(Client, ReleasesAddress, 1024 * 1024)
-            Dim result = ParseReleases(DecodeEnvelope(text))
-            If result.Count = 0 Then Throw New InvalidDataException("Horizon did not publish any Windows x64 builds.")
+            Dim result = ResolveCatalog(DecodeEnvelope(text))
+            If result.Count = 0 Then Throw New InvalidDataException("Horizon did not publish any game builds.")
             WriteTextAtomic(cache, text)
             Return result
         Catch ex As Exception
             If Not IO.File.Exists(cache) Then Throw
-            Return ParseReleases(DecodeEnvelope(IO.File.ReadAllText(cache)))
+            Return ResolveCatalog(DecodeEnvelope(IO.File.ReadAllText(cache)))
         End Try
     End Function
 
@@ -588,6 +647,7 @@ Public NotInheritable Class HorizonStore
         Directory.CreateDirectory(CacheDir)
         Dim archive = ReleaseArchivePath(release)
         If Not IsReleaseArchiveValid(release, archive) Then
+            If release.Archived Then Throw New InvalidDataException(HText("本地安装包不可用，请刷新版本列表。"))
             If IO.File.Exists(archive) Then IO.File.Delete(archive)
             DownloadVerified(Client, release.DownloadUrl, archive, release.Size, release.Sha256, "SHA256", progress)
         End If

@@ -155,6 +155,28 @@ static class HorizonChecks
                   Text(releases[1], "Tag") == "nightly-2026-12-06-11cd443" && (bool)Get(releases[1], "IsLegacy"),
                   "Horizon release parser carries the pinned asset URL, size and legacy flag");
 
+            // Older nightlies can retain only sdk.json after the Windows binary is retired.
+            var retiredTag = "nightly-2026-11-22-f1bb66f";
+            var retiredZip = Encoding.UTF8.GetBytes("cached archive");
+            var retiredHash = Hex(retiredZip, "SHA256").ToLowerInvariant();
+            var sumsBytes = Encoding.UTF8.GetBytes(retiredHash + "  horizon-windows-x64.zip\n");
+            var history = (JObject)releaseJson.DeepClone();
+            ((JArray)history["tags"]).Add(new JObject {
+                ["tag"] = retiredTag, ["minecraft"] = "26.3", ["sums"] = Hex(sumsBytes, "SHA256"),
+                ["files"] = new JArray(new JObject { ["name"] = "sdk.json" })
+            });
+            Func<object> retired = () => Items(storeType.GetMethod("ResolveCatalog", F).Invoke(store, new object[] { history })).Last();
+            var historicalBuild = retired();
+            var canInstall = releaseType.GetProperty("CanInstall", F);
+            check(Text(historicalBuild, "Tag") == retiredTag && !(bool)canInstall.GetValue(historicalBuild) && Get(historicalBuild, "DownloadUrl") == null,
+                  "SDK-only Horizon nightlies stay visible without a fake game download");
+            var cacheDownloads = Path.Combine(root, "cache", "downloads");
+            WriteFile(cacheDownloads, retiredTag + "-SHA256SUMS", sumsBytes);
+            var cachedArchive = WriteFile(cacheDownloads, retiredTag + "-" + retiredHash.Substring(0, 12) + ".zip", retiredZip);
+            check((bool)canInstall.GetValue(retired()), "A verified old Horizon ZIP is installable from cache");
+            File.WriteAllBytes(cachedArchive, Encoding.UTF8.GetBytes("damaged archive"));
+            check(!(bool)canInstall.GetValue(retired()), "Horizon history rejects a corrupted cached ZIP");
+
             var clientField = storeType.GetField("Client", F);
             var downloadVerified = storeType.GetMethod("DownloadVerified", F);
             byte[] payload = Encoding.UTF8.GetBytes("Horizon verified payload 12345");
