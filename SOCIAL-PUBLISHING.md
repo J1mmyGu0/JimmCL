@@ -1,6 +1,6 @@
 # Release posts
 
-After publishing and verifying a new JimmCL Release, also post a short Chinese update to the owner's Xiaohongshu and Heybox accounts. The owner has authorized these release announcements; do not ask for approval again for each ordinary announcement.
+Automatic social announcements are disabled. Use the instructions below only when the owner explicitly requests an announcement for a specific release and platform.
 
 ## Copy
 
@@ -33,6 +33,6 @@ After publishing and verifying a new JimmCL Release, also post a short Chinese u
 
 The local ledger is `evidence/social-publish-state.json` in the development workspace; it is not part of the source archive. Use version, platform, status, timestamp and post URL only. Never include credentials, cookies or unrelated account data.
 
-This is part of the agent's release workflow, not an unattended GitHub Actions publisher. GitHub Actions has no access to personal browser sessions. Documentation-only edits and retrospective release-note edits do not create new social posts. Do not backfill old releases unless requested.
+GitHub Actions has no access to personal browser sessions. Do not backfill posts.
 
 Use the JimmCL logo as the first image (cover). Follow it with the user-provided screenshots for v1.0.12. For future releases, capture screenshots from the completed build showing the changes, avoiding personal information.
