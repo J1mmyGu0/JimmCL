@@ -92,9 +92,9 @@ static class UpdateChecks
         var embedded = updater.GetMethod("EmbeddedNotes", BindingFlags.NonPublic | BindingFlags.Static);
         string version = (string)runtime.GetType("ThemePort.Customization").GetField("CurrentTag").GetRawConstantValue();
         string installedNotes = (string)embedded.Invoke(null, new object[] { version });
-        check(NotesFor(installedNotes, "en-US")?.Contains("Mod files") == true &&
-              NotesFor(installedNotes, "zh-CN")?.Contains("Mod 文件") == true &&
-              NotesFor(installedNotes, "zh-TW")?.Contains("Mod 檔案") == true &&
+        check(NotesFor(installedNotes, "en-US")?.Contains("requires Microsoft sign-in") == true &&
+              NotesFor(installedNotes, "zh-CN")?.Contains("微软正版登录") == true &&
+              NotesFor(installedNotes, "zh-TW")?.Contains("微軟正版登入") == true &&
               installedNotes.Contains("Removed Herobrine.") &&
               embedded.Invoke(null, new object[] { "v0.0.0" }) == null,
               "installed update notes are embedded and tied to the running version without a network request");
