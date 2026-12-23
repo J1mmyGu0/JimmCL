@@ -92,9 +92,9 @@ static class UpdateChecks
         var embedded = updater.GetMethod("EmbeddedNotes", BindingFlags.NonPublic | BindingFlags.Static);
         string version = (string)runtime.GetType("ThemePort.Customization").GetField("CurrentTag").GetRawConstantValue();
         string installedNotes = (string)embedded.Invoke(null, new object[] { version });
-        check(NotesFor(installedNotes, "en-US")?.Contains("requires Microsoft sign-in") == true &&
-              NotesFor(installedNotes, "zh-CN")?.Contains("微软正版登录") == true &&
-              NotesFor(installedNotes, "zh-TW")?.Contains("微軟正版登入") == true &&
+        check(NotesFor(installedNotes, "en-US")?.Contains("hide Multiplayer") == true &&
+              NotesFor(installedNotes, "zh-CN")?.Contains("联机入口可以分别隐藏") == true &&
+              NotesFor(installedNotes, "zh-TW")?.Contains("連線入口可以分別隱藏") == true &&
               installedNotes.Contains("Removed Herobrine.") &&
               embedded.Invoke(null, new object[] { "v0.0.0" }) == null,
               "installed update notes are embedded and tied to the running version without a network request");
