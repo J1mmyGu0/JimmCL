@@ -614,22 +614,34 @@ Public Class PageDownloadInstall
     End Sub
 
     Private Sub PopulateHorizonGames()
-        ComboHorizonGame.Items.Clear()
+        CardHorizonGame.IsSwapped = True
+        PanHorizonGames.Children.Clear()
         For Each targets In HorizonReleases.GroupBy(Function(build) build.MinecraftVersion)
             ' Keep the chosen nightly when switching back. Other versions default to their newest build.
             Dim target = If(targets.Key = _HorizonRelease.MinecraftVersion, _HorizonRelease, targets.First())
-            Dim choice As New MyComboBoxItem With {.Content = targets.Key, .Tag = target}
-            ComboHorizonGame.Items.Add(choice)
-            If target Is _HorizonRelease Then ComboHorizonGame.SelectedItem = choice
+            Dim item As New MyListItem With {
+                .Title = target.MinecraftVersion, .Info = target.Title, .Tag = target,
+                .Type = MyListItem.CheckType.Clickable, .Height = 46, .Logo = HorizonIntegration.HorizonLogo
+            }
+            AddHandler item.Click, AddressOf HorizonGameSelected
+            PanHorizonGames.Children.Add(item)
         Next
         CardHorizonGame.Visibility = Visibility.Visible
+        RefreshHorizonGameHeader()
     End Sub
 
-    Private Sub HorizonGameChanged(sender As Object, e As SelectionChangedEventArgs) Handles ComboHorizonGame.SelectionChanged
-        Dim choice = TryCast(ComboHorizonGame.SelectedItem, MyComboBoxItem)
-        If choice Is Nothing OrElse choice.Tag Is _HorizonRelease Then Return
-        _HorizonRelease = DirectCast(choice.Tag, HorizonStore.ReleaseInfo)
+    Private Sub RefreshHorizonGameHeader() Handles CardHorizonGame.Swap
+        If _HorizonRelease Is Nothing Then Return
+        LabHorizonGame.Text = _HorizonRelease.MinecraftVersion
+        SetPanelVisibility(PanHorizonGameInfo, CardHorizonGame.IsSwapped)
+    End Sub
+
+    Private Sub HorizonGameSelected(sender As Object, e As MouseButtonEventArgs)
+        If _HorizonInstalling Then Return
+        _HorizonRelease = DirectCast(DirectCast(sender, MyListItem).Tag, HorizonStore.ReleaseInfo)
         VanillaName = _HorizonRelease.Title
+        CardHorizonGame.IsSwapped = True
+        RefreshHorizonGameHeader()
         ReloadSelected()
     End Sub
 
@@ -1387,7 +1399,7 @@ Public Class PageDownloadInstall
             _HorizonInstalling = True
             BtnStart.IsEnabled = False
             TextSelectName.IsEnabled = False
-            ComboHorizonGame.IsEnabled = False
+            CardHorizonGame.IsEnabled = False
             BtnStart.Text = PageDownloadSkin.L("下载中……")
             Dim Archive = Store.ReleaseArchivePath(Release)
             Dim Steps As New List(Of LoaderBase)
@@ -1408,7 +1420,7 @@ Public Class PageDownloadInstall
                                      _HorizonInstallJob = Nothing
                                      BtnStart.IsEnabled = True
                                      TextSelectName.IsEnabled = True
-                                     ComboHorizonGame.IsEnabled = True
+                                     CardHorizonGame.IsEnabled = True
                                      BtnStart.Text = PreviousButtonText
                                      Select Case loader.State
                                          Case LoadState.Finished
@@ -1437,7 +1449,7 @@ Public Class PageDownloadInstall
             BtnStart.IsEnabled = True
             BtnStart.Text = PreviousButtonText
             TextSelectName.IsEnabled = True
-            ComboHorizonGame.IsEnabled = True
+            CardHorizonGame.IsEnabled = True
             Logger.Error(ex, "安装 Horizon 版本失败")
             Hint(PageDownloadSkin.L("Horizon 版本下载或安装失败：") & ex.Message, HintType.Red)
         End Try

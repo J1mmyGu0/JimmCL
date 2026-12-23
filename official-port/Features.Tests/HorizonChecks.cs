@@ -664,19 +664,31 @@ static class HorizonChecks
             check(horizonPage != null && horizonPage.GetType().Name == "PageDownloadInstall" && (bool)horizonPage.GetType().GetField("_HorizonMode", F).GetValue(horizonPage),
                   "Horizon resource tab reuses the original vanilla install page in Horizon mode");
             check(PropText(itemHorizon, "Logo").EndsWith("Icons/Horizon.png"), "Horizon uses its own sidebar icon");
-            var games = (System.Windows.Controls.ComboBox)((System.Windows.FrameworkElement)horizonPage).FindName("ComboHorizonGame");
+            var gamePage = (FrameworkElement)horizonPage;
+            var gameCard = gamePage.FindName("CardHorizonGame");
+            var games = (StackPanel)gamePage.FindName("PanHorizonGames");
+            var gameHeader = (TextBlock)gamePage.FindName("LabHorizonGame");
+            var folded = gameCard.GetType().GetProperty("IsSwapped", F);
+            var choose = horizonPage.GetType().GetMethod("HorizonGameSelected", F);
             var targets = (System.Collections.IList)Get(horizonPage, "HorizonReleases");
             var otherGame = NewRelease(releaseType, "other", "Other", releaseSha, releaseArchive.LongLength);
             Set(otherGame, "MinecraftVersion", "test-other");
             targets.Add(otherGame); targets.Add(badRelease); targets.Add(release);
             Set(horizonPage, "_HorizonRelease", release);
             horizonPage.GetType().GetMethod("PopulateHorizonGames", F).Invoke(horizonPage, null);
-            check(games.Items.Count == 2 && games.SelectedIndex == 1 && ReferenceEquals(((System.Windows.FrameworkElement)games.SelectedItem).Tag, release),
+            check((bool)folded.GetValue(gameCard) && (bool)gameCard.GetType().GetProperty("CanSwap", F).GetValue(gameCard) &&
+                  (bool)gameCard.GetType().GetProperty("SwapLogoRight", F).GetValue(gameCard) && gameHeader.Text == "26.3",
+                  "Minecraft starts as a folded loader-style card with a right arrow and the selected version");
+            check(games.Children.Count == 2 && ReferenceEquals(((FrameworkElement)games.Children[1]).Tag, release),
                   "Horizon groups builds by Minecraft version and preserves the selected nightly");
-            games.SelectedIndex = 0;
-            check(ReferenceEquals(Get(horizonPage, "_HorizonRelease"), otherGame), "Changing Minecraft selects the matching Horizon package");
-            games.SelectedIndex = 1;
-            check(ReferenceEquals(Get(horizonPage, "_HorizonRelease"), release), "Switching back restores the original nightly");
+            folded.SetValue(gameCard, false);
+            choose.Invoke(horizonPage, new object[] { games.Children[0], null });
+            check(ReferenceEquals(Get(horizonPage, "_HorizonRelease"), otherGame) && gameHeader.Text == "test-other" && (bool)folded.GetValue(gameCard),
+                  "Changing Minecraft selects the matching Horizon package and folds the card");
+            folded.SetValue(gameCard, false);
+            choose.Invoke(horizonPage, new object[] { games.Children[1], null });
+            check(ReferenceEquals(Get(horizonPage, "_HorizonRelease"), release) && gameHeader.Text == "26.3" && (bool)folded.GetValue(gameCard),
+                  "Switching back restores the original nightly");
             check(horizonModPage != null && horizonModPage.GetType().Name == "PageDownloadHorizonMod" &&
                   ((System.Windows.FrameworkElement)horizonModPage).FindName("TextSearchName") != null && ((System.Windows.FrameworkElement)horizonModPage).FindName("ComboSearchTag") != null && ((System.Windows.FrameworkElement)horizonModPage).FindName("PanDetailVersions") != null,
                   "Horizon Mod resource tab exposes search, category filter, results and version detail controls");
