@@ -185,7 +185,7 @@ internal sealed partial class HorizonStore
 
     public async Task<string?> FetchModIconAsync(string projectId, string address, CancellationToken ct)
     {
-        if (!ModIdPattern.IsMatch(projectId ?? "")) return null;
+        if (string.IsNullOrEmpty(projectId) || !ModIdPattern.IsMatch(projectId)) return null;
         string? cached = CachedModIconPath(projectId);
         if (cached is not null) return cached;
         if (string.IsNullOrWhiteSpace(address)) return null;

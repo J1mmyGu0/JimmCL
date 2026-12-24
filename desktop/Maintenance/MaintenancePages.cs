@@ -56,7 +56,7 @@ public sealed partial class MaintenancePages(DesktopContext context)
 
     private TextBox Input(string hint, double width = double.NaN, string value = "") => new()
     {
-        Watermark = hint,
+        PlaceholderText = hint,
         Text = value,
         Width = width,
         Margin = new Thickness(0, 0, 6, 6)

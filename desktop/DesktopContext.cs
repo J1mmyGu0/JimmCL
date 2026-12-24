@@ -53,10 +53,10 @@ public sealed class DesktopContext : IDisposable
     public GameAccount Account => Accounts.Current;
     public Task<GameAccount> GetAccountAsync(CancellationToken ct) => Accounts.ResolveAsync(ct);
     public string Loader => Describe(Version).Loader;
-    public DesktopContext(MainWindow window)
+    public DesktopContext(MainWindow window, string? dataDirectory = null)
     {
         owner = window;
-        Data = LocalState.DataFolder();
+        Data = dataDirectory == null ? LocalState.DataFolder() : Directory.CreateDirectory(dataDirectory).FullName;
         Settings = LocalState.Load(Data);
         Vault = new(Data);
         Accounts = new(this);

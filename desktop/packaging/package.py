@@ -154,6 +154,9 @@ def package(rid: str, output: Path, version: str, label: str) -> None:
             "--output", str(target), "-p:UseAppHost=true", "-p:PublishTrimmed=false",
             "-p:DebugType=None", "-p:DebugSymbols=false", "-p:PublishSingleFile=false"
         ], cwd=PROJECT.parent, check=True)
+        # Skia and HarfBuzz ship native symbols as runtime assets even with DebugSymbols=false.
+        for symbol in ("libHarfBuzzSharp.pdb", "libSkiaSharp.pdb"):
+            (target / symbol).unlink(missing_ok=True)
         include_pcl_help(target)
         host = target / ("JimmCL.exe" if rid.startswith("win-") else "JimmCL")
         if not host.is_file():

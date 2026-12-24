@@ -350,7 +350,7 @@ internal static class LegacyMigration
     private static void MapPreferences(string source, ImportPlan plan)
     {
         var prefs = plan.Preferences;
-        string? Get(string key) => plan.SafePreferences.TryGetValue(key, out string value) ? value.Trim() : null;
+        string? Get(string key) => plan.SafePreferences.TryGetValue(key, out var value) ? value.Trim() : null;
 
         string? language = Get("UiPresentationLanguage");
         if (language is "zh-CN" or "zh-TW" or "en-US") prefs.Language = language;

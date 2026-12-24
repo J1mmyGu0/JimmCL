@@ -320,9 +320,9 @@ internal sealed partial class HorizonStore
         var entries = new List<(string Component, JsonObject Entry)>();
         foreach (var property in platformEntries)
         {
-            if (property.Name == "minecraft-java-exe") continue;
+            if (property.Key == "minecraft-java-exe") continue;
             if (property.Value is JsonArray array)
-                foreach (JsonObject entry in array.OfType<JsonObject>()) entries.Add((property.Name, entry));
+                foreach (JsonObject entry in array.OfType<JsonObject>()) entries.Add((property.Key, entry));
         }
         string versionPattern = "\\A" + major.ToString(CultureInfo.InvariantCulture) + "(?:[.\\-+_u]|\\z)";
         JsonObject? selected = null;
@@ -356,7 +356,7 @@ internal sealed partial class HorizonStore
         var paths = new HashSet<string>(PathComparer);
         foreach (var entry in files)
         {
-            string destination = RuntimeFilePath(runtime, entry.Name);
+            string destination = RuntimeFilePath(runtime, entry.Key);
             if (!paths.Add(destination)) throw new InvalidDataException("Duplicate Java runtime path.");
             if (entry.Value is not JsonObject fileEntry) continue;
             string type = Text(fileEntry, "type");

@@ -1194,7 +1194,7 @@ internal sealed partial class HorizonStore
 
     public string? CachedModIconPath(string projectId)
     {
-        if (!ModIdPattern.IsMatch(projectId ?? "")) return null;
+        if (string.IsNullOrEmpty(projectId) || !ModIdPattern.IsMatch(projectId)) return null;
         string iconPath = Path.Combine(CacheDir, "icons", projectId.ToLowerInvariant() + ".png");
         try
         {

@@ -250,7 +250,7 @@ internal sealed class HelpCatalog
             url = url[..^originalSuffix.Length];
         if (Language != "en-US") return url;
         string decoded = WebUtility.UrlDecode(url);
-        if (links.TryGetValue(decoded, out string value) && value is not null) return value;
+        if (links.TryGetValue(decoded, out var value) && value is not null) return value;
         if (links.TryGetValue(url, out value) && value is not null) return value;
         return url;
     }
@@ -261,8 +261,8 @@ internal sealed class HelpCatalog
         if (Language != "en-US" || string.IsNullOrWhiteSpace(url) ||
             url.EndsWith("#jimmcl-original", StringComparison.Ordinal)) return false;
         string decoded = WebUtility.UrlDecode(url);
-        if (!referenceXaml.TryGetValue(decoded, out string xaml) ||
-            !referenceTitles.TryGetValue(decoded, out string title))
+        if (!referenceXaml.TryGetValue(decoded, out var xaml) ||
+            !referenceTitles.TryGetValue(decoded, out var title))
         {
             if (!referenceXaml.TryGetValue(url, out xaml) ||
                 !referenceTitles.TryGetValue(url, out title)) return false;

@@ -284,7 +284,7 @@ internal sealed class HelpRenderer
 
     private Control? BuildButton(XElement element, int depth)
     {
-        string text = element.Attribute("Text")?.Value ?? element.Attribute("Content")?.Value;
+        string? text = element.Attribute("Text")?.Value ?? element.Attribute("Content")?.Value;
         if (string.IsNullOrWhiteSpace(text)) text = InlineText(element, 0);
         if (string.IsNullOrWhiteSpace(text)) return null;
         text = catalog.LocalizeText(text.Trim(), item.BuiltIn);
@@ -316,8 +316,8 @@ internal sealed class HelpRenderer
         }
         else if (eventType.Length > 0)
         {
-            button.ToolTip = context.T("此操作在桌面版帮助中不可用。",
-                "This action is unavailable in desktop help.", "此操作在桌面版說明中不可用。");
+            ToolTip.SetTip(button, context.T("此操作在桌面版帮助中不可用。",
+                "This action is unavailable in desktop help.", "此操作在桌面版說明中不可用。"));
         }
         ApplyLayout(button, element, keepMargin: true);
         return button;

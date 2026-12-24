@@ -51,14 +51,16 @@ public sealed partial class MainWindow : Window
     sealed record Group(string Label, List<Section> Pages);
     sealed record Section(string Id, string Label, Func<Control> Page, bool Cache = false);
 
-    public MainWindow()
+    public MainWindow() : this(null) { }
+
+    internal MainWindow(string? dataDirectory)
     {
         Title = "JimmCL";
         Width = 1050; Height = 685; MinWidth = 795; MinHeight = 505;
         WindowStartupLocation = WindowStartupLocation.CenterScreen;
         var icon = Path.Combine(AppContext.BaseDirectory,"JimmCL.ico");
         if (File.Exists(icon)) Icon = new WindowIcon(icon);
-        ctx = new(this);
+        ctx = new(this, dataDirectory);
         resources = new(ctx); skins = new(ctx); clients = new(ctx); maintenance = new(ctx);
         network = new(ctx); updates = new(ctx); playlist = new(ctx);
         sidebar.Child = new ScrollViewer { Content = side };
