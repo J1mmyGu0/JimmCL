@@ -1,0 +1,204 @@
+"""Produce local desktop archives with Python 3.10+ and the .NET 10 SDK.
+
+    python desktop/packaging/package.py
+    python desktop/packaging/package.py --rid osx-arm64 --rid linux-x64
+    python desktop/packaging/package.py --rid all --output ./desktop/bin/packages
+
+Windows and Linux have the apphost in the ZIP root. macOS has JimmCL.app.
+Output is for local development. This command never publishes a release.
+"""
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import os
+from pathlib import Path
+import platform
+import plistlib
+import re
+import shutil
+import stat
+import struct
+import subprocess
+import tempfile
+from urllib.request import urlopen
+from xml.etree import ElementTree
+from zipfile import ZipFile, ZipInfo, ZIP_DEFLATED
+
+
+HERE = Path(__file__).resolve().parent
+PROJECT = HERE.parent / "JimmCL.Desktop.csproj"
+LOGO = HERE.parent.parent / "assets" / "jimmcl-logo.png"
+RIDS = [f"{system}-{arch}" for system in ("win", "osx", "linux") for arch in ("x64", "arm64")]
+
+
+def include_pcl_help(output: Path) -> None:
+    """Reuse the pinned help archive from bootstrap.ps1 without running the Windows build."""
+    archive = output / "Resources" / "Help.zip"
+    checksum = "88de9c0d7a981a3885b404bbdd6592c516b13219d81f2c5d77d72cb83b42dd9d"
+    if not archive.exists():
+        url = ("https://raw.githubusercontent.com/Meloong-Git/PCL/"
+               "827f9a387edb6b54df53ed1edc0c1e07504c7b93/Plain%20Craft%20Launcher%202/Resources/Help.zip")
+        with urlopen(url, timeout=45) as src:
+            contents = src.read(8 * 1024 * 1024)
+        archive.parent.mkdir(parents=True, exist_ok=True)
+        archive.write_bytes(contents)
+    if hashlib.sha256(archive.read_bytes()).hexdigest() != checksum:
+        raise ValueError("Unexpected PCL Help.zip")
+
+
+def host_rid() -> str:
+    os_name = {"Darwin": "osx", "Linux": "linux", "Windows": "win"}.get(platform.system())
+    arch = {"x86_64": "x64", "amd64": "x64", "aarch64": "arm64", "arm64": "arm64"}.get(platform.machine().lower())
+    if not os_name or not arch:
+        raise SystemExit("Unknown target platform. Specify --rid explicitly.")
+    return f"{os_name}-{arch}"
+
+
+def mac_bundle(app: Path, version: str) -> None:
+    # The repository's existing 256-pixel PNG is an ICNS ic08 payload.
+    image = LOGO.read_bytes()
+    if image[:8] != b"\x89PNG\r\n\x1a\n" or struct.unpack(">II", image[16:24]) != (256, 256):
+        raise ValueError("JimmCL needs a 256×256 PNG icon")
+    resources = app / "Contents" / "Resources"
+    resources.mkdir(exist_ok=True)
+    icon = struct.pack(">4sI4sI", b"icns", len(image) + 16, b"ic08", len(image) + 8) + image
+    (resources / "JimmCL.icns").write_bytes(icon)
+    info = {
+        "CFBundleDevelopmentRegion": "en",
+        "CFBundleDisplayName": "JimmCL",
+        "CFBundleName": "JimmCL",
+        "CFBundleExecutable": "JimmCL",
+        "CFBundleIconFile": "JimmCL.icns",
+        "CFBundleIdentifier": "io.github.j1mmygu0.jimmcl.desktop",
+        "CFBundleInfoDictionaryVersion": "6.0",
+        "CFBundleLocalizations": ["en", "zh-Hans", "zh-Hant"],
+        "CFBundlePackageType": "APPL",
+        "CFBundleShortVersionString": version,
+        "CFBundleVersion": version,
+        "LSApplicationCategoryType": "public.app-category.games",
+        "NSHighResolutionCapable": True,
+        "NSHumanReadableCopyright": "JimmCL by 叶满径, derived from PCL by 龙腾猫跃",
+    }
+    (app / "Contents" / "Info.plist").write_bytes(plistlib.dumps(info))
+
+
+def linux_desktop(root: Path) -> None:
+    shutil.copyfile(LOGO, root / "JimmCL.png")
+    for name in ("JimmCL.desktop", "install-desktop.sh"):
+        source = HERE / name
+        (root / name).write_text(source.read_text(encoding="utf-8"), encoding="utf-8", newline="\n")
+
+
+def executable_file(file: Path) -> bool:
+    return bool(file.name in {"JimmCL", "createdump", "install-desktop.sh"}
+                or file.suffix in {".dylib", ".so"}
+                or (os.name != "nt" and file.stat().st_mode & 0o111))
+
+
+def portable_manifest(tree: Path, target: Path, host: Path, rid: str, signing: bool) -> None:
+    """Inventory only the clean publish tree, before any user has run the application."""
+    manifest = target / "JimmCL.portable.json"
+    entries = []
+    for file in sorted(tree.rglob("*")):
+        if file.is_symlink():
+            raise ValueError(f"Unsupported link in published files: {file.name}")
+        if not file.is_file():
+            continue
+        name = file.relative_to(tree).as_posix()
+        if file == manifest or file.name.lower().startswith("vault-") or file.name.lower() in {
+            "desktop.json", "setup.ini", "accounts.json", "launcher_accounts.json"
+        } or file.suffix.lower() in {".log", ".bin", ".tmp", ".part", ".pdb"}:
+            raise ValueError(f"Unexpected file in clean publish tree: {name}")
+        # Outer-bundle signing changes the Mach-O apphost and adds CodeResources.
+        # Signing the manifest itself makes post-sign hashes circular.
+        digest = None
+        if not (file == host and signing):
+            hasher = hashlib.sha256()
+            with file.open("rb") as stream:
+                for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+                    hasher.update(chunk)
+            digest = hasher.hexdigest()
+        entries.append({"path": name, "executable": executable_file(file), "sha256": digest})
+    if signing:
+        entries.append({"path": "JimmCL.app/Contents/_CodeSignature/CodeResources", "executable": False})
+    inventory = {"format": 1, "rid": rid, "signed": signing, "files": entries}
+    manifest.write_text(json.dumps(inventory, ensure_ascii=False, indent=2), encoding="utf-8", newline="\n")
+
+
+def zip_tree(source: Path, archive: Path) -> None:
+    # Explicit Unix attributes preserve executable files even when publishing on Windows.
+    with ZipFile(archive, "w", compression=ZIP_DEFLATED, compresslevel=6) as out:
+        for file in sorted(source.rglob("*")):
+            if file.is_symlink():
+                raise ValueError(f"Unexpected link in publish directory: {file.name}")
+            if not file.is_file():
+                continue
+            info = ZipInfo.from_file(file, file.relative_to(source).as_posix())
+            info.create_system = 3
+            info.external_attr = (stat.S_IFREG | (0o755 if executable_file(file) else 0o644)) << 16
+            info.compress_type = ZIP_DEFLATED
+            with file.open("rb") as src, out.open(info, "w") as dest:
+                shutil.copyfileobj(src, dest, 1024 * 1024)
+
+
+def package(rid: str, output: Path, version: str, label: str) -> None:
+    name = f"JimmCL-v{label}-{rid}.zip"
+    with tempfile.TemporaryDirectory(prefix="jimmcl-", dir=output) as work:
+        temp = Path(work)
+        tree = temp / "bundle"
+        target = tree / "JimmCL.app" / "Contents" / "MacOS" if rid.startswith("osx-") else tree
+        subprocess.run([
+            "dotnet", "publish", str(PROJECT), "-c", "Release", "-r", rid, "--self-contained", "true",
+            "--output", str(target), "-p:UseAppHost=true", "-p:PublishTrimmed=false",
+            "-p:DebugType=None", "-p:DebugSymbols=false", "-p:PublishSingleFile=false"
+        ], cwd=PROJECT.parent, check=True)
+        include_pcl_help(target)
+        host = target / ("JimmCL.exe" if rid.startswith("win-") else "JimmCL")
+        if not host.is_file():
+            raise FileNotFoundError(host)
+        if os.name != "nt":
+            host.chmod(0o755)
+        if rid.startswith("osx-"):
+            mac_bundle(tree / "JimmCL.app", version)
+        elif rid.startswith("linux-"):
+            linux_desktop(tree)
+        signing = rid.startswith("osx-") and platform.system() == "Darwin"
+        portable_manifest(tree, target, host, rid, signing)
+        if signing:
+            # Ad hoc signing is for local testing. Keep the inventory inside the sealed bundle.
+            subprocess.run(["codesign", "--force", "--sign", "-", str(tree / "JimmCL.app")], check=True)
+        archive = temp / name
+        zip_tree(tree, archive)
+        digest = hashlib.sha256()
+        with archive.open("rb") as stream:
+            for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+                digest.update(chunk)
+        checksum = temp / f"{name}.sha256"
+        checksum.write_text(f"{digest.hexdigest()}  {name}\n", encoding="ascii", newline="\n")
+        archive.replace(output / name)
+        checksum.replace(output / checksum.name)
+        print(output / name)
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description="Package local JimmCL desktop build(s)")
+    parser.add_argument("--rid", action="append", choices=["native", "all", *RIDS])
+    parser.add_argument("--output", type=Path, default=PROJECT.parent / "bin" / "packages")
+    args = parser.parse_args()
+    output = args.output.resolve()
+    output.mkdir(parents=True, exist_ok=True)
+    project = ElementTree.parse(PROJECT)
+    version = project.findtext("PropertyGroup/Version", "")
+    label = project.findtext("PropertyGroup/InformationalVersion", version)
+    if not re.fullmatch(r"\d+\.\d+\.\d+", version) or not re.fullmatch(r"[\w.+-]+", label):
+        parser.error("Invalid desktop project version")
+    requested = args.rid or ["native"]
+    targets = RIDS if "all" in requested else [host_rid() if r == "native" else r for r in requested]
+    for target in dict.fromkeys(targets):
+        package(target, output, version, label)
+
+
+if __name__ == "__main__":
+    main()

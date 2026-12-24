@@ -1,0 +1,31 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <AssemblyName>JimmCL</AssemblyName>
+    <RootNamespace>JimmCL.Desktop</RootNamespace>
+    <ApplicationIcon>../upstream/Plain Craft Launcher 2/Images/Branding/JimmCL.ico</ApplicationIcon>
+    <Version>1.3.7</Version>
+    <InformationalVersion>1.3.007-desktop</InformationalVersion>
+    <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
+    <Authors>叶满径;龙腾猫跃 (PCL)</Authors>
+    <PublishTrimmed>false</PublishTrimmed>
+    <AvaloniaUseCompiledBindingsByDefault>true</AvaloniaUseCompiledBindingsByDefault>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Avalonia.Desktop" Version="12.2.1" />
+    <PackageReference Include="Avalonia.Themes.Fluent" Version="12.2.1" />
+    <PackageReference Include="System.Security.Cryptography.ProtectedData" Version="10.0.0" />
+    <ProjectReference Include="Multiplayer/Engine/Multiplayer.Engine.vbproj" />
+    <Compile Remove="Multiplayer/Engine/**" />
+    <Content Include="../upstream/Plain Craft Launcher 2/Resources/JimmCL.Terms.*.txt;../upstream/Plain Craft Launcher 2/Resources/*.json" Link="Resources/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="../upstream/Plain Craft Launcher 2/Resources/Help.zip" Condition="Exists('../upstream/Plain Craft Launcher 2/Resources/Help.zip')" Link="Resources/Help.zip" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="../upstream/Plain Craft Launcher 2/Images/Branding/JimmCL.ico" Link="JimmCL.ico" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="../LICENCE;../JIMMCL-TERMS.md" Link="%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+    <EmbeddedResource Include="../upstream/PCLCS/Resource/WikiEntries.txt" LogicalName="JimmCL.Resources.WikiEntries.txt" />
+    <EmbeddedResource Include="../upstream/Plain Craft Launcher 2/Resources/Toolbox.Cave.json" LogicalName="JimmCL.Toolbox.Cave.json" />
+    <Content Include="ThirdParty/Community/LICENSE;ThirdParty/Community/NOTICE.md" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+</Project>

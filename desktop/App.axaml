@@ -1,0 +1,55 @@
+<Application xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:nav="using:JimmCL.Desktop.Navigation"
+             x:Class="JimmCL.Desktop.App" RequestedThemeVariant="Light">
+  <Application.Resources>
+    <SolidColorBrush x:Key="ColorBrushWhite">White</SolidColorBrush>
+    <SolidColorBrush x:Key="ColorBrush8">#220D3472</SolidColorBrush>
+    <Color x:Key="ColorObject3">#266CCB</Color>
+    <SolidColorBrush x:Key="JimmBlue">#266CCB</SolidColorBrush>
+  </Application.Resources>
+  <Application.Styles>
+    <FluentTheme />
+    <Style Selector="Window">
+      <Setter Property="Background" Value="#F0F5FC" />
+      <Setter Property="Foreground" Value="#203755" />
+    </Style>
+    <Style Selector="Button">
+      <Setter Property="CornerRadius" Value="6" />
+      <Setter Property="MinHeight" Value="32" />
+      <Setter Property="HorizontalContentAlignment" Value="Center" />
+      <Setter Property="Cursor" Value="Hand" />
+    </Style>
+    <Style Selector="Button.primary">
+      <Setter Property="Background" Value="{DynamicResource JimmBlue}" />
+      <Setter Property="Foreground" Value="White" />
+      <Setter Property="Padding" Value="18,9" />
+    </Style>
+    <Style Selector="Button.side">
+      <Setter Property="HorizontalAlignment" Value="Stretch" />
+      <Setter Property="HorizontalContentAlignment" Value="Left" />
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="BorderThickness" Value="0" />
+      <Setter Property="Padding" Value="14,9" />
+    </Style>
+    <Style Selector="Button.side.current">
+      <Setter Property="Foreground" Value="{DynamicResource JimmBlue}" />
+      <Setter Property="Background" Value="#172970DA" />
+      <Setter Property="FontWeight" Value="SemiBold" />
+    </Style>
+    <Style Selector="nav|SegmentedItem TextBlock">
+      <Setter Property="Foreground" Value="White" />
+      <Setter Property="FontSize" Value="15" />
+      <Setter Property="FontWeight" Value="SemiBold" />
+    </Style>
+    <Style Selector="nav|SegmentedItem.selected TextBlock">
+      <Setter Property="Foreground" Value="{DynamicResource JimmBlue}" />
+    </Style>
+    <Style Selector="TextBox">
+      <Setter Property="CornerRadius" Value="6" />
+    </Style>
+    <Style Selector="ComboBox">
+      <Setter Property="CornerRadius" Value="6" />
+    </Style>
+  </Application.Styles>
+</Application>

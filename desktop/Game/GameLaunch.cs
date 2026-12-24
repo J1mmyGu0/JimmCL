@@ -1,0 +1,223 @@
+using System.Diagnostics;
+using System.Text;
+using System.Text.Json.Nodes;
+using System.Text.RegularExpressions;
+
+namespace JimmCL.Desktop.Game;
+
+public sealed partial class GameEngine
+{
+    public async Task<Process> LaunchAsync(string id, GameAccount account, GameOptions options,
+        IProgress<string> progress, CancellationToken ct)
+    {
+        if (string.IsNullOrWhiteSpace(account.Name) || string.IsNullOrWhiteSpace(account.Uuid))
+            throw new ArgumentException("Select a player profile.", nameof(account));
+        var game = await PrepareAsync(id, false, progress, ct).ConfigureAwait(false);
+        string java = string.IsNullOrWhiteSpace(options.JavaPath)
+            ? await SelectJavaAsync(game.Major, game.Component, progress, ct).ConfigureAwait(false)
+            : options.JavaPath.Trim().Trim('"');
+        if (Directory.Exists(java)) java = Path.Combine(java, "bin", JavaExecutable);
+        string folder = options.Isolate ? VersionDirectory(id) : home;
+        string natives = Path.Combine(home, "bin", "JimmCL-" + Guid.NewGuid().ToString("N"));
+        string logs = Directory.CreateDirectory(Path.Combine(folder, "logs")).FullName;
+        string logPath = Path.Combine(logs, $"JimmCL-{DateTime.Now:yyyyMMdd-HHmmss-fff}.log");
+        try
+        {
+            await ExtractNativesAsync(game.Libraries, natives, ct).ConfigureAwait(false);
+            var authentication = await AuthenticationArgumentsAsync(account, ct).ConfigureAwait(false);
+            await ConfigureSkinAsync(game, folder, account.Type == "legacy" ? options.OfflineSkinPath : null, ct)
+                .ConfigureAwait(false);
+            var start = new ProcessStartInfo(java)
+            {
+                UseShellExecute = false, WorkingDirectory = folder, CreateNoWindow = true,
+                RedirectStandardError = true, RedirectStandardOutput = true
+            };
+            var args = BuildArguments(game, id, folder, natives, account, options);
+            args.InsertRange(0, authentication);
+            // A single long Windows command line can exceed CreateProcess' limit with modded classpaths.
+            if (OperatingSystem.IsWindows() && game.Major >= 9 && args.Sum(item => item.Length + 3) > 30000)
+            {
+                int main = args.IndexOf(Last(game.Chain, "mainClass")!.ToString());
+                string file = Path.Combine(natives, "jvm.args");
+                var lines = args.Take(main).Select(value => "\"" +
+                    value.Replace("\\", "\\\\").Replace("\"", "\\\"") + "\"");
+                await File.WriteAllLinesAsync(file, lines, new UTF8Encoding(false), ct).ConfigureAwait(false);
+                start.ArgumentList.Add("@" + file);
+                args.RemoveRange(0, main);
+            }
+            foreach (string argument in args) start.ArgumentList.Add(argument);
+            progress.Report($"{id} · Java {game.Major}");
+            ct.ThrowIfCancellationRequested();
+            var process = Process.Start(start) ?? throw new InvalidOperationException("Java did not start.");
+            _ = FollowGameAsync(process, logPath, natives, account.AccessToken);
+            return process;
+        }
+        catch
+        {
+            CleanupNatives(natives);
+            throw;
+        }
+    }
+
+    private List<string> BuildArguments(Prepared game, string id, string folder, string natives,
+        GameAccount account, GameOptions options)
+    {
+        string classpath = string.Join(Path.PathSeparator.ToString(), game.Libraries.Where(l => !l.Extract)
+            .Select(l => l.File.Path).Append(game.Client));
+        var (server, port) = ServerAddress(options.Server, options.ServerPort);
+        string address = server.Contains(':') ? $"[{server}]:{port}" : $"{server}:{port}";
+        string token = account.Type == "legacy" && account.AccessToken.Length == 0 ? "0" : account.AccessToken;
+        var variables = new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            ["natives_directory"] = natives, ["pure_directory"] = home,
+            ["classpath"] = classpath, ["classpath_separator"] = Path.PathSeparator.ToString(),
+            ["library_directory"] = Libraries, ["libraries_directory"] = Libraries,
+            ["primary_jar"] = game.Client, ["launcher_name"] = "JimmCL",
+            ["launcher_version"] = typeof(GameEngine).Assembly.GetName().Version?.ToString() ?? "1.0.0",
+            ["version_name"] = id, ["version_type"] = Last(game.Chain, "type")?.ToString() ?? "release",
+            ["game_directory"] = folder, ["assets_root"] = Assets, ["assets_index_name"] = game.AssetId,
+            ["game_assets"] = Path.Combine(Assets, "virtual", game.AssetId),
+            ["auth_player_name"] = account.Name, ["auth_uuid"] = account.Uuid.Replace("-", ""),
+            ["auth_access_token"] = token, ["access_token"] = token,
+            ["auth_session"] = token, ["user_type"] = account.Type,
+            ["auth_xuid"] = account.Xuid, ["xuid"] = account.Xuid,
+            ["clientid"] = account.ClientId, ["client_id"] = account.ClientId,
+            ["user_properties"] = "{}", ["profile_properties"] = "{}",
+            ["resolution_width"] = options.Width.ToString(), ["resolution_height"] = options.Height.ToString(),
+            ["quickPlayMultiplayer"] = address, ["quickPlayPath"] = Path.Combine(folder, "quickPlay", "log.json"),
+            ["path"] = game.Logging ?? ""
+        };
+        string Expand(string value) => Regex.Replace(value, @"\$\{(\w+)\}", match =>
+            variables.GetValueOrDefault(match.Groups[1].Value, match.Value));
+        string main = Last(game.Chain, "mainClass")?.ToString()
+            ?? throw new InvalidDataException("Minecraft main class is missing.");
+        var jvm = new List<string>();
+        var args = new List<string>();
+        foreach (var profile in game.Chain)
+        {
+            if (profile["minecraftArguments"] is { } legacy)
+            {
+                args.Clear();
+                args.AddRange(SplitArguments(legacy.ToString()));
+            }
+            jvm.AddRange(ReadArguments(profile["arguments"]?["jvm"], options));
+            args.AddRange(ReadArguments(profile["arguments"]?["game"], options));
+        }
+        if (!jvm.Any(x => x.StartsWith("-Djava.library.path="))) jvm.Add("-Djava.library.path=" + natives);
+        if (OperatingSystem.IsMacOS() && !jvm.Contains("-XstartOnFirstThread")) jvm.Add("-XstartOnFirstThread");
+        if (!jvm.Any(x => x is "-cp" or "-classpath" or "--class-path"))
+        {
+            jvm.Add("-cp");
+            jvm.Add(classpath);
+        }
+        if (game.Logging is not null && Last(game.Chain, "logging")?["client"]?["argument"] is { } config)
+            jvm.Add(config.ToString());
+        jvm.Add("-Xmx" + Math.Max(options.MemoryMb, 256) + "M");
+        jvm.AddRange(SplitArguments(options.ExtraJvm));
+        if (options.Width > 0 && options.Height > 0 && !args.Contains("--width"))
+            args.AddRange(["--width", options.Width.ToString(), "--height", options.Height.ToString()]);
+        if (options.FullScreen && !args.Contains("--fullscreen")) args.Add("--fullscreen");
+        if (server.Length > 0 && !args.Contains("--quickPlayMultiplayer") && !args.Contains("--server"))
+        {
+            if (DateTimeOffset.TryParse(game.Chain[0]["releaseTime"]?.ToString(), out var release) &&
+                release > new DateTimeOffset(2023, 4, 4, 0, 0, 0, TimeSpan.Zero))
+                args.AddRange(["--quickPlayMultiplayer", address]);
+            else args.AddRange(["--server", server, "--port", port.ToString()]);
+        }
+        args.AddRange(SplitArguments(options.ExtraGame));
+        return jvm.Append(main).Concat(args).Select(Expand).ToList();
+    }
+
+    private static (string Host, int Port) ServerAddress(string? value, int port)
+    {
+        if (string.IsNullOrWhiteSpace(value)) return ("", port);
+        string host = value.Trim();
+        if (System.Net.IPAddress.TryParse(host, out var address)) return (address.ToString(), port);
+        if (!Uri.TryCreate("tcp://" + host, UriKind.Absolute, out var uri) ||
+            uri.UserInfo.Length != 0 || uri.AbsolutePath != "/" || uri.Port == 0)
+            throw new ArgumentException("Invalid server address.");
+        return (uri.IdnHost, uri.Port < 0 ? port : uri.Port);
+    }
+
+    private static IEnumerable<string> ReadArguments(JsonNode? arguments, GameOptions options)
+    {
+        if (arguments is not JsonArray items) yield break;
+        foreach (var item in items)
+        {
+            if (item is JsonValue simple) yield return simple.ToString();
+            else if (item is JsonObject conditional && Allowed(conditional["rules"], options))
+            {
+                if (conditional["value"] is JsonArray values)
+                {
+                    foreach (var value in values) yield return value!.ToString();
+                }
+                else if (conditional["value"] is { } value) yield return value.ToString();
+            }
+        }
+    }
+
+    // ProcessStartInfo.ArgumentList handles OS quoting. Split only the free-form settings and legacy templates.
+    private static IEnumerable<string> SplitArguments(string text)
+    {
+        var token = new StringBuilder();
+        char quote = '\0';
+        bool started = false;
+        for (int i = 0; i < text.Length; i++)
+        {
+            char c = text[i];
+            if (quote == '\0' && char.IsWhiteSpace(c))
+            {
+                if (started) yield return token.ToString();
+                token.Clear();
+                started = false;
+                continue;
+            }
+            started = true;
+            if (c == '\\' && i + 1 < text.Length && text[i + 1] == '"')
+                token.Append(text[++i]);
+            else if (quote == '\0' && c is '\'' or '"') quote = c;
+            else if (c == quote) quote = '\0';
+            else token.Append(c);
+        }
+        if (quote != '\0') throw new ArgumentException("Unclosed quote in launch arguments.");
+        if (started) yield return token.ToString();
+    }
+
+    private static async Task FollowGameAsync(Process process, string logPath, string natives, string accessToken)
+    {
+        using var gate = new SemaphoreSlim(1);
+        StreamWriter? writer = null;
+        try
+        {
+            try { writer = new StreamWriter(logPath, false, Encoding.UTF8) { AutoFlush = true }; }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+            async Task DrainAsync(StreamReader reader)
+            {
+                while (await reader.ReadLineAsync().ConfigureAwait(false) is { } line)
+                {
+                    if (writer is null) continue;
+                    if (!string.IsNullOrEmpty(accessToken) && accessToken != "0")
+                        line = line.Replace(accessToken, "<redacted>", StringComparison.Ordinal);
+                    await gate.WaitAsync().ConfigureAwait(false);
+                    try { if (writer is not null) await writer.WriteLineAsync(line).ConfigureAwait(false); }
+                    catch (IOException) { writer?.Dispose(); writer = null; }
+                    finally { gate.Release(); }
+                }
+            }
+            await Task.WhenAll(DrainAsync(process.StandardOutput), DrainAsync(process.StandardError),
+                process.WaitForExitAsync()).ConfigureAwait(false);
+        }
+        catch (Exception e) when (e is IOException or InvalidOperationException) { }
+        finally
+        {
+            writer?.Dispose();
+            CleanupNatives(natives);
+        }
+    }
+
+    private static void CleanupNatives(string path)
+    {
+        try { if (Directory.Exists(path)) Directory.Delete(path, true); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+    }
+}

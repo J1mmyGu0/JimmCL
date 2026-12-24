@@ -1,0 +1,106 @@
+using System.Globalization;
+using System.Text.Json;
+using System.Text.Json.Serialization;
+
+namespace JimmCL.Desktop;
+
+public sealed class InstanceSettings
+{
+    public string Name { get; set; } = "";
+    public bool Favorite { get; set; }
+    public bool? Isolate { get; set; }
+    public string JavaPath { get; set; } = "";
+    public int MemoryMb { get; set; }
+    public string Jvm { get; set; } = "";
+    public string Arguments { get; set; } = "";
+    public string Server { get; set; } = "";
+    public int Width { get; set; } = 960;
+    public int Height { get; set; } = 540;
+    public bool FullScreen { get; set; }
+}
+public sealed class DesktopSettings
+{
+    public string Root { get; set; } = "";
+    public string Version { get; set; } = "";
+    public List<string> Folders { get; set; } = [];
+    public Dictionary<string, InstanceSettings> Instances { get; set; } = [];
+    public string Language { get; set; } = "";
+    public string Region { get; set; } = "";
+    public string Font { get; set; } = "";
+    public string MotdFont { get; set; } = "";
+    public int Theme { get; set; } = 42;
+    public bool Animations { get; set; } = true;
+    public bool Compact { get; set; }
+    public bool HideRooms { get; set; }
+    public bool HideServers { get; set; }
+    public string Background { get; set; } = "";
+    public string JavaPath { get; set; } = "";
+    public bool Isolate { get; set; } = true;
+    public int MemoryMb { get; set; } = 4096;
+    public string OfflineName { get; set; } = "Player";
+    public string OfflineSkinPath { get; set; } = "";
+    public bool Microsoft { get; set; }
+    public string ProfileName { get; set; } = "";
+    public int UpdateMode { get; set; }
+    public bool HideDuringPlay { get; set; }
+    public string LauncherLanguage => Language is "en-US" or "zh-CN" or "zh-TW" ? Language :
+        CultureInfo.InstalledUICulture.Name switch {
+            "zh-Hant" or "zh-HK" or "zh-TW" or "zh-MO" => "zh-TW",
+            var name when name.StartsWith("zh") => "zh-CN", _ => "en-US" };
+    public void Normalize(string data)
+    {
+        Theme = Theme == 0 ? 0 : 42;
+        if (UpdateMode is < 0 or > 2) UpdateMode = 0;
+        if (!Path.IsPathFullyQualified(Root)) Root = Path.Combine(data, ".minecraft");
+        Root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(Root));
+        if (!Folders.Contains(Root)) Folders.Add(Root);
+        if (Version is "." or ".." || Version.IndexOfAny(['/', '\\', ':', '\0']) >= 0) Version = "";
+        MemoryMb = Math.Clamp(MemoryMb, 512, 1048576);
+    }
+}
+internal static class LocalState
+{
+    static readonly JsonSerializerOptions Options = new() { WriteIndented = true, IgnoreReadOnlyProperties = true };
+    internal static string DataFolder()
+    {
+        var user = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+        var parent = OperatingSystem.IsMacOS() ? Path.Combine(user, "Library", "Application Support")
+            : OperatingSystem.IsLinux() ? (Environment.GetEnvironmentVariable("XDG_DATA_HOME") is string x && Path.IsPathFullyQualified(x)
+                ? x : Path.Combine(user, ".local", "share"))
+            : Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData);
+        var data = Path.Combine(parent, "JimmCL", "Desktop");
+        Directory.CreateDirectory(data);
+        return data;
+    }
+
+    internal static DesktopSettings Load(string data)
+    {
+        var path = Path.Combine(data, "desktop.json");
+        DesktopSettings settings = new();
+        if (File.Exists(path))
+        {
+            try { settings = JsonSerializer.Deserialize<DesktopSettings>(File.ReadAllBytes(path), Options) ?? new(); }
+            catch (JsonException) { File.Move(path, path + "." + DateTime.UtcNow.Ticks + ".invalid"); }
+        }
+        settings.Normalize(data);
+        return settings;
+    }
+
+    internal static void Write(string path, byte[] contents)
+    {
+        var temp = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
+        try
+        {
+            File.WriteAllBytes(temp, contents);
+            if (!OperatingSystem.IsWindows()) File.SetUnixFileMode(temp, UnixFileMode.UserRead | UnixFileMode.UserWrite);
+            File.Move(temp, path, true);
+        }
+        finally { File.Delete(temp); }
+    }
+
+    internal static void Save(string data, DesktopSettings settings)
+    {
+        settings.Normalize(data);
+        Write(Path.Combine(data, "desktop.json"), JsonSerializer.SerializeToUtf8Bytes(settings, Options));
+    }
+}

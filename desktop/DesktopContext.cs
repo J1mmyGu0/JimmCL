@@ -1,0 +1,136 @@
+using System.Diagnostics;
+
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Layout;
+using Avalonia.Media;
+using Avalonia.Platform.Storage;
+using Avalonia.Threading;
+using JimmCL.Desktop.Game;
+using JimmCL.Desktop.Platform;
+
+namespace JimmCL.Desktop;
+
+public sealed class DesktopContext : IDisposable
+{
+    readonly MainWindow owner;
+    internal Accounts Accounts { get; }
+    public DesktopSettings Settings { get; }
+    public string Data { get; }
+    public CredentialVault Vault { get; }
+    public HttpClient Http { get; } = new(new SocketsHttpHandler
+    {
+        AutomaticDecompression = System.Net.DecompressionMethods.All,
+        PooledConnectionLifetime = TimeSpan.FromMinutes(8), UseCookies = false
+    }) { Timeout = TimeSpan.FromMinutes(10) };
+    public string Root => Settings.Root;
+    public string Version => Settings.Version;
+    public string JavaPath => Settings.JavaPath;
+    public string Language => Settings.LauncherLanguage;
+    public string MotdFont => Settings.MotdFont;
+    public string CurseForgeKey { get; private set; } = Environment.GetEnvironmentVariable("JIMMCL_CURSEFORGE_API_KEY") ?? "";
+    internal string BuilderKey { get; private set; } = Environment.GetEnvironmentVariable("JIMMCL_BUILDER_MOD_API_KEY") ?? "";
+    internal async Task LoadCatalogKeysAsync()
+    {
+        if (CurseForgeKey.Length == 0 && File.Exists(Path.Combine(Data,"has-curseforge")))
+            CurseForgeKey = await Vault.ReadAsync("catalog-curseforge") ?? "";
+        if (BuilderKey.Length == 0 && File.Exists(Path.Combine(Data,"has-builder")))
+            BuilderKey = await Vault.ReadAsync("catalog-builder") ?? "";
+    }
+    internal async Task StoreSourceAsync(bool builder, string value)
+    {
+        string name = builder ? "builder" : "curseforge";
+        if (value.Length == 0) return;
+        if (await Vault.SaveAsync("catalog-" + name, value))
+            LocalState.Write(Path.Combine(Data, "has-" + name), [1]);
+        else Status(T("系统钥匙串不可用，配置仅在本次启动有效。","Keyring unavailable. Using session settings.","系統鑰匙圈無法使用，設定僅在本次啟動有效。"));
+        if (builder) BuilderKey = value;
+        else CurseForgeKey = value;
+    }
+    public string OfflineSkinPath { get => Settings.OfflineSkinPath; set { Settings.OfflineSkinPath = value; Save(); } }
+    public string Instance => Version.Length == 0 || !(For(Version).Isolate ?? Settings.Isolate)
+        ? Root : Path.Combine(Root, "versions", Version);
+    public GameAccount Account => Accounts.Current;
+    public Task<GameAccount> GetAccountAsync(CancellationToken ct) => Accounts.ResolveAsync(ct);
+    public string Loader => Describe(Version).Loader;
+    public DesktopContext(MainWindow window)
+    {
+        owner = window;
+        Data = LocalState.DataFolder();
+        Settings = LocalState.Load(Data);
+        Vault = new(Data);
+        Accounts = new(this);
+        Directory.CreateDirectory(Root);
+        Http.DefaultRequestHeaders.UserAgent.ParseAdd("JimmCL/1.3.007 (+https://github.com/J1mmyGu0/JimmCL)");
+    }
+
+    public InstanceSettings For(string id)
+    {
+        string path = Path.Combine(Root,"versions",id);
+        if (!Settings.Instances.TryGetValue(path, out var result)) Settings.Instances[path] = result = new();
+        return result;
+    }
+
+    public (string Minecraft, string Loader) Describe(string id) => new GameEngine(Root).Describe(id);
+
+    public string T(string zh, string en, string tw) => Language switch { "en-US" => en, "zh-TW" => tw, _ => zh };
+    public void Save() => LocalState.Save(Data, Settings);
+    public void Status(string message) => Dispatcher.UIThread.Post(() => owner.Report(message));
+    public void Refresh() => Dispatcher.UIThread.Post(owner.RefreshPage);
+    public void SelectVersion(string id, bool? isolate = null)
+    {
+        if (!Dispatcher.UIThread.CheckAccess()) { Dispatcher.UIThread.Post(() => SelectVersion(id, isolate)); return; }
+        if (id is "." or ".." || id.IndexOfAny(['/','\\',':','\0']) >= 0) throw new ArgumentException(nameof(id));
+        Settings.Version = id;
+        if (isolate.HasValue) For(id).Isolate = isolate;
+        Save();
+    }
+    public Task InstallAsync(string version, CancellationToken ct) =>
+        new GameEngine(Root).InstallAsync(version,new Progress<string>(Status),ct);
+    public Task<string> InstallLoaderAsync(string mcId, string loader, string loaderVersion, CancellationToken ct) =>
+        new GameEngine(Root).InstallLoaderAsync(mcId,loader,loaderVersion,new Progress<string>(Status),ct);
+
+    public async Task<string?> ChooseFileAsync() =>
+        (await owner.StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions { AllowMultiple = false })).FirstOrDefault()?.TryGetLocalPath();
+    public async Task<string?> ChooseFolderAsync() =>
+        (await owner.StorageProvider.OpenFolderPickerAsync(new FolderPickerOpenOptions { AllowMultiple = false })).FirstOrDefault()?.TryGetLocalPath();
+
+    public Task<bool> ConfirmAsync(string message) => ConfirmAsync(message, "JimmCL",T("确定","OK","確定"));
+    internal async Task<bool> ConfirmAsync(string message, string title, string confirm, params (string Label,string Url)[] links)
+    {
+        if (!Dispatcher.UIThread.CheckAccess())
+            return await Dispatcher.UIThread.InvokeAsync(() => ConfirmAsync(message,title,confirm,links));
+        var dialog = new Window { Title = title, Width = 580, Height = message.Length > 350 ? 490 : 300,
+            MinWidth = 390, MinHeight = 220, ShowInTaskbar = false, WindowStartupLocation = WindowStartupLocation.CenterOwner };
+        var yes = new Button { Content = confirm };
+        var no = new Button { Content = T("取消","Cancel","取消"), IsCancel = true };
+        yes.Click += (_,_) => dialog.Close(true);
+        no.Click += (_,_) => dialog.Close(false);
+        var body = new StackPanel { Spacing = 12 };
+        body.Children.Add(new SelectableTextBlock { Text = message, TextWrapping = TextWrapping.Wrap });
+        foreach (var link in links)
+        {
+            var button = new Button { Content = link.Label };
+            button.Click += (_,_) => Open(link.Url);
+            body.Children.Add(button);
+        }
+        var buttons = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, HorizontalAlignment = HorizontalAlignment.Right,
+            Margin = new Thickness(0,16,0,0), Children = { no,yes } };
+        Grid.SetRow(buttons,1);
+        dialog.Content = new Grid { Margin = new Thickness(22), RowDefinitions = new("*,Auto"),
+            Children = { new ScrollViewer { Content = body }, buttons } };
+        return await dialog.ShowDialog<bool>(owner);
+    }
+    public void Open(string value)
+    {
+        try
+        {
+            if (!Directory.Exists(value) && (!Uri.TryCreate(value,UriKind.Absolute,out var uri) || uri.Scheme != Uri.UriSchemeHttps))
+                throw new ArgumentException(T("请检查地址或文件夹。","Check the address or folder.","請檢查網址或資料夾。"));
+            Process.Start(new ProcessStartInfo(value) { UseShellExecute = true });
+        }
+        catch (Exception ex) { Status(ex.Message); }
+    }
+    public void Dispose() => Http.Dispose();
+}
+

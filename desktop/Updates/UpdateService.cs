@@ -1,0 +1,513 @@
+using System.Diagnostics;
+using System.Net.Http;
+using System.Text;
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Layout;
+using Avalonia.Media;
+using Avalonia.Threading;
+
+namespace JimmCL.Desktop.Updates;
+
+public sealed class UpdateService(DesktopContext context)
+{
+    private readonly object gate = new();
+    private int busy;
+    private StagedUpdate? prepared;
+    private bool exiting;
+    private string? lastReleasePage;
+    private string? lastNotes;
+    private string? lastVersion;
+    private string? statusMessage;
+    private event Action? StatusChanged;
+
+    public string CurrentVersion => UpdateReleaseParser.CurrentVersion();
+
+    private string T(string zh, string en, string tw) => context.T(zh, en, tw);
+
+    private string StatusText => statusMessage ??
+        T("尚未检查更新", "Not checked yet", "尚未檢查更新");
+
+    private void SetStatus(string message)
+    {
+        statusMessage = message;
+        try { context.Status(message); } catch { }
+        NotifyStatusChanged();
+    }
+
+    private void NotifyStatusChanged()
+    {
+        try { StatusChanged?.Invoke(); } catch { }
+    }
+
+    public Control Panel()
+    {
+        var versionLabel = Label($"{T("当前版本", "Current version", "目前版本")} · {CurrentVersion}", 19, true);
+        var statusLabel = Label(StatusText, 13);
+        var preparedLabel = Label(PreparedText(), 12);
+        var notesLabel = Label(NotesText(), 12);
+        preparedLabel.Opacity = 0.82;
+        notesLabel.Opacity = 0.82;
+        var activity = new ProgressBar
+        {
+            IsIndeterminate = true,
+            IsVisible = Volatile.Read(ref busy) != 0,
+            Height = 3
+        };
+        var mode = new ComboBox
+        {
+            ItemsSource = new[]
+            {
+                T("后台下载并在退出后自动更新", "Download in background and install after exit",
+                    "背景下載並在結束後自動更新"),
+                T("自动检查，仅提醒我", "Notify me when an update is available", "自動檢查，僅提醒我"),
+                T("关闭自动更新检查", "Disable automatic update checks", "關閉自動更新檢查")
+            },
+            SelectedIndex = Math.Clamp(context.Settings.UpdateMode, 0, 2),
+            MinWidth = 300,
+            Margin = new Thickness(0, 0, 0, 6)
+        };
+        var modeHint = Label(ModeDescription(mode.SelectedIndex), 12);
+        modeHint.Opacity = 0.78;
+        var checkButton = new Button
+        {
+            Content = T("检查更新", "Check for updates", "檢查更新"),
+            MinHeight = 34,
+            Margin = new Thickness(0, 0, 6, 6)
+        };
+        var releaseButton = new Button
+        {
+            Content = T("打开发布页", "Open release page", "開啟發佈頁"),
+            MinHeight = 34,
+            Margin = new Thickness(0, 0, 6, 6)
+        };
+        checkButton.Click += async (_, _) => await RunCheckAsync(true, CancellationToken.None);
+        releaseButton.Click += (_, _) => OpenReleasePage();
+
+        Action refresh = () =>
+        {
+            void Apply()
+            {
+                statusLabel.Text = StatusText;
+                preparedLabel.Text = PreparedText();
+                notesLabel.Text = NotesText();
+                activity.IsVisible = Volatile.Read(ref busy) != 0;
+                modeHint.Text = ModeDescription(Math.Clamp(mode.SelectedIndex, 0, 2));
+            }
+            if (Dispatcher.UIThread.CheckAccess()) Apply();
+            else Dispatcher.UIThread.Post(Apply);
+        };
+        StatusChanged += refresh;
+        statusLabel.DetachedFromVisualTree += (_, _) => StatusChanged -= refresh;
+
+        mode.SelectionChanged += (_, _) =>
+        {
+            int next = mode.SelectedIndex;
+            if (next is < 0 or > 2) return;
+            try
+            {
+                if (context.Settings.UpdateMode != next)
+                {
+                    context.Settings.UpdateMode = next;
+                    context.Save();
+                    StagedUpdate? canceled = null;
+                    lock (gate)
+                    {
+                        if (next != 0 && prepared is { UserApproved: false })
+                        {
+                            canceled = prepared;
+                            prepared = null;
+                        }
+                    }
+                    if (canceled is not null)
+                    {
+                        _ = Task.Run(() => UpdateInstaller.TryDeleteDirectory(canceled.Directory));
+                        SetStatus(T("已取消退出后安装更新。", "The scheduled update was canceled.", "已取消結束後安裝更新。"));
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                SetStatus(T("保存更新设置失败", "Could not save update settings", "儲存更新設定失敗") +
+                    " · " + ex.Message);
+            }
+            refresh();
+        };
+
+        var header = Column(
+            Label(T("软件更新", "Software updates", "軟體更新"), 22, true),
+            versionLabel);
+        var settings = Column(
+            Label(T("更新设置", "Update settings", "更新設定"), 15, true),
+            mode,
+            modeHint);
+        var actions = Row(checkButton, releaseButton);
+        var statusCard = Column(statusLabel, activity, preparedLabel, actions);
+        var notesCard = Column(
+            Label(T("更新内容", "Release notes", "更新內容"), 15, true),
+            notesLabel);
+        var root = new StackPanel { Spacing = 14, Margin = new Thickness(24, 22, 24, 20) };
+        root.Children.Add(header);
+        root.Children.Add(Card(settings));
+        root.Children.Add(Card(statusCard));
+        root.Children.Add(Card(notesCard));
+        return new ScrollViewer { Content = root };
+    }
+
+    private string ModeDescription(int mode) => mode switch
+    {
+        0 => T("启动后在后台检查并下载更新；退出程序后自动安装并保留回滚副本。",
+            "Checks and downloads updates in the background after startup; installs after exit and keeps a rollback copy.",
+            "啟動後在背景下載更新；結束程式後自動安裝並保留回復副本。"),
+        1 => T("启动后只提醒新版本，手动检查时可选择下载安装。",
+            "Shows a notification at startup. Check manually to download and install.",
+            "啟動後只提醒新版本，手動檢查時可選擇下載安裝。"),
+        _ => T("不自动检查更新，仍可手动检查并打开发布页。",
+            "Automatic update checks are disabled; manual checks and the release page remain available.",
+            "關閉自動檢查更新，仍可手動檢查並開啟發佈頁。")
+    };
+
+    private string PreparedText()
+    {
+        StagedUpdate? update;
+        string? latest;
+        lock (gate)
+        {
+            update = prepared;
+            latest = lastVersion;
+        }
+        if (update is not null)
+            return T($"待安装版本：{update.Tag}（退出后自动更新）",
+                $"Ready to install: {update.Tag} (installs after exit)",
+                $"待安裝版本：{update.Tag}（結束後自動更新）");
+        return latest is null ? "" :
+            T($"已发现版本：{latest}", $"Latest release: {latest}", $"已發現版本：{latest}");
+    }
+
+    private string NotesText()
+    {
+        string? body;
+        lock (gate) body = lastNotes;
+        if (body is null)
+            return T("检查更新后将在此显示发布说明。", "Release notes appear here after checking for updates.",
+                "檢查更新後將在此顯示發佈說明。");
+        string notes = UpdateReleaseParser.SelectReleaseNotes(body, context.Language) ?? "";
+        return notes.Length > 0 ? notes : T("暂无更新内容。", "No release notes.", "暫無更新內容。");
+    }
+
+    private string BuildPrompt(UpdateReleaseInfo release)
+    {
+        string message = T($"JimmCL {release.Tag} 可用。要下载并在退出后安装吗？",
+            $"JimmCL {release.Tag} is available. Download it and install after exit?",
+            $"JimmCL {release.Tag} 可用。要下載並在結束後安裝嗎？");
+        string notes = UpdateReleaseParser.SelectReleaseNotes(release.Notes, context.Language) ?? "";
+        message += "\n\n" + T("更新内容", "Release notes", "更新內容") + "\n" +
+            (notes.Length > 0 ? notes : T("暂无更新内容。", "No release notes.", "暫無更新內容。"));
+        return message;
+    }
+
+    public Task CheckOnStartupAsync(CancellationToken ct)
+    {
+        if (ct.IsCancellationRequested) return Task.CompletedTask;
+        int mode = context.Settings.UpdateMode;
+        if (mode is not (0 or 1)) return Task.CompletedTask;
+        return RunCheckAsync(false, ct);
+    }
+
+    private async Task RunCheckAsync(bool manual, CancellationToken ct)
+    {
+        if (Interlocked.Exchange(ref busy, 1) != 0)
+        {
+            if (manual)
+                SetStatus(T("正在检查或下载更新，请稍候。",
+                    "An update check or download is already in progress.",
+                    "正在檢查或下載更新，請稍候。"));
+            return;
+        }
+        NotifyStatusChanged();
+        try
+        {
+            await RunCheckCoreAsync(manual, ct);
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            SetStatus(T("文件下载已取消", "The update download was canceled", "檔案下載已取消"));
+        }
+        catch (Exception ex)
+        {
+            SetStatus(T("检查更新失败", "Update check failed", "檢查更新失敗") + " · " + ex.Message);
+        }
+        finally
+        {
+            Interlocked.Exchange(ref busy, 0);
+            NotifyStatusChanged();
+        }
+    }
+
+    private async Task RunCheckCoreAsync(bool manual, CancellationToken ct)
+    {
+        ct.ThrowIfCancellationRequested();
+        int currentMode = context.Settings.UpdateMode;
+        if (!manual && currentMode is not (0 or 1)) return;
+        SetStatus(T("正在检查更新……", "Checking for updates...", "正在檢查更新……"));
+
+        string json;
+        using (var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct))
+        {
+            timeout.CancelAfter(TimeSpan.FromSeconds(60));
+            using var request = new HttpRequestMessage(HttpMethod.Get, UpdateReleaseParser.LatestReleaseUrl);
+            request.Headers.TryAddWithoutValidation("User-Agent",
+                "JimmCL-Desktop-Updater/" + CurrentVersion);
+            request.Headers.TryAddWithoutValidation("Accept", "application/vnd.github+json");
+            using var response = await context.Http.SendAsync(request,
+                HttpCompletionOption.ResponseHeadersRead, timeout.Token);
+            response.EnsureSuccessStatusCode();
+            if (response.Content.Headers.ContentLength is long length && length > 4 * 1024 * 1024)
+                throw new InvalidDataException("Release metadata is too large");
+            using var stream = await response.Content.ReadAsStreamAsync(timeout.Token);
+            using var memory = new MemoryStream();
+            byte[] buffer = new byte[8192];
+            int read;
+            while ((read = await stream.ReadAsync(buffer.AsMemory(0, buffer.Length), timeout.Token)) > 0)
+            {
+                if (memory.Length + read > 4 * 1024 * 1024)
+                    throw new InvalidDataException("Release metadata is too large");
+                memory.Write(buffer, 0, read);
+            }
+            json = Encoding.UTF8.GetString(memory.ToArray());
+        }
+        ct.ThrowIfCancellationRequested();
+
+        if (!manual && context.Settings.UpdateMode == 2) return;
+        var release = UpdateReleaseParser.ParseLatest(json, CurrentVersion);
+        if (release is null)
+        {
+            SetStatus(T("当前已是本仓库的最新发布版本。",
+                "JimmCL is up to date with the latest stable release.",
+                "目前已是本儲存庫的最新發佈版本。"));
+            return;
+        }
+        lock (gate)
+        {
+            lastReleasePage = release.PageUrl;
+            lastNotes = release.Notes;
+            lastVersion = release.Tag;
+        }
+        NotifyStatusChanged();
+
+        var platform = UpdatePlatform.Current();
+        UpdateCandidate? candidate = platform is null ? null :
+            UpdateReleaseParser.MatchCandidate(release, platform);
+        if (candidate is null)
+        {
+            SetStatus(T(
+                $"JimmCL {release.Tag} 可用，但当前平台没有可用的便携桌面 ZIP，请手动打开发布页更新。",
+                $"JimmCL {release.Tag} is available, but there is no portable desktop ZIP for this platform. Open the release page to update manually.",
+                $"JimmCL {release.Tag} 可用，但目前平台沒有可用的可攜式桌面 ZIP，請手動開啟發佈頁更新。"));
+            if (manual)
+            {
+                bool open = await context.ConfirmAsync(T(
+                    $"JimmCL {release.Tag} 没有适用于当前平台的便携桌面 ZIP。是否打开发布页手动下载？",
+                    $"JimmCL {release.Tag} has no portable desktop ZIP for this platform. Open the release page to download it manually?",
+                    $"JimmCL {release.Tag} 沒有適用於目前平台的可攜式桌面 ZIP。是否開啟發佈頁手動下載？"));
+                if (open) OpenReleasePage(release.PageUrl);
+            }
+            return;
+        }
+
+        SetStatus(T($"发现新版本 · {release.Tag}",
+            $"Update available · {release.Tag}",
+            $"發現新版本 · {release.Tag}"));
+        StagedUpdate? existing;
+        lock (gate) existing = prepared;
+        if (!manual && (currentMode != 0 || context.Settings.UpdateMode != 0))
+        {
+            string notice = T(
+                $"JimmCL {release.Tag} 可用。当前更新设置为仅提醒；可在更新页面手动检查并安装更新。",
+                $"JimmCL {release.Tag} is available. Update checks are set to notify only; open the Updates page to download and install it manually.",
+                $"JimmCL {release.Tag} 可用。目前更新設定為僅提醒；可在更新頁面手動檢查並安裝更新。");
+            string notes = UpdateReleaseParser.SelectReleaseNotes(release.Notes, context.Language) ?? "";
+            notice += "\n\n" + T("更新内容", "Release notes", "更新內容") + "\n" +
+                (notes.Length > 0 ? notes : T("暂无更新内容。", "No release notes.", "暫無更新內容。"));
+            await context.ConfirmAsync(notice);
+            SetStatus(T($"发现新版本 · {release.Tag}",
+                $"Update available · {release.Tag}",
+                $"發現新版本 · {release.Tag}"));
+            return;
+        }
+        if (existing is not null && string.Equals(existing.Tag, release.Tag, StringComparison.Ordinal) &&
+            existing.ArchiveName == candidate.Archive.Name &&
+            existing.ArchiveSize == candidate.Archive.Size &&
+            (candidate.Sha256.Length == 0 || existing.ArchiveSha256 == candidate.Sha256) &&
+            await Task.Run(() => UpdateInstaller.VerifyStaged(existing!, out _), ct))
+        {
+            SetStatus(T(
+                $"JimmCL {release.Tag} 已下载并校验，关闭后重新打开即可完成更新。",
+                $"JimmCL {release.Tag} has been downloaded and verified. Exit and reopen JimmCL to finish updating.",
+                $"JimmCL {release.Tag} 已下載並校驗，關閉後重新開啟即可完成更新。"));
+            return;
+        }
+
+        if (manual)
+        {
+            bool accepted = await context.ConfirmAsync(BuildPrompt(release));
+            if (!accepted)
+            {
+                SetStatus(T($"JimmCL {release.Tag} 可用，已暂不下载。",
+                    $"JimmCL {release.Tag} is available; download skipped.",
+                    $"JimmCL {release.Tag} 可用，已暫不下載。"));
+                return;
+            }
+        }
+
+        string downloading = T($"正在后台下载 JimmCL {release.Tag} 更新……",
+            $"Downloading JimmCL {release.Tag} in the background...",
+            $"正在背景下載 JimmCL {release.Tag} 更新……");
+        SetStatus(downloading);
+        var staged = await UpdateInstaller.StageAsync(context, release, candidate, manual, ct);
+        StagedUpdate? previous;
+        bool canceled;
+        lock (gate)
+        {
+            canceled = exiting || ct.IsCancellationRequested || (!manual && context.Settings.UpdateMode != 0);
+            previous = prepared;
+            if (!canceled) prepared = staged;
+        }
+        if (canceled)
+        {
+            UpdateInstaller.TryDeleteDirectory(staged.Directory);
+            SetStatus(T("已取消退出后安装更新。",
+                "The scheduled update was canceled.",
+                "已取消結束後安裝更新。"));
+            return;
+        }
+        if (previous is not null &&
+            !string.Equals(previous.Directory, staged.Directory, StringComparison.Ordinal))
+            UpdateInstaller.TryDeleteDirectory(previous.Directory);
+        SetStatus(T(
+            $"JimmCL {release.Tag} 已下载并校验，关闭后重新打开即可完成更新。",
+            $"JimmCL {release.Tag} has been downloaded and verified. Exit and reopen JimmCL to finish updating.",
+            $"JimmCL {release.Tag} 已下載並校驗，關閉後重新開啟即可完成更新。"));
+    }
+
+    private void OpenReleasePage(string? url = null)
+    {
+        string target = url ?? "";
+        if (target.Length == 0)
+        {
+            lock (gate) target = lastReleasePage ?? "";
+        }
+        if (target.Length == 0) target = UpdateReleaseParser.DefaultReleasesUrl;
+        if (!Uri.TryCreate(target, UriKind.Absolute, out var uri) ||
+            uri.Scheme != Uri.UriSchemeHttps || !uri.IsDefaultPort || uri.Host != "github.com" ||
+            uri.UserInfo.Length > 0 || uri.Query.Length > 0 || uri.Fragment.Length > 0)
+        {
+            SetStatus(T("发布页地址无效。", "Invalid release page address.", "發佈頁地址無效。"));
+            return;
+        }
+        try
+        {
+            Process.Start(new ProcessStartInfo(uri.AbsoluteUri) { UseShellExecute = true });
+        }
+        catch (Exception ex)
+        {
+            SetStatus(T("无法打开发布页", "Could not open the release page", "無法開啟發佈頁") +
+                " · " + ex.Message);
+        }
+    }
+
+    public void OnExit()
+    {
+        StagedUpdate? update;
+        lock (gate)
+        {
+            if (exiting) return;
+            exiting = true;
+            update = prepared;
+            prepared = null;
+        }
+        if (update is null) return;
+        try
+        {
+            if (!update.UserApproved && context.Settings.UpdateMode != 0)
+            {
+                UpdateInstaller.TryDeleteDirectory(update.Directory);
+                SetStatus(T("已取消退出后安装更新。", "The scheduled update was canceled.",
+                    "已取消結束後安裝更新。"));
+                return;
+            }
+            if (!UpdateInstaller.VerifyStaged(update, out string reason))
+            {
+                SetStatus(T("更新文件已变化，已取消替换。",
+                    "The staged update changed; replacement was canceled.",
+                    "更新檔案已變更，已取消取代。") + " · " + reason);
+                return;
+            }
+            if (!IsLauncherProcess(update.TargetPath))
+            {
+                SetStatus(T("当前宿主不是 JimmCL，已跳过自动替换。",
+                    "The current process is not JimmCL; automatic replacement was skipped.",
+                    "目前宿主不是 JimmCL，已略過自動取代。"));
+                return;
+            }
+            if (!UpdateInstaller.LaunchInstaller(update, out string? error))
+            {
+                SetStatus(T("无法启动更新安装程序，当前版本保持不变。",
+                    "Could not start the update installer; the current version was kept.",
+                    "無法啟動更新安裝程式，目前版本保持不變。") +
+                    (string.IsNullOrEmpty(error) ? "" : " · " + error));
+                return;
+            }
+            SetStatus(T("退出后将自动安装更新。", "The update will be installed after exit.",
+                "結束後將自動安裝更新。"));
+        }
+        catch (Exception ex)
+        {
+            SetStatus(T("更新安装准备失败，当前版本保持不变。",
+                "Could not prepare the update installation; the current version was kept.",
+                "更新安裝準備失敗，目前版本保持不變。") + " · " + ex.Message);
+        }
+    }
+
+    private static bool IsLauncherProcess(string path)
+    {
+        string stem = Path.GetFileNameWithoutExtension(path);
+        if (!stem.StartsWith("JimmCL", StringComparison.OrdinalIgnoreCase)) return false;
+        string lower = stem.ToLowerInvariant();
+        foreach (string marker in new[] { "test", "host", "probe", "harness", "runner", "xunit", "nunit", "mstest" })
+            if (lower.Contains(marker, StringComparison.Ordinal)) return false;
+        return true;
+    }
+
+    private static TextBlock Label(string text, double size = 14, bool bold = false) => new()
+    {
+        Text = text,
+        FontSize = size,
+        FontWeight = bold ? FontWeight.SemiBold : FontWeight.Normal,
+        TextWrapping = TextWrapping.Wrap,
+        VerticalAlignment = VerticalAlignment.Center
+    };
+
+    private static WrapPanel Row(params Control[] children)
+    {
+        var row = new WrapPanel();
+        foreach (var child in children) row.Children.Add(child);
+        return row;
+    }
+
+    private static StackPanel Column(params Control[] children)
+    {
+        var column = new StackPanel { Spacing = 8 };
+        foreach (var child in children) column.Children.Add(child);
+        return column;
+    }
+
+    private static Border Card(Control content) => new()
+    {
+        Child = content,
+        Padding = new Thickness(14, 12),
+        CornerRadius = new CornerRadius(9),
+        BorderThickness = new Thickness(1),
+        BorderBrush = new SolidColorBrush(Color.FromArgb(55, 85, 137, 189))
+    };
+}
