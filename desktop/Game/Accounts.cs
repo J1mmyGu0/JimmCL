@@ -17,7 +17,8 @@ internal sealed class Accounts(DesktopContext context)
     GameAccount? session;
     DateTimeOffset validUntil;
 
-    public GameAccount Current => session?.AuthServer != null ? session : context.Settings.Microsoft
+    bool Online => context.Settings.Microsoft && context.Settings.PreferMicrosoft != false;
+    public GameAccount Current => session?.AuthServer != null ? session : Online
         ? session ?? new GameAccount(context.Settings.ProfileName, "", "")
         : Offline(context.Settings.OfflineName);
 
@@ -29,14 +30,25 @@ internal sealed class Accounts(DesktopContext context)
         return new GameAccount(name, Convert.ToHexStringLower(data), "", "legacy");
     }
 
+    public void SelectMode(bool microsoft)
+    {
+        if (gate.CurrentCount == 0) throw new InvalidOperationException("Sign-in in progress.");
+        if (session?.AuthServer != null) session = null;
+        context.Settings.PreferMicrosoft = microsoft;
+        context.Save();
+    }
+
     public async Task SignOut()
     {
         await gate.WaitAsync();
         try
         {
+            bool external = session?.AuthServer != null;
             session = null;
+            if (external) return;
             context.Settings.Microsoft = false;
             context.Settings.ProfileName = "";
+            context.Settings.ProfileSkin = "";
             context.Save();
             await context.Vault.DeleteAsync(Key);
         }
@@ -49,9 +61,10 @@ internal sealed class Accounts(DesktopContext context)
         if (!Regex.IsMatch(name, @"\A[A-Za-z0-9_]{1,16}\z"))
             throw new ArgumentException(context.T("游戏名需为 1 至 16 位字母、数字或下划线。",
                 "Use 1–16 letters, digits or underscores.", "遊戲名需為 1 至 16 位字母、數字或底線。"));
-        session = null;
-        context.Settings.Microsoft = false;
+        if (session?.AuthServer != null) session = null;
         context.Settings.OfflineName = name;
+        context.Settings.PreferMicrosoft = false;
+        context.Settings.OfflineNames = context.Settings.OfflineNames.Prepend(name).Distinct().Take(20).ToList();
         context.Save();
     }
 
@@ -72,9 +85,9 @@ internal sealed class Accounts(DesktopContext context)
             var profile = json?["selectedProfile"];
             if (profile == null) throw new InvalidOperationException(context.T("请在外置登录服务中选择角色。",
                 "Select a character at your account provider.", "請在外部登入服務中選擇角色。"));
+            context.Settings.PreferMicrosoft = null;
             session = new GameAccount(profile["name"]!.GetValue<string>(),profile["id"]!.GetValue<string>(),
                 json!["accessToken"]!.GetValue<string>(), "mojang") { AuthServer = server.AbsoluteUri, ClientId = "" };
-            context.Settings.Microsoft = false;
             context.Save();
         }
         finally { gate.Release(); }
@@ -88,7 +101,7 @@ internal sealed class Accounts(DesktopContext context)
             if (present == null)
             {
                 if (session?.AuthServer != null) return session;
-                if (!context.Settings.Microsoft)
+                if (!Online)
                 {
                     var account = Current;
                     if (!Regex.IsMatch(account.Name, @"\A[A-Za-z0-9_]{1,16}\z"))
@@ -161,6 +174,9 @@ internal sealed class Accounts(DesktopContext context)
             validUntil = DateTimeOffset.UtcNow.AddSeconds(game["expires_in"]?.GetValue<int>() ?? 3600);
             context.Settings.Microsoft = true;
             context.Settings.ProfileName = result.Name;
+            context.Settings.PreferMicrosoft = true;
+            var active = (profile["skins"] as JsonArray)?.FirstOrDefault(s => s?["state"]?.ToString() == "ACTIVE");
+            context.Settings.ProfileSkin = active?["url"]?.ToString() ?? "";
             context.Save();
             return result;
         }

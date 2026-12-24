@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using System.Net.Http;
 using System.Text;
 using Avalonia;
@@ -15,7 +14,8 @@ public sealed class UpdateService(DesktopContext context)
     private int busy;
     private StagedUpdate? prepared;
     private bool exiting;
-    private string? lastReleasePage;
+    private int detectedSource;
+    private int preparedSource;
     private string? lastNotes;
     private string? lastVersion;
     private string? statusMessage;
@@ -42,116 +42,151 @@ public sealed class UpdateService(DesktopContext context)
 
     public Control Panel()
     {
-        var versionLabel = Label($"{T("当前版本", "Current version", "目前版本")} · {CurrentVersion}", 19, true);
-        var statusLabel = Label(StatusText, 13);
-        var preparedLabel = Label(PreparedText(), 12);
-        var notesLabel = Label(NotesText(), 12);
-        preparedLabel.Opacity = 0.82;
-        notesLabel.Opacity = 0.82;
-        var activity = new ProgressBar
+        var source = Selector(context.Settings.UpdateSource, T("智能检测", "Automatic", "智慧偵測"), "GitHub", "GitCode");
+        var mode = Selector(context.Settings.UpdateMode,
+            T("后台下载并在退出后自动更新", "Download in background and install after exit", "背景下載並在結束後自動更新"),
+            T("自动检查，仅提醒我", "Automatically check and notify me", "自動檢查，僅提醒我"),
+            T("关闭自动更新检查", "Disable automatic update checks", "關閉自動更新檢查"));
+        var options = new StackPanel
         {
-            IsIndeterminate = true,
-            IsVisible = Volatile.Read(ref busy) != 0,
-            Height = 3
-        };
-        var mode = new ComboBox
-        {
-            ItemsSource = new[]
+            Margin = new Thickness(21, 38, 21, 14),
+            Children =
             {
-                T("后台下载并在退出后自动更新", "Download in background and install after exit",
-                    "背景下載並在結束後自動更新"),
-                T("自动检查，仅提醒我", "Notify me when an update is available", "自動檢查，僅提醒我"),
-                T("关闭自动更新检查", "Disable automatic update checks", "關閉自動更新檢查")
-            },
-            SelectedIndex = Math.Clamp(context.Settings.UpdateMode, 0, 2),
-            MinWidth = 300,
-            Margin = new Thickness(0, 0, 0, 6)
+                Setting(T("更新来源", "Update source", "更新來源"), source),
+                Setting(T("自动更新设置", "Automatic updates", "自動更新設定"), mode)
+            }
         };
-        var modeHint = Label(ModeDescription(mode.SelectedIndex), 12);
-        modeHint.Opacity = 0.78;
-        var checkButton = new Button
-        {
-            Content = T("检查更新", "Check for updates", "檢查更新"),
-            MinHeight = 34,
-            Margin = new Thickness(0, 0, 6, 6)
-        };
-        var releaseButton = new Button
-        {
-            Content = T("打开发布页", "Open release page", "開啟發佈頁"),
-            MinHeight = 34,
-            Margin = new Thickness(0, 0, 6, 6)
-        };
-        checkButton.Click += async (_, _) => await RunCheckAsync(true, CancellationToken.None);
-        releaseButton.Click += (_, _) => OpenReleasePage();
+        var title = Label(T("更新设置", "Update settings", "更新設定"), 13.5, true);
+        title.VerticalAlignment = VerticalAlignment.Top;
+        title.Margin = new Thickness(15, 10, 15, 0);
+        var settings = Card(new Grid { Children = { title, options } });
 
-        Action refresh = () =>
+        var version = Label($"JimmCL {CurrentVersion} (PCL {Multiplayer.Engine.JimmBranding.UpstreamVersion})", 19, true);
+        var status = Label(StatusText, 13);
+        status.Opacity = .74;
+        var details = new StackPanel { Spacing = 4, VerticalAlignment = VerticalAlignment.Center, Children = { version, status } };
+        var icon = new Image { Width = 48, Height = 48, Margin = new Thickness(0, 0, 14, 0), VerticalAlignment = VerticalAlignment.Center };
+        icon.AttachedToVisualTree += (_, _) =>
+        {
+            try { icon.Source = new Avalonia.Media.Imaging.Bitmap(Path.Combine(AppContext.BaseDirectory, "Images", "Branding", "JimmCL.png")); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException) { icon.IsVisible = false; }
+        };
+        icon.DetachedFromVisualTree += (_, _) =>
+        {
+            var previous = icon.Source as IDisposable;
+            icon.Source = null;
+            previous?.Dispose();
+        };
+        Grid.SetColumn(details, 1);
+        var header = new Grid { ColumnDefinitions = new("Auto,*"), Children = { icon, details } };
+        var check = new Button
+        {
+            Content = T("检查更新", "Check for updates", "檢查更新"), Width = 145, Height = 34,
+            Padding = new Thickness(5, 0), Classes = { "primary" }
+        };
+        var notes = new Button
+        {
+            Content = T("查看更新日志", "View release notes", "查看更新日誌"),
+            Width = 145, Height = 34, Padding = new Thickness(5, 0)
+        };
+        check.Click += async (_, _) => await RunCheckAsync(true, CancellationToken.None);
+        notes.Click += (_, _) => OpenReleasePage();
+        var actions = new WrapPanel
+        {
+            Margin = new Thickness(0, 13, 0, 6), ItemSpacing = 8, LineSpacing = 6,
+            Children = { check, notes }
+        };
+        var info = Card(new StackPanel { Margin = new Thickness(21, 18, 21, 16), Children = { header, actions } });
+        void Refresh()
         {
             void Apply()
             {
-                statusLabel.Text = StatusText;
-                preparedLabel.Text = PreparedText();
-                notesLabel.Text = NotesText();
-                activity.IsVisible = Volatile.Read(ref busy) != 0;
-                modeHint.Text = ModeDescription(Math.Clamp(mode.SelectedIndex, 0, 2));
+                status.Text = StatusText;
+                ToolTip.SetTip(status, PreparedText());
+                ToolTip.SetTip(notes, NotesText());
+                ToolTip.SetTip(mode, ModeDescription(mode.SelectedIndex));
+                ToolTip.SetTip(source, source.SelectedIndex == 0
+                    ? T("根据地区选择更新源，首选来源不可用时尝试另一个来源。",
+                        "Prefer the source for your region and try the other one if unavailable.",
+                        "根據地區選擇更新來源，首選來源無法使用時嘗試另一個來源。")
+                    : T("仅从所选来源检查和下载。", "Only check and download from the selected source.", "僅從所選來源檢查和下載。"));
+                check.IsEnabled = source.IsEnabled = Volatile.Read(ref busy) == 0;
             }
             if (Dispatcher.UIThread.CheckAccess()) Apply();
             else Dispatcher.UIThread.Post(Apply);
-        };
-        StatusChanged += refresh;
-        statusLabel.DetachedFromVisualTree += (_, _) => StatusChanged -= refresh;
-
-        mode.SelectionChanged += (_, _) =>
+        }
+        void Change(bool switchingSource)
         {
-            int next = mode.SelectedIndex;
-            if (next is < 0 or > 2) return;
+            int next = switchingSource ? source.SelectedIndex : mode.SelectedIndex;
+            int previous = switchingSource ? context.Settings.UpdateSource : context.Settings.UpdateMode;
+            if (next is < 0 or > 2 || next == previous) return;
             try
             {
-                if (context.Settings.UpdateMode != next)
-                {
-                    context.Settings.UpdateMode = next;
-                    context.Save();
-                    StagedUpdate? canceled = null;
-                    lock (gate)
-                    {
-                        if (next != 0 && prepared is { UserApproved: false })
-                        {
-                            canceled = prepared;
-                            prepared = null;
-                        }
-                    }
-                    if (canceled is not null)
-                    {
-                        _ = Task.Run(() => UpdateInstaller.TryDeleteDirectory(canceled.Directory));
-                        SetStatus(T("已取消退出后安装更新。", "The scheduled update was canceled.", "已取消結束後安裝更新。"));
-                    }
-                }
+                if (switchingSource) context.Settings.UpdateSource = next;
+                else context.Settings.UpdateMode = next;
+                context.Save();
             }
             catch (Exception ex)
             {
-                SetStatus(T("保存更新设置失败", "Could not save update settings", "儲存更新設定失敗") +
-                    " · " + ex.Message);
+                // Restore the model before resetting the selector, which may synchronously raise SelectionChanged.
+                if (switchingSource)
+                {
+                    context.Settings.UpdateSource = previous;
+                    source.SelectedIndex = previous;
+                }
+                else
+                {
+                    context.Settings.UpdateMode = previous;
+                    mode.SelectedIndex = previous;
+                }
+                SetStatus(T("保存更新设置失败", "Could not save update settings", "儲存更新設定失敗") + " · " + ex.Message);
+                return;
             }
-            refresh();
+            StagedUpdate? cancelled = null;
+            lock (gate)
+            {
+                if (switchingSource)
+                {
+                    detectedSource = 0;
+                    lastVersion = lastNotes = null;
+                    if (prepared == null) statusMessage = null;
+                }
+                if ((switchingSource || next != 0) && prepared is { UserApproved: false })
+                {
+                    cancelled = prepared;
+                    prepared = null;
+                }
+            }
+            if (cancelled != null)
+            {
+                _ = Task.Run(() => UpdateInstaller.TryDeleteDirectory(cancelled.Directory));
+                SetStatus(T("已取消退出后安装更新。", "The scheduled update was canceled.", "已取消結束後安裝更新。"));
+            }
+            Refresh();
+        }
+        mode.SelectionChanged += (_, _) => Change(false);
+        source.SelectionChanged += (_, _) => Change(true);
+        status.AttachedToVisualTree += (_, _) => { StatusChanged += Refresh; Refresh(); };
+        status.DetachedFromVisualTree += (_, _) => StatusChanged -= Refresh;
+        return new ScrollViewer
+        {
+            HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled,
+            Content = new StackPanel { Margin = new Thickness(25, 25, 25, 10), Spacing = 14, Children = { settings, info } }
         };
+    }
 
-        var header = Column(
-            Label(T("软件更新", "Software updates", "軟體更新"), 22, true),
-            versionLabel);
-        var settings = Column(
-            Label(T("更新设置", "Update settings", "更新設定"), 15, true),
-            mode,
-            modeHint);
-        var actions = Row(checkButton, releaseButton);
-        var statusCard = Column(statusLabel, activity, preparedLabel, actions);
-        var notesCard = Column(
-            Label(T("更新内容", "Release notes", "更新內容"), 15, true),
-            notesLabel);
-        var root = new StackPanel { Spacing = 14, Margin = new Thickness(24, 22, 24, 20) };
-        root.Children.Add(header);
-        root.Children.Add(Card(settings));
-        root.Children.Add(Card(statusCard));
-        root.Children.Add(Card(notesCard));
-        return new ScrollViewer { Content = root };
+    private static ComboBox Selector(int selected, params string[] choices) => new()
+    {
+        ItemsSource = choices, SelectedIndex = selected is >= 0 and <= 2 ? selected : 0,
+        HorizontalAlignment = HorizontalAlignment.Stretch, Height = 30
+    };
+
+    private static Grid Setting(string caption, ComboBox editor)
+    {
+        var label = Label(caption, 13);
+        label.Margin = new Thickness(0, 0, 10, 0);
+        Grid.SetColumn(editor, 1);
+        return new Grid { Margin = new Thickness(0, 0, 0, 8), ColumnDefinitions = new("143,*"), Children = { label, editor } };
     }
 
     private string ModeDescription(int mode) => mode switch
@@ -244,42 +279,104 @@ public sealed class UpdateService(DesktopContext context)
         }
     }
 
+    private int PreferredSource()
+    {
+        if (context.Settings.UpdateSource is 1 or 2) return context.Settings.UpdateSource;
+        // Prefer the user's selected region. No external IP geolocation request is needed.
+        try
+        {
+            var region = string.IsNullOrWhiteSpace(context.Settings.Region)
+                ? System.Globalization.RegionInfo.CurrentRegion
+                : new System.Globalization.RegionInfo(context.Settings.Region);
+            return region.TwoLetterISORegionName == "CN" ? 2 : 1;
+        }
+        catch (ArgumentException) { return 1; }
+    }
+
+    private async Task<UpdateReleaseInfo?> ReadReleaseAsync(int source, CancellationToken ct)
+    {
+        bool gitCode = source == 2;
+        string api = gitCode ? UpdateReleaseParser.GitCodeLatestUrl : UpdateReleaseParser.LatestReleaseUrl;
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        timeout.CancelAfter(TimeSpan.FromSeconds(30));
+        using var request = new HttpRequestMessage(HttpMethod.Get, api);
+        request.Headers.TryAddWithoutValidation("User-Agent", "JimmCL-Desktop-Updater/" + CurrentVersion);
+        request.Headers.TryAddWithoutValidation("Accept", gitCode ? "application/json" : "application/vnd.github+json");
+        using var response = await context.Http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, timeout.Token);
+        response.EnsureSuccessStatusCode();
+        if (gitCode && response.RequestMessage?.RequestUri?.AbsoluteUri != api)
+            throw new InvalidDataException("Unexpected GitCode metadata redirect");
+        if (response.Content.Headers.ContentLength is long length && length > 4 * 1024 * 1024)
+            throw new InvalidDataException("Release metadata is too large");
+        using var stream = await response.Content.ReadAsStreamAsync(timeout.Token);
+        using var memory = new MemoryStream();
+        byte[] buffer = new byte[8192];
+        int read;
+        while ((read = await stream.ReadAsync(buffer.AsMemory(), timeout.Token)) > 0)
+        {
+            if (memory.Length + read > 4 * 1024 * 1024)
+                throw new InvalidDataException("Release metadata is too large");
+            memory.Write(buffer, 0, read);
+        }
+        string json = new UTF8Encoding(false, true).GetString(memory.ToArray());
+        return gitCode ? UpdateReleaseParser.ParseGitCodeLatest(json, CurrentVersion) :
+            UpdateReleaseParser.ParseLatest(json, CurrentVersion);
+    }
+
+    private async Task<(int Source, UpdateReleaseInfo? Release, UpdateCandidate? Candidate)> FindUpdateAsync(
+        int selection, CancellationToken ct)
+    {
+        var platform = UpdatePlatform.Current();
+        int preferred = PreferredSource();
+        int[] order = selection is 1 or 2 ? [selection] : [preferred, 3 - preferred];
+        UpdateReleaseInfo? missing = null;
+        int reachable = 0;
+        foreach (var source in order)
+        {
+            ct.ThrowIfCancellationRequested();
+            try
+            {
+                var release = await ReadReleaseAsync(source, ct);
+                if (release == null)
+                {
+                    if (reachable == 0) reachable = source;
+                    continue;
+                }
+                var candidate = platform == null ? null : UpdateReleaseParser.MatchCandidate(release, platform);
+                if (candidate != null) return (source, release, candidate);
+                // The legacy EXE channel may be ahead of the desktop channel. Never use it as a substitute.
+                if (missing == null || UpdateReleaseParser.IsNewerVersion(release.Version, missing.Version))
+                    missing = release;
+            }
+            catch (Exception ex) when (!ct.IsCancellationRequested &&
+                ex is HttpRequestException or OperationCanceledException or IOException or InvalidDataException
+                or System.Text.Json.JsonException or ArgumentException or FormatException or InvalidOperationException)
+            {
+                if (order.Length == 1) throw;
+            }
+        }
+        if (missing != null) return (missing.FromGitCode ? 2 : 1, missing, null);
+        if (reachable != 0) return (reachable, null, null);
+        throw new IOException(T("GitHub 和 GitCode 暂无可用的更新信息。", "No usable update metadata from GitHub or GitCode.",
+            "GitHub 和 GitCode 暫無可用的更新資訊。"));
+    }
+
     private async Task RunCheckCoreAsync(bool manual, CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();
         int currentMode = context.Settings.UpdateMode;
+        int selection = context.Settings.UpdateSource;
         if (!manual && currentMode is not (0 or 1)) return;
         SetStatus(T("正在检查更新……", "Checking for updates...", "正在檢查更新……"));
-
-        string json;
-        using (var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct))
-        {
-            timeout.CancelAfter(TimeSpan.FromSeconds(60));
-            using var request = new HttpRequestMessage(HttpMethod.Get, UpdateReleaseParser.LatestReleaseUrl);
-            request.Headers.TryAddWithoutValidation("User-Agent",
-                "JimmCL-Desktop-Updater/" + CurrentVersion);
-            request.Headers.TryAddWithoutValidation("Accept", "application/vnd.github+json");
-            using var response = await context.Http.SendAsync(request,
-                HttpCompletionOption.ResponseHeadersRead, timeout.Token);
-            response.EnsureSuccessStatusCode();
-            if (response.Content.Headers.ContentLength is long length && length > 4 * 1024 * 1024)
-                throw new InvalidDataException("Release metadata is too large");
-            using var stream = await response.Content.ReadAsStreamAsync(timeout.Token);
-            using var memory = new MemoryStream();
-            byte[] buffer = new byte[8192];
-            int read;
-            while ((read = await stream.ReadAsync(buffer.AsMemory(0, buffer.Length), timeout.Token)) > 0)
-            {
-                if (memory.Length + read > 4 * 1024 * 1024)
-                    throw new InvalidDataException("Release metadata is too large");
-                memory.Write(buffer, 0, read);
-            }
-            json = Encoding.UTF8.GetString(memory.ToArray());
-        }
+        var (source, release, candidate) = await FindUpdateAsync(selection, ct);
         ct.ThrowIfCancellationRequested();
-
-        if (!manual && context.Settings.UpdateMode == 2) return;
-        var release = UpdateReleaseParser.ParseLatest(json, CurrentVersion);
+        if (selection != context.Settings.UpdateSource || (!manual && context.Settings.UpdateMode == 2)) return;
+        lock (gate)
+        {
+            detectedSource = source;
+            lastNotes = release?.Notes;
+            lastVersion = release?.Tag;
+        }
         if (release is null)
         {
             SetStatus(T("当前已是本仓库的最新发布版本。",
@@ -287,31 +384,14 @@ public sealed class UpdateService(DesktopContext context)
                 "目前已是本儲存庫的最新發佈版本。"));
             return;
         }
-        lock (gate)
-        {
-            lastReleasePage = release.PageUrl;
-            lastNotes = release.Notes;
-            lastVersion = release.Tag;
-        }
-        NotifyStatusChanged();
-
-        var platform = UpdatePlatform.Current();
-        UpdateCandidate? candidate = platform is null ? null :
-            UpdateReleaseParser.MatchCandidate(release, platform);
         if (candidate is null)
         {
+            string channel = source == 2 ? "GitCode" : "GitHub";
+            string platform = UpdatePlatform.Current()?.Id ?? System.Runtime.InteropServices.RuntimeInformation.RuntimeIdentifier;
             SetStatus(T(
-                $"JimmCL {release.Tag} 可用，但当前平台没有可用的便携桌面 ZIP，请手动打开发布页更新。",
-                $"JimmCL {release.Tag} is available, but there is no portable desktop ZIP for this platform. Open the release page to update manually.",
-                $"JimmCL {release.Tag} 可用，但目前平台沒有可用的可攜式桌面 ZIP，請手動開啟發佈頁更新。"));
-            if (manual)
-            {
-                bool open = await context.ConfirmAsync(T(
-                    $"JimmCL {release.Tag} 没有适用于当前平台的便携桌面 ZIP。是否打开发布页手动下载？",
-                    $"JimmCL {release.Tag} has no portable desktop ZIP for this platform. Open the release page to download it manually?",
-                    $"JimmCL {release.Tag} 沒有適用於目前平台的可攜式桌面 ZIP。是否開啟發佈頁手動下載？"));
-                if (open) OpenReleasePage(release.PageUrl);
-            }
+                $"{channel} 的 JimmCL {release.Tag} 未提供适用于 {platform} 的桌面 ZIP。当前版本保持不变。",
+                $"JimmCL {release.Tag} on {channel} has no desktop ZIP for {platform}. The current version will be kept.",
+                $"{channel} 的 JimmCL {release.Tag} 未提供適用於 {platform} 的桌面 ZIP。目前版本保持不變。"));
             return;
         }
 
@@ -335,7 +415,7 @@ public sealed class UpdateService(DesktopContext context)
                 $"發現新版本 · {release.Tag}"));
             return;
         }
-        if (existing is not null && string.Equals(existing.Tag, release.Tag, StringComparison.Ordinal) &&
+        if (existing is not null && preparedSource == source && string.Equals(existing.Tag, release.Tag, StringComparison.Ordinal) &&
             existing.ArchiveName == candidate.Archive.Name &&
             existing.ArchiveSize == candidate.Archive.Size &&
             (candidate.Sha256.Length == 0 || existing.ArchiveSha256 == candidate.Sha256) &&
@@ -360,6 +440,7 @@ public sealed class UpdateService(DesktopContext context)
             }
         }
 
+        if (selection != context.Settings.UpdateSource || (!manual && context.Settings.UpdateMode != 0)) return;
         string downloading = T($"正在后台下载 JimmCL {release.Tag} 更新……",
             $"Downloading JimmCL {release.Tag} in the background...",
             $"正在背景下載 JimmCL {release.Tag} 更新……");
@@ -369,9 +450,10 @@ public sealed class UpdateService(DesktopContext context)
         bool canceled;
         lock (gate)
         {
-            canceled = exiting || ct.IsCancellationRequested || (!manual && context.Settings.UpdateMode != 0);
+            canceled = exiting || ct.IsCancellationRequested || selection != context.Settings.UpdateSource ||
+                (!manual && context.Settings.UpdateMode != 0);
             previous = prepared;
-            if (!canceled) prepared = staged;
+            if (!canceled) { prepared = staged; preparedSource = source; }
         }
         if (canceled)
         {
@@ -390,29 +472,15 @@ public sealed class UpdateService(DesktopContext context)
             $"JimmCL {release.Tag} 已下載並校驗，關閉後重新開啟即可完成更新。"));
     }
 
-    private void OpenReleasePage(string? url = null)
+    private void OpenReleasePage()
     {
-        string target = url ?? "";
-        if (target.Length == 0)
-        {
-            lock (gate) target = lastReleasePage ?? "";
-        }
-        if (target.Length == 0) target = UpdateReleaseParser.DefaultReleasesUrl;
-        if (!Uri.TryCreate(target, UriKind.Absolute, out var uri) ||
-            uri.Scheme != Uri.UriSchemeHttps || !uri.IsDefaultPort || uri.Host != "github.com" ||
-            uri.UserInfo.Length > 0 || uri.Query.Length > 0 || uri.Fragment.Length > 0)
-        {
-            SetStatus(T("发布页地址无效。", "Invalid release page address.", "發佈頁地址無效。"));
-            return;
-        }
-        try
-        {
-            Process.Start(new ProcessStartInfo(uri.AbsoluteUri) { UseShellExecute = true });
-        }
+        int source = context.Settings.UpdateSource;
+        if (source is not (1 or 2)) source = detectedSource != 0 ? detectedSource : PreferredSource();
+        string url = source == 2 ? UpdateReleaseParser.GitCodeReleasesUrl : UpdateReleaseParser.DefaultReleasesUrl;
+        try { context.Open(url); }
         catch (Exception ex)
         {
-            SetStatus(T("无法打开发布页", "Could not open the release page", "無法開啟發佈頁") +
-                " · " + ex.Message);
+            SetStatus(T("无法打开发布页", "Could not open the release page", "無法開啟發佈頁") + " · " + ex.Message);
         }
     }
 
@@ -488,26 +556,5 @@ public sealed class UpdateService(DesktopContext context)
         VerticalAlignment = VerticalAlignment.Center
     };
 
-    private static WrapPanel Row(params Control[] children)
-    {
-        var row = new WrapPanel();
-        foreach (var child in children) row.Children.Add(child);
-        return row;
-    }
-
-    private static StackPanel Column(params Control[] children)
-    {
-        var column = new StackPanel { Spacing = 8 };
-        foreach (var child in children) column.Children.Add(child);
-        return column;
-    }
-
-    private static Border Card(Control content) => new()
-    {
-        Child = content,
-        Padding = new Thickness(14, 12),
-        CornerRadius = new CornerRadius(9),
-        BorderThickness = new Thickness(1),
-        BorderBrush = new SolidColorBrush(Color.FromArgb(55, 85, 137, 189))
-    };
+    private static MyCard Card(Control content) => new() { Child = content };
 }

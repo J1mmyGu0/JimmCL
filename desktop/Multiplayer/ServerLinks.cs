@@ -15,24 +15,13 @@ public sealed partial class MultiplayerPages
     private string tunnelAddress = "";
     private string tunnelMessage = "";
 
-    private (Control View, Action Refresh) RoomControls(Profile server)
+    private async Task LogoutAsync()
     {
-        var host = ButtonFor(T("创建陶瓦房间", "Host with Terracotta", "建立陶瓦房間"), () => StartRoomAsync(null, server));
-        var leave = ButtonFor(T("关闭房间", "Close room", "關閉房間"), LeaveRoomAsync);
-        var address = new TextBox { IsReadOnly = true };
-        var copy = Copy(T("复制房间码", "Copy room code", "複製房間碼"), address, () => address.Text);
-        var label = Text("");
-        void Refresh()
-        {
-            bool belongs = hostId == server.Id;
-            host.IsEnabled = store.IsReady(server) && !roomActive && entering == null;
-            leave.IsVisible = belongs;
-            var value = belongs ? room.Room : "";
-            if (address.Text != value) address.Text = value;
-            address.IsVisible = copy.IsVisible = !string.IsNullOrEmpty(value);
-            label.Text = belongs ? roomError ?? DescribeRoom() : !store.IsReady(server) ? WaitForServer : "";
-        }
-        return (Card("Terracotta", Row(host, leave, copy), label, address), Refresh);
+        if (signingIn != null) return;
+        tunnelStop?.Cancel();
+        account = null;
+        await context.Vault.DeleteAsync(LoliaAccount.VaultKey);
+        updateServer?.Invoke();
     }
 
     private async Task SignInAsync(bool restore)
@@ -80,33 +69,47 @@ public sealed partial class MultiplayerPages
     private (Control View, Action Refresh) LoliaControls(Profile server)
     {
         var label = Text("");
-        var address = new TextBox { IsReadOnly = true };
-        var device = new TextBox { IsReadOnly = true };
-        var copyCode = Copy(T("复制设备码", "Copy device code", "複製裝置碼"), device, () => deviceCode);
-        var auth = ButtonFor(T("登录 Lolia", "Sign in to Lolia", "登入 Lolia"), () => SignInAsync(false));
-        var cancel = ActionButton(T("取消登录", "Cancel sign-in", "取消登入"), () => signingIn?.Cancel());
-        var picker = new ComboBox { MinWidth = 225, MaxWidth = 460 };
+        label.FontWeight = Avalonia.Media.FontWeight.SemiBold;
+        var notice = Text("");
+        var address = Edit();
+        address.IsReadOnly = true;
+        address.BorderThickness = new Avalonia.Thickness(0);
+        address.Foreground = Blue;
+        var device = Edit();
+        device.IsReadOnly = true;
+        device.IsUndoEnabled = false;
+        var copyCode = Link(Copy(T("复制设备码", "Copy device code", "複製裝置碼"), device, () => deviceCode));
+        var verify = Link(ActionButton(T("打开授权页", "Authorize", "開啟授權頁"), () => Open("https://dash.lolia.link/oauth/device")));
+        var codeLine = Line("78,*,Auto,Auto", 10, Text(T("设备码", "Code", "裝置碼")), device, copyCode, verify);
+        var auth = Sized(ButtonFor(T("登录 Lolia", "Sign in to Lolia", "登入 Lolia"), () => SignInAsync(false)), 124, Blue);
+        var cancel = Sized(ActionButton(T("取消登录", "Cancel sign-in", "取消登入"), () => signingIn?.Cancel()), 124);
+        var picker = Select([]);
         List<LoliaAccount.Tunnel> tunnels = [];
         LoliaAccount? loadedFor = null;
-        var logout = ButtonFor(T("退出 Lolia", "Sign out", "登出 Lolia"), async () =>
+        bool loading = false;
+        var logout = Link(ButtonFor(T("退出登录", "Sign out", "登出"), LogoutAsync), 18);
+        var manage = Link(ActionButton(T("管理隧道", "Manage tunnels", "管理隧道"), () => Open("https://dash.lolia.link/dash/tunnel")), 18);
+        async Task Reload()
         {
-            if (signingIn != null) return;
-            tunnelStop?.Cancel();
-            account = null;
-            await context.Vault.DeleteAsync(LoliaAccount.VaultKey);
-        });
-        var refresh = ButtonFor(T("刷新隧道", "Refresh tunnels", "重新整理隧道"), async () =>
-        {
-            var user = account ?? throw new InvalidOperationException("Lolia");
-            var results = await user.ListAsync(server.Port, closing.Token);
-            if (account != user) return;
+            if (account is not { } user || loading) return;
+            loading = true;
             loadedFor = user;
-            tunnels = results;
-            picker.ItemsSource = tunnels.Select(t => t.Label).ToArray();
-            picker.SelectedIndex = tunnels.Count == 0 ? -1 : 0;
-            if (tunnels.Count == 0) Status(T("没有匹配本机端口的 TCP 隧道", "No TCP tunnel matches the local port", "沒有符合本機連接埠的 TCP 隧道"));
-        });
-        var connect = ButtonFor(T("启动映射", "Start forwarding", "啟動映射"), async () =>
+            try
+            {
+                var results = await user.ListAsync(server.Port, closing.Token);
+                if (account != user) return;
+                tunnels = results;
+                picker.ItemsSource = tunnels.Select(t => t.Label).ToArray();
+                picker.SelectedIndex = tunnels.Count == 0 ? -1 : 0;
+                if (tunnels.Count == 0) Status(T("没有匹配本机端口的 TCP 隧道", "No TCP tunnel matches the local port", "沒有符合本機連接埠的 TCP 隧道"));
+            }
+            catch (OperationCanceledException) { }
+            catch (Exception ex) { Status(ex.Message); }
+            finally { loading = false; }
+        }
+        var refresh = ReloadButton(Reload);
+        var controls = Line("80,*,Auto", 8, Text(T("TCP 隧道", "TCP tunnel", "TCP 隧道")), picker, refresh);
+        var connect = Sized(ButtonFor(T("启动映射", "Start forwarding", "啟動映射"), async () =>
         {
             if (account == null || loadedFor != account || picker.SelectedIndex < 0 || tunnelStop != null) return;
             var selected = tunnels[picker.SelectedIndex];
@@ -114,16 +117,16 @@ public sealed partial class MultiplayerPages
                 "Expose this server through Lolia? A whitelist is recommended.", "將伺服器公開至 Lolia 隧道？建議開啟白名單。"))) return;
             if (!store.IsReady(server) || account == null || loadedFor != account || tunnelStop != null) return;
             tunnelTask = RunTunnelAsync(server, account, selected);
-        });
-        var disconnect = ActionButton(T("停止映射", "Stop forwarding", "停止映射"), () => tunnelStop?.Cancel());
-        var controls = Row(picker, refresh, connect, disconnect);
-        var copy = Copy(T("复制公网地址", "Copy public address", "複製公網位址"), address, () => address.Text);
-        var card = Card("Lolia FRP", label, Row(auth, cancel, logout, copyCode), device,
-            Text(T($"配置 TCP 隧道指向 127.0.0.1:{server.Port}，关闭代理协议。",
-                $"Forward TCP to 127.0.0.1:{server.Port} and turn off the proxy protocol.",
-                $"設定 TCP 隧道指向 127.0.0.1:{server.Port}，關閉代理協定。")),
-            ActionButton(T("管理隧道", "Manage tunnels", "管理隧道"), () => Open("https://dash.lolia.link/dash/tunnel")),
-            controls, address, copy);
+        }), 124, Blue);
+        var disconnect = Sized(ActionButton(T("停止映射", "Stop forwarding", "停止映射"), () => tunnelStop?.Cancel()), 124, Red);
+        var copy = Sized(Copy(T("复制公网地址", "Copy public IP", "複製公網位址"), address, () => address.Text), 124);
+        var warning = Text(T("映射会公开此服务器的游戏端口，流量计入你的 Lolia 账号。好友可用公网地址直接加入。",
+            "Forwarding exposes the game port and uses your Lolia traffic allowance. Friends can connect via the public address.",
+            "映射會公開此伺服器的遊戲連接埠，流量計入你的 Lolia 帳號。好友可用公網位址直接加入。"));
+        warning.Foreground = Muted;
+        var card = Card(T("Lolia 公网映射", "Lolia forwarding", "Lolia 公網映射"),
+            Column(4, Line("*,Auto,Auto", 13, label, manage, logout), warning), codeLine, controls, notice, address,
+            Row(connect, disconnect, copy, auth, cancel));
         card.AttachedToVisualTree += async (_, _) =>
         {
             try { await SignInAsync(true); }
@@ -137,19 +140,29 @@ public sealed partial class MultiplayerPages
                 picker.ItemsSource = null;
                 tunnels.Clear();
                 loadedFor = null;
+                if (account != null) _ = Reload();
             }
             bool active = activeTunnelId == server.Id;
             auth.IsVisible = account == null && signingIn == null;
             cancel.IsVisible = signingIn != null;
             logout.IsVisible = controls.IsVisible = account != null;
-            device.IsVisible = copyCode.IsVisible = deviceCode.Length > 0;
+            codeLine.IsVisible = deviceCode.Length > 0;
             if (device.Text != deviceCode) device.Text = deviceCode;
             string visibleAddress = active ? tunnelAddress : "";
             if (address.Text != visibleAddress) address.Text = visibleAddress;
             address.IsVisible = copy.IsVisible = active && tunnelAddress.Length > 0;
-            connect.IsEnabled = store.IsReady(server) && picker.SelectedIndex >= 0 && tunnelStop == null;
+            picker.IsEnabled = refresh.IsEnabled = !active && !loading;
+            connect.IsVisible = account != null && !active;
+            connect.IsEnabled = store.IsReady(server) && picker.SelectedIndex >= 0 && tunnelStop == null && !loading;
             disconnect.IsVisible = active;
-            label.Text = (account?.UserName ?? "") + (active ? " · " + tunnelMessage : "");
+            label.Text = account == null ? T("尚未登录", "Not signed in", "尚未登入") :
+                T("当前账号", "Account", "目前帳號") + " · " + account.UserName;
+            notice.Text = active ? tunnelMessage :
+                !store.IsReady(server) && account != null ? T("服务器启动完成后即可开启映射。", "Start the server before forwarding.", "伺服器啟動完成後即可開啟映射。") :
+                account == null || tunnels.Count == 0 ? T($"配置 TCP 隧道指向 127.0.0.1:{server.Port}，关闭代理协议。",
+                    $"Forward TCP to 127.0.0.1:{server.Port} and turn off the proxy protocol.",
+                    $"設定 TCP 隧道指向 127.0.0.1:{server.Port}，關閉代理協定。") : "";
+            notice.IsVisible = notice.Text.Length > 0;
         }
         return (card, Refresh);
     }

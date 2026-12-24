@@ -24,6 +24,7 @@ public sealed record GameOptions(string? JavaPath, int MemoryMb, bool Isolate, s
 
 public sealed record GameVersion(string Id, string Type)
 {
+    public DateTimeOffset ReleaseTime { get; init; }
     public override string ToString() => Id;
 }
 
@@ -79,7 +80,9 @@ public sealed partial class GameEngine(string root)
                     loader = Has("net.neoforged:neoforge") || Has("net.neoforged:forge") ? "NeoForge" :
                         Has("net.minecraftforge:forge") || Has("net.minecraftforge:fmlloader") ? "Forge" :
                         Has("org.quiltmc:quilt-loader") ? "Quilt" :
-                        Has("net.fabricmc:fabric-loader") ? "Fabric" : "";
+                        Has("net.fabricmc:fabric-loader") ? "Fabric" :
+                        Has("com.mumfrey:liteloader") ? "LiteLoader" :
+                        Has("optifine:OptiFine") ? "OptiFine" : "";
                     // PCL also writes merged profiles without an inheritsFrom property.
                     if (loader == "Forge" && profile["clientVersion"] is null)
                     {
@@ -137,7 +140,10 @@ public sealed partial class GameEngine(string root)
     {
         var manifest = await JsonFromAsync(ManifestUrl, ct).ConfigureAwait(false);
         return manifest["versions"]!.AsArray().Select(entry => new GameVersion(
-            entry!["id"]!.ToString(), entry["type"]!.ToString())).ToList();
+            entry!["id"]!.ToString(), entry["type"]!.ToString())
+        {
+            ReleaseTime = DateTimeOffset.TryParse(entry["releaseTime"]?.ToString(), out var date) ? date : default
+        }).ToList();
     }
 
     private async Task FetchVersionAsync(string id, CancellationToken ct)

@@ -764,111 +764,213 @@ public sealed class UtilityPages
         return (beforeManaged, GC.GetTotalMemory(false), beforeWorkingSet, process.WorkingSet64);
     }
 
+    private static MyCard ToolboxCard(string title, Control content, Thickness inset, Control? menu = null)
+    {
+        var header = new TextBlock { Text = title, FontWeight = FontWeight.SemiBold, FontSize = 13.5,
+            Margin = new Thickness(15, 10, 15, 0), VerticalAlignment = VerticalAlignment.Top };
+        content.Margin = inset;
+        var layout = new Grid { Children = { header, content } };
+        if (menu != null)
+        {
+            menu.HorizontalAlignment = HorizontalAlignment.Right;
+            menu.VerticalAlignment = VerticalAlignment.Top;
+            menu.Margin = new Thickness(0, 7, 13, 0);
+            layout.Children.Add(menu);
+        }
+        return new MyCard { Child = layout };
+    }
+
+    private static ScrollViewer ToolPage(params Control[] cards)
+    {
+        var body = new StackPanel { Margin = new Thickness(25), Spacing = 15 };
+        foreach (var card in cards) body.Children.Add(card);
+        return new ScrollViewer { HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, Content = body };
+    }
+
+    private static Button ToolButton(string caption)
+        => new() { Content = caption, Width = 140, Height = 35, Padding = new Thickness(5, 0) };
+
     public Control Tools()
     {
-        var sectionCards = new Dictionary<string, Control>(StringComparer.Ordinal);
-        var filterButtons = new Dictionary<string, Button>(StringComparer.Ordinal);
-
-        var outerStack = new StackPanel
+        var fortune = ToolButton(T("今日人品", "Daily fortune", "今日人品"));
+        var memory = ToolButton(T("内存优化", "Optimize memory", "記憶體最佳化"));
+        var cleanup = ToolButton(T("清理游戏垃圾", "Clean game files", "清理遊戲垃圾"));
+        var surprise = ToolButton(T("千万别点", "Don't click", "千萬別點"));
+        surprise.Foreground = Brush("#C83336");
+        ToolTip.SetTip(surprise, T("原版风格的界面彩蛋，几秒后自动恢复；再次点击可立即恢复。",
+            "Click again to restore the interface, or wait four seconds.", "原版風格的介面彩蛋，幾秒後自動恢復。再次點擊可立即恢復。"));
+        ToolTip.SetTip(memory, T("回收启动器中暂时不再使用的内存。", "Reclaim unused launcher memory.", "回收啟動器中暫時不再使用的記憶體。"));
+        ToolTip.SetTip(cleanup, T("预览后将游戏日志、崩溃报告和临时下载缓存移入隔离区。",
+            "Preview and archive game logs, crash reports and temporary downloads.", "預覽後將遊戲日誌、當機報告和暫存下載移至隔離區。"));
+        var actions = new WrapPanel { ItemSpacing = 15, LineSpacing = 12, Children = { fortune, memory, cleanup, surprise } };
+        var more = new Button { Content = "•••", Width = 30, Height = 23, Classes = { "flat" } };
+        ToolTip.SetTip(more, T("更多工具", "More tools", "更多工具"));
+        var toolbox = ToolboxCard(T("百宝箱", "Toolbox", "百寶箱"), actions, new Thickness(25, 42, 21, 22), more);
+        var cave = new TextBlock
         {
-            Spacing = 14,
-            Margin = new Thickness(16),
-            MaxWidth = 1100,
-            HorizontalAlignment = HorizontalAlignment.Stretch
+            Text = T("点击这里查看原版 PCL 作者与网友们的回声洞留言。", "Click here for messages from the original PCL author and community.",
+                "點擊這裡查看原版 PCL 作者與網友們的回聲洞留言。"),
+            TextWrapping = TextWrapping.Wrap, FontSize = 13.5
         };
-
-        var rootScroll = new ScrollViewer
+        var caveCard = ToolboxCard(T("回声洞", "Echo cave", "回聲洞"), cave, new Thickness(25, 39, 25, 16));
+        caveCard.Cursor = new Avalonia.Input.Cursor(Avalonia.Input.StandardCursorType.Hand);
+        caveCard.Focusable = true;
+        var page = ToolPage(toolbox, caveCard, BuildDownloadAndHashSection());
+        var messages = GetLocalizedCaveMessages();
+        bool animating = false;
+        async Task NextMessage()
         {
-            HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
-            VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
-            Content = outerStack
-        };
-
-        // Header card (also the target for Visual Surprise).
-        var headerCard = CreateCard(AccentSoftBrush, AccentBorderBrush);
-        var headerStack = new StackPanel { Spacing = 8 };
-        headerCard.Child = headerStack;
-
-        var titleRow = new WrapPanel { Orientation = Orientation.Horizontal };
-        titleRow.Children.Add(new TextBlock
-        {
-            Text = T("JimmCL 工具箱", "JimmCL Toolbox", "JimmCL 工具箱"),
-            FontSize = 22,
-            FontWeight = FontWeight.Bold,
-            Foreground = TextPrimaryBrush,
-            VerticalAlignment = VerticalAlignment.Center,
-            Margin = new Thickness(0, 0, 12, 4)
-        });
-        titleRow.Children.Add(CreatePill(
-            IsAdministrator()
-                ? T("特权运行", "Privileged", "特權執行")
-                : T("标准用户", "Standard User", "標準使用者"),
-            IsAdministrator() ? WarningBgBrush : SuccessBgBrush,
-            IsAdministrator() ? WarningTextBrush : SuccessTextBrush));
-        titleRow.Children.Add(CreatePill(
-            RuntimeInformation.OSDescription,
-            SurfaceBrush,
-            TextSecondaryBrush));
-        headerStack.Children.Add(titleRow);
-
-        var filterBar = new WrapPanel { Orientation = Orientation.Horizontal };
-        void SelectSection(string key)
-        {
-            foreach (var (name, card) in sectionCards)
-                card.IsVisible = key == "all" || name == key;
-
-            foreach (var (name, btn) in filterButtons)
+            if (animating) return;
+            var text = messages[Random.Shared.Next(messages.Length)].Replace("\\n", Environment.NewLine);
+            animating = true;
+            try
             {
-                bool active = name == key;
-                btn.Background = active ? AccentBrush : SurfaceBrush;
-                btn.Foreground = active ? Brushes.White : TextPrimaryBrush;
-                btn.BorderBrush = active ? AccentBrush : CardBorderBrush;
+                if (_context.Settings.Animations)
+                {
+                    int[] delays = [30, 40, 15, 40, 20, 20, 30, 15, 25, 15, 150];
+                    double[] opacity = [0, 1, 0, .9, 0, .8, 0, .7, 0, .5, 0];
+                    for (int i = 0; i < delays.Length; i++)
+                    {
+                        cave.Opacity = opacity[i];
+                        await Task.Delay(delays[i]);
+                        if (TopLevel.GetTopLevel(cave) == null) return;
+                    }
+                    cave.Opacity = 1;
+                    var indices = StringInfo.ParseCombiningCharacters(text);
+                    int step = Math.Max(1, (indices.Length + 44) / 45);
+                    for (int i = step; i < indices.Length; i += step)
+                    {
+                        cave.Text = text[..indices[i]];
+                        await Task.Delay(60);
+                        if (TopLevel.GetTopLevel(cave) == null) return;
+                    }
+                }
             }
-            rootScroll.Offset = new Vector(0, 0);
+            finally { cave.Opacity = 1; cave.Text = text; animating = false; }
         }
-
-        void AddFilterButton(string key, string label)
+        caveCard.PointerReleased += async (_, e) =>
         {
-            var btn = new Button
+            if (e.InitialPressMouseButton == Avalonia.Input.MouseButton.Left) await NextMessage();
+        };
+        caveCard.KeyDown += async (_, e) =>
+        {
+            if (e.Key is not (Avalonia.Input.Key.Space or Avalonia.Input.Key.Enter)) return;
+            e.Handled = true;
+            await NextMessage();
+        };
+        var copyCave = new MenuItem { Header = T("复制", "Copy", "複製") };
+        copyCave.Click += async (_, _) => await CopyTextAsync(caveCard, cave.Text ?? "");
+        caveCard.ContextMenu = new ContextMenu { Items = { copyCave } };
+
+        fortune.Click += async (_, _) =>
+        {
+            var today = DateTime.Today;
+            var score = Fortune(today, _context.Settings.OfflineName);
+            var message = score == 100 ? T("满分！", "Perfect score!", "滿分！")
+                : score >= 80 ? T("今天运气不错！", "It's your lucky day!", "今天運氣不錯！")
+                : score >= 40 ? T("平常心就好。", "Take it easy.", "平常心就好。")
+                : T("只是个娱乐小游戏，明天再试试！", "Just for fun. Try again tomorrow!", "只是個娛樂小遊戲，明天再試試！");
+            if (TopLevel.GetTopLevel(page) is not Window owner) return;
+            var acknowledge = ToolButton(T("我知道了", "OK", "我知道了"));
+            acknowledge.IsDefault = acknowledge.IsCancel = true;
+            acknowledge.HorizontalAlignment = HorizontalAlignment.Right;
+            acknowledge.Classes.Add("primary");
+            var dialog = new Window
             {
-                Content = label,
-                Margin = new Thickness(0, 0, 8, 6),
-                Padding = new Thickness(12, 6),
-                CornerRadius = new CornerRadius(14),
-                BorderThickness = new Thickness(1),
-                Background = key == "all" ? AccentBrush : SurfaceBrush,
-                Foreground = key == "all" ? Brushes.White : TextPrimaryBrush,
-                BorderBrush = key == "all" ? AccentBrush : CardBorderBrush
+                Title = $"{fortune.Content} · {today:yyyy-MM-dd}", Width = 370, SizeToContent = SizeToContent.Height,
+                CanResize = false, ShowInTaskbar = false, WindowStartupLocation = WindowStartupLocation.CenterOwner,
+                Content = new StackPanel { Margin = new Thickness(22), Spacing = 20,
+                    Children = { new TextBlock { Text = T("你今天的人品值是：", "Your score today is ", "你今天的人品值是：") +
+                        $"{score} / 100\n{message}", TextWrapping = TextWrapping.Wrap, LineHeight = 23 }, acknowledge } }
             };
-            btn.Click += (_, _) => SelectSection(key);
-            filterButtons[key] = btn;
-            filterBar.Children.Add(btn);
-        }
-
-        AddFilterButton("all", T("全部工具", "All Tools", "全部工具"));
-        AddFilterButton("env", T("环境与 Java", "Environment & Java", "環境與 Java"));
-        AddFilterButton("crash", T("崩溃诊断", "Crash Log", "崩潰診斷"));
-        AddFilterButton("cleanup", T("安全清理", "Cleanup", "安全清理"));
-        AddFilterButton("download", T("下载与校验", "Download & Hash", "下載與校驗"));
-        AddFilterButton("memory", T("内存工具", "Memory", "記憶體工具"));
-        AddFilterButton("fun", T("彩蛋与运势", "Extras & Fortune", "彩蛋與運勢"));
-        headerStack.Children.Add(filterBar);
-        outerStack.Children.Add(headerCard);
-
-        void RegisterSection(string key, Control card)
+            acknowledge.Click += (_, _) => dialog.Close();
+            await dialog.ShowDialog(owner);
+        };
+        cleanup.Click += (_, _) => _context.ShowDetail(cleanup.Content!.ToString()!, ToolPage(BuildCleanupSection()));
+        memory.Click += async (_, _) =>
         {
-            sectionCards[key] = card;
-            outerStack.Children.Add(card);
+            memory.IsEnabled = false;
+            try
+            {
+                Status(T("正在进行内存优化……", "Optimizing memory…", "正在進行記憶體最佳化……"));
+                var result = await Task.Run(OptimizeManagedMemory);
+                var delta = FormatSignedBytes(result.AfterManagedBytes - result.BeforeManagedBytes);
+                Status(T($"内存优化完成，启动器托管内存变化 {delta}", $"Done. Managed memory change {delta}", $"記憶體最佳化完成，啟動器受控記憶體變化 {delta}"));
+            }
+            catch (Exception ex) { Status(ex.Message); }
+            finally { memory.IsEnabled = true; }
+        };
+        var restoreTimer = new Avalonia.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(4) };
+        Action? restore = null;
+        void Reset()
+        {
+            restoreTimer.Stop();
+            restore?.Invoke();
+            restore = null;
+            surprise.Content = T("千万别点", "Don't click", "千萬別點");
         }
+        restoreTimer.Tick += (_, _) => Reset();
+        surprise.Click += (_, _) =>
+        {
+            if (restore != null) { Reset(); return; }
+            var target = (TopLevel.GetTopLevel(page) as Window)?.Content as Control ?? page;
+            restore = ApplySurprise(target, Random.Shared.Next(5));
+            surprise.Content = T("恢复界面", "Restore", "恢復介面");
+            restoreTimer.Start();
+        };
+        page.DetachedFromVisualTree += (_, _) => Reset();
+        page.KeyDown += (_, e) =>
+        {
+            if (restore == null || e.Key != Avalonia.Input.Key.Escape) return;
+            Reset();
+            e.Handled = true;
+        };
 
-        RegisterSection("env", BuildEnvironmentSection());
-        RegisterSection("crash", BuildCrashDiagnosisSection());
-        RegisterSection("cleanup", BuildCleanupSection());
-        RegisterSection("download", BuildDownloadAndHashSection());
-        RegisterSection("memory", BuildMemorySection());
-        RegisterSection("fun", BuildExtrasSection(headerCard));
+        // The extra cross-platform tools stay accessible without replacing the original three cards.
+        var choices = new MenuFlyout();
+        void Extra(string title, Func<Control> make)
+        {
+            var item = new MenuItem { Header = title };
+            item.Click += (_, _) =>
+            {
+                try { _context.ShowDetail(title, ToolPage(make())); }
+                catch (Exception ex) { Status(ex.Message); }
+            };
+            choices.Items.Add(item);
+        }
+        Extra(T("环境与 Java", "Environment and Java", "環境與 Java"), BuildEnvironmentSection);
+        Extra(T("崩溃诊断", "Crash diagnosis", "當機診斷"), BuildCrashDiagnosisSection);
+        Extra(T("启动器内存", "Launcher memory", "啟動器記憶體"), BuildMemorySection);
+        Extra(T("彩蛋与自定义提示", "Extras and custom hints", "彩蛋與自訂提示"), () =>
+        {
+            var holder = new ContentControl();
+            holder.Content = BuildExtrasSection(holder);
+            return holder;
+        });
+        Extra(T("读取服务器 MOTD", "Read server MOTD", "讀取伺服器 MOTD"), BuildMotd);
+        more.Flyout = choices;
+        return page;
+    }
 
-        return rootScroll;
+    private Control BuildMotd()
+    {
+        var endpoint = new TextBox { Text = "127.0.0.1:25565" };
+        var display = new TextBlock { Foreground = Brushes.White, FontSize = 15, TextWrapping = TextWrapping.Wrap };
+        if (!string.IsNullOrWhiteSpace(_context.MotdFont)) display.FontFamily = new FontFamily(_context.MotdFont);
+        var query = ToolButton(T("读取 MOTD", "Read MOTD", "讀取 MOTD"));
+        query.Click += async (_, _) =>
+        {
+            query.IsEnabled = false;
+            try
+            {
+                using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+                Multiplayer.Motd.Render(display, await Multiplayer.Motd.QueryAsync(endpoint.Text ?? "", timeout.Token));
+            }
+            catch (Exception ex) { Status(ex.Message); }
+            finally { query.IsEnabled = true; }
+        };
+        return ToolboxCard("Minecraft Java · MOTD", new StackPanel { Spacing = 12,
+            Children = { endpoint, query, Multiplayer.Motd.Frame(display) } }, new Thickness(25, 40, 25, 22));
     }
 
     private string ResolveInstanceDirectory() => _context.Instance;
@@ -1785,9 +1887,12 @@ public sealed class UtilityPages
             executeBtn.IsEnabled = true;
         }
 
-        scanBtn.Click += async (_, _) =>
+        async Task ScanAsync()
         {
+            if (!scanBtn.IsEnabled) return;
             scanBtn.IsEnabled = false;
+            executeBtn.IsEnabled = false;
+            preview.Text = T("正在扫描可清理文件……", "Looking for files to clean…", "正在掃描可清理檔案……");
             try
             {
                 var gameFolders = new List<string>();
@@ -1800,11 +1905,14 @@ public sealed class UtilityPages
                 RenderPlan();
                 Status(T($"扫描完成：{currentPlan.Count} 个候选文件。", $"Scan complete: {currentPlan.Count} candidate(s).", $"掃描完成：{currentPlan.Count} 個候選檔案。"));
             }
+            catch (Exception ex) { preview.Text = ex.Message; }
             finally
             {
                 scanBtn.IsEnabled = true;
             }
-        };
+        }
+        scanBtn.Click += async (_, _) => await ScanAsync();
+        _ = ScanAsync();
 
         executeBtn.Click += async (_, _) =>
         {
@@ -1819,6 +1927,7 @@ public sealed class UtilityPages
                 return;
 
             executeBtn.IsEnabled = false;
+            scanBtn.IsEnabled = false;
             var snapshot = currentPlan.ToList();
             try
             {
@@ -1831,6 +1940,7 @@ public sealed class UtilityPages
                 Status(T($"隔离清理完成，处理 {moved} 个文件。", $"Quarantine complete: {moved} file(s) moved.", $"隔離清理完成，處理 {moved} 個檔案。"));
             }
             catch (Exception ex) { Status(ex.Message); }
+            finally { scanBtn.IsEnabled = true; }
         };
 
         restoreBtn.Click += (_, _) =>
@@ -1852,74 +1962,103 @@ public sealed class UtilityPages
 
     private Control BuildDownloadAndHashSection()
     {
-        var (card, body) = CreateSectionCard(
-            T("自定义下载与文件校验", "Custom Download & Hash Verification", "自訂下載與檔案校驗"),
-            T("通过宿主 HttpClient 流式下载 HTTP/HTTPS 文件，不覆盖已有文件，支持边下边算 SHA-256；也可单独计算本地文件哈希。",
-              "Streams HTTP/HTTPS files through the shared HttpClient without overwriting existing files, verifies optional SHA-256 on the fly, and computes hashes for local files.",
-              "透過宿主 HttpClient 串流下載 HTTP/HTTPS 檔案，不覆蓋已有檔案，支援下載時同步計算 SHA-256；亦可單獨計算本機檔案雜湊。"));
-
-        var urlBox = new TextBox { HorizontalAlignment = HorizontalAlignment.Stretch };
-        var fileNameBox = new TextBox { HorizontalAlignment = HorizontalAlignment.Stretch };
+        var body = new StackPanel { Spacing = 9 };
+        var title = T("下载自定义文件", "Download a custom file", "下載自訂檔案");
+        var advanced = new Button { Content = "•••", Width = 30, Height = 23, Classes = { "flat" } };
+        ToolTip.SetTip(advanced, T("文件校验", "Verify files", "檔案驗證"));
+        var card = ToolboxCard(title, body, new Thickness(25, 38, 25, 21), advanced);
+        var urlBox = new TextBox { Height = 28 };
+        var fileNameBox = new TextBox { Height = 28 };
         var folderBox = new TextBox
         {
-            Text = string.IsNullOrWhiteSpace(_context.Data)
-                ? Environment.GetFolderPath(Environment.SpecialFolder.UserProfile)
-                : Path.Combine(_context.Data, "Downloads"),
-            HorizontalAlignment = HorizontalAlignment.Stretch
+            Text = string.IsNullOrWhiteSpace(_context.Settings.CacheDownloadFolder)
+                ? Path.Combine(_context.Data, "MyDownload") : _context.Settings.CacheDownloadFolder,
+            Height = 28
         };
         var expectedShaBox = new TextBox { HorizontalAlignment = HorizontalAlignment.Stretch };
-
         bool userEditedName = false;
         fileNameBox.TextChanged += (_, _) =>
         {
-            if (fileNameBox.IsFocused)
-                userEditedName = true;
+            if (fileNameBox.IsFocused) userEditedName = !string.IsNullOrWhiteSpace(fileNameBox.Text);
         };
         urlBox.TextChanged += (_, _) =>
         {
-            if (!userEditedName)
-            {
-                var suggested = SuggestedFileName(urlBox.Text);
-                if (!string.IsNullOrEmpty(suggested))
-                    fileNameBox.Text = suggested;
-            }
+            if (!userEditedName) fileNameBox.Text = SuggestedFileName(urlBox.Text);
         };
 
         var folderRow = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto") };
-        Grid.SetColumn(folderBox, 0);
-        var chooseFolderBtn = CreateButton(T("选择目录", "Browse", "選擇目錄"));
-        chooseFolderBtn.Margin = new Thickness(8, 0, 0, 0);
+        var chooseFolderBtn = new Button { Content = T("选择", "Browse", "選擇"), Classes = { "flat" },
+            Padding = new Thickness(4), Height = 28, Margin = new Thickness(6, 0, 0, 0) };
         Grid.SetColumn(chooseFolderBtn, 1);
         folderRow.Children.Add(folderBox);
         folderRow.Children.Add(chooseFolderBtn);
-
         chooseFolderBtn.Click += async (_, _) =>
         {
-            var picked = await _context.ChooseFolderAsync();
-            if (!string.IsNullOrWhiteSpace(picked))
-                folderBox.Text = picked;
+            try
+            {
+                if (await _context.ChooseFolderAsync() is { } picked) folderBox.Text = picked;
+            }
+            catch (Exception ex) { Status(ex.Message); }
         };
 
-        var progressBar = new ProgressBar { Minimum = 0, Maximum = 100, Value = 0, Height = 8, Foreground = AccentBrush };
-        var dlStatus = new TextBlock
-        {
-            Text = T("等待开始下载。", "Idle.", "等待開始下載。"),
-            Foreground = TextSecondaryBrush,
-            FontFamily = MonoFont,
-            FontSize = 12,
-            TextWrapping = TextWrapping.Wrap
-        };
-
-        var dlButtons = new WrapPanel { Orientation = Orientation.Horizontal };
-        var startDlBtn = CreateButton(T("开始下载", "Start Download", "開始下載"), primary: true);
-        var cancelDlBtn = CreateButton(T("取消", "Cancel", "取消"));
-        cancelDlBtn.IsEnabled = false;
+        var progressBar = new ProgressBar { Minimum = 0, Maximum = 100, Value = 0, Height = 5, Foreground = AccentBrush, IsVisible = false };
+        var dlStatus = new TextBlock { IsVisible = false, FontSize = 12, TextWrapping = TextWrapping.Wrap };
+        var dlButtons = new WrapPanel { HorizontalAlignment = HorizontalAlignment.Center, ItemSpacing = 16, LineSpacing = 8,
+            Margin = new Thickness(0, 6, 0, 0) };
+        var startDlBtn = ToolButton(T("开始下载", "Start download", "開始下載"));
+        startDlBtn.Classes.Add("primary");
+        var cancelDlBtn = ToolButton(T("取消", "Cancel", "取消"));
+        var openBtn = ToolButton(T("打开文件夹", "Open folder", "開啟資料夾"));
+        openBtn.Width = startDlBtn.Width = 135;
+        cancelDlBtn.IsVisible = false;
         dlButtons.Children.Add(startDlBtn);
+        dlButtons.Children.Add(openBtn);
         dlButtons.Children.Add(cancelDlBtn);
-
         CancellationTokenSource? dlCts = null;
-        startDlBtn.Click += async (_, _) =>
+        void Validate()
         {
+            var reason = ValidateDownloadInputs(urlBox.Text, fileNameBox.Text, folderBox.Text, out _, out _);
+            bool absolute = Path.IsPathFullyQualified(folderBox.Text?.Trim() ?? "");
+            startDlBtn.IsEnabled = dlCts == null && reason == null && absolute;
+            ToolTip.SetTip(startDlBtn, reason);
+            openBtn.IsEnabled = absolute && !File.Exists(folderBox.Text);
+        }
+        Validate();
+        urlBox.TextChanged += (_, _) => Validate();
+        fileNameBox.TextChanged += (_, _) => Validate();
+        folderBox.TextChanged += (_, _) => Validate();
+        void RememberFolder()
+        {
+            string path = folderBox.Text?.Trim() ?? "";
+            if (Path.IsPathFullyQualified(path) && path != _context.Settings.CacheDownloadFolder)
+            {
+                _context.Settings.CacheDownloadFolder = path;
+                try { _context.Save(); } catch (Exception ex) { Status(ex.Message); }
+            }
+        }
+        folderBox.LostFocus += (_, _) => RememberFolder();
+        openBtn.Click += (_, _) =>
+        {
+            try
+            {
+                RememberFolder();
+                _context.Open(Directory.CreateDirectory(folderBox.Text!.Trim()).FullName);
+                Validate();
+            }
+            catch (Exception ex) { Status(ex.Message); }
+        };
+        urlBox.KeyDown += async (_, e) =>
+        {
+            if (e.Key != Avalonia.Input.Key.Enter || !startDlBtn.IsEnabled) return;
+            e.Handled = true;
+            await Download();
+        };
+        startDlBtn.Click += async (_, _) => await Download();
+        async Task Download()
+        {
+            if (dlCts != null) return;
+            RememberFolder();
+            dlStatus.IsVisible = true;
             var error = ValidateDownloadInputs(urlBox.Text, fileNameBox.Text, folderBox.Text, out var uri, out var targetPath);
             if (error is not null || uri is null)
             {
@@ -1928,15 +2067,16 @@ public sealed class UtilityPages
                 return;
             }
 
-            dlCts?.Dispose();
-            dlCts = new CancellationTokenSource();
+            var pending = dlCts = new CancellationTokenSource();
+            urlBox.IsEnabled = fileNameBox.IsEnabled = folderRow.IsEnabled = expectedShaBox.IsEnabled = false;
             startDlBtn.IsEnabled = false;
-            cancelDlBtn.IsEnabled = true;
+            progressBar.IsVisible = cancelDlBtn.IsVisible = true;
             progressBar.IsIndeterminate = true;
             progressBar.Value = 0;
 
             var reporter = new Progress<(long Received, long? Total, double Bps)>(p =>
             {
+                if (pending != dlCts) return;
                 if (p.Total.HasValue && p.Total.Value > 0)
                 {
                     progressBar.IsIndeterminate = false;
@@ -1977,10 +2117,13 @@ public sealed class UtilityPages
             }
             finally
             {
-                startDlBtn.IsEnabled = true;
-                cancelDlBtn.IsEnabled = false;
+                progressBar.IsVisible = cancelDlBtn.IsVisible = false;
+                pending.Dispose();
+                dlCts = null;
+                urlBox.IsEnabled = fileNameBox.IsEnabled = folderRow.IsEnabled = expectedShaBox.IsEnabled = true;
+                Validate();
             }
-        };
+        }
 
         cancelDlBtn.Click += (_, _) => dlCts?.Cancel();
 
@@ -2030,22 +2173,36 @@ public sealed class UtilityPages
         };
         hashCopyBtn.Click += async (_, _) => await CopyTextAsync(card, hashOutput.Text ?? string.Empty);
 
-        body.Children.Add(CreateFieldLabel(T("下载地址 (HTTP/HTTPS)", "Download URL (HTTP/HTTPS)", "下載位址 (HTTP/HTTPS)")));
-        body.Children.Add(urlBox);
-        body.Children.Add(CreateFieldLabel(T("保存文件名", "File Name", "儲存檔案名稱")));
-        body.Children.Add(fileNameBox);
-        body.Children.Add(CreateFieldLabel(T("保存目录", "Destination Folder", "儲存目錄")));
-        body.Children.Add(folderRow);
-        body.Children.Add(CreateFieldLabel(T("可选：期望 SHA-256（留空跳过校验）", "Optional: Expected SHA-256 (leave blank to skip)", "選填：預期 SHA-256（留空略過校驗）")));
-        body.Children.Add(expectedShaBox);
+        void Field(string label, Control input)
+        {
+            var grid = new Grid { ColumnDefinitions = new ColumnDefinitions(_context.Language == "en-US" ? "103,*" : "77,*") };
+            grid.Children.Add(new TextBlock { Text = label, VerticalAlignment = VerticalAlignment.Center });
+            Grid.SetColumn(input, 1);
+            grid.Children.Add(input);
+            body.Children.Add(grid);
+        }
+        body.Children.Add(new TextBlock
+        {
+            Text = T("使用 JimmCL 下载任意文件。请注意，部分网站（例如百度网盘）可能会报错 (403) 已禁止，无法正常下载。",
+                "Download a file using JimmCL. Some websites may reject the request with (403) Forbidden.",
+                "使用 JimmCL 下載任意檔案。請注意，部分網站（例如百度網盤）可能會報錯 (403) 已禁止，無法正常下載。"),
+            TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 2)
+        });
+        Field(T("下载地址", "Download URL", "下載位址"), urlBox);
+        Field(T("保存到", "Save to", "儲存至"), folderRow);
+        Field(T("文件名", "File name", "檔名"), fileNameBox);
         body.Children.Add(dlButtons);
         body.Children.Add(progressBar);
         body.Children.Add(dlStatus);
-        body.Children.Add(new Separator { Margin = new Thickness(0, 6) });
-        body.Children.Add(CreateFieldLabel(T("本地文件哈希校验（支持比对 SHA-256 / SHA-1 / MD5）", "Local File Hash Check (compare against SHA-256 / SHA-1 / MD5)", "本機檔案雜湊校驗（支援比對 SHA-256 / SHA-1 / MD5）")));
-        body.Children.Add(hashExpectedBox);
-        body.Children.Add(hashRow);
-        body.Children.Add(hashOutput);
+        var hashes = new StackPanel { Spacing = 8, IsVisible = false, Children =
+        {
+            CreateFieldLabel(T("下载文件的 SHA-256（选填）", "Expected SHA-256 for downloads (optional)", "下載檔案的 SHA-256（選填）")),
+            expectedShaBox, new Separator { Margin = new Thickness(0, 6) },
+            CreateFieldLabel(T("本地文件校验（SHA-256 / SHA-1 / MD5）", "Local file verification (SHA-256 / SHA-1 / MD5)", "本機檔案驗證（SHA-256 / SHA-1 / MD5）")),
+            hashExpectedBox, hashRow, hashOutput
+        } };
+        advanced.Click += (_, _) => hashes.IsVisible = !hashes.IsVisible;
+        body.Children.Add(hashes);
         return card;
     }
 
@@ -2346,27 +2503,13 @@ public sealed class UtilityPages
         }
     }
 
-    private static (Border Card, StackPanel Body) CreateSectionCard(string title, string subtitle)
+    private static (MyCard Card, StackPanel Body) CreateSectionCard(string title, string subtitle)
     {
-        var card = CreateCard(SurfaceBrush, CardBorderBrush);
-        var body = new StackPanel { Spacing = 8 };
-        body.Children.Add(new TextBlock
+        var body = new StackPanel { Spacing = 10, Children =
         {
-            Text = title,
-            FontSize = 16,
-            FontWeight = FontWeight.Bold,
-            Foreground = TextPrimaryBrush,
-            TextWrapping = TextWrapping.Wrap
-        });
-        body.Children.Add(new TextBlock
-        {
-            Text = subtitle,
-            FontSize = 12.5,
-            Foreground = TextSecondaryBrush,
-            TextWrapping = TextWrapping.Wrap
-        });
-        card.Child = body;
-        return (card, body);
+            new TextBlock { Text = subtitle, FontSize = 13, Opacity = .75, TextWrapping = TextWrapping.Wrap }
+        } };
+        return (ToolboxCard(title, body, new Thickness(25, 40, 25, 22)), body);
     }
 
     private static Border CreateCard(IBrush background, IBrush border) => new()
@@ -2393,17 +2536,15 @@ public sealed class UtilityPages
         }
     };
 
-    private static Button CreateButton(string text, bool primary = false) => new()
+    private static Button CreateButton(string text, bool primary = false)
     {
-        Content = text,
-        Margin = new Thickness(0, 0, 8, 6),
-        Padding = new Thickness(12, 6),
-        CornerRadius = new CornerRadius(7),
-        BorderThickness = new Thickness(1),
-        Background = primary ? AccentBrush : SurfaceBrush,
-        Foreground = primary ? Brushes.White : TextPrimaryBrush,
-        BorderBrush = primary ? AccentBrush : CardBorderBrush
-    };
+        var button = new Button
+        {
+            Content = text, Height = 35, Margin = new Thickness(0, 0, 12, 6), Padding = new Thickness(13, 0)
+        };
+        if (primary) button.Classes.Add("primary");
+        return button;
+    }
 
     private static TextBlock CreateFieldLabel(string text) => new()
     {

@@ -17,7 +17,7 @@ internal static class UiKit
     public static readonly IBrush Warning = new SolidColorBrush(Color.Parse("#B87916"));
     public static readonly IBrush CardBorder = new SolidColorBrush(Color.Parse("#33808080"));
     public static readonly IBrush SoftBorder = new SolidColorBrush(Color.Parse("#22808080"));
-    public static readonly IBrush CardFill = new SolidColorBrush(Color.Parse("#0C808080"));
+    public static readonly IBrush CardFill = Brushes.White;
     public static readonly IBrush TagFill = new SolidColorBrush(Color.Parse("#1A808080"));
 
     public static StackPanel Stack(double spacing = 8, Thickness? margin = null) =>
@@ -26,25 +26,20 @@ internal static class UiKit
     public static WrapPanel Wrap(Thickness? margin = null) =>
         new() { Orientation = Orientation.Horizontal, Margin = margin ?? default };
 
-    public static Border Card(Control content, string? title = null, double bottomMargin = 12)
+    public static MyCard Card(Control content, string? title = null, double bottomMargin = 15)
     {
         var body = new StackPanel { Spacing = 8 };
         if (!string.IsNullOrWhiteSpace(title))
             body.Children.Add(new TextBlock
             {
-                Text = title, FontSize = 15, FontWeight = FontWeight.SemiBold,
+                Text = title, FontSize = 14, FontWeight = FontWeight.SemiBold,
                 TextWrapping = TextWrapping.Wrap
             });
         body.Children.Add(content);
-        return new Border
+        return new MyCard
         {
-            Child = body,
-            Padding = new Thickness(14),
-            Margin = new Thickness(0, 0, 0, bottomMargin),
-            CornerRadius = new CornerRadius(8),
-            BorderBrush = CardBorder,
-            BorderThickness = new Thickness(1),
-            Background = CardFill
+            Child = body, Padding = new Thickness(15, 11, 15, 16),
+            Margin = new Thickness(0, 0, 0, bottomMargin)
         };
     }
 
@@ -95,13 +90,11 @@ internal static class UiKit
         };
         if (primary)
         {
-            button.Background = Accent;
-            button.Foreground = Brushes.White;
+            button.Classes.Add("primary");
         }
         else if (danger)
         {
-            button.Background = Danger;
-            button.Foreground = Brushes.White;
+            button.Foreground = button.BorderBrush = Danger;
         }
         return button;
     }

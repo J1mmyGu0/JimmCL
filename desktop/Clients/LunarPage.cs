@@ -16,26 +16,11 @@ internal sealed class LunarPage
     private CancellationTokenSource lifetime = new();
     private readonly OperationPanel operation;
 
-    private Grid root = null!;
-    private ScrollViewer profilesScroll = null!;
-    private ScrollViewer detailScroll = null!;
-    private TextBlock statusText = null!;
-    private TextBlock launcherStatus = null!;
-    private StackPanel selectedPanel = null!;
-    private StackPanel favoritesPanel = null!;
-    private StackPanel profilesPanel = null!;
-    private TextBlock profileStatus = null!;
-    private StackPanel detailPanel = null!;
-    private bool profilesLoading;
-    private List<LunarProfile> profiles = new();
+    private readonly TextBlock statusText = new() { IsVisible = false, TextWrapping = TextWrapping.Wrap, FontSize = 12 };
+    private readonly TextBlock launcherStatus = new() { TextWrapping = TextWrapping.Wrap };
+    private readonly StackPanel detailHost = new() { Margin = new Thickness(25,25,25,10) };
     private CancellationTokenSource? operationCts;
-
-    private LunarProfile? detailProfile;
-    private int detailVersion;
-    private int detailTab;
-    private StackPanel detailHost = null!;
-    private Button? overviewTabButton;
-    private Button? modsTabButton;
+    private Button? locate;
 
     private LunarProfile? currentModsProfile;
     private string? currentModsFolder;
@@ -62,128 +47,70 @@ internal sealed class LunarPage
     {
         this.context = context;
         service = new LunarService(context);
-        prefs = new ClientPreferences(context);
+        prefs = ClientPreferences.For(context);
         operation = new OperationPanel(context);
     }
 
-    public Control Build()
+    public Control Build(LunarProfile? modProfile = null)
     {
-        root = new Grid { RowDefinitions = new RowDefinitions("Auto,Auto,*") };
-        Control header = BuildHeader();
-        Grid.SetRow(header, 0);
-        root.Children.Add(header);
-        Grid.SetRow(operation.Root, 1);
+        var root = new Grid { RowDefinitions = new RowDefinitions("Auto,*") };
         root.Children.Add(operation.Root);
-        profilesScroll = UiKit.Scroll(BuildProfilesPanel());
-        Grid.SetRow(profilesScroll, 2);
-        root.Children.Add(profilesScroll);
-        detailPanel = new StackPanel { Margin = new Thickness(16, 4, 16, 16), Spacing = 0 };
-        detailScroll = UiKit.Scroll(detailPanel);
-        detailScroll.IsVisible = false;
-        Grid.SetRow(detailScroll, 2);
-        root.Children.Add(detailScroll);
+        var scroll = UiKit.Scroll(detailHost);
+        Grid.SetRow(scroll,1);
+        root.Children.Add(scroll);
         operation.CancelRequested += () =>
         {
             operationCts?.Cancel();
             operation.ShowCancelling();
         };
-        root.DetachedFromVisualTree += (_, _) =>
-        {
-            try { lifetime.Cancel(); operationCts?.Cancel(); } catch { }
-        };
+        root.DetachedFromVisualTree += (_, _) => lifetime.Cancel();
         root.AttachedToVisualTree += (_, _) =>
         {
-            bool wasCanceled = lifetime.IsCancellationRequested;
             EnsureLifetime();
-            if (wasCanceled) profilesLoading = false;
-            UpdateLauncherStatus();
-            _ = RunSafeAsync(() => LoadProfilesAsync());
-            if (detailProfile is not null && detailHost is not null) SelectDetailTab(detailTab);
+            if (modProfile == null) UpdateLauncherStatus();
         };
-        UpdateLauncherStatus();
-        RenderProfiles(new List<LunarProfile>(), null);
+        if (modProfile == null) BuildDownload();
+        else BuildModsHost(modProfile);
         return root;
     }
 
-    private Control BuildHeader()
+    private void BuildDownload()
     {
-        var header = new StackPanel { Margin = new Thickness(16, 12, 16, 6), Spacing = 4 };
-        header.Children.Add(new TextBlock
-        {
-            Text = "Lunar Client",
-            FontSize = 20,
-            FontWeight = FontWeight.SemiBold
-        });
-        header.Children.Add(UiKit.Muted(context.T(
+        var intro = new Grid { ColumnDefinitions = new("48,*") };
+        var image = context.Window.VersionIcon("Lunar",36);
+        image.Margin = new Thickness(0,2,12,0);
+        image.VerticalAlignment = VerticalAlignment.Top;
+        intro.Children.Add(image);
+        var description = new StackPanel { Spacing = 4 };
+        description.Children.Add(UiKit.Body(context.T(
             "Lunar Client 是面向 Minecraft Java 版的第三方客户端，内置游戏模组和个性化选项。",
             "Lunar Client is a third-party client for Minecraft Java with built-in mods and customization.",
             "Lunar Client 是面向 Minecraft Java 版的第三方用戶端，內建遊戲模組與個人化選項。")));
-        header.Children.Add(UiKit.Muted(context.T(
-            "安装后，在启动页的版本选择中打开 Lunar 版本；这里可以下载官方安装程序、启动已选档案并管理各档案的 Mod。",
-            "After installation, choose Lunar versions on the launch page. Here you can download the official installer, launch a selected profile and manage Mods for each profile.",
-            "安裝後，在啟動頁的版本選擇中開啟 Lunar 版本；這裡可以下載官方安裝程式、啟動已選設定檔並管理各設定檔的 Mod。")));
-        if (!OperatingSystem.IsWindows())
-        {
-            header.Children.Add(UiKit.Muted(context.T(
-                "前往 Lunar 官网选择适合此系统的版本，安装后可手动定位启动器。",
-                "Choose your platform on Lunar’s download page, then locate the installed launcher.",
-                "前往 Lunar 官網選擇適合此系統的版本，安裝後可手動選取啟動器。"), 11));
-        }
-        launcherStatus = new TextBlock { TextWrapping = TextWrapping.Wrap, FontSize = 12 };
-        header.Children.Add(launcherStatus);
+        description.Children.Add(UiKit.Body(context.T(
+            "安装后，在启动页的版本选择中打开 Lunar 版本。",
+            "After installation, open Lunar versions in the version selector on the launch page.",
+            "安裝後，在啟動頁的版本選擇中開啟 Lunar 版本。")));
+        Grid.SetColumn(description,1);
+        intro.Children.Add(description);
         var actions = UiKit.Wrap();
-        Button download = UiKit.Button(context.T("下载官方安装程序", "Download official installer",
-            "下載官方安裝程式"), primary: true);
-        if (!OperatingSystem.IsWindows())
-            download.Content = context.T("打开官方下载页","Official downloads","開啟官方下載頁");
+        var download = UiKit.Button(context.T("下载 Lunar Client", "Download Lunar Client","下載 Lunar Client"),primary:true);
+        download.Width = 185;
+        download.Height = 35;
         download.Click += AsyncClick(DownloadInstallerAsync);
         actions.Children.Add(download);
-        Button refresh = UiKit.Button(context.T("刷新安装状态", "Refresh installation status",
-            "重新整理安裝狀態"));
-        refresh.Click += AsyncClick(() =>
-        {
-            UpdateLauncherStatus();
-            return LoadProfilesAsync();
-        });
+        var refresh = UiKit.Button(context.T("刷新安装状态","Refresh status","重新整理安裝狀態"));
+        refresh.Width = 145;
+        refresh.Height = 35;
+        refresh.Click += (_,_) => UpdateLauncherStatus();
         actions.Children.Add(refresh);
-        Button locate = UiKit.Button(context.T("定位启动器", "Locate launcher", "定位啟動器"));
+        locate = UiKit.Button(context.T("定位启动器","Locate launcher","定位啟動器"));
+        locate.Height = 35;
         locate.Click += AsyncClick(LocateLauncherAsync);
         actions.Children.Add(locate);
-        header.Children.Add(actions);
-        statusText = new TextBlock { IsVisible = false, TextWrapping = TextWrapping.Wrap, FontSize = 12 };
-        header.Children.Add(statusText);
-        return header;
-    }
-
-    private Control BuildProfilesPanel()
-    {
-        var panel = new StackPanel { Margin = new Thickness(16, 4, 16, 16), Spacing = 0 };
-        selectedPanel = new StackPanel { Spacing = 4 };
-        panel.Children.Add(UiKit.Card(selectedPanel, context.T("当前 Lunar 档案",
-            "Selected Lunar profile", "目前 Lunar 檔案")));
-        var profilesBody = new StackPanel { Spacing = 6 };
-        var top = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto") };
-        top.Children.Add(new TextBlock
-        {
-            Text = context.T("Lunar 版本", "Lunar versions", "Lunar 版本"),
-            FontSize = 15,
-            FontWeight = FontWeight.SemiBold,
-            VerticalAlignment = VerticalAlignment.Center
-        });
-        Button refresh = UiKit.Button(context.T("刷新版本", "Refresh versions", "重新整理版本"));
-        refresh.Click += AsyncClick(LoadProfilesAsync);
-        Grid.SetColumn(refresh, 1);
-        top.Children.Add(refresh);
-        profilesBody.Children.Add(top);
-        profileStatus = new TextBlock { TextWrapping = TextWrapping.Wrap, FontSize = 12, IsVisible = false };
-        profilesBody.Children.Add(profileStatus);
-        favoritesPanel = new StackPanel { Spacing = 0 };
-        profilesBody.Children.Add(favoritesPanel);
-        profilesPanel = new StackPanel { Spacing = 0 };
-        profilesBody.Children.Add(profilesPanel);
-        panel.Children.Add(UiKit.Card(profilesBody, null));
+        var header = new StackPanel { Spacing = 12, Margin = new Thickness(3,4,3,0), Children = { intro,launcherStatus,actions,statusText } };
+        detailHost.Children.Add(UiKit.Card(header,"Lunar Client"));
         var tools = new StackPanel { Spacing = 6 };
-        tools.Children.Add(UiKit.Muted(context.T(
+        tools.Children.Add(UiKit.Body(context.T(
             "NoMoreLunarPlus 可隐藏 Lunar 启动器内的广告和推广。",
             "NoMoreLunarPlus can hide advertisements and promotions in the Lunar Client launcher.",
             "NoMoreLunarPlus 可隱藏 Lunar 啟動器內的廣告與推廣。")));
@@ -197,9 +124,13 @@ internal sealed class LunarPage
             if (await context.ConfirmAsync(notice))
                 UiKit.OpenUrl("https://github.com/Zyhloh/NoMoreLunarPlus");
         });
+        viewTool.Width = 160;
+        viewTool.Height = 35;
+        viewTool.HorizontalAlignment = HorizontalAlignment.Center;
+        tools.Margin = new Thickness(3,4,3,0);
+        tools.Spacing = 12;
         tools.Children.Add(viewTool);
-        panel.Children.Add(UiKit.Card(tools, "NoMoreLunarPlus"));
-        return panel;
+        detailHost.Children.Add(UiKit.Card(tools,"NoMoreLunarPlus"));
     }
 
     private EventHandler<RoutedEventArgs> AsyncClick(Func<Task> action)
@@ -210,13 +141,6 @@ internal sealed class LunarPage
             catch (OperationCanceledException) { }
             catch (Exception ex) { Notify(ex.Message, true); }
         };
-    }
-
-    private async Task RunSafeAsync(Func<Task> action)
-    {
-        try { await action(); }
-        catch (OperationCanceledException) { }
-        catch (Exception ex) { Notify(ex.Message, true); }
     }
 
     private void Notify(string message, bool error = false)
@@ -288,20 +212,11 @@ internal sealed class LunarPage
     private void UpdateLauncherStatus()
     {
         string? exe = service.FindLauncher(prefs.LunarLauncherPath);
-        if (exe is not null)
-        {
-            launcherStatus.Text = string.Format(CultureInfo.InvariantCulture, context.T(
-                "已安装 Lunar Client：{0}", "Lunar Client installed: {0}", "已安裝 Lunar Client：{0}"), exe);
-            launcherStatus.Foreground = UiKit.Success;
-        }
-        else
-        {
-            launcherStatus.Text = context.T(
-                "未安装 Lunar Client。可以下载官方安装程序，或手动定位已有启动器。",
-                "Lunar Client is not installed. Download the official installer or locate an existing launcher.",
-                "尚未安裝 Lunar Client。可以下載官方安裝程式，或手動定位既有的啟動器。");
-            launcherStatus.Foreground = UiKit.Warning;
-        }
+        if (locate != null) locate.IsVisible = exe == null;
+        launcherStatus.Text = exe == null
+            ? context.T("未安装 Lunar Client。可以下载官方安装程序。","Lunar Client is not installed. Download the official installer.","尚未安裝 Lunar Client。可以下載官方安裝程式。")
+            : context.T("已安装 Lunar Client。","Lunar Client is installed.","已安裝 Lunar Client。");
+        ToolTip.SetTip(launcherStatus,exe);
     }
 
     private async Task LocateLauncherAsync()
@@ -390,368 +305,6 @@ internal sealed class LunarPage
         {
             EndOperation(cts);
         }
-    }
-
-    private async Task LoadProfilesAsync()
-    {
-        if (profilesLoading) return;
-        profilesLoading = true;
-        profileStatus.IsVisible = true;
-        profileStatus.Foreground = Brushes.Gray;
-        profileStatus.Text = context.T("正在读取 Lunar 版本……", "Reading Lunar profiles...",
-            "正在讀取 Lunar 版本……");
-        List<LunarProfile>? loaded = null;
-        string? error = null;
-        try
-        {
-            loaded = await Task.Run(() => service.ReadProfiles(), lifetime.Token);
-        }
-        catch (OperationCanceledException)
-        {
-        }
-        catch (Exception ex)
-        {
-            error = ex.Message;
-        }
-        finally
-        {
-            profilesLoading = false;
-        }
-        if (loaded is not null)
-        {
-            profiles = loaded;
-            RenderProfiles(loaded, null);
-        }
-        else if (error is not null)
-        {
-            RenderProfiles(new List<LunarProfile>(), error);
-        }
-    }
-
-    private void RenderProfiles(List<LunarProfile> versions, string? error)
-    {
-        if (selectedPanel is null) return;
-        selectedPanel.Children.Clear();
-        favoritesPanel.Children.Clear();
-        profilesPanel.Children.Clear();
-        profileStatus.IsVisible = true;
-        profileStatus.Foreground = error is null ? Brushes.Gray : UiKit.Danger;
-        if (error is not null)
-        {
-            profileStatus.Text = context.T("无法读取 Lunar 版本，请重新打开或刷新：",
-                "Could not read Lunar profiles. Reopen or refresh: ",
-                "無法讀取 Lunar 版本，請重新開啟或重新整理：") + error;
-            return;
-        }
-        if (versions.Count == 0)
-        {
-            profileStatus.Text = context.T("请先打开 Lunar Client 以初始化版本列表。",
-                "Open Lunar Client once to initialize the profile list.",
-                "請先開啟 Lunar Client 以初始化版本清單。");
-            selectedPanel.Children.Add(UiKit.Muted(context.T("尚未选择 Lunar 档案。",
-                "No Lunar profile is selected.", "尚未選擇 Lunar 檔案。")));
-            return;
-        }
-        profileStatus.IsVisible = false;
-        Guid? selectedId = prefs.LunarSelectedProfileId;
-        LunarProfile? selected = selectedId.HasValue
-            ? versions.FirstOrDefault(profile => profile.Id == selectedId.Value)
-            : null;
-        if (selectedId.HasValue && selected is null) prefs.LunarSelectedProfileId = null;
-        if (selected is not null)
-        {
-            selectedPanel.Children.Add(UiKit.Body(string.Format(CultureInfo.InvariantCulture, context.T(
-                "已选择：{0}（Minecraft {1}）", "Selected: {0} (Minecraft {1})",
-                "已選取：{0}（Minecraft {1}）"), selected.Name, selected.GameVersion), true, 14));
-            var actions = UiKit.Wrap();
-            Button launch = UiKit.Button(context.T("启动 Lunar Client", "Launch Lunar Client",
-                "啟動 Lunar Client"), primary: true);
-            launch.Click += (_, _) => LaunchProfile(selected);
-            actions.Children.Add(launch);
-            Button manage = UiKit.Button(context.T("管理此档案", "Manage this profile", "管理此檔案"));
-            manage.Click += (_, _) => ShowProfileDetail(selected);
-            actions.Children.Add(manage);
-            selectedPanel.Children.Add(actions);
-        }
-        else
-        {
-            selectedPanel.Children.Add(UiKit.Muted(context.T(
-                "尚未选择 Lunar 档案。请在下方选择一个档案。",
-                "No Lunar profile is selected. Choose a profile below.",
-                "尚未選擇 Lunar 檔案。請在下方選擇一個檔案。")));
-        }
-        HashSet<Guid> favorites = prefs.LunarFavoriteIds();
-        List<LunarProfile> starred = versions.Where(profile => favorites.Contains(profile.Id)).ToList();
-        if (starred.Count > 0)
-        {
-            favoritesPanel.Children.Add(new TextBlock
-            {
-                Text = context.T("收藏夹", "Favorites", "收藏夾"),
-                FontWeight = FontWeight.SemiBold,
-                Margin = new Thickness(0, 4, 0, 4)
-            });
-            foreach (LunarProfile profile in starred)
-                AddProfileRow(favoritesPanel, profile, true, selectedId == profile.Id);
-        }
-        profilesPanel.Children.Add(new TextBlock
-        {
-            Text = context.T("全部档案", "All profiles", "全部設定檔"),
-            FontWeight = FontWeight.SemiBold,
-            Margin = new Thickness(0, 4, 0, 4)
-        });
-        foreach (LunarProfile profile in versions)
-            AddProfileRow(profilesPanel, profile, favorites.Contains(profile.Id), selectedId == profile.Id);
-    }
-
-    private void AddProfileRow(StackPanel host, LunarProfile profile, bool favorite, bool selected)
-    {
-        var left = new StackPanel { Spacing = 2, Margin = new Thickness(0, 0, 12, 0) };
-        left.Children.Add(UiKit.Body(profile.Name, true, 14));
-        string info = "Minecraft " + profile.GameVersion;
-        if (!string.IsNullOrWhiteSpace(profile.ModuleId)) info += " · " + profile.ModuleId;
-        if (selected) info += " · " + context.T("已选择", "Selected", "已選取");
-        left.Children.Add(UiKit.Muted(info));
-        var actions = UiKit.Wrap();
-        if (selected)
-        {
-            Button current = UiKit.Button(context.T("已选择", "Selected", "已選取"));
-            current.IsEnabled = false;
-            actions.Children.Add(current);
-        }
-        else
-        {
-            Button choose = UiKit.Button(context.T("选择", "Select", "選擇"));
-            choose.Click += (_, _) =>
-            {
-                prefs.LunarSelectedProfileId = profile.Id;
-                prefs.HorizonSelectedTag = "";
-                RenderProfiles(profiles, null);
-                Notify(string.Format(CultureInfo.InvariantCulture, context.T("已选择 {0}。",
-                    "Selected {0}.", "已選取 {0}。"), profile.Name));
-            };
-            actions.Children.Add(choose);
-        }
-        Button launch = UiKit.Button(context.T("启动", "Launch", "啟動"), primary: true);
-        launch.Click += (_, _) => LaunchProfile(profile);
-        actions.Children.Add(launch);
-        Button manage = UiKit.Button(context.T("管理", "Manage", "管理"));
-        manage.Click += (_, _) => ShowProfileDetail(profile);
-        actions.Children.Add(manage);
-        Button star = UiKit.Button(favorite
-            ? context.T("取消收藏", "Remove favorite", "取消收藏")
-            : context.T("收藏", "Favorite", "收藏"));
-        star.Click += (_, _) =>
-        {
-            prefs.SetLunarFavorite(profile.Id, !favorite);
-            RenderProfiles(profiles, null);
-        };
-        actions.Children.Add(star);
-        var row = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto") };
-        row.Children.Add(left);
-        actions.VerticalAlignment = VerticalAlignment.Center;
-        Grid.SetColumn(actions, 1);
-        row.Children.Add(actions);
-        host.Children.Add(UiKit.RowCard(row));
-    }
-
-    public async Task LaunchSelectedAsync()
-    {
-        EnsureLifetime();
-        var available = await Task.Run(service.ReadProfiles, lifetime.Token);
-        lifetime.Token.ThrowIfCancellationRequested();
-        var selected = available.FirstOrDefault(p => p.Id == prefs.LunarSelectedProfileId);
-        if (selected != null) LaunchProfile(selected);
-    }
-
-    private void LaunchProfile(LunarProfile profile)
-    {
-        string? exe = service.FindLauncher(prefs.LunarLauncherPath);
-        if (exe is null)
-        {
-            Notify(context.T(
-                "无法启动 Lunar Client：未找到 Lunar Client。请下载官方安装程序或手动定位启动器。",
-                "Could not launch Lunar Client: Lunar Client was not found. Download the official installer or locate the launcher.",
-                "無法啟動 Lunar Client：找不到 Lunar Client。請下載官方安裝程式或手動定位啟動器。"), true);
-            return;
-        }
-        try
-        {
-            service.StartProfile(exe, profile.Id);
-            prefs.LunarSelectedProfileId = profile.Id;
-            prefs.HorizonSelectedTag = "";
-            if (profiles.Count > 0) RenderProfiles(profiles, null);
-            Notify(string.Format(CultureInfo.InvariantCulture, context.T("{0} 启动成功！",
-                "{0} launched successfully!", "{0} 啟動成功！"), profile.Name));
-        }
-        catch (Exception ex)
-        {
-            Notify(context.T("无法打开 Lunar Client：", "Could not open Lunar Client: ",
-                "無法開啟 Lunar Client：") + ex.Message, true);
-        }
-    }
-
-    private void ShowProfileDetail(LunarProfile profile)
-    {
-        detailProfile = profile;
-        detailVersion++;
-        detailTab = 0;
-        profilesScroll.IsVisible = false;
-        detailScroll.IsVisible = true;
-        detailPanel.Children.Clear();
-        Button back = UiKit.Button("← " + context.T("返回 Lunar 版本列表", "Back to Lunar profiles",
-            "返回 Lunar 版本清單"));
-        back.Click += (_, _) =>
-        {
-            detailProfile = null;
-            detailVersion++;
-            detailScroll.IsVisible = false;
-            profilesScroll.IsVisible = true;
-            detailPanel.Children.Clear();
-        };
-        detailPanel.Children.Add(back);
-        var headerBody = new StackPanel { Spacing = 6 };
-        headerBody.Children.Add(new TextBlock
-        {
-            Text = profile.Name, FontSize = 18, FontWeight = FontWeight.SemiBold,
-            TextWrapping = TextWrapping.Wrap
-        });
-        headerBody.Children.Add(UiKit.Muted("Minecraft " + profile.GameVersion +
-            (string.IsNullOrWhiteSpace(profile.ModuleId) ? "" : " · " + profile.ModuleId)));
-        string? exe = service.FindLauncher(prefs.LunarLauncherPath);
-        string? modsFolder = service.ModsFolderFor(profile);
-        var actions = UiKit.Wrap();
-        Button launch = UiKit.Button(context.T("启动", "Launch", "啟動"), primary: true);
-        launch.Click += (_, _) => LaunchProfile(profile);
-        actions.Children.Add(launch);
-        Button settings = UiKit.Button(context.T("打开 Lunar 版本设置", "Open Lunar version settings",
-            "開啟 Lunar 版本設定"));
-        settings.IsEnabled = exe is not null;
-        if (exe is not null)
-        {
-            settings.Click += (_, _) =>
-            {
-                try { service.OpenVersions(exe); }
-                catch (Exception error) { Notify(context.T("无法打开 Lunar Client：",
-                    "Could not open Lunar Client: ", "無法開啟 Lunar Client：") + error.Message, true); }
-            };
-        }
-        actions.Children.Add(settings);
-        Button lunarMods = UiKit.Button(context.T("在 Lunar 中管理 Mod", "Manage Mods in Lunar",
-            "在 Lunar 中管理 Mod"));
-        lunarMods.IsEnabled = exe is not null;
-        if (exe is not null)
-        {
-            lunarMods.Click += (_, _) =>
-            {
-                try { service.OpenProfileMods(exe, profile.Id); }
-                catch (Exception error) { Notify(context.T("无法打开 Lunar Client：",
-                    "Could not open Lunar Client: ", "無法開啟 Lunar Client：") + error.Message, true); }
-            };
-        }
-        actions.Children.Add(lunarMods);
-        Button localFolder = UiKit.Button(context.T("打开本地 Mod 文件夹", "Open local Mods folder",
-            "開啟本機 Mod 資料夾"));
-        localFolder.IsEnabled = modsFolder is not null;
-        localFolder.Click += (_, _) =>
-        {
-            if (modsFolder is null) return;
-            Directory.CreateDirectory(modsFolder);
-            UiKit.OpenExplorer(modsFolder);
-        };
-        actions.Children.Add(localFolder);
-        headerBody.Children.Add(actions);
-        detailPanel.Children.Add(UiKit.Card(headerBody, context.T("概览", "Overview", "概覽")));
-        var tabs = UiKit.Wrap();
-        overviewTabButton = UiKit.Button(context.T("概览", "Overview", "概覽"), primary: true);
-        overviewTabButton.Click += (_, _) => SelectDetailTab(0);
-        tabs.Children.Add(overviewTabButton);
-        modsTabButton = UiKit.Button(context.T("Mod 管理", "Mod management", "Mod 管理"));
-        modsTabButton.Click += (_, _) => SelectDetailTab(1);
-        tabs.Children.Add(modsTabButton);
-        detailPanel.Children.Add(tabs);
-        detailHost = new StackPanel { Spacing = 0 };
-        detailPanel.Children.Add(detailHost);
-        SelectDetailTab(0);
-        detailScroll.Offset = new Vector(0, 0);
-    }
-
-    private void SelectDetailTab(int tab)
-    {
-        LunarProfile? profile = detailProfile;
-        if (profile is null) return;
-        detailTab = tab;
-        if (overviewTabButton is not null)
-        {
-            overviewTabButton.FontWeight = tab == 0 ? FontWeight.SemiBold : FontWeight.Normal;
-            overviewTabButton.Opacity = tab == 0 ? 1 : 0.72;
-        }
-        if (modsTabButton is not null)
-        {
-            modsTabButton.FontWeight = tab == 1 ? FontWeight.SemiBold : FontWeight.Normal;
-            modsTabButton.Opacity = tab == 1 ? 1 : 0.72;
-        }
-        detailHost.Children.Clear();
-        if (tab == 0) BuildOverviewHost(profile);
-        else BuildModsHost(profile);
-    }
-
-    private void BuildOverviewHost(LunarProfile profile)
-    {
-        var body = new StackPanel { Spacing = 4 };
-        body.Children.Add(UiKit.Muted(context.T("正在读取 Lunar 官方说明……",
-            "Loading official Lunar version notes...", "正在讀取 Lunar 官方說明……")));
-        detailHost.Children.Add(UiKit.Card(body, context.T("Lunar 官方版本说明",
-            "Official Lunar version notes", "Lunar 官方版本說明")));
-        int token = detailVersion;
-        string profileId = profile.Id.ToString("D");
-        _ = RunSafeAsync(async () =>
-        {
-            try
-            {
-                var definition = await service.GetVersionDefinitionAsync(profile, lifetime.Token);
-                if (token != detailVersion || detailProfile is null ||
-                    !string.Equals(detailProfile.Id.ToString("D"), profileId, StringComparison.Ordinal))
-                    return;
-                body.Children.Clear();
-                if (string.IsNullOrWhiteSpace(definition.GroupDescription) &&
-                    string.IsNullOrWhiteSpace(definition.ModuleDescription))
-                {
-                    body.Children.Add(UiKit.Muted(context.T("暂无该版本的 Lunar 官方说明。",
-                        "No official Lunar version notes are available for this profile.",
-                        "暫無該版本的 Lunar 官方說明。")));
-                    return;
-                }
-                if (!string.IsNullOrWhiteSpace(definition.GroupName))
-                    body.Children.Add(new TextBlock
-                    {
-                        Text = definition.GroupName, FontWeight = FontWeight.SemiBold,
-                        TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 4)
-                    });
-                if (!string.IsNullOrWhiteSpace(definition.GroupDescription))
-                    body.Children.Add(UiKit.Body(definition.GroupDescription));
-                if (!string.IsNullOrWhiteSpace(definition.ModuleName))
-                    body.Children.Add(new TextBlock
-                    {
-                        Text = definition.ModuleName, FontWeight = FontWeight.SemiBold,
-                        TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 6, 0, 4)
-                    });
-                if (!string.IsNullOrWhiteSpace(definition.ModuleDescription))
-                    body.Children.Add(UiKit.Body(definition.ModuleDescription));
-            }
-            catch (OperationCanceledException)
-            {
-            }
-            catch (Exception ex)
-            {
-                if (token != detailVersion || detailProfile is null ||
-                    !string.Equals(detailProfile.Id.ToString("D"), profileId, StringComparison.Ordinal))
-                    return;
-                body.Children.Clear();
-                body.Children.Add(UiKit.Muted(context.T("无法读取 Lunar 官方说明：",
-                    "Could not load official Lunar version notes: ",
-                    "無法讀取 Lunar 官方說明：") + ex.Message));
-            }
-        });
     }
 
     // ---- Lunar profile local Mod manager --------------------------------

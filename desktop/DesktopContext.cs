@@ -14,6 +14,10 @@ namespace JimmCL.Desktop;
 public sealed class DesktopContext : IDisposable
 {
     readonly MainWindow owner;
+    internal MainWindow Window => owner;
+    public void Navigate(string id) => owner.OpenPage(id);
+    public void ShowDetail(string title, Control body) => owner.ShowDetail(title,body);
+    public void Back() => owner.Back();
     internal Accounts Accounts { get; }
     public DesktopSettings Settings { get; }
     public string Data { get; }
@@ -48,7 +52,26 @@ public sealed class DesktopContext : IDisposable
         else CurseForgeKey = value;
     }
     public string OfflineSkinPath { get => Settings.OfflineSkinPath; set { Settings.OfflineSkinPath = value; Save(); } }
-    public string Instance => Version.Length == 0 || !(For(Version).Isolate ?? Settings.Isolate)
+    internal bool UsesIsolation(string id)
+    {
+        if (For(id).Isolate is bool custom) return custom;
+        if (Settings.IsolationMode is not (1 or 2 or 3)) return Settings.Isolate;
+        var description = Describe(id);
+        bool modded = description.Loader.Length != 0;
+        bool preview = false;
+        if (Settings.IsolationMode != 1)
+        {
+            try
+            {
+                string file = Path.Combine(Root,"versions",id,id + ".json");
+                using var metadata = System.Text.Json.JsonDocument.Parse(File.ReadAllBytes(file));
+                preview = metadata.RootElement.TryGetProperty("type",out var type) && type.GetString() is "snapshot" or "old_alpha" or "old_beta";
+            }
+            catch (Exception ex) when (ex is IOException or System.Text.Json.JsonException or UnauthorizedAccessException) { }
+        }
+        return Settings.IsolationMode switch { 1 => modded, 2 => preview, _ => modded || preview };
+    }
+    public string Instance => Version.Length == 0 || !UsesIsolation(Version)
         ? Root : Path.Combine(Root, "versions", Version);
     public GameAccount Account => Accounts.Current;
     public Task<GameAccount> GetAccountAsync(CancellationToken ct) => Accounts.ResolveAsync(ct);
@@ -81,6 +104,7 @@ public sealed class DesktopContext : IDisposable
     {
         if (!Dispatcher.UIThread.CheckAccess()) { Dispatcher.UIThread.Post(() => SelectVersion(id, isolate)); return; }
         if (id is "." or ".." || id.IndexOfAny(['/','\\',':','\0']) >= 0) throw new ArgumentException(nameof(id));
+        Clients.ClientPreferences.For(this).Select();
         Settings.Version = id;
         if (isolate.HasValue) For(id).Isolate = isolate;
         Save();
@@ -100,26 +124,7 @@ public sealed class DesktopContext : IDisposable
     {
         if (!Dispatcher.UIThread.CheckAccess())
             return await Dispatcher.UIThread.InvokeAsync(() => ConfirmAsync(message,title,confirm,links));
-        var dialog = new Window { Title = title, Width = 580, Height = message.Length > 350 ? 490 : 300,
-            MinWidth = 390, MinHeight = 220, ShowInTaskbar = false, WindowStartupLocation = WindowStartupLocation.CenterOwner };
-        var yes = new Button { Content = confirm };
-        var no = new Button { Content = T("取消","Cancel","取消"), IsCancel = true };
-        yes.Click += (_,_) => dialog.Close(true);
-        no.Click += (_,_) => dialog.Close(false);
-        var body = new StackPanel { Spacing = 12 };
-        body.Children.Add(new SelectableTextBlock { Text = message, TextWrapping = TextWrapping.Wrap });
-        foreach (var link in links)
-        {
-            var button = new Button { Content = link.Label };
-            button.Click += (_,_) => Open(link.Url);
-            body.Children.Add(button);
-        }
-        var buttons = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, HorizontalAlignment = HorizontalAlignment.Right,
-            Margin = new Thickness(0,16,0,0), Children = { no,yes } };
-        Grid.SetRow(buttons,1);
-        dialog.Content = new Grid { Margin = new Thickness(22), RowDefinitions = new("*,Auto"),
-            Children = { new ScrollViewer { Content = body }, buttons } };
-        return await dialog.ShowDialog<bool>(owner);
+        return await owner.PromptAsync(message,title,confirm,links);
     }
     public void Open(string value)
     {

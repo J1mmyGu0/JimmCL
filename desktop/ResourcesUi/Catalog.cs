@@ -79,8 +79,16 @@ internal sealed class Catalog(DesktopContext context)
             yield return query.Source;
             yield break;
         }
+        // A missing half of a paired category means that catalogue does not
+        // have an equivalent. Do not mix unrelated results into a filtered page.
+        if (query.Category.EndsWith('/') && query.Category.Length > 1)
+        {
+            yield return Source.CurseForge;
+            yield break;
+        }
         if (query.Kind != Kind.World) yield return Source.Modrinth;
-        if (query.Kind == Kind.World || !string.IsNullOrWhiteSpace(context.CurseForgeKey)) yield return Source.CurseForge;
+        if (query.Kind == Kind.World || !query.Category.StartsWith('/') && !string.IsNullOrWhiteSpace(context.CurseForgeKey))
+            yield return Source.CurseForge;
         if (query.Kind == Kind.Mod && BuilderKey.Length > 0) yield return Source.Builder;
     }
 
@@ -92,6 +100,8 @@ internal sealed class Catalog(DesktopContext context)
             {
                 if ((source == Source.Builder && query.Kind != Kind.Mod) || (query.Kind == Kind.World && source != Source.CurseForge))
                     throw new InvalidOperationException(context.T("此站点不提供该资源", "Resource type not available here", "此網站不提供該資源"));
+                if (source == Source.CurseForge ? query.Category.StartsWith('/') : query.Category.EndsWith('/'))
+                    throw new InvalidOperationException(context.T("此来源没有对应的类型", "This category is unavailable here", "此來源沒有對應的類型"));
                 return await SearchOne(source, query, page * PageSize, ct);
             }
             catch (Exception ex) when (!ct.IsCancellationRequested)
@@ -116,7 +126,7 @@ internal sealed class Catalog(DesktopContext context)
                 Kind.Mod => 6, Kind.Modpack => 4471, Kind.Datapack => 6945, Kind.Shader => 6552,
                 Kind.Resourcepack => 12, Kind.World => 17, Kind.Plugin => 5, _ => throw new ArgumentOutOfRangeException()
             };
-            int loaderId = q.Loader.ToLowerInvariant() switch { "forge" => 1, "fabric" => 4, "quilt" => 5, "neoforge" => 6, _ => 0 };
+            int loaderId = q.Loader.ToLowerInvariant() switch { "forge" => 1, "liteloader" => 3, "fabric" => 4, "quilt" => 5, "neoforge" => 6, _ => 0 };
             string uri = $"mods/search?gameId=432&sortField=2&sortOrder=desc&classId={classId}&pageSize={PageSize}&index={offset}&searchFilter={Escape(search)}";
             if (loaderId > 0 && q.Kind is Kind.Mod or Kind.Modpack) uri += "&modLoaderType=" + loaderId;
             if (q.Game.Length > 0) uri += "&gameVersion=" + Escape(q.Game);

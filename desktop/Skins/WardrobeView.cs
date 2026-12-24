@@ -9,6 +9,7 @@ using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using Avalonia.Threading;
 using JimmCL.Desktop.Game;
+using D = JimmCL.Desktop.ResourcesUi.DownloadStyle;
 
 namespace JimmCL.Desktop.Skins;
 
@@ -17,9 +18,6 @@ namespace JimmCL.Desktop.Skins;
 // never touched while constructing the page; it is read only inside actions.
 internal sealed class WardrobeView
 {
-    private static readonly IBrush CardBackground = new SolidColorBrush(Color.FromArgb(0x14, 0x80, 0x80, 0x80));
-    private static readonly IBrush CardBorder = new SolidColorBrush(Color.FromArgb(0x33, 0x80, 0x80, 0x80));
-
     private readonly DesktopContext _context;
     private readonly WardrobeStore _store;
     private readonly LittleSkinClient _littleSkin;
@@ -27,9 +25,8 @@ internal sealed class WardrobeView
     private readonly CancellationTokenSource _lifetime = new();
     private readonly CancellationToken _token;
     private readonly List<WardrobeSkin> _local = [];
-    private readonly WrapPanel _localList = new();
-    private readonly Border _localDetailHost = new() { IsVisible = false };
-    private readonly TextBlock _localHeading = new();
+    private readonly UniformGrid _localList = new() { Columns = 2 };
+    private Border _localDetailHost = new() { IsVisible = false };
     private readonly TextBlock _statusText = new() { Text = "", TextWrapping = TextWrapping.Wrap };
     private readonly TextBlock _offlineText = new()
     {
@@ -42,11 +39,11 @@ internal sealed class WardrobeView
     private readonly TextBox _searchBox = new();
     private readonly ComboBox _sortBox = new();
     private readonly TextBlock _browseStatus = new() { Text = "", TextWrapping = TextWrapping.Wrap };
-    private readonly WrapPanel _searchResults = new();
+    private readonly UniformGrid _searchResults = new() { Columns = 2 };
     private readonly TextBlock _pageLabel = new() { Text = "", VerticalAlignment = VerticalAlignment.Center };
     private readonly Button _prevButton = new();
     private readonly Button _nextButton = new();
-    private readonly Border _remoteDetailHost = new() { IsVisible = false };
+    private Border _remoteDetailHost = new() { IsVisible = false };
     private readonly Button _refreshCapesButton = new();
     private readonly Button _removeCapeButton = new();
     private readonly TextBlock _profileInfo = new() { Text = "", TextWrapping = TextWrapping.Wrap };
@@ -57,8 +54,6 @@ internal sealed class WardrobeView
     private Image? _localDetailPreview;
     private TextBox? _localDetailName;
     private ComboBox? _localDetailModel;
-    private TextBlock? _localDetailMeta;
-    private bool _suppressLocalModelEvent;
     private CancellationTokenSource? _searchCts;
     private CancellationTokenSource? _detailCts;
     private int _searchPage = 1;
@@ -78,57 +73,116 @@ internal sealed class WardrobeView
         _minecraft = minecraft;
     }
 
-    public Control Build()
+    private bool _detailOpen;
+    private bool _attached;
+    private bool _browse;
+    private LittleSkinPage? _page;
+    private Button? _skinTab, _capeTab;
+
+    public Control Build(bool browse = false)
     {
+        _browse = browse;
         ConfigureControls();
-        var content = new StackPanel { Margin = new Thickness(24), Spacing = 14 };
-        content.Children.Add(new TextBlock
+        var content = new StackPanel { Margin = new Thickness(25), Spacing = 15 };
+        if (browse) content.Children.Add(BuildBrowseCard());
+        else
         {
-            Text = T("衣柜", "Wardrobe", "衣櫃"),
-            FontSize = 24,
-            FontWeight = FontWeight.Bold
-        });
-        content.Children.Add(new TextBlock
+            BuildSkinsPanel();
+            BuildCapesPanel();
+            content.Children.Add(_skinsPanel);
+            content.Children.Add(_capesPanel);
+        }
+        var scroll = new ScrollViewer { Content = content, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled };
+        Control root = browse ? scroll : D.Line("150,*", BuildTabs(), scroll);
+        scroll.SizeChanged += (_, e) =>
         {
-            Text = T("管理本地皮肤与披风，也可以浏览 LittleSkin 并下载或应用皮肤。",
-                "Manage local skins and capes, or browse LittleSkin to download and apply skins.",
-                "管理本地皮膚與披風，也可以瀏覽 LittleSkin 並下載或套用皮膚。"),
-            TextWrapping = TextWrapping.Wrap
-        });
-        content.Children.Add(BuildTabs());
-        BuildSkinsPanel();
-        BuildCapesPanel();
-        content.Children.Add(_skinsPanel);
-        content.Children.Add(_capesPanel);
-        var root = new ScrollViewer
-        {
-            Content = content,
-            VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
-            HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled
+            int cols = Math.Clamp((int)(e.NewSize.Width / 300), 2, 6);
+            _searchResults.Columns = _localList.Columns = cols;
         };
-        UpdateOfflineStatus();
-        RefreshLocalFromDisk();
         root.AttachedToVisualTree += (_, _) =>
         {
-            if (!_token.IsCancellationRequested) _ = SearchAsync();
+            if (_token.IsCancellationRequested) return;
+            _attached = true;
+            _detailOpen = false;
+            if (browse)
+            {
+                _remoteDetailHost.Child = null;
+                if (_page == null) _ = SearchAsync();
+                else
+                {
+                    _searchCts?.Dispose();
+                    _searchCts = CancellationTokenSource.CreateLinkedTokenSource(_token);
+                    RenderSearchPage(_page, _searchCts.Token);
+                }
+            }
+            else
+            {
+                _selectedLocal = null;
+                HideLocalDetail();
+                UpdateOfflineStatus();
+                RefreshLocalFromDisk();
+            }
         };
         root.DetachedFromVisualTree += (_, _) =>
         {
-            if (_token.IsCancellationRequested) return;
-            _lifetime.Cancel();
-            _searchCts?.Dispose();
-            _searchCts = null;
-            _lifetime.Dispose();
+            _attached = false;
+            _searchCts?.Cancel();
+            if (!_detailOpen) Release();
         };
         return root;
+    }
+
+    private void Release()
+    {
+        if (_token.IsCancellationRequested) return;
+        _lifetime.Cancel();
+        _searchCts?.Dispose();
+        _searchCts = null;
+        _lifetime.Dispose();
+    }
+
+    private void Present(string title, Border host)
+    {
+        _detailOpen = true;
+        host.IsVisible = true;
+        var detail = new ScrollViewer { Content = host, Padding = new Thickness(25) };
+        detail.DetachedFromVisualTree += (_, _) =>
+        {
+            _detailCts?.Cancel();
+            // ShowDetail detaches the parent. A normal back navigation reattaches
+            // it immediately. Leaving the section entirely releases this view.
+            Dispatcher.UIThread.Post(() => { if (!_attached && _detailOpen) Release(); }, DispatcherPriority.Background);
+        };
+        _context.ShowDetail(title, detail);
+    }
+
+    private static Control SplitPreview(Control preview, StackPanel actions)
+    {
+        var left = D.Card(preview, new Thickness(12));
+        left.Margin = new Thickness(0, 0, 18, 0);
+        left.VerticalAlignment = VerticalAlignment.Top;
+        var right = D.Card(actions, new Thickness(20));
+        right.VerticalAlignment = VerticalAlignment.Top;
+        return D.Line("3*,2*", left, right);
+    }
+
+    private static Button Tile(Image image, string name)
+    {
+        image.Height = 225;
+        image.Margin = new Thickness(8);
+        var panel = new StackPanel { Children = { OwnPreview(image), D.Caption(name, 14) } };
+        var card = D.Card(panel, new Thickness(12));
+        var button = D.Surface(card, () => { });
+        button.Margin = new Thickness(6);
+        return button;
     }
 
     private void ConfigureControls()
     {
         _searchBox.PlaceholderText = T("搜索皮肤名称", "Search skin names", "搜尋皮膚名稱");
-        _searchBox.MinWidth = 220;
-        _searchBox.Width = 260;
-        _searchBox.Margin = new Thickness(0, 0, 8, 6);
+        _searchBox.MinWidth = 0;
+        _searchBox.HorizontalAlignment = HorizontalAlignment.Stretch;
+        _searchBox.Margin = new Thickness(0);
         _searchBox.KeyDown += (_, e) =>
         {
             if (e.Key != Key.Enter)
@@ -143,8 +197,8 @@ internal sealed class WardrobeView
             T("最新上传", "Newest", "最新上傳")
         };
         _sortBox.SelectedIndex = 0;
-        _sortBox.MinWidth = 150;
-        _sortBox.Margin = new Thickness(0, 0, 8, 6);
+        _sortBox.HorizontalAlignment = HorizontalAlignment.Stretch;
+        _sortBox.Margin = new Thickness(0);
 
         _armsBox.ItemsSource = new[]
         {
@@ -195,103 +249,101 @@ internal sealed class WardrobeView
 
     private Control BuildTabs()
     {
-        var wrapper = new StackPanel { Spacing = 8 };
-        var tabs = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
-        var skinsTab = MakeButton("皮肤", "Skins", "皮膚");
-        skinsTab.Click += (_, _) => ShowTab(false);
-        var capesTab = MakeButton("披风", "Capes", "披風");
-        capesTab.Click += (_, _) => ShowTab(true);
-        tabs.Children.Add(skinsTab);
-        tabs.Children.Add(capesTab);
-        wrapper.Children.Add(tabs);
-
-        var offlineRow = new WrapPanel();
-        _offlineText.Margin = new Thickness(0, 0, 12, 6);
-        offlineRow.Children.Add(_offlineText);
-        var clearOffline = MakeButton("清除离线皮肤", "Clear offline skin", "清除離線皮膚");
-        clearOffline.Click += (_, _) => ClearOfflineSkin();
-        offlineRow.Children.Add(clearOffline);
-        wrapper.Children.Add(offlineRow);
-        return wrapper;
+        var panel = new StackPanel { Margin = new Thickness(0, 12) };
+        Button Tab(string label, string path, bool cape)
+        {
+            var icon = D.Glyph(path, 16, 17);
+            var row = D.Line("38,*", icon, D.Caption(label, 14));
+            row.Margin = new Thickness(5, 0);
+            var button = D.Surface(row, () => ShowTab(cape));
+            button.Classes.Add("side");
+            button.Height = 36;
+            panel.Children.Add(button);
+            return button;
+        }
+        _skinTab = Tab(T("皮肤", "Skins", "皮膚"), "M8,1 L16,1 16,9 8,9 Z M4,10 L20,10 20,22 14,22 14,17 10,17 10,22 4,22 Z", false);
+        _capeTab = Tab(T("披风", "Capes", "披風"), "M7,2 L17,2 22,22 2,22 Z M8,4 L5,20 19,20 16,4 Z", true);
+        _skinTab.Classes.Add("current");
+        return new Border { Background = Brushes.White, Child = panel };
     }
 
     private void BuildSkinsPanel()
     {
-        _skinsPanel.Spacing = 14;
-        var settingsCard = Card();
+        _skinsPanel.Spacing = 15;
         var settings = new StackPanel { Spacing = 10 };
         settings.Children.Add(Heading(T("皮肤设置", "Skin settings", "皮膚設定")));
-        var modelRow = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
-        modelRow.Children.Add(new TextBlock
-        {
-            Text = T("手臂模型", "Arm model", "手臂模型"),
-            VerticalAlignment = VerticalAlignment.Center
-        });
-        modelRow.Children.Add(_armsBox);
-        settings.Children.Add(modelRow);
-
-        var actions = new WrapPanel();
-        var import = MakeButton("导入皮肤", "Import skin", "匯入皮膚");
+        _armsBox.HorizontalAlignment = HorizontalAlignment.Stretch;
+        _armsBox.Height = 32;
+        var model = D.Line("Auto,*", D.Caption(T("手臂模型    ", "Arm model    ", "手臂模型    ")), _armsBox);
+        model.Margin = new Thickness(10, 2, 10, 2);
+        settings.Children.Add(model);
+        var actions = new WrapPanel { Margin = new Thickness(10, 0) };
+        var import = MakeButton("添加皮肤", "Add skin", "新增皮膚");
+        import.MinWidth = 140;
+        import.Classes.Add("primary");
         import.Click += async (_, _) => await ImportSkinAsync(import);
-        var openFolder = MakeButton("打开衣柜文件夹", "Open wardrobe folder", "開啟衣櫃資料夾");
-        openFolder.Click += (_, _) => OpenFolder(_store.Folder);
+        var open = MakeButton("打开文件目录", "Open folder", "開啟檔案目錄");
+        open.MinWidth = 145;
+        open.Click += (_, _) => OpenFolder(_store.Folder);
         var refresh = MakeButton("刷新", "Refresh", "重新整理");
-        refresh.Click += (_, _) =>
-        {
-            RefreshLocalFromDisk();
-            Report(T("已刷新衣柜", "Wardrobe refreshed", "已重新整理衣櫃"));
-        };
+        refresh.MinWidth = 85;
+        refresh.Click += (_, _) => RefreshLocalFromDisk();
         actions.Children.Add(import);
-        actions.Children.Add(openFolder);
+        actions.Children.Add(open);
         actions.Children.Add(refresh);
         settings.Children.Add(actions);
+        var clear = MakeButton("清除离线皮肤", "Clear offline skin", "清除離線皮膚");
+        clear.Click += (_, _) => ClearOfflineSkin();
+        var offline = D.Line("*,Auto", _offlineText, clear);
+        offline.IsVisible = !string.IsNullOrWhiteSpace(_context.OfflineSkinPath);
+        settings.Children.Add(offline);
+        _statusText.IsVisible = false;
+        _statusText.PropertyChanged += (_, e) =>
+        {
+            if (e.Property == TextBlock.TextProperty) _statusText.IsVisible = !string.IsNullOrEmpty(_statusText.Text);
+        };
         settings.Children.Add(_statusText);
-        settingsCard.Child = settings;
-        _skinsPanel.Children.Add(settingsCard);
-        _skinsPanel.Children.Add(_localDetailHost);
-
-        _localHeading.FontSize = 16;
-        _localHeading.FontWeight = FontWeight.Bold;
-        _skinsPanel.Children.Add(_localHeading);
+        _skinsPanel.Children.Add(D.Card(settings));
         _skinsPanel.Children.Add(_localList);
-        _skinsPanel.Children.Add(BuildBrowseCard());
     }
 
     private Control BuildBrowseCard()
     {
-        var card = Card();
         var stack = new StackPanel { Spacing = 10 };
-        stack.Children.Add(Heading(T("LittleSkin 皮肤库", "LittleSkin skins", "LittleSkin 皮膚庫")));
-        var filters = new WrapPanel();
-        filters.Children.Add(new TextBlock
+        stack.Children.Add(Heading(T("搜索皮肤", "Search skins", "搜尋皮膚")));
+        var source = new ComboBox { ItemsSource = new[] { "LittleSkin" }, SelectedIndex = 0, HorizontalAlignment = HorizontalAlignment.Stretch };
+        var filters = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,2*,20,Auto,*"),
+            RowDefinitions = new RowDefinitions("Auto,10,Auto"), Margin = new Thickness(10, 2, 10, 0) };
+        void Add(Control control, int col, int row)
         {
-            Text = T("搜索皮肤名称", "Search skin names", "搜尋皮膚名稱"),
-            VerticalAlignment = VerticalAlignment.Center,
-            Margin = new Thickness(0, 0, 8, 6)
-        });
-        filters.Children.Add(_searchBox);
-        filters.Children.Add(_sortBox);
+            if (control is TextBlock) control.Margin = new Thickness(0, 0, 12, 0);
+            Grid.SetColumn(control, col);
+            Grid.SetRow(control, row);
+            filters.Children.Add(control);
+        }
+        Add(D.Caption(T("名称", "Name", "名稱")), 0, 0);
+        Add(_searchBox, 1, 0);
+        Add(D.Caption(T("来源", "Source", "來源")), 3, 0);
+        Add(source, 4, 0);
+        Add(D.Caption(T("排序", "Sort", "排序")), 0, 2);
+        Add(_sortBox, 1, 2);
+        stack.Children.Add(filters);
         var search = MakeButton("搜索", "Search", "搜尋");
+        search.Classes.Add("primary");
         search.Click += (_, _) => SearchFromControls();
         var reset = MakeButton("重置条件", "Reset filters", "重設條件");
         reset.Click += (_, _) =>
         {
             _searchBox.Text = "";
             _sortBox.SelectedIndex = 0;
+            SearchFromControls();
         };
-        filters.Children.Add(search);
-        filters.Children.Add(reset);
-        stack.Children.Add(filters);
-        stack.Children.Add(_browseStatus);
-        stack.Children.Add(_searchResults);
-        var paging = new WrapPanel();
-        paging.Children.Add(_prevButton);
-        paging.Children.Add(_pageLabel);
-        paging.Children.Add(_nextButton);
-        stack.Children.Add(paging);
-        stack.Children.Add(_remoteDetailHost);
-        card.Child = stack;
-        return card;
+        search.MinWidth = reset.MinWidth = 140;
+        var actions = new WrapPanel { Margin = new Thickness(10, 0, 10, 2), Children = { search, reset } };
+        stack.Children.Add(actions);
+        var paging = new WrapPanel { HorizontalAlignment = HorizontalAlignment.Center,
+            Children = { _prevButton, _pageLabel, _nextButton } };
+        return new StackPanel { Spacing = 15, Children = { D.Card(stack), _browseStatus, _searchResults, paging } };
     }
 
     private void BuildCapesPanel()
@@ -323,6 +375,8 @@ internal sealed class WardrobeView
 
     private void ShowTab(bool capes)
     {
+        _skinTab?.Classes.Set("current", !capes);
+        _capeTab?.Classes.Set("current", capes);
         _skinsPanel.IsVisible = !capes;
         _capesPanel.IsVisible = capes;
         if (capes)
@@ -331,20 +385,13 @@ internal sealed class WardrobeView
 
     private string T(string zh, string en, string tw) => _context.T(zh, en, tw);
 
-    private static Border Card() => new()
-    {
-        Background = CardBackground,
-        BorderBrush = CardBorder,
-        BorderThickness = new Thickness(1),
-        CornerRadius = new CornerRadius(8),
-        Padding = new Thickness(16)
-    };
+    private static MyCard Card() => new() { Padding = new Thickness(15) };
 
     private static TextBlock Heading(string text) => new()
     {
         Text = text,
-        FontSize = 17,
-        FontWeight = FontWeight.Bold
+        FontSize = 14,
+        FontWeight = FontWeight.SemiBold
     };
 
     private Button MakeButton(string zh, string en, string tw) =>
@@ -352,8 +399,8 @@ internal sealed class WardrobeView
 
     private static Button MakeButtonWithText(string text) => new()
     {
-        Content = text,
-        Margin = new Thickness(0, 0, 8, 6)
+        Content = text, MinHeight = 35,
+        Margin = new Thickness(0, 0, 10, 6)
     };
 
     private static Image OwnPreview(Image image)
@@ -412,8 +459,9 @@ internal sealed class WardrobeView
         _context.Refresh();
     }
 
-    private void RefreshLocalFromDisk(string? selectFile = null)
+    private void RefreshLocalFromDisk()
     {
+        if (_browse || _detailOpen) return;
         List<WardrobeSkin> items;
         try
         {
@@ -425,22 +473,12 @@ internal sealed class WardrobeView
         }
         _local.Clear();
         _local.AddRange(items);
-        string? selectedPath = selectFile ?? _selectedLocal?.File;
-        _selectedLocal = selectedPath is null
-            ? null
-            : _local.FirstOrDefault(item => SamePath(item.File, selectedPath));
-        _localHeading.Text = string.Format(
-            T("本地衣柜（{0}）", "Local wardrobe ({0})", "本地衣櫃（{0}）"),
-            _local.Count.ToString(CultureInfo.InvariantCulture));
         RenderLocalList();
-        if (_selectedLocal is not null)
-            ShowLocalDetail(_selectedLocal);
-        else
-            HideLocalDetail();
     }
 
     private void RenderLocalList()
     {
+        if (_browse || _detailOpen) return;
         _localList.Children.Clear();
         if (_local.Count == 0)
         {
@@ -459,38 +497,9 @@ internal sealed class WardrobeView
                 Stretch = Stretch.Uniform,
                 Source = TryRender(item, GetPreviewSlim(item))
             };
-            var panel = new StackPanel { Spacing = 4 };
-            panel.Children.Add(OwnPreview(preview));
-            panel.Children.Add(new TextBlock
-            {
-                Text = item.Name,
-                TextTrimming = TextTrimming.CharacterEllipsis,
-                MaxWidth = 200,
-                FontWeight = FontWeight.Bold
-            });
-            string metadata = ModelLabel(item.Slim);
-            if (item.IsHd)
-                metadata += " · " + T("高清", "HD", "高畫質");
-            panel.Children.Add(new TextBlock { Text = metadata, TextWrapping = TextWrapping.Wrap });
-            var card = Card();
-            card.Padding = new Thickness(10);
-            card.Width = 220;
-            card.Child = panel;
-            var button = new Button
-            {
-                Content = card,
-                Padding = new Thickness(0),
-                Margin = new Thickness(0, 0, 12, 12),
-                BorderThickness = new Thickness(0),
-                Background = Brushes.Transparent,
-                HorizontalContentAlignment = HorizontalAlignment.Stretch
-            };
-            ToolTip.SetTip(button, T("点击查看并管理此皮肤", "Click to view and manage this skin", "點擊檢視並管理此皮膚"));
-            button.Click += (_, _) =>
-            {
-                _selectedLocal = item;
-                ShowLocalDetail(item);
-            };
+            var button = Tile(preview, item.Name);
+            ToolTip.SetTip(button, ModelLabel(item.Slim));
+            button.Click += (_, _) => ShowLocalDetail(item);
             _localList.Children.Add(button);
         }
     }
@@ -498,104 +507,51 @@ internal sealed class WardrobeView
     private void ShowLocalDetail(WardrobeSkin item)
     {
         _selectedLocal = item;
-        _localDetailHost.IsVisible = true;
-        var stack = new StackPanel { Spacing = 10 };
-        stack.Children.Add(Heading(T("皮肤详情", "Skin details", "皮膚詳情")));
-        var preview = new Image
-        {
-            Height = 220,
-            Stretch = Stretch.Uniform,
-            HorizontalAlignment = HorizontalAlignment.Left
-        };
+        _localDetailHost = new Border();
+        var stack = new StackPanel { Spacing = 9 };
+        var title = new TextBlock { Text = item.Name, FontSize = 22, TextWrapping = TextWrapping.Wrap };
+        stack.Children.Add(title);
+        var preview = OwnPreview(new Image { Height = 365, Stretch = Stretch.Uniform });
         _localDetailPreview = preview;
-        stack.Children.Add(OwnPreview(preview));
-        var meta = new TextBlock { TextWrapping = TextWrapping.Wrap };
-        _localDetailMeta = meta;
-        stack.Children.Add(meta);
-
-        var nameRow = new WrapPanel();
-        nameRow.Children.Add(new TextBlock
-        {
-            Text = T("名称", "Name", "名稱"),
-            VerticalAlignment = VerticalAlignment.Center,
-            Margin = new Thickness(0, 0, 8, 6)
-        });
-        var nameBox = new TextBox
-        {
-            Text = item.Name,
-            MaxLength = 80,
-            MinWidth = 220,
-            Margin = new Thickness(0, 0, 8, 6)
-        };
-        _localDetailName = nameBox;
-        nameRow.Children.Add(nameBox);
+        var name = new TextBox { Text = item.Name, MaxLength = 80, MinHeight = 32 };
+        _localDetailName = name;
+        stack.Children.Add(name);
         var rename = MakeButton("重命名", "Rename", "重新命名");
-        rename.Click += (_, _) => RenameSelectedLocal();
-        nameRow.Children.Add(rename);
-        stack.Children.Add(nameRow);
-
-        var modelRow = new WrapPanel();
-        modelRow.Children.Add(new TextBlock
-        {
-            Text = T("皮肤模型", "Skin model", "皮膚模型"),
-            VerticalAlignment = VerticalAlignment.Center,
-            Margin = new Thickness(0, 0, 8, 6)
-        });
-        var modelBox = new ComboBox
-        {
-            ItemsSource = new[]
-            {
-                T("经典（粗手臂）", "Classic (wide arms)", "經典（粗手臂）"),
-                T("纤细（细手臂）", "Slim (narrow arms)", "纖細（細手臂）")
-            },
-            MinWidth = 190,
-            Margin = new Thickness(0, 0, 8, 6)
-        };
-        _localDetailModel = modelBox;
-        _suppressLocalModelEvent = true;
-        modelBox.SelectedIndex = item.Slim ? 1 : 0;
-        _suppressLocalModelEvent = false;
-        modelBox.SelectionChanged += (_, _) => ChangeSelectedLocalModel();
-        modelRow.Children.Add(modelBox);
-        stack.Children.Add(modelRow);
-
-        if (item.IsHd)
-        {
-            stack.Children.Add(new TextBlock
-            {
-                Text = T("高清皮肤可以下载，但无法直接应用到 Minecraft Java 账号",
-                    "HD skins can be downloaded but cannot be applied to a Minecraft Java account",
-                    "高畫質皮膚可以下載，但無法直接套用到 Minecraft Java 帳號"),
-                TextWrapping = TextWrapping.Wrap
-            });
-        }
-
-        var actions = new WrapPanel();
-        var apply = MakeButton("应用皮肤", "Apply skin", "套用皮膚");
+        rename.Click += (_, _) => { RenameSelectedLocal(); title.Text = item.Name; };
+        var folder = MakeButton("打开文件目录", "Open folder", "開啟檔案目錄");
+        folder.Click += (_, _) => OpenFolder(Path.GetDirectoryName(item.File) ?? _store.Folder);
+        var apply = MakeButton("更换皮肤", "Apply skin", "更換皮膚");
+        apply.Classes.Add("primary");
         apply.IsEnabled = !item.IsHd;
         apply.Click += async (_, _) => await ApplyLocalSkinAsync(item, apply);
-        var offline = MakeButton("设为离线皮肤", "Use as offline skin", "設為離線皮膚");
+        foreach (var btn in new[] { rename, folder, apply })
+        {
+            btn.Margin = new Thickness(0);
+            btn.HorizontalAlignment = HorizontalAlignment.Stretch;
+            stack.Children.Add(btn);
+        }
+        var model = new ComboBox
+        {
+            ItemsSource = new[] { T("经典（粗手臂）", "Classic (wide arms)", "經典（粗手臂）"),
+                T("纤细（细手臂）", "Slim (narrow arms)", "纖細（細手臂）") },
+            SelectedIndex = item.Slim ? 1 : 0, HorizontalAlignment = HorizontalAlignment.Stretch
+        };
+        _localDetailModel = model;
+        model.SelectionChanged += (_, _) => ChangeSelectedLocalModel();
+        var offline = MakeButton("设为离线皮肤", "Use offline", "設為離線皮膚");
         offline.IsEnabled = !item.IsHd;
         offline.Click += (_, _) => SetOfflineFromLocal(item);
-        var folder = MakeButton("打开所在文件夹", "Open containing folder", "開啟所在資料夾");
-        folder.Click += (_, _) => OpenFolder(Path.GetDirectoryName(item.File) ?? _store.Folder);
-        var delete = MakeButton("从衣柜删除", "Delete from wardrobe", "從衣櫃刪除");
+        var delete = MakeButton("从衣柜删除", "Remove from wardrobe", "從衣櫃刪除");
         delete.Click += async (_, _) => await DeleteLocalAsync(item);
-        var close = MakeButton("收起", "Close", "收起");
-        close.Click += (_, _) =>
-        {
-            _selectedLocal = null;
-            HideLocalDetail();
-        };
-        actions.Children.Add(apply);
-        actions.Children.Add(offline);
-        actions.Children.Add(folder);
-        actions.Children.Add(delete);
-        actions.Children.Add(close);
-        stack.Children.Add(actions);
-        _localDetailHost.Child = stack;
+        var options = new Expander { Header = T("更多操作", "More actions", "更多操作"),
+            HorizontalAlignment = HorizontalAlignment.Stretch, Content = new StackPanel { Spacing = 8,
+                Children = { model, offline, delete } } };
+        stack.Children.Add(options);
+        if (item.IsHd) stack.Children.Add(ErrorText(T("高清皮肤无法应用到 Java 版账号。",
+            "HD skins cannot be applied to Java accounts.", "高畫質皮膚無法套用至 Java 版帳號。")));
+        _localDetailHost.Child = SplitPreview(preview, stack);
         UpdateLocalDetailPreview();
-        UpdateLocalDetailMeta();
+        Present(item.Name, _localDetailHost);
     }
 
     private void HideLocalDetail()
@@ -605,17 +561,6 @@ internal sealed class WardrobeView
         _localDetailPreview = null;
         _localDetailName = null;
         _localDetailModel = null;
-        _localDetailMeta = null;
-    }
-
-    private void UpdateLocalDetailMeta()
-    {
-        if (_localDetailMeta is null || _selectedLocal is null)
-            return;
-        string metadata = ModelLabel(_selectedLocal.Slim);
-        if (_selectedLocal.IsHd)
-            metadata += " · " + T("高清", "HD", "高畫質");
-        _localDetailMeta.Text = metadata;
     }
 
     private void UpdateLocalDetailPreview()
@@ -678,7 +623,7 @@ internal sealed class WardrobeView
 
     private void ChangeSelectedLocalModel()
     {
-        if (_suppressLocalModelEvent || _selectedLocal is null || _localDetailModel is null)
+        if (_selectedLocal is null || _localDetailModel is null || _localDetailModel.SelectedIndex < 0)
             return;
         bool slim = _localDetailModel.SelectedIndex == 1;
         if (slim == _selectedLocal.Slim)
@@ -689,7 +634,6 @@ internal sealed class WardrobeView
             _selectedLocal.Slim = slim;
             RenderLocalList();
             UpdateLocalDetailPreview();
-            UpdateLocalDetailMeta();
             Report(T("皮肤模型已保存", "Skin model saved", "皮膚模型已儲存"));
         }
         catch
@@ -928,7 +872,7 @@ internal sealed class WardrobeView
             _store.Delete(item);
             if (_selectedLocal is not null && SamePath(_selectedLocal.File, path))
                 _selectedLocal = null;
-            RefreshLocalFromDisk();
+            _context.Back();
             Report(T("皮肤已从衣柜删除", "Skin deleted from wardrobe", "皮膚已從衣櫃刪除"));
         }
         catch (OperationCanceledException)
@@ -980,6 +924,7 @@ internal sealed class WardrobeView
     private async Task SearchAsync()
     {
         if (_token.IsCancellationRequested) return;
+        _page = null;
         _searchCts?.Cancel();
         _searchCts?.Dispose();
         var cts = CancellationTokenSource.CreateLinkedTokenSource(_token);
@@ -1021,6 +966,7 @@ internal sealed class WardrobeView
 
     private void RenderSearchPage(LittleSkinPage page, CancellationToken ct)
     {
+        _page = page;
         _searchHasNext = page.HasNext;
         _pageLabel.Text = _searchPage.ToString(CultureInfo.InvariantCulture);
         _prevButton.IsEnabled = _searchPage > 1;
@@ -1032,40 +978,8 @@ internal sealed class WardrobeView
         foreach (LittleSkinEntry entry in page.Entries)
         {
             var image = new Image { Height = 170, Stretch = Stretch.Uniform };
-            var panel = new StackPanel { Spacing = 4 };
-            panel.Children.Add(OwnPreview(image));
-            panel.Children.Add(new TextBlock
-            {
-                Text = entry.Name,
-                TextTrimming = TextTrimming.CharacterEllipsis,
-                MaxWidth = 200,
-                FontWeight = FontWeight.Bold
-            });
-            panel.Children.Add(new TextBlock
-            {
-                Text = string.Format(T("作者：{0}", "By {0}", "作者：{0}"), entry.Author),
-                TextTrimming = TextTrimming.CharacterEllipsis,
-                MaxWidth = 200
-            });
-            panel.Children.Add(new TextBlock
-            {
-                Text = string.Format(T("收藏 {0} · {1}", "Likes {0} · {1}", "收藏 {0} · {1}"),
-                    entry.Likes.ToString("N0", CultureInfo.InvariantCulture), ModelLabel(entry.IsSlim)),
-                TextWrapping = TextWrapping.Wrap
-            });
-            var card = Card();
-            card.Padding = new Thickness(10);
-            card.Width = 220;
-            card.Child = panel;
-            var button = new Button
-            {
-                Content = card,
-                Padding = new Thickness(0),
-                Margin = new Thickness(0, 0, 12, 12),
-                BorderThickness = new Thickness(0),
-                Background = Brushes.Transparent,
-                HorizontalContentAlignment = HorizontalAlignment.Stretch
-            };
+            var button = Tile(image, entry.Name);
+            ToolTip.SetTip(button, $"{entry.Author}  ·  {entry.Likes:N0}  ·  {ModelLabel(entry.IsSlim)}");
             button.Click += async (_, _) => await OpenRemoteDetailAsync(entry);
             _searchResults.Children.Add(button);
             _ = LoadSearchImageAsync(image, entry.Id, ct);
@@ -1141,7 +1055,8 @@ internal sealed class WardrobeView
         using var cts = CancellationTokenSource.CreateLinkedTokenSource(_token);
         _detailCts = cts;
         CancellationToken ct = cts.Token;
-        _remoteDetailHost.IsVisible = true;
+        _remoteDetailHost = new Border();
+        Present(entry.Name, _remoteDetailHost);
         _remoteDetailHost.Child = new TextBlock
         {
             Text = T("正在加载皮肤详情……", "Loading skin details…", "正在載入皮膚詳情……"),
@@ -1224,7 +1139,7 @@ internal sealed class WardrobeView
     private void ShowRemoteDetail(LittleSkinEntry details, SkinTexture? preview, SkinTexture? avatar)
     {
         var stack = new StackPanel { Spacing = 10 };
-        var header = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10 };
+        var header = new Grid { ColumnDefinitions = new ColumnDefinitions(avatar == null ? "0,*" : "58,*") };
         if (avatar is not null)
         {
             header.Children.Add(OwnPreview(new Image
@@ -1244,26 +1159,11 @@ internal sealed class WardrobeView
             TextWrapping = TextWrapping.Wrap
         });
         title.Children.Add(new TextBlock { Text = details.Author, TextWrapping = TextWrapping.Wrap });
+        Grid.SetColumn(title, 1);
         header.Children.Add(title);
         stack.Children.Add(header);
-        if (preview is not null)
-        {
-            stack.Children.Add(OwnPreview(new Image
-            {
-                Height = 240,
-                Stretch = Stretch.Uniform,
-                HorizontalAlignment = HorizontalAlignment.Left,
-                Source = SkinImage.CreateBitmap(preview, premultiplied: false)
-            }));
-        }
-        else
-        {
-            stack.Children.Add(new TextBlock
-            {
-                Text = T("预览图无法显示", "Preview unavailable", "預覽圖無法顯示"),
-                TextWrapping = TextWrapping.Wrap
-            });
-        }
+        Control picture = preview is null ? ErrorText(T("预览图无法显示", "Preview unavailable", "預覽圖無法顯示")) :
+            OwnPreview(new Image { Height = 365, Stretch = Stretch.Uniform, Source = SkinImage.CreateBitmap(preview, false) });
         stack.Children.Add(new TextBlock
         {
             Text = string.Format(T("收藏 {0} · {1}", "Likes {0} · {1}", "收藏 {0} · {1}"),
@@ -1281,7 +1181,6 @@ internal sealed class WardrobeView
             });
         }
         var status = new TextBlock { TextWrapping = TextWrapping.Wrap };
-        var buttons = new WrapPanel();
         var add = MakeButton("添加到衣柜", "Add to wardrobe", "加入衣櫃");
         add.Click += async (_, _) => await AddRemoteToWardrobeAsync(details, status, add);
         var download = MakeButton("下载皮肤图片", "Download PNG", "下載皮膚圖片");
@@ -1294,22 +1193,15 @@ internal sealed class WardrobeView
         offline.Click += async (_, _) => await SetOfflineFromRemoteAsync(details, status, offline);
         var original = MakeButton("查看原网站", "Open LittleSkin page", "檢視原始網站");
         original.Click += (_, _) => OpenUrl(details.SiteUrl);
-        var close = MakeButton("收起", "Close", "收起");
-        close.Click += (_, _) =>
+        apply.Classes.Add("primary");
+        foreach (var button in new[] { add, download, apply, offline, original })
         {
-            _detailCts?.Cancel();
-            _remoteDetailHost.IsVisible = false;
-            _remoteDetailHost.Child = null;
-        };
-        buttons.Children.Add(add);
-        buttons.Children.Add(download);
-        buttons.Children.Add(apply);
-        buttons.Children.Add(offline);
-        buttons.Children.Add(original);
-        buttons.Children.Add(close);
-        stack.Children.Add(buttons);
+            button.HorizontalAlignment = HorizontalAlignment.Stretch;
+            button.Margin = default;
+            stack.Children.Add(button);
+        }
         stack.Children.Add(status);
-        _remoteDetailHost.Child = stack;
+        _remoteDetailHost.Child = SplitPreview(picture, stack);
     }
 
     private async Task AddRemoteToWardrobeAsync(LittleSkinEntry details, TextBlock status, Button button)

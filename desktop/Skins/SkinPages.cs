@@ -10,4 +10,7 @@ public class SkinPages(DesktopContext context)
 
     public Control Wardrobe() =>
         new WardrobeView(context, _store, _littleSkin, _minecraft).Build();
+
+    public Control Browse() =>
+        new WardrobeView(context, _store, _littleSkin, _minecraft).Build(true);
 }

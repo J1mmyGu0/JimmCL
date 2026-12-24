@@ -12,3 +12,4 @@ Icon=JimmCL
 Terminal=false
 Categories=Game;
 StartupNotify=true
+StartupWMClass=JimmCL

@@ -16,6 +16,7 @@ public sealed class InstanceSettings
     public string Server { get; set; } = "";
     public int Width { get; set; } = 960;
     public int Height { get; set; } = 540;
+    public int? WindowMode { get; set; }
     public bool FullScreen { get; set; }
 }
 public sealed class DesktopSettings
@@ -31,16 +32,29 @@ public sealed class DesktopSettings
     public int Theme { get; set; } = 42;
     public bool Animations { get; set; } = true;
     public bool Compact { get; set; }
+    public string LinkPlayerName { get; set; } = "";
+    public bool? PreferMicrosoft { get; set; }
+    public string ProfileSkin { get; set; } = "";
+    public List<string> OfflineNames { get; set; } = [];
+    public string CacheDownloadFolder { get; set; } = "";
     public bool HideRooms { get; set; }
     public bool HideServers { get; set; }
     public string Background { get; set; } = "";
     public string JavaPath { get; set; } = "";
+    public int? IsolationMode { get; set; }
+    public int? VisibilityMode { get; set; }
+    public string Jvm { get; set; } = "";
+    public string Arguments { get; set; } = "";
+    public int WindowMode { get; set; }
+    public int LaunchWidth { get; set; } = 960;
+    public int LaunchHeight { get; set; } = 540;
     public bool Isolate { get; set; } = true;
     public int MemoryMb { get; set; } = 4096;
     public string OfflineName { get; set; } = "Player";
     public string OfflineSkinPath { get; set; } = "";
     public bool Microsoft { get; set; }
     public string ProfileName { get; set; } = "";
+    public int UpdateSource { get; set; }
     public int UpdateMode { get; set; }
     public bool HideDuringPlay { get; set; }
     public string LauncherLanguage => Language is "en-US" or "zh-CN" or "zh-TW" ? Language :
@@ -50,6 +64,7 @@ public sealed class DesktopSettings
     public void Normalize(string data)
     {
         Theme = Theme == 0 ? 0 : 42;
+        if (UpdateSource is < 0 or > 2) UpdateSource = 0;
         if (UpdateMode is < 0 or > 2) UpdateMode = 0;
         if (!Path.IsPathFullyQualified(Root)) Root = Path.Combine(data, ".minecraft");
         Root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(Root));

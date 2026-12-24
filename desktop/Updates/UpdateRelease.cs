@@ -9,7 +9,11 @@ namespace JimmCL.Desktop.Updates;
 internal sealed record UpdateAsset(string Name, string Url, long Size, string? Digest);
 
 internal sealed record UpdateReleaseInfo(string Tag, string Version, string PageUrl, string Owner,
-    string Repository, string Notes, IReadOnlyList<UpdateAsset> Assets);
+    string Repository, string Notes, IReadOnlyList<UpdateAsset> Assets)
+{
+    // Set only by the parser for the explicitly selected API. An asset URL never selects its own trust domain.
+    internal bool FromGitCode { get; init; }
+}
 
 internal sealed record UpdateCandidate(UpdateReleaseInfo Release, UpdateAsset Archive,
     UpdateAsset Checksum, string Platform, string Sha256);
@@ -89,6 +93,8 @@ internal static class UpdateReleaseParser
     internal const string RepositoryId = "1495679693";
     internal const string LatestReleaseUrl = "https://api.github.com/repositories/" + RepositoryId + "/releases/latest";
     internal const string DefaultReleasesUrl = "https://github.com/J1mmyGu0/JimmCL/releases";
+    internal const string GitCodeLatestUrl = "https://api.gitcode.com/api/v5/repos/J1mmyGu0/JimmCL/releases/latest";
+    internal const string GitCodeReleasesUrl = "https://gitcode.com/J1mmyGu0/JimmCL/releases";
     internal const long MaxArchiveSize = 1024L * 1024 * 1024;
 
     private static readonly Regex StableTag = new(@"\Av([0-9]+)\.([0-9]+)\.([0-9]+)\z",
@@ -140,7 +146,13 @@ internal static class UpdateReleaseParser
         return next is not null && current is not null && next > current;
     }
 
-    internal static UpdateReleaseInfo? ParseLatest(string json, string currentVersion)
+    internal static UpdateReleaseInfo? ParseLatest(string json, string currentVersion) =>
+        ParseRelease(json, currentVersion, gitCode: false);
+
+    internal static UpdateReleaseInfo? ParseGitCodeLatest(string json, string currentVersion) =>
+        ParseRelease(json, currentVersion, gitCode: true);
+
+    private static UpdateReleaseInfo? ParseRelease(string json, string currentVersion, bool gitCode)
     {
         var root = JsonNode.Parse(json) as JsonObject ?? throw new InvalidDataException("Invalid release metadata");
         if (Bool(root, "draft") || Bool(root, "prerelease")) return null;
@@ -165,6 +177,16 @@ internal static class UpdateReleaseParser
             throw new InvalidDataException("Invalid release assets");
 
         string pageText = Str(root, "html_url") ?? "";
+        if (gitCode)
+        {
+            // GitCode v5 may omit html_url. Construct it from the pinned repository, never from metadata.
+            string expectedPage = GitCodeReleasesUrl + "/tag/" + tag;
+            if (pageText.Length > 0 && !string.Equals(pageText, expectedPage, StringComparison.Ordinal))
+                throw new InvalidDataException("Invalid GitCode release identity");
+            if (!IsNewerVersion(tag[1..], currentVersion)) return null;
+            return new UpdateReleaseInfo(tag, tag[1..], expectedPage, "J1mmyGu0", "JimmCL",
+                Str(root, "body") ?? "", assets) { FromGitCode = true };
+        }
         if (string.IsNullOrWhiteSpace(pageText))
         {
             foreach (var asset in assets)
@@ -235,6 +257,8 @@ internal static class UpdateReleaseParser
         ValidateAssetUrl(release, checksum);
 
         string? inlineDigest = null;
+        if (release.FromGitCode && string.IsNullOrEmpty(archive.Digest))
+            throw new InvalidDataException("GitCode release metadata has no SHA-256 digest");
         if (!string.IsNullOrEmpty(archive.Digest))
         {
             if (!DigestText.IsMatch(archive.Digest))
@@ -285,6 +309,15 @@ internal static class UpdateReleaseParser
 
     private static void ValidateAssetUrl(UpdateReleaseInfo release, UpdateAsset asset)
     {
+        if (release.FromGitCode)
+        {
+            // Separate from GitHub, whose numeric repository ID can survive an owner/repository rename.
+            string gitCodeAsset = $"{GitCodeReleasesUrl}/download/{release.Tag}/{Uri.EscapeDataString(asset.Name)}";
+            if (release.Owner != "J1mmyGu0" || release.Repository != "JimmCL" ||
+                !string.Equals(asset.Url, gitCodeAsset, StringComparison.Ordinal))
+                throw new InvalidDataException("Invalid GitCode release attachment");
+            return;
+        }
         if (!Uri.TryCreate(asset.Url, UriKind.Absolute, out var uri) || uri.Scheme != Uri.UriSchemeHttps ||
             !uri.IsDefaultPort || uri.Host != "github.com" || uri.UserInfo.Length > 0 ||
             uri.Query.Length > 0 || uri.Fragment.Length > 0)

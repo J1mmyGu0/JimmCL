@@ -3,6 +3,7 @@ using System.Globalization;
 using System.Text;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
 using Avalonia.Input.Platform;
 using Avalonia.Layout;
 using Avalonia.Media;
@@ -13,7 +14,7 @@ public sealed partial class MaintenancePages(DesktopContext context)
 {
     private string T(string zh, string en, string tw) => context.T(zh, en, tw);
 
-    private static TextBlock Label(string text, double size = 14, bool bold = false) => new()
+    private static TextBlock Label(string text, double size = 13, bool bold = false) => new()
     {
         Text = text,
         FontSize = size,
@@ -22,44 +23,45 @@ public sealed partial class MaintenancePages(DesktopContext context)
         VerticalAlignment = VerticalAlignment.Center
     };
 
-    private static StackPanel Column(params Control[] children)
-    {
-        var column = new StackPanel { Spacing = 9 };
-        foreach (var child in children) column.Children.Add(child);
-        return column;
-    }
-
     private static WrapPanel Row(params Control[] children)
     {
-        var row = new WrapPanel { ItemSpacing = 8, LineSpacing = 8 };
+        var row = new WrapPanel();
         foreach (var child in children) row.Children.Add(child);
         return row;
     }
 
-    private static Border Card(string title, params Control[] children)
+    private static MyCard CardShell(Control content) => new()
     {
-        return new Border
-        {
-            Padding = new Thickness(16),
-            CornerRadius = new CornerRadius(9),
-            BorderThickness = new Thickness(1),
-            BorderBrush = new SolidColorBrush(Color.FromArgb(60, 88, 140, 200)),
-            Child = Column(Label(title, 17, true), Column(children))
-        };
+        Padding = new Thickness(15),
+        Margin = new Thickness(0, 0, 0, 15),
+        Child = content
+    };
+
+    private static MyCard Card(string title, params Control[] children)
+    {
+        var content = new StackPanel { Spacing = 8 };
+        if (!string.IsNullOrWhiteSpace(title))
+            content.Children.Add(Label(title, 14, true));
+        foreach (var child in children) content.Children.Add(child);
+        return CardShell(content);
     }
 
     private static ScrollViewer Page(Control content) => new()
     {
-        Content = content,
-        Padding = new Thickness(0, 0, 10, 12)
+        Content = new Border
+        {
+            Padding = new Thickness(25, 25, 25, 10),
+            Child = content
+        },
+        HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
+        VerticalScrollBarVisibility = ScrollBarVisibility.Auto
     };
 
     private TextBox Input(string hint, double width = double.NaN, string value = "") => new()
     {
         PlaceholderText = hint,
         Text = value,
-        Width = width,
-        Margin = new Thickness(0, 0, 6, 6)
+        Width = width
     };
 
     private Button ActionButton(string title, Func<Task> action, Action<string> report, List<Button> group)
@@ -67,8 +69,8 @@ public sealed partial class MaintenancePages(DesktopContext context)
         var button = new Button
         {
             Content = title,
-            Margin = new Thickness(0, 0, 6, 6),
-            MinHeight = 34
+            Margin = new Thickness(0, 0, 10, 8),
+            MinHeight = 35
         };
         button.Click += async (_, _) =>
         {
@@ -99,8 +101,8 @@ public sealed partial class MaintenancePages(DesktopContext context)
         var button = new Button
         {
             Content = title,
-            Margin = new Thickness(0, 0, 6, 6),
-            MinHeight = 34
+            Margin = new Thickness(0, 0, 10, 8),
+            MinHeight = 35
         };
         button.Click += (_, _) =>
         {
@@ -116,20 +118,26 @@ public sealed partial class MaintenancePages(DesktopContext context)
         var importStatus = Label("");
         var backupStatus = Label("");
         var portableStatus = Label("");
+        importStatus.IsVisible = false;
+        backupStatus.IsVisible = false;
+        portableStatus.IsVisible = false;
 
         void ImportReport(string message)
         {
             importStatus.Text = message;
+            importStatus.IsVisible = true;
             context.Status(FirstLine(message));
         }
         void BackupReport(string message)
         {
             backupStatus.Text = message;
+            backupStatus.IsVisible = true;
             context.Status(FirstLine(message));
         }
         void PortableReport(string message)
         {
             portableStatus.Text = message;
+            portableStatus.IsVisible = true;
             context.Status(FirstLine(message));
         }
 
@@ -140,10 +148,11 @@ public sealed partial class MaintenancePages(DesktopContext context)
         sourceBox.Width = double.NaN;
         var preserve = new CheckBox
         {
-            Content = T("保留当前 JimmCL 设置（只补充默认值，已有媒体文件不覆盖）",
+            Content = Label(T("保留当前 JimmCL 设置（只补充默认值，已有媒体文件不覆盖）",
                 "Preserve current JimmCL settings (fill defaults only; keep existing media)",
-                "保留目前 JimmCL 設定（只補充預設值，既有媒體檔案不覆蓋）"),
-            IsChecked = true
+                "保留目前 JimmCL 設定（只補充預設值，既有媒體檔案不覆蓋）"), 13),
+            IsChecked = true,
+            Margin = new Thickness(0, 4, 0, 0)
         };
         var importNote = Label(T(
             "会读取旧版界面偏好、字体、主题、内存、Java 路径、游戏目录和图片/音乐媒体。账号、令牌、密码、同意记录、命令和其他任意文件不会导入；旧版目录保持原样，不会移动或修改其中任何文件。",
@@ -245,14 +254,15 @@ public sealed partial class MaintenancePages(DesktopContext context)
         }
 
         var importCard = Card(
-            T("从 PCL / 旧版 JimmCL 导入", "Import from PCL or legacy JimmCL", "從 PCL / 舊版 JimmCL 匯入"),
-            Label(T("安全导入旧版用户偏好与媒体。", "Safely import legacy user preferences and media.",
-                "安全匯入舊版用戶偏好與媒體。"), 13),
+            T("从 PCL 导入", "Import from PCL", "從 PCL 匯入"),
+            Label(T("导入 PCL 的外观、媒体和游戏文件夹路径，保留 JimmCL 已有设置。账号和登录令牌不会导入。",
+                "Import appearance, media and game folder paths from PCL. Existing JimmCL settings are preserved. Accounts and sign-in tokens are excluded.",
+                "匯入 PCL 的外觀、媒體和遊戲資料夾路徑，保留 JimmCL 既有設定。帳號和登入權杖不會匯入。"), 13),
             sourceBox,
-            Row(ActionButton(T("选择文件夹", "Choose folder", "選擇資料夾"), ChooseSource, ImportReport, buttons),
-                ActionButton(T("预览导入", "Preview import", "預覽匯入"), PreviewImport, ImportReport, buttons),
-                ActionButton(T("开始导入", "Import", "開始匯入"), RunImport, ImportReport, buttons)),
             preserve,
+            Row(ActionButton(T("选择文件夹", "Browse", "選擇資料夾"), ChooseSource, ImportReport, buttons),
+                ActionButton(T("预览迁移", "Preview import", "預覽遷移"), PreviewImport, ImportReport, buttons),
+                ActionButton(T("开始迁移", "Import", "開始遷移"), RunImport, ImportReport, buttons)),
             importNote,
             importStatus);
 
@@ -273,13 +283,11 @@ public sealed partial class MaintenancePages(DesktopContext context)
             Row(ActionButton(T("生成便携包", "Create portable pack", "產生可攜包"), CreatePortable, PortableReport, buttons)),
             portableStatus);
 
-        var header = Column(
-            Label(T("数据迁移与备份", "Data migration and backups", "資料遷移與備份"), 22, true),
-            Label(T("导入旧版数据、备份用户内容，或生成仅包含当前 JimmCL 的便携包。",
-                "Import legacy data, back up user content, or create a portable JimmCL package.",
-                "匯入舊版資料、備份用戶內容，或產生僅包含目前 JimmCL 的可攜包。"), 13));
-
-        return Page(Column(header, importCard, backupCard, portableCard));
+        var cards = new StackPanel();
+        cards.Children.Add(importCard);
+        cards.Children.Add(backupCard);
+        cards.Children.Add(portableCard);
+        return Page(cards);
     }
 
     private string BuildImportSummary(ImportPlan plan, PreferenceChanges changes, CopyResult copy, bool preview)
@@ -366,63 +374,181 @@ public sealed partial class MaintenancePages(DesktopContext context)
     {
         var catalog = HelpCatalog.Load(context);
 
-        var listPanel = new StackPanel { Spacing = 8 };
-        var detailPanel = new StackPanel { Spacing = 10 };
-        var content = new ContentControl
-        {
-            Content = listPanel,
-            HorizontalContentAlignment = HorizontalAlignment.Stretch
-        };
-        var search = Input(T("搜索教程、关键词或分类", "Search tutorials, keywords or categories",
-            "搜尋教學、關鍵字或分類"), double.NaN);
+        var listPanel = new StackPanel();
+        var detailPanel = new StackPanel();
+        var contentStack = new StackPanel();
+        var scroll = Page(contentStack);
+
+        var search = Input(T("搜索帮助", "Search help", "搜尋說明"));
         search.HorizontalAlignment = HorizontalAlignment.Stretch;
-        var summary = Label("");
-        var notice = Label("", 12);
-        notice.Opacity = 0.85;
+        search.Margin = new Thickness(0, 0, 0, 15);
+
+        var searchTitle = Label(" ", 14, true);
+        var searchBody = new StackPanel { Margin = new Thickness(0, 8, 0, 0) };
+        var searchContent = new StackPanel();
+        searchContent.Children.Add(searchTitle);
+        searchContent.Children.Add(searchBody);
+        var searchCard = CardShell(searchContent);
+        searchCard.IsVisible = false;
+
+        var notice = Label("", 13);
+        notice.Opacity = 0.8;
+        notice.Margin = new Thickness(0, 0, 0, 15);
+        notice.IsVisible = false;
         if (!catalog.BundledArchiveAvailable)
+        {
             notice.Text = T("内置帮助包（Help.zip）不可用，已显示本地指南、参考与自定义帮助。",
                 "The built-in Help.zip is unavailable; local guides, references and custom help are shown.",
                 "內建說明包（Help.zip）無法使用，已顯示本機指南、參考與自訂說明。");
+            notice.IsVisible = true;
+        }
         else if (catalog.Warnings > 0)
+        {
             notice.Text = T($"部分帮助文件无法读取，已跳过 {catalog.Warnings} 项。",
                 $"{catalog.Warnings} help files could not be read and were skipped.",
                 $"部分說明檔案無法讀取，已略過 {catalog.Warnings} 項。");
+            notice.IsVisible = true;
+        }
 
-        int limit = 60;
-        const int pageSize = 60;
+        string guide = T("指南", "Guides", "指南");
+        string other = T("其他", "Other", "其他");
+        var expanded = new HashSet<string>(StringComparer.Ordinal) { guide };
+        var categories = new List<(string Name, List<HelpItem> Items)>();
+        foreach (var item in catalog.Items)
+        {
+            var types = item.Types.Count > 0 ? item.Types : new List<string> { other };
+            foreach (string type in types)
+            {
+                if (string.IsNullOrWhiteSpace(type)) continue;
+                int index = categories.FindIndex(category => category.Name == type);
+                if (index < 0) categories.Add((type, new List<HelpItem> { item }));
+                else if (!categories[index].Items.Contains(item)) categories[index].Items.Add(item);
+            }
+        }
+        int guideIndex = categories.FindIndex(category => category.Name == guide);
+        if (guideIndex > 0)
+        {
+            var category = categories[guideIndex];
+            categories.RemoveAt(guideIndex);
+            categories.Insert(0, category);
+        }
 
         void Report(string message)
         {
             notice.Text = message;
+            notice.IsVisible = search.IsVisible;
             context.Status(message);
+        }
+
+        Button EntryButton(HelpItem entry)
+        {
+            var text = new StackPanel { Spacing = 1 };
+            text.Children.Add(new TextBlock
+            {
+                Text = entry.Title,
+                FontSize = 13,
+                FontWeight = FontWeight.SemiBold,
+                TextWrapping = TextWrapping.NoWrap,
+                TextTrimming = TextTrimming.CharacterEllipsis
+            });
+            if (!string.IsNullOrWhiteSpace(entry.Description))
+            {
+                text.Children.Add(new TextBlock
+                {
+                    Text = entry.Description,
+                    FontSize = 13,
+                    Opacity = 0.72,
+                    TextWrapping = TextWrapping.NoWrap,
+                    TextTrimming = TextTrimming.CharacterEllipsis
+                });
+            }
+            var button = new Button
+            {
+                Content = text,
+                Background = Brushes.Transparent,
+                BorderThickness = new Thickness(0),
+                Padding = new Thickness(6, 4),
+                Margin = new Thickness(0, 2, 0, 0),
+                MinHeight = 42,
+                HorizontalAlignment = HorizontalAlignment.Stretch,
+                HorizontalContentAlignment = HorizontalAlignment.Stretch
+            };
+            button.Click += (_, _) => Activate(entry);
+            return button;
+        }
+
+        MyCard BuildCategoryCard(string name, List<HelpItem> items)
+        {
+            var body = new StackPanel { Margin = new Thickness(15,0,15,15) };
+            var card = MyCard.Collapsible(name,body,populate: () =>
+            {
+                foreach (var item in items) body.Children.Add(EntryButton(item));
+            });
+            card.Expand(expanded.Contains(name));
+            card.ExpansionChanged += open =>
+            {
+                if (open) expanded.Add(name);
+                else expanded.Remove(name);
+            };
+            card.Margin = new Thickness(0,0,0,15);
+            return card;
+        }
+
+        void ApplySearch()
+        {
+            string query = search.Text?.Trim() ?? "";
+            if (query.Length == 0)
+            {
+                searchCard.IsVisible = false;
+                listPanel.IsVisible = search.IsVisible;
+                return;
+            }
+            listPanel.IsVisible = false;
+            searchCard.IsVisible = search.IsVisible;
+            string[] terms = query.Split(new[] { ' ', '\t', '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries);
+            var filtered = catalog.Items.Where(item =>
+                item.ShowInSearch &&
+                terms.All(term => item.SearchBlob.Contains(term, StringComparison.OrdinalIgnoreCase))).ToList();
+            searchBody.Children.Clear();
+            if (filtered.Count == 0)
+            {
+                searchTitle.Text = T("无搜索结果", "No results", "沒有搜尋結果");
+                searchBody.IsVisible = false;
+                return;
+            }
+            searchTitle.Text = T("搜索结果", "Search results", "搜尋結果");
+            searchBody.IsVisible = true;
+            foreach (var entry in filtered) searchBody.Children.Add(EntryButton(entry));
         }
 
         void ShowList()
         {
-            RenderList(false);
-            content.Content = listPanel;
+            detailPanel.IsVisible = false;
+            detailPanel.Children.Clear();
+            search.IsVisible = true;
+            notice.IsVisible = !string.IsNullOrWhiteSpace(notice.Text);
+            ApplySearch();
+            scroll.Offset = new Vector(0, 0);
         }
 
         void OpenDetail(HelpItem entry)
         {
             detailPanel.Children.Clear();
-            var body = new StackPanel { Spacing = 10 };
+            search.IsVisible = false;
+            notice.IsVisible = false;
+            searchCard.IsVisible = false;
+            listPanel.IsVisible = false;
+            detailPanel.IsVisible = true;
             var back = SimpleButton(T("返回帮助列表", "Back to help", "返回說明列表"), ShowList);
-            body.Children.Add(back);
-            body.Children.Add(Label(entry.Title, 21, true));
-            if (!string.IsNullOrWhiteSpace(entry.Description))
-                body.Children.Add(Label(entry.Description, 13));
-            string badge = entry.IsReference
-                ? T("本地英文参考（非外部网页）", "Local English reference (not a website)", "本機英文參考（非外部網頁）")
-                : entry.BuiltIn
-                    ? T("内置帮助", "Built-in help", "內建說明")
-                    : T("用户自定义帮助", "User help", "用戶自訂說明");
-            var badgeLabel = Label(badge, 12);
-            badgeLabel.Opacity = 0.75;
-            body.Children.Add(badgeLabel);
+            back.Margin = new Thickness(0, 0, 0, 15);
+            detailPanel.Children.Add(back);
             if (entry.IsEvent)
             {
-                body.Children.Add(Label(T("这是一个快捷操作条目。点击下方按钮执行安全操作。",
+                var eventBody = new StackPanel { Spacing = 8 };
+                eventBody.Children.Add(Label(entry.Title, 14, true));
+                if (!string.IsNullOrWhiteSpace(entry.Description))
+                    eventBody.Children.Add(Label(entry.Description, 13));
+                eventBody.Children.Add(Label(T("这是一个快捷操作条目。点击下方按钮执行安全操作。",
                     "This is a shortcut entry. Use the button below to perform its safe action.",
                     "這是一個快捷操作項目。點擊下方按鈕執行安全操作。"), 13));
                 if (entry.EventType == "打开网页" && !string.IsNullOrWhiteSpace(entry.EventData))
@@ -430,24 +556,24 @@ public sealed partial class MaintenancePages(DesktopContext context)
                     var urlButton = new Button
                     {
                         Content = T("打开链接", "Open link", "開啟連結"),
-                        MinHeight = 34,
+                        MinHeight = 35,
                         HorizontalAlignment = HorizontalAlignment.Left
                     };
                     string url = entry.EventData;
                     urlButton.Click += (_, _) => OpenWeb(url);
-                    body.Children.Add(urlButton);
+                    eventBody.Children.Add(urlButton);
                 }
                 else
                 {
-                    body.Children.Add(Label(UnavailableActionText(), 13));
+                    eventBody.Children.Add(Label(UnavailableActionText(), 13));
                 }
+                detailPanel.Children.Add(CardShell(eventBody));
             }
             else
             {
-                body.Children.Add(HelpRenderer.Render(entry, catalog, context, OpenDetail, Report));
+                detailPanel.Children.Add(HelpRenderer.Render(entry, catalog, context, OpenDetail, Report));
             }
-            detailPanel.Children.Add(body);
-            content.Content = detailPanel;
+            scroll.Offset = new Vector(0, 0);
         }
 
         void OpenWeb(string raw)
@@ -512,7 +638,7 @@ public sealed partial class MaintenancePages(DesktopContext context)
                     OpenHelpTarget(entry.EventData.Split('|', 2)[0], depth);
                     break;
                 case "复制文本":
-                    _ = CopyTextAsync(entry.EventData, content);
+                    _ = CopyTextAsync(entry.EventData, scroll);
                     break;
                 default:
                     Report(UnavailableActionText());
@@ -536,133 +662,17 @@ public sealed partial class MaintenancePages(DesktopContext context)
             }
         }
 
-        void RenderList(bool resetLimit)
-        {
-            if (resetLimit) limit = pageSize;
-            string query = search.Text?.Trim() ?? "";
-            string[] terms = query.Split(new[] { ' ', '\t', '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries);
-            var filtered = catalog.Items.Where(item =>
-            {
-                if (terms.Length > 0 && !item.ShowInSearch) return false;
-                if (terms.Length == 0) return true;
-                string blob = item.SearchBlob;
-                return terms.All(term => blob.Contains(term, StringComparison.OrdinalIgnoreCase));
-            }).ToList();
-            listPanel.Children.Clear();
-            string other = T("其他", "Other", "其他");
-            string guide = T("指南", "Guides", "指南");
-            summary.Text = terms.Length > 0
-                ? T($"找到 {filtered.Count} 个教程", $"{filtered.Count} tutorials found", $"找到 {filtered.Count} 個教學")
-                : T($"共 {catalog.Items.Count} 个教程（内置 {catalog.BuiltInCount}，自定义 {catalog.UserCount}）",
-                    $"{catalog.Items.Count} tutorials ({catalog.BuiltInCount} built-in, {catalog.UserCount} custom)",
-                    $"共 {catalog.Items.Count} 個教學（內建 {catalog.BuiltInCount}，自訂 {catalog.UserCount}）");
-            if (filtered.Count == 0)
-            {
-                listPanel.Children.Add(Label(T("没有找到匹配的教程，请尝试其他关键词。",
-                    "No matching tutorials. Try another keyword.", "找不到符合的教學，請嘗試其他關鍵字。")));
-                return;
-            }
-            var groups = filtered
-                .GroupBy(item => item.Types.FirstOrDefault() ?? other)
-                .Select(group => new
-                {
-                    Category = group.Key,
-                    Items = group.OrderBy(item => item.Title, StringComparer.CurrentCultureIgnoreCase).ToList()
-                })
-                .OrderBy(group => group.Category.Equals(guide, StringComparison.OrdinalIgnoreCase) ? 0 : 1)
-                .ThenBy(group => group.Category, StringComparer.CurrentCultureIgnoreCase)
-                .ToList();
-            int shown = 0;
-            bool more = false;
-            foreach (var group in groups)
-            {
-                if (shown >= limit)
-                {
-                    more = true;
-                    break;
-                }
-                listPanel.Children.Add(Label(group.Category, 16, true));
-                foreach (var entry in group.Items)
-                {
-                    if (shown >= limit)
-                    {
-                        more = true;
-                        break;
-                    }
-                    var text = new StackPanel { Spacing = 3 };
-                    text.Children.Add(Label(entry.Title, 15, true));
-                    if (!string.IsNullOrWhiteSpace(entry.Description))
-                        text.Children.Add(Label(entry.Description, 12));
-                    if (entry.IsEvent && entry.EventType.Length > 0)
-                    {
-                        var kind = Label(
-                            entry.EventType == "打开网页" ? T("网页链接", "Web link", "網頁連結") :
-                            entry.EventType == "打开帮助" ? T("帮助条目", "Help entry", "說明項目") :
-                            entry.EventType == "复制文本" ? T("复制文本", "Copy text", "複製文字") :
-                            T("快捷操作", "Shortcut", "快捷操作"), 11);
-                        kind.Opacity = 0.7;
-                        text.Children.Add(kind);
-                    }
-                    var button = new Button
-                    {
-                        Content = text,
-                        HorizontalAlignment = HorizontalAlignment.Stretch,
-                        HorizontalContentAlignment = HorizontalAlignment.Stretch,
-                        Padding = new Thickness(12, 9),
-                        Margin = new Thickness(0, 0, 0, 2)
-                    };
-                    var captured = entry;
-                    button.Click += (_, _) => Activate(captured);
-                    listPanel.Children.Add(button);
-                    shown++;
-                }
-            }
-            if (more)
-            {
-                var moreButton = new Button
-                {
-                    Content = T("显示更多", "Show more", "顯示更多"),
-                    MinHeight = 34,
-                    HorizontalAlignment = HorizontalAlignment.Left
-                };
-                moreButton.Click += (_, _) =>
-                {
-                    limit += pageSize;
-                    RenderList(false);
-                };
-                listPanel.Children.Add(moreButton);
-            }
-        }
-
-        search.TextChanged += (_, _) =>
-        {
-            RenderList(true);
-            content.Content = listPanel;
-        };
-        var header = Column(
-            Label(T("帮助", "Help", "說明"), 22, true),
-            Label(T("浏览内置教程和自定义帮助，支持按标题、关键词和分类搜索。",
-                "Browse built-in tutorials and custom help. Search by title, keyword or category.",
-                "瀏覽內建教學和自訂說明，支援依標題、關鍵字和分類搜尋。"), 13),
-            Row(search, SimpleButton(T("刷新", "Refresh", "重新整理"), () =>
-            {
-                context.Status(T("正在刷新帮助……", "Refreshing help…", "正在重新整理說明……"));
-                context.Refresh();
-            })),
-            summary,
-            notice);
-        RenderList(true);
-        var grid = new Grid { RowDefinitions = new RowDefinitions("Auto,*") };
-        Grid.SetRow(header, 0);
-        grid.Children.Add(header);
-        var scroll = new ScrollViewer
-        {
-            Content = content,
-            Padding = new Thickness(0, 0, 10, 12)
-        };
-        Grid.SetRow(scroll, 1);
-        grid.Children.Add(scroll);
-        return grid;
+        foreach (var category in categories)
+            listPanel.Children.Add(BuildCategoryCard(category.Name, category.Items));
+        contentStack.Children.Add(search);
+        contentStack.Children.Add(notice);
+        contentStack.Children.Add(searchCard);
+        contentStack.Children.Add(listPanel);
+        contentStack.Children.Add(detailPanel);
+        detailPanel.IsVisible = false;
+        search.TextChanged += (_, _) => ApplySearch();
+        ApplySearch();
+        return scroll;
     }
 
     private string UnavailableActionText() => T("此操作在桌面版帮助中不可用。",

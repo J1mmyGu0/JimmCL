@@ -72,6 +72,11 @@ public sealed class LocalPlaylist : IDisposable
         catch (Exception ex) { context.Status(ex.Message); }
     }
 
+    internal bool HasTracks => state.Files.Count > 0;
+    internal bool IsPlaying => audio != null && !paused;
+    internal void TogglePlayback() => Run(Toggle);
+    internal void NextTrack() => Run(() => Step(1));
+
     public Control Panel()
     {
         if (panel != null) return panel;
@@ -155,10 +160,10 @@ public sealed class LocalPlaylist : IDisposable
         {
             Content = new StackPanel
             {
-                Spacing = 12, Margin = new Thickness(16),
+                Spacing = 12, Margin = new Thickness(25),
                 Children =
                 {
-                    new TextBlock { Text = T("背景音乐", "Background music", "背景音樂"), FontSize = 20, FontWeight = FontWeight.SemiBold },
+                    new TextBlock { Text = T("背景音乐", "Background music", "背景音樂"), FontSize = 14, FontWeight = FontWeight.SemiBold },
                     status,
                     new WrapPanel
                     {

@@ -50,11 +50,7 @@ public sealed partial class ResourcePages(DesktopContext context)
         PlaceholderText = hint, Text = value, Width = width, Margin = new Thickness(0, 0, 6, 6)
     };
 
-    private static Border Card(Control content) => new()
-    {
-        Child = content, Padding = new Thickness(14, 12), CornerRadius = new CornerRadius(9),
-        BorderThickness = new Thickness(1), BorderBrush = new SolidColorBrush(Color.FromArgb(55, 85, 137, 189))
-    };
+    private static MyCard Card(Control content) => DownloadStyle.Card(content);
 
     private Control WithIcon(Project project, Control content)
     {
@@ -176,204 +172,43 @@ public sealed partial class ResourcePages(DesktopContext context)
         }
     }
 
-    public Control Browse()
+    public Control Browse() => Browse(Kind.Mod);
+    public Control PacksPage() => Browse(Kind.Modpack);
+    public Control DataPacks() => Browse(Kind.Datapack);
+    public Control ResourcePacks() => Browse(Kind.Resourcepack);
+    public Control Shaders() => Browse(Kind.Shader);
+    public Control Worlds() => Browse(Kind.World);
+    public Control Plugins() => Browse(Kind.Plugin);
+
+    private void ShowExport()
     {
         var work = new Work(context);
-        var source = Select([T("全部来源", "All sources", "全部來源"), "Modrinth", "CurseForge", T("构筑者", "Builder", "構築者")]);
-        var kind = Select(["Mod", T("整合包", "Modpacks", "整合包"), T("资源包", "Resource packs", "資源包"),
-            T("光影", "Shaders", "光影"), T("数据包", "Data packs", "資料包"), T("世界", "Worlds", "世界"),
-            T("服务端插件", "Server plugins", "伺服器插件")]);
-        var search = Input(T("名称或关键词", "Search projects", "名稱或關鍵字"), 225);
-        var game = Input(T("游戏版本", "Game version", "遊戲版本"), 120);
-        string[] loaders = [T("全部加载器", "All loaders", "全部載入器"), "Fabric", "Forge", "NeoForge", "Quilt", "Paper", "Spigot", "Bukkit", "Purpur", "Folia"];
-        var loader = Select(loaders);
-        var category = Input(T("类别 ID / 标签", "Category ID / tag", "類別 ID / 標籤"));
-        var results = Column();
-        var detail = Column();
-        var container = new ContentControl { Content = results, HorizontalContentAlignment = HorizontalAlignment.Stretch };
-        var pager = new WrapPanel();
-        Query? previous = null;
-        int page = 0;
-
-        void MatchProfile()
+        var title = Input(T("整合包名称", "Pack name", "整合包名稱"), 260, context.Version);
+        var version = Input(T("整合包版本", "Pack version", "整合包版本"), 140, "1.0.0");
+        var enabled = new Dictionary<string, string>
         {
-            var profile = ResourceFiles.Profile(context);
-            game.Text = profile.Game;
-            loader.SelectedIndex = Math.Max(0, Array.FindIndex(loaders, x => x.Equals(profile.Loader, StringComparison.OrdinalIgnoreCase)));
-        }
-
-        void ShowExport()
+            ["mods"] = "Mod", ["resourcepacks"] = T("资源包", "Resource packs", "資源包"),
+            ["shaderpacks"] = T("光影", "Shaders", "光影"), ["datapacks"] = T("数据包", "Data packs", "資料包")
+        }.ToDictionary(pair => pair.Key, pair => new CheckBox { Content = pair.Value, IsChecked = true, Margin = new Thickness(0, 0, 16, 4) });
+        var gameOptions = new CheckBox { Content = T("游戏设置", "Game options", "遊戲設定") };
+        var worlds = new CheckBox { Content = T("所有世界存档（包含玩家数据）", "All worlds, including player data", "所有世界存檔（包含玩家資料）") };
+        var offline = new CheckBox { Content = T("包含所有资源文件，便于离线安装", "Bundle all resource files for offline installation", "包含所有資源檔案，方便離線安裝") };
+        var export = ActionButton(T("选择保存位置", "Choose destination", "選擇儲存位置"), () => work.Run(async ct =>
         {
-            var title = Input(T("整合包名称", "Pack name", "整合包名稱"), 260, context.Version);
-            var version = Input(T("整合包版本", "Pack version", "整合包版本"), 140, "1.0.0");
-            var enabled = new Dictionary<string, string>
-            {
-                ["mods"] = "Mod", ["resourcepacks"] = T("资源包", "Resource packs", "資源包"),
-                ["shaderpacks"] = T("光影", "Shaders", "光影"), ["datapacks"] = T("数据包", "Data packs", "資料包")
-            }.ToDictionary(pair => pair.Key, pair => new CheckBox { Content = pair.Value, IsChecked = true, Margin = new Thickness(0, 0, 16, 4) });
-            var gameOptions = new CheckBox { Content = T("游戏设置", "Game options", "遊戲設定") };
-            var worlds = new CheckBox { Content = T("所有世界存档（包含玩家数据）", "All worlds, including player data", "所有世界存檔（包含玩家資料）") };
-            var offline = new CheckBox { Content = T("包含所有资源文件，便于离线安装", "Bundle all resource files for offline installation", "包含所有資源檔案，方便離線安裝") };
-            var back = ActionButton(T("返回列表", "Back to results", "返回列表"), () =>
-            {
-                container.Content = results;
-                pager.IsVisible = true;
-            });
-            var export = ActionButton(T("选择保存位置", "Choose destination", "選擇儲存位置"), () => work.Run(async ct =>
-            {
-                string[] folders = enabled.Where(pair => pair.Value.IsChecked == true).Select(pair => pair.Key).ToArray();
-                var options = new PackExport(title.Text ?? context.Version, version.Text ?? "", folders,
-                    gameOptions.IsChecked == true, worlds.IsChecked == true, offline.IsChecked == true);
-                if (await context.ChooseFolderAsync() is { } path)
-                    await new Packs(context, catalog).Export(path, options, ct);
-            }));
-            pager.IsVisible = false;
-            container.Content = Card(Column(Row(back, Label(T("导出整合包", "Export pack", "匯出整合包") + " · .mrpack", 17, true)),
-                Row(title, version), Row(enabled.Values.Cast<Control>().ToArray()), gameOptions, worlds, offline,
-                Label(T("默认使用 Modrinth 下载链接，未收录的文件会直接打包。",
-                    "By default, use Modrinth download links and include unmatched files directly.",
-                    "預設使用 Modrinth 下載連結，未收錄的檔案會直接打包。")), Row(export)));
-        }
-
-        void Search(int index, bool usePrevious = false) => work.Run(async ct =>
-        {
-            var query = usePrevious && previous != null ? previous :
-                new Query((Kind)kind.SelectedIndex, (Source)source.SelectedIndex, search.Text?.Trim() ?? "",
-                    game.Text?.Trim() ?? "", loader.SelectedIndex > 0 ? loaders[loader.SelectedIndex] : "", category.Text?.Trim() ?? "");
-            var found = await catalog.SearchAsync(query, index, ct);
-            previous = query;
-            page = index;
-            container.Content = results;
-            results.Children.Clear();
-            pager.Children.Clear();
-            work.Message.Text = string.Join("\n", found.Errors);
-            foreach (var project in found.Projects)
-            {
-                var info = Column(Label(project.Name, 17, true), Label(project.Description),
-                    Row(ActionButton(T("查看版本", "Versions", "查看版本"), () => ShowProject(project)),
-                        Label($"{project.Source}   {project.Author}   ↓ {project.Downloads:N0}", 12)));
-                results.Children.Add(Card(WithIcon(project, info)));
-            }
-            if (found.Projects.Count == 0)
-                results.Children.Add(Label(T("未找到匹配的项目", "No matching projects", "沒有符合的專案")));
-            if (page > 0) pager.Children.Add(ActionButton(T("上一页", "Previous", "上一頁"), () => Search(page - 1, true)));
-            pager.Children.Add(Label($"  {page + 1}   "));
-            if (found.HasMore) pager.Children.Add(ActionButton(T("下一页", "Next", "下一頁"), () => Search(page + 1, true)));
-            pager.IsVisible = true;
-        });
-
-        void ShowProject(Project project) => work.Run(async ct =>
-        {
-            var versions = await catalog.Versions(project, ct);
-            detail.Children.Clear();
-            pager.IsVisible = false;
-            var back = ActionButton(T("返回列表", "Back to results", "返回列表"), () =>
-            {
-                container.Content = results;
-                pager.IsVisible = true;
-                work.Message.Text = "";
-            });
-            var website = ActionButton(T("项目主页", "Project page", "專案首頁"), () => work.Run(token =>
-            {
-                if (Uri.TryCreate(project.Url, UriKind.Absolute, out var uri) && uri.Scheme == "https")
-                    Process.Start(new ProcessStartInfo(uri.AbsoluteUri) { UseShellExecute = true });
-                return Task.CompletedTask;
-            }));
-            var title = Row(back, website, Label(project.Name, 18, true));
-            if (project.WikiId > 0) title.Children.Add(ActionButton(T("MC 百科", "MCMod Wiki", "MC 百科"), () =>
-                work.Run(_ =>
-                {
-                    Process.Start(new ProcessStartInfo($"https://www.mcmod.cn/class/{project.WikiId}.html") { UseShellExecute = true });
-                    return Task.CompletedTask;
-                })));
-            detail.Children.Add(title);
-            detail.Children.Add(Label(project.Description));
-            var servers = new JimmServerStore(Path.Combine(context.Data, "Servers"));
-            List<JimmServerStore.Profile> profiles = project.Kind == Kind.Plugin ? servers.PluginServers() : [];
-            var target = Select([T("选择其他目录", "Choose another folder", "選擇其他目錄"),
-                .. profiles.Select(s => $"{s.Name} · {s.Core} {s.Version}")], profiles.FirstOrDefault()?.LastStartedUtc != null ? 1 : 0);
-            if (profiles.Count > 0)
-                detail.Children.Add(Row(Label(T("目标服务器  ", "Server  ", "目標伺服器  ")), target));
-            var compatible = new CheckBox { Content = T("仅显示符合上方筛选的版本", "Match version and loader", "僅顯示符合上方篩選的版本"),
-                IsChecked = game.Text?.Length > 0 || loader.SelectedIndex > 0 };
-            detail.Children.Add(compatible);
-            var releases = Column();
-            detail.Children.Add(releases);
-
-            void Render()
-            {
-                string filter = game.Text?.Trim() ?? "";
-                string platform = loader.SelectedIndex > 0 ? loaders[loader.SelectedIndex] : "";
-                bool filterLoader = project.Kind is Kind.Mod or Kind.Modpack or Kind.Plugin;
-                var rows = versions.Where(v => compatible.IsChecked != true || v.Supports(filter, filterLoader ? platform : "")).ToArray();
-                releases.Children.Clear();
-                if (rows.Length == 0) releases.Children.Add(Label(T("没有符合条件的文件", "No matching files", "沒有符合條件的檔案")));
-                int cursor = 0;
-                void More()
-                {
-                    foreach (var file in rows.Skip(cursor).Take(25))
-                    {
-                        string meta = $"{file.Channel}    {file.Published.Split('T')[0]}    {file.Size / 1048576d:N2} MiB";
-                        var actions = Row(
-                            ActionButton(T("安装", "Install", "安裝"), () => work.Run(token =>
-                                Install(project, file, token, target.SelectedIndex > 0 ? profiles[target.SelectedIndex - 1] : null))),
-                            ActionButton(T("另存为", "Save to folder", "另存新檔"), () => work.Run(async token =>
-                            {
-                                if (await context.ChooseFolderAsync() is { } dest)
-                                    context.Status(await ResourceFiles.Download(context.Http, file, dest, project.Kind, token));
-                            })));
-                        if (file.Required.Length > 0)
-                        {
-                            actions.Children.Add(ActionButton(T("查看前置", "Dependencies", "查看前置"), () => work.Run(async token =>
-                            {
-                                foreach (var id in file.Required.Distinct())
-                                {
-                                    var dependency = await catalog.GetProject(project.Source, id, token);
-                                    actions.Children.Add(ActionButton(dependency.Name, () => ShowProject(dependency)));
-                                }
-                            })));
-                        }
-                        releases.Children.Add(Card(Column(Label(file.Name, 15, true), Label(meta, 12),
-                            Label(string.Join(", ", file.Games) + "   " + string.Join(", ", file.Loaders), 12), actions)));
-                    }
-                    cursor += 25;
-                    if (cursor < rows.Length)
-                    {
-                        Button? next = null;
-                        next = ActionButton(T("显示更多", "Show more", "顯示更多"), () =>
-                        {
-                            releases.Children.Remove(next!);
-                            More();
-                        });
-                        releases.Children.Add(next);
-                    }
-                }
-                More();
-            }
-            compatible.IsCheckedChanged += (_, _) => Render();
-            Render();
-            container.Content = detail;
-        });
-
-        search.KeyDown += (_, e) => { if (e.Key == Avalonia.Input.Key.Enter) Search(0); };
-        results.Children.Add(Label(T("选择资源类型并输入关键词，或直接搜索热门项目。", "Search by keyword or leave it blank to browse popular projects.", "選擇資源類型並輸入關鍵字，或直接搜尋熱門專案。")));
-        var top = Column(Row(kind, source, search, ActionButton(T("搜索", "Search", "搜尋"), () => Search(0)),
-                ActionButton(T("取消", "Cancel", "取消"), work.Cancel)),
-            Row(game, loader, category, ActionButton(T("匹配实例", "Use instance", "符合實例"), MatchProfile)),
-            Row(ActionButton(T("导入整合包", "Import pack", "匯入整合包"), () => work.Run(async ct =>
-            {
-                if (await context.ChooseFileAsync() is { } path)
-                    await new Packs(context, catalog).Install(path, ct);
-            })), ActionButton(T("导出整合包", "Export pack", "匯出整合包"), ShowExport),
-            ActionButton(T("导入世界", "Import world", "匯入世界"), () => work.Run(async ct =>
-            {
-                if (await context.ChooseFileAsync() is { } path)
-                    context.Status(await Packs.InstallWorld(path, context.Instance, ct));
-            }))),
-            work.Activity, work.Message, pager);
-        var view = Page(top, container);
-        view.DetachedFromVisualTree += (_, _) => work.Cancel();
-        return view;
+            string[] folders = enabled.Where(pair => pair.Value.IsChecked == true).Select(pair => pair.Key).ToArray();
+            var options = new PackExport(title.Text ?? context.Version, version.Text ?? "", folders,
+                gameOptions.IsChecked == true, worlds.IsChecked == true, offline.IsChecked == true);
+            if (await context.ChooseFolderAsync() is { } path)
+                await new Packs(context, catalog).Export(path, options, ct);
+        }));
+        var form = Card(Column(Row(Label(T("导出整合包", "Export pack", "匯出整合包") + " · .mrpack", 17, true)),
+            Row(title, version), Row(enabled.Values.Cast<Control>().ToArray()), gameOptions, worlds, offline,
+            Label(T("默认使用 Modrinth 下载链接，未收录的文件会直接打包。",
+                "By default, use Modrinth download links and include unmatched files directly.",
+                "預設使用 Modrinth 下載連結，未收錄的檔案會直接打包。")), Row(export), work.Activity, work.Message));
+        var sheet = DownloadStyle.Sheet();
+        sheet.Children.Add(form);
+        context.ShowDetail(T("导出整合包", "Export pack", "匯出整合包"), new ScrollViewer { Content = sheet });
     }
 
     private async Task Install(Project project, ResourceFile file, CancellationToken ct, JimmServerStore.Profile? server)

@@ -1,4 +1,7 @@
+using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Input;
+using Avalonia.Layout;
 using Avalonia.Media;
 using JimmCL.Desktop.Multiplayer.Engine;
 using Profile = JimmCL.Desktop.Multiplayer.Engine.JimmServerStore.Profile;
@@ -7,222 +10,400 @@ namespace JimmCL.Desktop.Multiplayer;
 
 public sealed partial class MultiplayerPages
 {
-    private string? selectedServer;
     private CancellationTokenSource? creating;
+    private readonly Dictionary<string, CancellationTokenSource> preparing = [];
     private string WaitForServer => T("请等服务器启动完成", "Wait for the server to finish starting", "請等伺服器啟動完成");
     private string StopForChanges => T("请先停止服务器", "Stop the server first", "請先停止伺服器");
+    private string NewServer => T("新建服务器", "New server", "新增伺服器");
+    private string CoreName(string name) => name switch
+    {
+        "Vanilla" => T("原版", "Vanilla", "原版"),
+        "Custom" => T("自定义 JAR", "Custom JAR", "自訂 JAR"),
+        _ => name
+    };
+    private string StateOf(Profile server) =>
+        store.IsStopping(server) ? T("停止中", "Stopping", "停止中") :
+        store.IsReady(server) ? T("运行中", "Running", "執行中") :
+        preparing.ContainsKey(server.Id) || store.IsRunning(server) ? T("启动中", "Starting", "啟動中") :
+        T("已停止", "Stopped", "已停止");
+
+    private static Control ServerSummary(string title, TextBlock state)
+    {
+        var caption = Text(title, 14);
+        caption.TextWrapping = TextWrapping.NoWrap;
+        caption.TextTrimming = TextTrimming.CharacterEllipsis;
+        return Line("Auto,*", 13, Glyph(ServerIcon, 19), Column(1, caption, state));
+    }
+
+    private void ShowServer(Profile? server)
+    {
+        var title = server == null ? NewServer : T("服务器管理", "Manage server", "伺服器管理") + " - " + server.Name;
+        context.ShowDetail(title, ServerDetails(server));
+    }
 
     public Control Servers()
     {
-        var serverPanel = new ContentControl();
-        var picker = new ComboBox { MinWidth = 230, MaxWidth = 420 };
-        var empty = T("新建服务器", "New server", "新增伺服器");
-        List<Profile> profiles = [];
-        bool reloading = false;
-        void SelectProfile()
+        var rows = Column(0);
+        var states = new Dictionary<Profile, TextBlock>();
+        var create = Sized(ActionButton(NewServer, () => ShowServer(null)), 140, Blue);
+        var browse = Sized(ActionButton(T("服务器目录", "Servers folder", "伺服器目錄"), () =>
+            Open(Directory.CreateDirectory(JimmServerStore.DefaultRoot).FullName)));
+        var logout = Sized(ButtonFor(T("退出 Lolia", "Sign out of Lolia", "登出 Lolia"), LogoutAsync));
+        var body = Column(10, rows, Row(create, browse, logout));
+        var view = Page(Card(T("我的服务器", "My servers", "我的伺服器"), body));
+        void Refresh()
         {
-            updateServer = null;
-            var index = picker.SelectedIndex - 1;
-            var selected = index >= 0 && index < profiles.Count ? profiles[index] : null;
-            selectedServer = selected?.Id;
-            serverPanel.Content = ServerDetails(selected, Reload);
+            logout.IsVisible = account != null;
+            create.IsEnabled = creating == null;
+            foreach (var (p, state) in states)
+                state.Text = $"{StateOf(p)}  ·  {CoreName(p.Core)} {p.Version}  ·  127.0.0.1:{p.Port}";
         }
-        void Reload(string? id)
+        void Reload()
         {
-            reloading = true;
+            states.Clear();
+            rows.Children.Clear();
             try
             {
-                profiles = store.ListServers();
-                picker.ItemsSource = new[] { empty }.Concat(profiles.Select(p => $"{p.Name} · {p.Core} {p.Version}")).ToList();
-                picker.SelectedIndex = profiles.FindIndex(p => p.Id == id) + 1;
+                foreach (var p in store.ListServers())
+                {
+                    var state = Caption("");
+                    states[p] = state;
+                    var row = Link(ActionButton(p.Name, () => ShowServer(p)), 54);
+                    row.Content = ServerSummary(p.Name, state);
+                    row.HorizontalAlignment = row.HorizontalContentAlignment = HorizontalAlignment.Stretch;
+                    row.Padding = new Thickness(8, 0);
+                    rows.Children.Add(row);
+                }
+                if (states.Count == 0)
+                    rows.Children.Add(Text(T("还没有服务器", "No servers yet", "還沒有伺服器")));
             }
-            finally { reloading = false; }
-            SelectProfile();
+            catch (Exception ex) { rows.Children.Add(Text(ex.Message)); }
+            Refresh();
         }
-        picker.SelectionChanged += (_, _) => { if (!reloading) SelectProfile(); };
-        var view = Page(
-            Row(picker,
-                ActionButton(empty, () => Reload(null)),
-                ActionButton(T("刷新", "Refresh", "重新整理"), () => Reload(selectedServer)),
-                ActionButton(T("服务器目录", "Servers folder", "伺服器目錄"), () =>
-                    Open(Directory.CreateDirectory(JimmServerStore.DefaultRoot).FullName))),
-            serverPanel);
-        Reload(selectedServer);
+        view.AttachedToVisualTree += (_, _) =>
+        {
+            updateServer = Refresh;
+            reloadList = Reload;
+            view.Offset = default;
+            Reload();
+        };
+        view.DetachedFromVisualTree += (_, _) =>
+        {
+            if (updateServer == Refresh) updateServer = null;
+            if (reloadList == Reload) reloadList = null;
+        };
         return view;
     }
 
-    private Control ServerDetails(Profile? saved, Action<string?> reload)
+    private Action? reloadList;
+    private async Task StartServerAsync(Profile server)
     {
-        bool fresh = saved is null;
-        var initial = saved ?? new Profile { Name = "Minecraft", Port = store.FindAvailablePort() };
-        var name = Edit(initial.Name);
-        name.MaxLength = 80;
-        var core = Select(["Vanilla", "Fabric", "Paper", "Forge", "NeoForge", "Custom"], initial.Core);
-        var version = Edit(initial.Version ?? context.Version, 145);
-        var versions = new ComboBox { MinWidth = 135, MaxDropDownHeight = 270, IsVisible = false };
-        versions.SelectionChanged += (_, _) => { if (versions.SelectedItem is string s) version.Text = s; };
-        var fetch = ButtonFor(T("获取可用版本", "Load versions", "取得可用版本"), async () =>
+        if (preparing.ContainsKey(server.Id) || store.IsRunning(server)) return;
+        using var pending = CancellationTokenSource.CreateLinkedTokenSource(closing.Token);
+        preparing.Add(server.Id, pending);
+        updateServer?.Invoke();
+        try
         {
-            string selected = (string)core.SelectedItem!;
-            Status(T("正在获取版本…", "Loading versions…", "正在取得版本…"));
-            var results = await Task.Run(() => store.Versions(selected), closing.Token);
-            if (!Equals(core.SelectedItem, selected)) return;
-            versions.ItemsSource = results;
-            versions.IsVisible = results.Count > 0;
-            versions.SelectedIndex = Math.Max(0, results.IndexOf(version.Text ?? ""));
-            Status(results.Count + T(" 个版本", " releases", " 個版本"));
-        });
+            await Task.Run(() => store.Start(server, Status, pending.Token), pending.Token);
+            if (!disposed && store.IsRunning(server)) runningServers[server.Id] = server;
+        }
+        catch (OperationCanceledException) when (pending.IsCancellationRequested) { }
+        catch (Exception ex) { Status(ex.GetBaseException().Message); }
+        finally { preparing.Remove(server.Id); updateServer?.Invoke(); }
+    }
+
+    private async Task StopServerAsync(Profile server)
+    {
+        try
+        {
+            if (preparing.TryGetValue(server.Id, out var starting)) starting.Cancel();
+            if (activeTunnelId == server.Id) tunnelStop?.Cancel();
+            if (hostId == server.Id) await LeaveRoomAsync();
+            store.StopServer(server);
+            updateServer?.Invoke();
+        }
+        catch (Exception ex) { Status(ex.Message); }
+    }
+
+    private Control ServerDetails(Profile? saved)
+    {
+        bool fresh = saved == null;
+        var initial = saved ?? new Profile { Name = T("我的服务器", "My server", "我的伺服器"), Port = store.FindAvailablePort() };
+        if (fresh && store.ListServers().Count is > 0 and var count) initial.Name += $" {count + 1}";
+        var name = Edit(initial.Name);
+        name.MaxLength = 64;
+        string[] cores = ["Vanilla", "Fabric", "Paper", "Forge", "NeoForge", "Custom"];
+        var core = Select(cores.Select(CoreName).ToArray(), Array.IndexOf(cores, initial.Core));
+        var versions = Select([]);
         var jar = Edit();
         jar.IsReadOnly = true;
-        var chooseJar = ButtonFor(T("选择服务端 JAR", "Choose server JAR", "選取伺服器 JAR"), async () =>
+        jar.PlaceholderText = T("可独立启动的 JAR", "Standalone JAR", "可獨立啟動的 JAR");
+        var chooseJar = Sized(ButtonFor(T("选择文件", "Browse", "選擇檔案"), async () =>
         {
             if (await context.ChooseFileAsync() is { } path) jar.Text = path;
-        });
-        var custom = Stack(chooseJar, jar, Text(T("仅运行来源可信、可独立启动的 JAR。",
-            "Only use a standalone JAR from a trusted source.", "只執行來源可信、可獨立啟動的 JAR。")));
+        }), 100);
+        var custom = Field(T("服务端文件", "Server file", "伺服器檔案"), Line("*,Auto", 12, jar, chooseJar));
         custom.IsVisible = false;
-        core.SelectionChanged += (_, _) =>
+        var status = Text("");
+        void Message(string text)
         {
-            custom.IsVisible = Equals(core.SelectedItem, "Custom");
-            versions.IsVisible = false;
-            if (fresh) version.Text = "";
-        };
-        var port = Edit(initial.Port.ToString(), 100);
-        var memory = Edit(initial.MemoryMb.ToString(), 110);
-        var players = Edit(initial.MaxPlayers.ToString(), 105);
-        var mode = Select(["survival", "creative", "adventure", "spectator"], initial.GameMode);
-        var difficulty = Select(["peaceful", "easy", "normal", "hard"], initial.Difficulty);
-        var pvp = new CheckBox { Content = "PvP", IsChecked = initial.Pvp };
-        var whitelist = new CheckBox { Content = T("白名单", "Whitelist", "白名單"), IsChecked = initial.Whitelist };
-        var lolia = new CheckBox { Content = T("使用 Lolia 公网映射", "Use Lolia forwarding", "使用 Lolia 公網映射"), IsChecked = initial.UseLolia };
+            status.Text = text;
+            status.IsVisible = text.Length > 0;
+        }
+        Message("");
+        int generation = 0;
+        var submit = Sized(new Button(), 142, Blue);
+        async Task LoadVersions()
+        {
+            if (!fresh || core.SelectedIndex < 0) return;
+            int request = ++generation;
+            string selected = cores[core.SelectedIndex];
+            custom.IsVisible = selected == "Custom";
+            string? previous = versions.SelectedItem as string;
+            versions.ItemsSource = null;
+            submit.IsEnabled = false;
+            Message(T("正在获取可用版本……", "Loading available versions…", "正在取得可用版本……"));
+            try
+            {
+                var results = await Task.Run(() => store.Versions(selected), closing.Token);
+                if (request != generation || disposed) return;
+                if (results.Count == 0) throw new InvalidOperationException(T("暂无可用版本，请刷新或切换核心。",
+                    "No available versions. Refresh or try another server type.", "暫無可用版本，請重新整理或切換核心。"));
+                versions.ItemsSource = results;
+                versions.SelectedIndex = Math.Max(0, results.IndexOf(previous ?? ""));
+                submit.IsEnabled = true;
+                Message("");
+            }
+            catch (Exception ex) { if (request == generation) Message(ex.GetBaseException().Message); }
+        }
+        core.SelectionChanged += async (_, _) => await LoadVersions();
+        var port = Edit(initial.Port.ToString());
+        port.MaxLength = 5;
+        var memory = Edit(initial.MemoryMb.ToString());
+        memory.MaxLength = 7;
+        var players = Edit(initial.MaxPlayers.ToString());
+        players.MaxLength = 5;
+        string[] modes = ["survival", "creative", "adventure", "spectator"];
+        string[] difficulties = ["peaceful", "easy", "normal", "hard"];
+        var mode = Select([T("生存", "Survival", "生存"), T("创造", "Creative", "創造"), T("冒险", "Adventure", "冒險"),
+            T("旁观", "Spectator", "旁觀")], Array.IndexOf(modes, initial.GameMode));
+        var difficulty = Select([T("和平", "Peaceful", "和平"), T("简单", "Easy", "簡單"), T("普通", "Normal", "普通"),
+            T("困难", "Hard", "困難")], Array.IndexOf(difficulties, initial.Difficulty));
+        var pvp = new CheckBox { Content = T("允许玩家互相攻击", "Enable PvP", "允許玩家互相攻擊"), IsChecked = initial.Pvp };
+        var whitelist = new CheckBox { Content = T("启用白名单", "Enable whitelist", "啟用白名單"), IsChecked = initial.Whitelist };
+        var sharing = Select([T("陶瓦联机（房间码）", "Terracotta (room code)", "陶瓦連線（房間碼）"),
+            T("Lolia 公网映射", "Lolia forwarding", "Lolia 公網映射")], initial.UseLolia ? 1 : 0);
         var motd = Edit(initial.Motd);
-        motd.MaxLength = 256;
+        motd.MaxLength = 120;
         var preview = new TextBlock { TextWrapping = TextWrapping.Wrap, Foreground = Brushes.White, FontSize = 15 };
         if (!string.IsNullOrWhiteSpace(context.MotdFont)) preview.FontFamily = new FontFamily(context.MotdFont);
         void Preview() => Motd.Render(preview, motd.Text ?? "");
         motd.TextChanged += (_, _) => Preview();
         Preview();
+        var previewBox = Motd.Frame(preview);
+        previewBox.IsVisible = false;
+        motd.GotFocus += (_, _) => previewBox.IsVisible = true;
+        motd.LostFocus += (_, _) => previewBox.IsVisible = false;
 
-        Profile ReadForm()
+        Profile ReadForm() => new()
         {
-            return new Profile
-            {
-                Id = initial.Id, Name = (name.Text ?? "").Trim(), Core = (string)core.SelectedItem!,
-                Version = (version.Text ?? "").Trim(), CustomJar = jar.Text,
-                Port = int.TryParse(port.Text, out int n) ? n : 0,
-                MemoryMb = int.TryParse(memory.Text, out n) ? n : 0,
-                MaxPlayers = int.TryParse(players.Text, out n) ? n : 0,
-                GameMode = (string)mode.SelectedItem!, Difficulty = (string)difficulty.SelectedItem!,
-                Pvp = pvp.IsChecked == true, Whitelist = whitelist.IsChecked == true,
-                UseLolia = lolia.IsChecked == true, Motd = motd.Text
-            };
-        }
+            Id = initial.Id, Name = (name.Text ?? "").Trim(), Core = fresh ? cores[core.SelectedIndex] : initial.Core,
+            Version = fresh ? versions.SelectedItem as string ?? "" : initial.Version, CustomJar = custom.IsVisible ? jar.Text : null,
+            Port = int.TryParse(port.Text, out int n) ? n : 0, MemoryMb = int.TryParse(memory.Text, out n) ? n : 0,
+            MaxPlayers = int.TryParse(players.Text, out n) ? n : 0, GameMode = modes[mode.SelectedIndex],
+            Difficulty = difficulties[difficulty.SelectedIndex], Pvp = pvp.IsChecked == true, Whitelist = whitelist.IsChecked == true,
+            UseLolia = sharing.SelectedIndex == 1, Motd = motd.Text
+        };
 
-        var game = Row(Field(T("核心", "Software", "核心"), core),
-                       Field(T("游戏版本", "Game version", "遊戲版本"), version), fetch, versions);
-        game.IsVisible = fresh;
-        var settings = Stack(Field(T("名称", "Name", "名稱"), name), game, custom,
-            Row(Field(T("端口", "Port", "連接埠"), port),
-                Field(T("内存 (MiB)", "RAM (MiB)", "記憶體 (MiB)"), memory),
-                Field(T("人数上限", "Max players", "人數上限"), players)),
-            Row(Field(T("游戏模式", "Game mode", "遊戲模式"), mode), Field(T("难度", "Difficulty", "難度"), difficulty)),
-            Row(pvp, whitelist, lolia), Field("MOTD", motd), Motd.Frame(preview),
-            Text(T("本机地址 127.0.0.1 · 正版验证已开启", "Loopback only · Online authentication enabled",
-                "本機位址 127.0.0.1 · 已開啟正版驗證")));
-        var form = Card(T("服务器设置", "Server settings", "伺服器設定"), settings);
+        var fields = Column(12, Field(T("服务器名称", "Server name", "伺服器名稱"), name));
         if (fresh)
         {
-            var eula = new CheckBox { Content = T("我已阅读并同意 Minecraft EULA", "I have read and accept the Minecraft EULA", "我已閱讀並同意 Minecraft EULA") };
-            var create = ButtonFor(T("创建服务器", "Create server", "建立伺服器"), async () =>
-            {
-                if (creating != null) return;
-                var profile = ReadForm();
-                if (eula.IsChecked != true) throw new InvalidOperationException(eula.Content?.ToString());
-                using var operation = CancellationTokenSource.CreateLinkedTokenSource(closing.Token);
-                creating = operation;
-                settings.IsEnabled = false;
-                try
-                {
-                    var created = await Task.Run(() => store.Create(profile, true, Status, operation.Token), operation.Token);
-                    if (!disposed) reload(created.Id);
-                    Status(T("服务器已创建", "Server created", "已建立伺服器"));
-                }
-                finally { creating = null; settings.IsEnabled = true; }
-            });
-            return Stack(form, Row(eula, ActionButton("Minecraft EULA", () => Open("https://aka.ms/MinecraftEULA"))),
-                Row(create, ActionButton(T("取消创建", "Cancel installation", "取消建立"), () => creating?.Cancel())));
+            fields.Children.Add(Field(T("服务端核心", "Server type", "伺服器核心"), core));
+            fields.Children.Add(Field(T("游戏版本", "Game version", "遊戲版本"), Line("*,Auto", 8, versions, ReloadButton(LoadVersions))));
+            fields.Children.Add(custom);
+        }
+        fields.Children.Add(Field(T("端口", "Port", "連接埠"), Line("*,Auto,*", 14, port, Text(T("内存 (MB)", "RAM (MB)", "記憶體 (MB)")), memory)));
+        fields.Children.Add(Field(T("联机方式", "Connection", "連線方式"), sharing));
+        var eula = new CheckBox { Content = T("我已阅读并同意", "I have read and accept the", "我已閱讀並同意"), MinHeight = 0, Height = 24 };
+        if (fresh)
+        {
+            var guide = Text("");
+            guide.Opacity = .7;
+            void Guide() => guide.Text = sharing.SelectedIndex == 1
+                ? T("自动准备服务端和 Java。默认开启正版验证，启动后可登录 Lolia 开启公网映射。",
+                    "Java and the server are installed automatically. After startup, sign in to Lolia for public forwarding.",
+                    "自動準備伺服器和 Java。預設開啟正版驗證，啟動後可登入 Lolia 開啟公網映射。")
+                : T("自动准备服务端和 Java。默认开启正版验证，好友可以通过陶瓦房间加入。",
+                    "Java and the server are installed automatically. Online authentication is enabled. Friends can join via Terracotta.",
+                    "自動準備伺服器和 Java。預設開啟正版驗證，好友可以透過陶瓦房間加入。");
+            Guide();
+            sharing.SelectionChanged += (_, _) => Guide();
+            fields.Children.Add(guide);
+            fields.Children.Add(Line("Auto,Auto,*", 5, eula, Link(ActionButton("Minecraft EULA", () => Open("https://aka.ms/MinecraftEULA")), 24)));
+        }
+        else
+        {
+            fields.Children.Add(Field(T("服务器描述", "Description", "伺服器描述"), motd));
+            fields.Children.Add(previewBox);
+            fields.Children.Add(Field(T("玩家上限", "Max players", "玩家上限"), players));
+            fields.Children.Add(Field(T("游戏模式", "Game mode", "遊戲模式"), mode));
+            fields.Children.Add(Field(T("难度", "Difficulty", "難度"), difficulty));
+            fields.Children.Add(Row(pvp, whitelist));
         }
 
-        var state = Text("");
+        var cancel = Sized(ActionButton(T("取消创建", "Cancel", "取消建立"), () => creating?.Cancel()));
+        cancel.IsVisible = false;
+        submit.Content = fresh ? T("创建并启动", "Create and start", "建立並啟動") : T("保存设置", "Save settings", "儲存設定");
+        var form = Card(T("服务器设置", "Server settings", "伺服器設定"), Column(13, fields, status, Row(submit, cancel)));
+        submit.Click += async (_, _) =>
+        {
+            try
+            {
+                var profile = ReadForm();
+                if (!fresh)
+                {
+                    store.Save(profile);
+                    context.Back();
+                    ShowServer(profile);
+                    Status(T("已保存", "Saved", "已儲存"));
+                    return;
+                }
+                if (creating != null || versions.SelectedItem == null) return;
+                if (eula.IsChecked != true) { Message(eula.Content + " Minecraft EULA"); return; }
+                using var operation = CancellationTokenSource.CreateLinkedTokenSource(closing.Token);
+                creating = operation;
+                cancel.IsVisible = true;
+                submit.IsEnabled = fields.IsEnabled = false;
+                var progress = new Progress<string>(s => { if (creating == operation) Message(s); });
+                try
+                {
+                    var created = await Task.Run(() => store.Create(profile, true, ((IProgress<string>)progress).Report, operation.Token), operation.Token);
+                    if (disposed) return;
+                    if (TopLevel.GetTopLevel(form) != null) { context.Back(); ShowServer(created); }
+                    reloadList?.Invoke();
+                    _ = StartServerAsync(created);
+                }
+                finally
+                {
+                    creating = null;
+                    submit.IsEnabled = fields.IsEnabled = true;
+                    cancel.IsVisible = false;
+                }
+            }
+            catch (OperationCanceledException) { Message(T("已取消创建", "Cancelled", "已取消建立")); }
+            catch (Exception ex) { Message(ex.GetBaseException().Message); }
+        };
+        if (fresh)
+        {
+            var createPage = Page(form);
+            _ = LoadVersions();
+            return createPage;
+        }
+
+        var state = Caption("");
         var addr = $"127.0.0.1:{initial.Port}";
-        var start = ButtonFor(T("启动", "Start", "啟動"), async () =>
+        var start = Sized(ActionButton("", () =>
         {
-            await Task.Run(() => store.Start(initial, Status, closing.Token), closing.Token);
-            Status(WaitForServer);
-        });
-        var stop = ButtonFor(T("停止", "Stop", "停止"), async () =>
+            if (preparing.ContainsKey(initial.Id) || store.IsRunning(initial)) { _ = StopServerAsync(initial); return; }
+            var changed = ReadForm();
+            if (changed.Name != initial.Name || changed.Port != initial.Port || changed.MemoryMb != initial.MemoryMb ||
+                changed.MaxPlayers != initial.MaxPlayers || changed.GameMode != initial.GameMode || changed.Difficulty != initial.Difficulty ||
+                changed.Pvp != initial.Pvp || changed.Whitelist != initial.Whitelist || changed.Motd != initial.Motd || changed.UseLolia != initial.UseLolia)
+            {
+                Status(T("请先保存设置，再启动服务器", "Save the settings before starting.", "請先儲存設定，再啟動伺服器"));
+                return;
+            }
+            _ = StartServerAsync(initial);
+        }));
+        var share = Sized(ButtonFor(T("创建联机房间", "Create room", "建立連線房間"), async () =>
         {
-            if (activeTunnelId == initial.Id) tunnelStop?.Cancel();
-            if (hostId == initial.Id) await LeaveRoomAsync();
-            store.StopServer(initial);
-        });
-        var manage = Row(start, stop,
-            Copy(T("复制地址", "Copy address", "複製位址"), state, () => addr),
-            ActionButton(T("打开目录", "Open folder", "開啟目錄"), () => Open(store.Folder(initial))));
-        var logs = new TextBox { IsReadOnly = true, AcceptsReturn = true, Height = 188, TextWrapping = TextWrapping.Wrap };
+            if (roomActive || entering != null) throw new InvalidOperationException(T("请先退出当前房间", "Leave your current room first", "請先離開目前房間"));
+            context.Navigate("rooms");
+            await StartRoomAsync(null, initial);
+        }));
+        share.IsVisible = !initial.UseLolia && !context.Settings.HideRooms;
+        bool plugins = store.SupportsPlugins(initial);
+        string pluginsTitle = T("插件管理", "Manage plugins", "外掛管理");
+        var managePlugins = Sized(ActionButton(pluginsTitle, () => context.ShowDetail(pluginsTitle + " - " + initial.Name, Plugins(initial))));
+        managePlugins.IsVisible = plugins;
+        var actions = Row(start, share, Sized(Copy(T("复制本机地址", "Copy local IP", "複製本機位址"), state, () => addr)), managePlugins);
+        var summary = Surface(Column(14, ServerSummary($"{CoreName(initial.Core)} {initial.Version}", state), actions), new Thickness(25, 14, 25, 16));
+        var logs = new TextBox { IsReadOnly = true, AcceptsReturn = true, Height = 158, TextWrapping = TextWrapping.Wrap,
+            Background = Brushes.Transparent, BorderThickness = new Thickness(0), Padding = new Thickness(2) };
         var command = Edit();
+        command.PlaceholderText = T("输入命令，按 Enter 发送", "Enter a command and press Enter", "輸入指令，按 Enter 傳送");
         command.MaxLength = 2048;
         void Send()
         {
             store.SendCommand(initial, command.Text ?? "");
             command.Text = "";
         }
-        var send = ActionButton(T("发送命令", "Send command", "傳送指令"), Send);
+        var send = Sized(ActionButton(T("发送", "Send", "傳送"), Send), 86);
         command.KeyDown += (_, e) =>
         {
-            if (e.Key != Avalonia.Input.Key.Enter || !send.IsEnabled) return;
+            if (e.Key != Key.Enter || !send.IsEnabled) return;
             e.Handled = true;
             try { Send(); } catch (Exception ex) { Status(ex.Message); }
         };
-        var save = ActionButton(T("保存设置", "Save settings", "儲存設定"), () =>
-        {
-            store.Save(ReadForm());
-            reload(initial.Id);
-            Status(T("已保存", "Saved", "已儲存"));
-        });
-        var archive = ButtonFor(T("移入存档", "Archive", "移至封存"), async () =>
+        var archive = Sized(ButtonFor(T("移至回收目录", "Archive", "移至回收目錄"), async () =>
         {
             if (await context.ConfirmAsync(T("将整个服务器移到 Servers/Archive？", "Move this server and its worlds to Servers/Archive?",
                     "將整個伺服器移至 Servers/Archive？")))
             {
                 store.Archive(initial);
-                reload(null);
+                context.Back();
             }
-        });
-        var link = initial.UseLolia ? LoliaControls(initial) : RoomControls(initial);
-        var panel = Stack(Card($"{initial.Name} · {addr}", state, manage), link.View,
-            Card(T("控制台", "Console", "主控台"), logs, command, send),
-            form, Row(save, archive));
-        if (store.SupportsPlugins(initial)) panel.Children.Add(Plugins(initial));
+        }), 140, Red);
+        var folder = Sized(ActionButton(T("服务器文件夹", "Server folder", "伺服器資料夾"), () => Open(store.Folder(initial))));
+        var world = Sized(ActionButton(T("存档文件夹", "World folder", "存檔資料夾"), () =>
+        {
+            var path = Path.Combine(store.Folder(initial), "world");
+            if (Directory.Exists(path)) Open(path);
+            else Status(T("请等待服务器生成世界", "Wait for the server to generate the world.", "請等待伺服器生成世界"));
+        }));
+        var mods = Sized(ActionButton(plugins ? T("插件文件夹", "Plugin folder", "外掛資料夾") : T("Mod 文件夹", "Mods folder", "Mod 資料夾"), () =>
+            Open(plugins ? store.PluginFolder(initial) : Directory.CreateDirectory(Path.Combine(store.Folder(initial), "mods")).FullName)));
+        mods.IsVisible = plugins || initial.Core is "Fabric" or "Forge" or "NeoForge";
+        var controls = new List<Control> { summary };
+        Action? refreshLolia = null;
+        if (initial.UseLolia)
+        {
+            var link = LoliaControls(initial);
+            refreshLolia = link.Refresh;
+            controls.Add(link.View);
+        }
+        controls.Add(Card(T("控制台", "Console", "主控台"), logs, Line("*,Auto", 12, command, send)));
+        controls.Add(Card(T("服务器文件", "Server files", "伺服器檔案"), Row(folder, world, mods, archive)));
+        controls.Add(form);
+        var panel = Page(controls.ToArray());
         void Refresh()
         {
             bool running = store.IsRunning(initial), ready = store.IsReady(initial);
-            state.Text = store.IsStopping(initial) ? T("正在停止…", "Stopping…", "正在停止…")
-                : ready ? T("运行中", "Running", "執行中") : running ? T("正在启动…", "Starting…", "正在啟動…") : T("已停止", "Stopped", "已停止");
-            stop.IsEnabled = running && !store.IsStopping(initial);
-            settings.IsEnabled = start.IsEnabled = save.IsEnabled = archive.IsEnabled = !running;
-            command.IsEnabled = send.IsEnabled = ready;
+            bool starting = preparing.TryGetValue(initial.Id, out var pending);
+            bool stopping = store.IsStopping(initial) || pending?.IsCancellationRequested == true;
+            state.Text = $"{StateOf(initial)}  ·  {addr}";
+            start.IsEnabled = !stopping;
+            start.Content = stopping ? T("停止中", "Stopping", "停止中") :
+                starting ? T("取消启动", "Cancel startup", "取消啟動") :
+                running ? T("停止服务器", "Stop server", "停止伺服器") : T("启动服务器", "Start server", "啟動伺服器");
+            start.Foreground = start.BorderBrush = starting || running ? Red : Blue;
+            fields.IsEnabled = submit.IsEnabled = archive.IsEnabled = !running && !starting;
+            managePlugins.IsEnabled = !starting;
+            share.IsEnabled = command.IsEnabled = send.IsEnabled = ready && !stopping;
+            var locked = T("停服后可修改设置", "Stop the server to change settings.", "停服後可修改設定");
+            if (running) Message(locked); else if (status.Text == locked) Message("");
             var snapshot = store.LogText(initial);
+            if (snapshot.Length == 0) snapshot = T("启动服务器后，这里将显示运行日志。", "Server logs appear here after startup.", "啟動伺服器後，這裡將顯示執行日誌。");
             if (logs.Text != snapshot)
             {
                 bool atEnd = logs.CaretIndex >= (logs.Text?.Length ?? 0);
                 logs.Text = snapshot;
                 if (atEnd) logs.CaretIndex = snapshot.Length;
             }
-            link.Refresh();
+            refreshLolia?.Invoke();
         }
         Refresh();
-        panel.AttachedToVisualTree += (_, _) => updateServer = Refresh;
+        panel.AttachedToVisualTree += (_, _) => { updateServer = Refresh; Refresh(); };
         panel.DetachedFromVisualTree += (_, _) => { if (updateServer == Refresh) updateServer = null; };
         return panel;
     }

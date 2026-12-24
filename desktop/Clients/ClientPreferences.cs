@@ -5,6 +5,19 @@ namespace JimmCL.Desktop.Clients;
 // Only non-secret desktop preferences are stored here. Credentials and sessions never touch this file.
 internal sealed class ClientPreferences
 {
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<DesktopContext, ClientPreferences> Settings = new();
+    public static ClientPreferences For(DesktopContext context) => Settings.GetValue(context, static c => new(c));
+
+    public void Select(string tag = "", Guid? profile = null)
+    {
+        lock (gate)
+        {
+            if (tag == horizonSelected && profile == lunarSelected) return;
+            horizonSelected = tag;
+            lunarSelected = profile;
+            SaveLocked();
+        }
+    }
     private readonly object gate = new();
     private readonly string file;
     private readonly HashSet<string> horizonFavorites = new(StringComparer.OrdinalIgnoreCase);
