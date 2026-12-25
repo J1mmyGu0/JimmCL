@@ -68,13 +68,20 @@ public sealed partial class MainWindow : Window
         {
             try
             {
-                if (!await AcceptTerms(false)) { Close(); return; }
+                PlayOpenAnimation();
+                if (!await AcceptTerms(false)) { allowClose = true; Close(); return; }
                 accepted = true;
                 await Navigate("home");
                 await updates.CheckOnStartupAsync(closing.Token);
             }
             catch (OperationCanceledException) { }
             catch (Exception ex) { Report(ex.Message); }
+        };
+        Closing += (_,e) =>
+        {
+            if (allowClose || !S.Animations || !IsVisible) return;
+            e.Cancel = true;
+            PlayCloseAnimation();
         };
         Closed += (_,_) =>
         {

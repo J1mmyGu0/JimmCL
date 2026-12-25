@@ -57,7 +57,7 @@ internal sealed class MyLoading : Grid
 
         pickaxe = new Path
         {
-            Stretch = Stretch.Uniform, Height = 35, Margin = new Thickness(10, 6, 0, 0),
+            Stretch = Stretch.Uniform, Width = 35, Height = 35, Margin = new Thickness(10, 6, 0, 0),
             StrokeThickness = 2, Data = Geometry.Parse(PickaxeData), HorizontalAlignment = HorizontalAlignment.Left,
             VerticalAlignment = VerticalAlignment.Top, RenderTransform = pickaxeRotation
         };
@@ -97,8 +97,8 @@ internal sealed class MyLoading : Grid
         Children.Add(icon);
         Children.Add(label);
         ApplyForeground();
-        AttachedToVisualTree += (_, _) => Dispatcher.UIThread.Post(EnsureLoop, DispatcherPriority.Background);
-        Loaded += (_, _) => Dispatcher.UIThread.Post(EnsureLoop, DispatcherPriority.Background);
+        AttachedToVisualTree += (_, _) => EnsureLoop();
+        Loaded += (_, _) => EnsureLoop();
         DetachedFromVisualTree += (_, _) =>
         {
             looping = false;

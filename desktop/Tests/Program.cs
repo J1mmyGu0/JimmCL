@@ -26,6 +26,9 @@ internal static class LayoutTests
             UseHeadlessDrawing = false, OverlayPopups = true, ShouldRenderOnUIThread = true
         }).SetupWithoutStarting();
         MotionClock.SetManual(true);
+        using (var logo = App.LoadLogoBitmap())
+            Require(logo.PixelSize.Width == 256 && logo.PixelSize.Height == 256,
+                "embedded splash logo should decode at 256x256");
         var defaults = new DesktopSettings();
         Require(defaults.LaunchWidth == 854 && defaults.LaunchHeight == 480,
             "fresh game window defaults should match WPF 854x480");

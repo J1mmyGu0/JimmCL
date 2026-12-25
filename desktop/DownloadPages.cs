@@ -650,7 +650,7 @@ public sealed partial class MainWindow
             if (apiBusy) return;
             apiBusy = true;
             apiRows.Children.Clear();
-            apiRows.Children.Add(D.Caption(fetching));
+            apiRows.Children.Add(D.Loading(fetching));
             Update();
             try
             {
@@ -721,7 +721,7 @@ public sealed partial class MainWindow
             {
                 if (!loaderBusy.Add(kind)) return;
                 body.Children.Clear();
-                body.Children.Add(D.Caption(fetching));
+                body.Children.Add(D.Loading(fetching));
                 try
                 {
                     var items = (await Game.LoadersAsync(mc, kind, ct)).ToList();

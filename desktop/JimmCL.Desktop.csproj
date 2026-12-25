@@ -28,6 +28,7 @@
     <Content Include="../upstream/Plain Craft Launcher 2/Resources/Help.zip" Condition="Exists('../upstream/Plain Craft Launcher 2/Resources/Help.zip')" Link="Resources/Help.zip" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="../upstream/Plain Craft Launcher 2/Images/Branding/JimmCL.ico" Link="JimmCL.ico" CopyToOutputDirectory="PreserveNewest" />
     <AvaloniaResource Include="../upstream/Plain Craft Launcher 2/Resources/Font.ttf" Link="Fonts/Font.ttf" />
+    <AvaloniaResource Include="../assets/jimmcl-logo.png" Link="Images/jimmcl-logo.png" />
     <EmbeddedResource Include="Navigation/OriginalPaths.json" LogicalName="JimmCL.OriginalPaths.json" />
     <Content Include="../upstream/Plain Craft Launcher 2/Images/Blocks/*.*" Link="Images/Blocks/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="../upstream/Plain Craft Launcher 2/Images/Heads/*.*" Link="Images/Heads/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />

@@ -36,6 +36,7 @@ internal static class ButtonMotion
     static readonly FluentEaseOut HoverEase = new(EasePower.Weak);
 
     static bool IsStandard(Button button) =>
+        button.GetType() == typeof(Button) &&
         !button.Classes.Any(c => c is "chrome" or "side" or "flat" or "pill" or "link");
 
     public static void Install()
