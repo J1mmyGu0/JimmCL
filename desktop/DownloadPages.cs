@@ -1,0 +1,946 @@
+using System.Text.Json.Nodes;
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Layout;
+using Avalonia.Media;
+using Avalonia.Animation;
+using Avalonia.Animation.Easings;
+using JimmCL.Desktop.Game;
+using JimmCL.Desktop.Navigation;
+using JimmCL.Desktop.ResourcesUi;
+using D = JimmCL.Desktop.ResourcesUi.DownloadStyle;
+
+namespace JimmCL.Desktop;
+
+public sealed partial class MainWindow
+{
+    // Mirror PageDownloadInstall.ShowMinecraftVersionList, keeping the manifest ID
+    // untouched for installation (notably 20w14infinite, displayed as 20w14∞).
+    private enum ReleaseGroup { Release, Snapshot, Ancient, April }
+    private static ReleaseGroup Classify(GameVersion version)
+    {
+        if (version.Type == "release") return ReleaseGroup.Release;
+        if (version.Type == "special") return ReleaseGroup.April;
+        if (version.Type != "snapshot") return ReleaseGroup.Ancient;
+        string id = version.Id.ToLowerInvariant();
+        if (id is "20w14infinite" or "20w14∞" or "3d shareware v1.34" or "1.rv-pre1" or "15w14a"
+            or "2.0" or "22w13oneblockatatime" or "23w13a_or_b" or "24w14potato" or "25w14craftmine"
+            or "26w14a" || version.ReleaseTime.UtcDateTime.AddHours(2) is { Month: 4, Day: 1 })
+            return ReleaseGroup.April;
+        return id.StartsWith("1.", StringComparison.Ordinal) && !id.Contains("combat") && !id.Contains("rc")
+            && !id.Contains("experimental") && !id.Contains("pre") ? ReleaseGroup.Release : ReleaseGroup.Snapshot;
+    }
+
+    private static string BlockFor(GameVersion version) => Classify(version) switch
+    {
+        ReleaseGroup.Release => "Blocks/Grass", ReleaseGroup.Snapshot => "Blocks/CommandBlock",
+        ReleaseGroup.Ancient => "Blocks/CobbleStone", _ => "Blocks/GoldBlock"
+    };
+
+    // WPF GetMcFoolName: known April Fools versions carry a description that
+    // replaces the date (and any "latest" prefix) in the list row.
+    private string FoolLore(string id)
+    {
+        string lower = id.ToLowerInvariant();
+        if (lower.StartsWith("2.0", StringComparison.Ordinal))
+            return T("2013 | 这个秘密计划了两年的更新将游戏推向了一个新高度！",
+                "2013 | A secret update two years in the making takes Minecraft to new heights!",
+                "2013 | 這個秘密計劃了兩年的更新將遊戲推向了一個新高度！");
+        return lower switch
+        {
+            "15w14a" => T("2015 | 作为一款全年龄向的游戏，我们需要和平，需要爱与拥抱。",
+                "2015 | A game for all ages needs peace, love and hugs.",
+                "2015 | 作為一款全年齡向的遊戲，我們需要和平，需要愛與擁抱。"),
+            "1.rv-pre1" => T("2016 | 是时候将现代科技带入 Minecraft 了！",
+                "2016 | Time to bring modern technology to Minecraft!",
+                "2016 | 是時候將現代科技帶入 Minecraft 了！"),
+            "3d shareware v1.34" => T("2019 | 我们从地下室的废墟里找到了这个开发于 1994 年的杰作！",
+                "2019 | A masterpiece from 1994, discovered in a basement!",
+                "2019 | 我們從地下室的廢墟裡找到了這個開發於 1994 年的傑作！"),
+            _ when lower.StartsWith("20w14inf", StringComparison.Ordinal) || lower == "20w14∞" =>
+                T("2020 | 我们加入了 20 亿个新的维度，让无限的想象变成了现实！",
+                    "2020 | Two billion new dimensions make infinite imagination real!",
+                    "2020 | 我們加入了 20 億個新的維度，讓無限的想像變成了現實！"),
+            "22w13oneblockatatime" => T("2022 | 一次一个方块更新！迎接全新的挖掘、合成与骑乘玩法吧！",
+                "2022 | One block at a time: a new way to mine, craft and ride!",
+                "2022 | 一次一個方塊更新！迎接全新的挖掘、合成與騎乘玩法吧！"),
+            "23w13a_or_b" => T("2023 | 研究表明：玩家喜欢作出选择——越多越好！",
+                "2023 | Research shows players love choices. The more, the better!",
+                "2023 | 研究表明：玩家喜歡作出選擇——越多越好！"),
+            "24w14potato" => T("2024 | 毒马铃薯一直都被大家忽视和低估，于是我们超级加强了它！",
+                "2024 | The overlooked poisonous potato gets a huge upgrade!",
+                "2024 | 毒馬鈴薯一直都被大家忽視和低估，於是我們超級加強了它！"),
+            "25w14craftmine" => T("2025 | 你可以合成任何东西——包括合成你的世界！",
+                "2025 | Craft anything, including your own world!",
+                "2025 | 你可以合成任何東西——包括合成你的世界！"),
+            "26w14a" => T("2026 | 为什么需要物品栏？让方块们跟着你走吧！",
+                "2026 | Who needs an inventory? Let the blocks follow you!",
+                "2026 | 為什麼需要物品欄？讓方塊們跟著你走吧！"),
+            _ => ""
+        };
+    }
+
+    private void VersionNotes(GameVersion version)
+    {
+        bool en = ctx.Language == "en-US";
+        string prefix = en ? "Java_Edition_" : "Java版";
+        string id = version.Id;
+        string title = id.ToLowerInvariant() switch
+        {
+            "3d shareware v1.34" => "3D_Shareware_v1.34",
+            "1.rv-pre1" => prefix + "1.RV-Pre1",
+            "20w14infinite" => "20w14∞",
+            "1.0.0-rc2-2" => prefix + "RC2",
+            "b1.9-pre6" => prefix + "Beta_1.9_Prerelease_6",
+            "inf-20100618" => prefix + "Infdev_20100618",
+            _ when id.StartsWith('b') => prefix + "Beta_" + id[1..].TrimEnd('a', 'b', 'c', 'd', 'e'),
+            _ when id.StartsWith('a') => prefix + "Alpha_v" + id[1..].TrimEnd('a', 'b', 'c', 'd', 'e'),
+            _ when id.StartsWith('c') => prefix + "Classic_" + id[1..],
+            _ => (id.Contains('w') ? "" : prefix) + id.Replace(" Pre-Release ", "-pre")
+        };
+        ctx.Open((en ? "https://minecraft.wiki/w/" : "https://zh.minecraft.wiki/w/") +
+            Uri.EscapeDataString(title.Replace("_experimental-snapshot-", "-exp")));
+    }
+
+    private Control Install()
+    {
+        // Adapted from PCL-CE Views/Pages/Download/DownloadVersionList.cs::Build/CreateItem
+        // and WPF PageDownloadInstall.ShowMinecraftVersionList / ModDownloadLib.McDownloadListItem.
+        // Local changes: no search/refresh header or paging button; latest card stays collapsible
+        // and expanded, category cards default collapsed with lazy near-bottom batches; no
+        // installed/UVMC tags, category counts or LogoScale 0.9.
+        var host = new Grid();
+        var sheet = D.Sheet();
+        // WPF PageDownloadInstall.xaml: PanInner Margin="25,10,25,25".
+        sheet.Spacing = 0;
+        sheet.Margin = new Thickness(25, 10, 25, 25);
+        var main = new ScrollViewer { Content = sheet };
+        host.Children.Add(main);
+        main.IsVisible = false;
+        var loader = new MyLoading
+        {
+            Text = T("正在加载", "Loading", "正在載入"), ShowProgress = true,
+            TextError = T("加载失败", "Loading failed", "載入失敗"),
+            Foreground = (IBrush)Application.Current!.Resources["JimmBlue"]!,
+            Margin = new Thickness(20, 20, 20, 17)
+        };
+        var stateCard = D.Card(loader);
+        stateCard.HorizontalAlignment = HorizontalAlignment.Center;
+        stateCard.VerticalAlignment = VerticalAlignment.Center;
+        stateCard.Margin = new Thickness(40, 0);
+        host.Children.Add(stateCard);
+        var categories = new StackPanel();
+        var latestBody = new StackPanel { Margin = new Thickness(20, 0, 18, 18) };
+        var latestCard = MyCard.Collapsible(T("最新版本", "Latest versions", "最新版本"), latestBody);
+        // WPF latest card Margin="0,15,0,15", expanded by default; category cards use 0,0,0,15
+        // and start collapsed.
+        latestCard.Margin = new Thickness(0, 15, 0, 15);
+        sheet.Children.Add(latestCard);
+        sheet.Children.Add(categories);
+        latestCard.Expand(true);
+        string[] names = [T("正式版", "Releases", "正式版"), T("预览版", "Snapshots", "預覽版"),
+            T("远古版", "Old versions", "遠古版"), T("愚人节版", "April Fools", "愚人節版")];
+        IReadOnlyList<GameVersion> manifest = [];
+        var pending = new List<Action>();
+        bool loading = false;
+        bool detailOpen = false;
+        const int BatchSize = 50;
+        var ink = Brush.Parse("#2F323B");
+        var hover = Brush.Parse("#142F56BE");
+        void Pump()
+        {
+            if (main.Bounds.Height <= 0) return;
+            for (int i = 0; i < pending.Count; i++) pending[i]();
+        }
+        main.ScrollChanged += (_, _) => Pump();
+        int stageGeneration = 0;
+        void SelectGame(GameVersion game)
+        {
+            if (detailOpen) return;
+            detailOpen = true;
+            Control? detail = null;
+            detail = InstallOptions(game, () =>
+            {
+                if (detail != null && host.Children.Contains(detail))
+                {
+                    detailOpen = false;
+                    SwitchStage(detail,main,back:true);
+                }
+            });
+            host.Children.Add(detail);
+            SwitchStage(main,detail,back:false);
+        }
+
+        // CE PageDownloadInstall stage transition with the original JimmCL
+        // SelectPageSwitch distances, 10/100 ms offsets and 70/90/160 ms tracks.
+        void SwitchStage(Control outgoing,Control incoming,bool back)
+        {
+            int generation = ++stageGeneration;
+            int direction = back ? -1 : 1;
+            var from = new TranslateTransform();
+            var to = new TranslateTransform(50 * direction,0);
+            incoming.IsVisible = true;
+            incoming.IsHitTestVisible = outgoing.IsHitTestVisible = false;
+            incoming.RenderTransform = to;
+            outgoing.RenderTransform = from;
+            incoming.Opacity = 0;
+            var clock = TopLevel.GetTopLevel(host);
+            double start = MotionClock.NowMs;
+            var ease = new Motion.FluentEaseOut(Motion.EasePower.ExtraStrong);
+            if (S.Animations && clock != null) MotionClock.RequestFrame(clock,Frame);
+            else Finish();
+
+            void Frame(TimeSpan stamp)
+            {
+                if (generation != stageGeneration) return;
+                double elapsed = MotionClock.ElapsedMs(start);
+                if (elapsed >= 260 || TopLevel.GetTopLevel(host) != clock) { Finish(); return; }
+                outgoing.Opacity = 1 - Math.Clamp((elapsed - 10)/70,0,1);
+                from.X = -direction * 50 * Math.Clamp((elapsed - 10)/90,0,1);
+                if (elapsed >= 100) outgoing.IsVisible = false;
+                incoming.Opacity = Math.Clamp((elapsed - 100)/70,0,1);
+                to.X = direction * 50 * (1-ease.Ease((elapsed-100)/160));
+                MotionClock.RequestFrame(clock!,Frame);
+            }
+            void Finish()
+            {
+                outgoing.IsVisible = false;
+                if (back) host.Children.Remove(outgoing);
+                outgoing.RenderTransform = incoming.RenderTransform = null;
+                outgoing.Opacity = incoming.Opacity = 1;
+                incoming.IsHitTestVisible = true;
+            }
+        }
+        Control VersionRow(GameVersion v, string? label = null)
+        {
+            string time = v.ReleaseTime == default ? "" : v.ReleaseTime.ToLocalTime().ToString("yyyy/MM/dd HH:mm");
+            string lore = FoolLore(v.Id);
+            string info = lore.Length > 0 ? lore : label == null ? time : label + time;
+            string titleText = v.Id == "20w14infinite" ? "20w14∞" : v.Id;
+            // WPF MyListItem / CE MyListItem: height 42, icon column 38, title starts at 44,
+            // 25x25 hover buttons with right padding 4 -> 80 (5 + 3 * 25), rounded 6 hover back.
+            var row = new Grid { Height = 42, Background = Brushes.Transparent };
+            var back = new Border
+            {
+                CornerRadius = new CornerRadius(6), Background = hover,
+                Opacity = 0, IsHitTestVisible = false
+            };
+            row.Children.Add(back);
+            var inner = new Grid { ColumnDefinitions = new("2,38,*,4"), Height = 42 };
+            var icon = D.Icon(BlockFor(v), 32);
+            icon.HorizontalAlignment = HorizontalAlignment.Center;
+            Grid.SetColumn(icon, 1);
+            inner.Children.Add(icon);
+            var text = new StackPanel
+            {
+                Spacing = 1, VerticalAlignment = VerticalAlignment.Center,
+                Margin = new Thickness(4, 0, 0, 0)
+            };
+            text.Children.Add(D.Caption(titleText, 14));
+            if (info.Length > 0)
+            {
+                var infoLabel = D.Caption(info, 12);
+                infoLabel.Opacity = 0.6;
+                text.Children.Add(infoLabel);
+            }
+            Grid.SetColumn(text, 2);
+            inner.Children.Add(text);
+            var item = D.Surface(inner, () => SelectGame(v));
+            item.Background = Brushes.Transparent;
+            item.Foreground = ink;
+            item.VerticalContentAlignment = VerticalAlignment.Stretch;
+            ToolTip.SetTip(item, info.Length == 0 ? titleText : titleText + "\n" + info);
+            row.Children.Add(item);
+            var menu = new StackPanel
+            {
+                Orientation = Orientation.Horizontal, Opacity = 0, IsHitTestVisible = false,
+                HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Center,
+                Margin = new Thickness(0, 0, 5, 0)
+            };
+            var tools = new List<Button>();
+            void Add(string tip, string path, Action action)
+            {
+                var button = D.Surface(D.Glyph(path, 15, 15), action);
+                button.Width = button.Height = 25;
+                button.HorizontalAlignment = HorizontalAlignment.Center;
+                button.VerticalAlignment = VerticalAlignment.Center;
+                button.IsTabStop = false;
+                ToolTip.SetTip(button, tip);
+                tools.Add(button);
+                menu.Children.Add(button);
+            }
+            void Save(bool server) => _ = Run(async ct =>
+            {
+                if (await ctx.ChooseFolderAsync() is not { } folder) return;
+                string missing = server ? T("此版本未提供官方服务端下载。", "No official server download for this version.", "此版本未提供官方伺服器下載。")
+                    : T("此版本未提供客户端下载。", "No client download for this version.", "此版本未提供用戶端下載。");
+                var path = await GameEngine.SaveVersionAsync(folder, v.Id, server, missing, ct);
+                Report(T("下载完成", "Download complete", "下載完成") + " · " + path);
+            });
+            Add(T("另存为", "Save to folder", "另存新檔"), "M8,0 V11 M3,6 8,11 13,6 M1,11 V15 H15 V11", () => Save(false));
+            Add(T("更新日志", "Changelog", "更新記錄"), "M8,1 A7,7 0 1 0 8.01,1 M8,4 V5 M8,8 V12", () => VersionNotes(v));
+            Add(T("下载服务端", "Download server", "下載伺服器"), "M1,1 H15 V6 H1 Z M1,10 H15 V15 H1 Z M4,3 V4 M4,12 V13", () => Save(true));
+            row.Children.Add(menu);
+            if (S.Animations)
+            {
+                back.Transitions = [new DoubleTransition { Property = OpacityProperty,Duration = TimeSpan.FromMilliseconds(100) }];
+                menu.Transitions = [new DoubleTransition { Property = OpacityProperty,Duration = TimeSpan.FromMilliseconds(120) }];
+            }
+            void SyncHover()
+            {
+                bool show = row.IsPointerOver || row.IsKeyboardFocusWithin;
+                back.Opacity = show ? 1 : 0;
+                menu.Opacity = show ? 1 : 0;
+                menu.IsHitTestVisible = show;
+                inner.ColumnDefinitions[3].Width = new GridLength(show ? 80 : 4);
+                foreach (var tool in tools) tool.IsTabStop = show;
+            }
+            row.PointerEntered += (_, _) => SyncHover();
+            row.PointerExited += (_, _) => SyncHover();
+            row.GotFocus += (_, _) => SyncHover();
+            row.LostFocus += (_, _) => SyncHover();
+            SyncHover();
+            return row;
+        }
+        void Render()
+        {
+            latestBody.Children.Clear();
+            categories.Children.Clear();
+            pending.Clear();
+            var groups = manifest.OrderByDescending(v => v.ReleaseTime).ToLookup(Classify);
+            var release = groups[ReleaseGroup.Release].FirstOrDefault();
+            var snapshot = groups[ReleaseGroup.Snapshot].FirstOrDefault();
+            if (release != null) latestBody.Children.Add(VersionRow(release,
+                T("最新正式版，发布于 ", "Latest release, published ", "最新正式版，發佈於 ")));
+            if (snapshot != null && (release == null || snapshot.ReleaseTime > release.ReleaseTime))
+                latestBody.Children.Add(VersionRow(snapshot,
+                    T("最新预览版，发布于 ", "Latest snapshot, published ", "最新預覽版，發佈於 ")));
+            if (latestBody.Children.Count == 0) latestBody.Children.Add(groups.Count == 0
+                ? D.Caption(T("没有匹配的版本", "No matching versions", "沒有相符的版本"))
+                : VersionRow(groups.SelectMany(x => x).First()));
+            foreach (var group in Enum.GetValues<ReleaseGroup>())
+            {
+                var list = groups[group].ToList();
+                if (list.Count == 0) continue;
+                var body = new StackPanel { Margin = new Thickness(20, 0, 18, 18) };
+                MyCard? card = null;
+                int next = 0;
+                void AppendBatch()
+                {
+                    int end = Math.Min(list.Count, next + BatchSize);
+                    for (; next < end; next++) body.Children.Add(VersionRow(list[next]));
+                }
+                var fold = MyCard.Collapsible(names[(int)group], body, null, () =>
+                {
+                    AppendBatch();
+                    if (next >= list.Count) return;
+                    pending.Add(() =>
+                    {
+                        if (card?.IsExpanded != true || body.Bounds.Height <= 0 || next >= list.Count) return;
+                        if (body.TranslatePoint(new Point(0, body.Bounds.Height), main) is not { } bottom) return;
+                        if (bottom.Y > main.Bounds.Height + 300 || bottom.Y + body.Bounds.Height < -300) return;
+                        AppendBatch();
+                    });
+                });
+                card = fold;
+                fold.Margin = new Thickness(0, 0, 0, 15);
+                categories.Children.Add(fold);
+            }
+        }
+        async Task Reload()
+        {
+            if (loading) return;
+            loading = true;
+            categories.Children.Clear();
+            pending.Clear();
+            latestBody.Children.Clear();
+            loader.IsError = false;
+            loader.Text = T("正在加载", "Loading", "正在載入");
+            loader.Progress = 0;
+            loader.Running = true;
+            stateCard.IsVisible = true;
+            main.IsVisible = false;
+            try
+            {
+                manifest = await Game.CatalogAsync(closing.Token);
+                loader.Running = false;
+                stateCard.IsVisible = false;
+                main.IsVisible = true;
+                Render();
+            }
+            catch (OperationCanceledException) when (closing.IsCancellationRequested || disposed) { }
+            catch (Exception ex)
+            {
+                loader.Running = false;
+                loader.IsError = true;
+                loader.TextError = ex.Message;
+                stateCard.IsVisible = true;
+                main.IsVisible = false;
+            }
+            finally { loading = false; }
+        }
+        loader.PointerReleased += (_, e) =>
+        {
+            if (loader.IsError && !loading && e.InitialPressMouseButton == Avalonia.Input.MouseButton.Left)
+                _ = Reload();
+        };
+        host.Loaded += async (_, _) => { if (manifest.Count == 0) await Reload(); };
+        return host;
+    }
+
+    private Control InstallOptions(GameVersion game, Action back, string? sourceId = null)
+    {
+        string mc = game.Id;
+        int drop = D.VersionDrop(mc, game.ReleaseTime);
+        var sheet = D.Sheet();
+        sheet.Spacing = 12;
+        sheet.Margin = new Thickness(25,10,25,25);
+        var scroll = new ScrollViewer { Content = sheet };
+        var host = new Grid();
+        host.Children.Add(scroll);
+        var lifetime = CancellationTokenSource.CreateLinkedTokenSource(closing.Token);
+        var ct = lifetime.Token;
+        string? selectedLoader = null, selectedBuild = null;
+        ResourceFile? api = null;
+        string defaultName = mc;
+        bool nameEdited = sourceId != null, updatingName = false, submitting = false;
+        bool left = false;
+        var name = new TextBox { Text = sourceId == null ? mc : sourceId + "-custom", FontSize = 15, MaxLength = 70,
+            BorderThickness = new Thickness(0), MinHeight = 32 };
+        void Leave()
+        {
+            if (left) return;
+            left = true;
+            lifetime.Cancel();
+            lifetime.Dispose();
+            back();
+        }
+        var goBack = D.Surface(D.Glyph("M10,1 L2,9 10,17 M2,9 H20", 17, 15), Leave);
+        goBack.Width = 34;
+        goBack.Height = 34;
+        ToolTip.SetTip(goBack, T("返回", "Back", "返回"));
+        var logo = D.Icon(BlockFor(game));
+        var top = D.Line("42,46,*", goBack, logo, name);
+        top.Height = 62;
+        sheet.Children.Add(D.Card(top, new Thickness(10, 0, 16, 0)));
+        var nameHintText = D.HintText();
+        var nameHint = D.Hint(nameHintText);
+        nameHint.IsVisible = false;
+        sheet.Children.Add(nameHint);
+        if (sourceId != null)
+            sheet.Children.Add(D.Card(Text(T("将新建一个实例，原实例及其 Mod、存档保持不变。",
+                "A new instance will be created. Existing mods and saves remain in the original instance.",
+                "將建立新實例，原實例及其 Mod、存檔保持不變。"), 13)));
+        var hintFabricApi = D.Hint(D.HintText(T("如果不安装 Fabric API，大多数 Mod 都会无法使用！",
+            "Most Fabric mods require Fabric API.", "如果不安裝 Fabric API，大多數 Mod 都會無法使用！")));
+        var hintOptiFabric = D.Hint(D.HintText(T("必须安装 OptiFabric 才能正常使用 OptiFine！",
+            "OptiFabric is required to use OptiFine properly!", "必須安裝 OptiFabric 才能正常使用 OptiFine！")));
+        var hintOptiFabricOld = D.Hint(D.HintText(T(
+            "安装结束后，请在 Mod 下载中搜索 OptiFabric Origins 并下载，否则 OptiFine 会无法使用！",
+            "After installation, search for OptiFabric Origins in Mod download and install it, or OptiFine will not work!",
+            "安裝結束後，請在 Mod 下載中搜尋 OptiFabric Origins 並下載，否則 OptiFine 將無法使用！")), true);
+        var hintModOptiFine = D.Hint(D.HintText(T("OptiFine 与一部分 Mod 的兼容性不佳，请谨慎安装。",
+            "OptiFine is incompatible with some mods. Install with caution.", "OptiFine 與部分 Mod 的相容性不佳，請謹慎安裝。")), true);
+        foreach (var hint in new[] { hintFabricApi, hintOptiFabric, hintOptiFabricOld, hintModOptiFine })
+        {
+            hint.IsVisible = false;
+            sheet.Children.Add(hint);
+        }
+        var loaders = new Dictionary<string, D.Fold>();
+        var loaderItems = new Dictionary<string, List<string>>();
+        var loaderLoaded = new HashSet<string>();
+        var loaderBusy = new HashSet<string>();
+        var loaderRender = new Dictionary<string, Action>();
+        string lastOpt = "\0";
+        var idle = T("可以添加", "Available", "可以新增");
+        var fetching = T("正在获取版本列表…", "Loading versions…", "正在取得版本清單…");
+        var empty = T("没有可用版本", "No compatible versions", "沒有可用版本");
+        D.Fold addApi = null!;
+        var apiRows = D.Content();
+        bool apiBusy = false, apiReady = false;
+        var apiBuilds = new List<ResourceFile>();
+        LoaderCards? components = null;
+        Button? download = null;
+        string Incompatible(string name) =>
+            T($"与 {name} 不兼容", $"Incompatible with {name}", $"與 {name} 不相容");
+        string? NameError()
+        {
+            string raw = name.Text ?? "";
+            if (string.IsNullOrWhiteSpace(raw))
+                return T("请输入实例名称", "Enter an instance name", "請輸入實例名稱");
+            if (raw.Length > 70)
+                return T("实例名称不能超过 70 个字符", "Instance name cannot exceed 70 characters", "實例名稱不能超過 70 個字元");
+            string requested = raw.Trim();
+            try
+            {
+                ResourceFiles.Leaf(requested);
+                string target = ResourceFiles.Resolve(ctx.Root, "versions/" + requested);
+                if (Directory.Exists(target))
+                    return T("实例名称已存在", "Instance name already in use", "實例名稱已存在");
+            }
+            catch (Exception ex) when (ex is InvalidDataException or IOException or UnauthorizedAccessException or ArgumentException)
+            {
+                return T("实例名称包含无效字符", "Instance name contains invalid characters", "實例名稱包含無效字元");
+            }
+            return null;
+        }
+        void RefreshName()
+        {
+            string? error = NameError();
+            nameHintText.Text = error ?? "";
+            nameHint.IsVisible = error != null;
+            if (download != null) download.IsEnabled = error == null && !submitting;
+        }
+        string? LoaderError(string kind)
+        {
+            if (kind == "Forge")
+            {
+                if (Version.TryParse(mc, out var forgeVersion) && forgeVersion >= new Version(1, 1) && forgeVersion <= new Version(1, 5, 1))
+                    return empty;
+                if (selectedLoader != null && selectedLoader != kind) return Incompatible(selectedLoader);
+                if (components?.Opt != null && D.IsForgeOptiFineBlocked(mc)) return Incompatible("OptiFine");
+                if (loaderLoaded.Contains(kind) && loaderItems.TryGetValue(kind, out var forgeItems))
+                {
+                    if (forgeItems.Count == 0)
+                        return components?.Opt != null ? Incompatible("OptiFine") : empty;
+                    if (components?.Opt != null && !forgeItems.Any(build => components.AllowsForgeBuild(build)))
+                        return Incompatible("OptiFine");
+                }
+                return null;
+            }
+            if (kind == "NeoForge")
+            {
+                if (components?.Opt != null) return Incompatible("OptiFine");
+                if (selectedLoader != null && selectedLoader != kind) return Incompatible(selectedLoader);
+                if (loaderLoaded.Contains(kind) && loaderItems.TryGetValue(kind, out var neoItems) && neoItems.Count == 0)
+                    return empty;
+                return null;
+            }
+            if (kind == "Fabric")
+            {
+                if (components?.Opt != null && D.IsFabricOptiFineBlocked(mc)) return Incompatible("OptiFine");
+                if (selectedLoader != null && selectedLoader != kind) return Incompatible(selectedLoader);
+                if (loaderLoaded.Contains(kind) && loaderItems.TryGetValue(kind, out var fabricItems) && fabricItems.Count == 0)
+                    return empty;
+                return null;
+            }
+            return null;
+        }
+        void Update()
+        {
+            components!.Sync(selectedLoader, selectedBuild);
+            string optNow = components.Opt?.Label ?? "";
+            if (optNow != lastOpt)
+            {
+                lastOpt = optNow;
+                // WPF Forge_Loaded reruns from the full list when OptiFine
+                // is selected or cleared; never rebuild from a filtered list.
+                foreach (var render in loaderRender.Values) render();
+            }
+            static string BeforeBuild(string? value)
+            {
+                string text = value ?? "";
+                int plus = text.IndexOf('+');
+                return plus < 0 ? text : text[..plus];
+            }
+            // WPF GetSelectName: keep the visible separator/casing and strip
+            // Fabric/NeoForge "+build" suffixes; the engine profile id remains
+            // the normalized lowercase id returned by InstallLoaderAsync.
+            string next = mc;
+            if (selectedLoader == "Fabric") next += "-Fabric " + BeforeBuild(selectedBuild);
+            else if (selectedLoader == "Forge") next += "-Forge_" + selectedBuild;
+            else if (selectedLoader == "NeoForge") next += "-NeoForge_" + BeforeBuild(selectedBuild);
+            next += components.Suffix;
+            defaultName = next;
+            if (!nameEdited && name.Text != next)
+            {
+                updatingName = true;
+                name.Text = next;
+                updatingName = false;
+            }
+            string logoPath = selectedLoader == "Fabric" ? "Blocks/Fabric"
+                : selectedLoader == "Forge" ? "Blocks/Anvil"
+                : selectedLoader == "NeoForge" ? "Blocks/NeoForge"
+                : components.Lite != null ? "Blocks/Egg"
+                : components.Opt != null ? "Blocks/GrassPath" : BlockFor(game);
+            D.SetIcon(logo, logoPath);
+            foreach (var (loader, card) in loaders)
+            {
+                string? selected = selectedLoader == loader ? selectedBuild : null;
+                string? error = LoaderError(loader);
+                card.Detail.Text = selected ?? error ?? idle;
+                card.SetSelected(selected != null);
+                card.CanExpand = error == null;
+                if (error != null) card.Expand(false);
+            }
+            bool apiVisible = selectedLoader == "Fabric";
+            addApi.View.IsVisible = apiVisible;
+            string? apiCardError = apiVisible
+                ? (apiBusy ? fetching : apiReady && apiBuilds.Count == 0 ? empty : null)
+                : null;
+            addApi.Detail.Text = api?.Version ?? apiCardError ?? idle;
+            addApi.SetSelected(api != null);
+            addApi.CanExpand = apiCardError == null;
+            if (apiCardError != null) addApi.Expand(false);
+            hintFabricApi.IsVisible = selectedLoader == "Fabric" && api == null;
+            bool optiFabricMissing = selectedLoader == "Fabric" && components.Opt != null && components.Bridge == null;
+            bool oldOptiFabric = D.IsOptiFabricOldRange(drop);
+            hintOptiFabric.IsVisible = optiFabricMissing && !oldOptiFabric;
+            hintOptiFabricOld.IsVisible = optiFabricMissing && oldOptiFabric;
+            hintModOptiFine.IsVisible = drop >= 160 && components.Opt != null &&
+                (selectedLoader == "Forge" || selectedLoader == "Fabric");
+            RefreshName();
+        }
+        void PickApi(ResourceFile? file)
+        {
+            api = file;
+            addApi.Expand(false);
+            Update();
+        }
+        static DateTimeOffset PublishedAt(ResourceFile file) =>
+            DateTimeOffset.TryParse(file.Published, out var time) ? time : DateTimeOffset.MinValue;
+        // Ported from WPF PageDownloadInstall.IsFabricApiCompatible: exact game
+        // versions first, then bracket/slash/.x parsing of the display name.
+        static bool IsFabricApiCompatible(ResourceFile file, string minecraftVersion)
+        {
+            // WPF FabricApi.Display is Modrinth's "name"; version_number may be
+            // only "0.169.4+26.4.1" and carry none of the bracketed range syntax.
+            string? display = string.IsNullOrEmpty(file.Display) ? file.Version : file.Display;
+            try
+            {
+                if (string.IsNullOrEmpty(display) || string.IsNullOrEmpty(minecraftVersion)) return false;
+                display = display.ToLowerInvariant();
+                string target = minecraftVersion.Replace("∞", "infinite")
+                    .Replace("Combat Test 7c", "1.16_combat-3").ToLowerInvariant();
+                if (file.Games.Any(g => string.Equals(g, target, StringComparison.OrdinalIgnoreCase) ||
+                        string.Equals(g, minecraftVersion, StringComparison.OrdinalIgnoreCase)))
+                    return true;
+                if (display.StartsWith("[" + target + "]", StringComparison.Ordinal)) return true;
+                if (!display.Contains(']')) return false;
+                string before = display[..display.IndexOf(']')].TrimStart('[');
+                foreach (string part in before.Split('/'))
+                {
+                    string pattern = "^" + System.Text.RegularExpressions.Regex.Escape(part)
+                        .Replace(@"\.x", @"(\.[0-9]+)?") + "$";
+                    if (System.Text.RegularExpressions.Regex.IsMatch(target, pattern)) return true;
+                }
+                if (!display.Contains('/')) return false;
+                var lefts = System.Text.RegularExpressions.Regex.Matches(before, "[a-z/]+|[0-9/]+")
+                    .Cast<System.Text.RegularExpressions.Match>().Select(m => m.Value).ToList();
+                string targetBefore = target.Contains(']') ? target[..target.IndexOf(']')] : target;
+                var rights = System.Text.RegularExpressions.Regex.Matches(targetBefore, "[a-z/]+|[0-9/]+")
+                    .Cast<System.Text.RegularExpressions.Match>().Select(m => m.Value).ToList();
+                for (int i = 0; ; i++)
+                {
+                    bool leftEnd = lefts.Count - 1 < i, rightEnd = rights.Count - 1 < i;
+                    if (leftEnd && rightEnd) return true;
+                    string leftValue = leftEnd ? "-1" : lefts[i];
+                    string rightValue = rightEnd ? "-1" : rights[i];
+                    if (!leftValue.Contains('/'))
+                    {
+                        if (leftValue != rightValue) return false;
+                    }
+                    else if (!leftValue.Contains(rightValue)) return false;
+                }
+            }
+            catch (Exception) { return false; }
+        }
+        async Task LoadApi()
+        {
+            if (apiBusy) return;
+            apiBusy = true;
+            apiRows.Children.Clear();
+            apiRows.Children.Add(D.Loading(fetching));
+            Update();
+            try
+            {
+                var project = new Project(Kind.Mod, Source.Modrinth, "P7dR8mSH", "Fabric API", "", "", 0, "", "");
+                var files = await new Catalog(ctx).Versions(project, ct);
+                ct.ThrowIfCancellationRequested();
+                apiBuilds = files.Where(f => IsFabricApiCompatible(f, mc))
+                    .OrderByDescending(PublishedAt)
+                    .ThenByDescending(f => f.Published, StringComparer.Ordinal).ToList();
+                apiReady = true;
+                apiRows.Children.Clear();
+                if (apiBuilds.Count == 0) apiRows.Children.Add(D.Caption(empty));
+                else
+                {
+                    D.RenderAll(apiRows, apiBuilds,
+                        f => D.Item("Blocks/Fabric", f.Version, f.Published.Split('T')[0], () => PickApi(f)));
+                    if (selectedLoader == "Fabric" && api == null) api = apiBuilds[0];
+                }
+            }
+            catch (OperationCanceledException) { }
+            catch (Exception ex)
+            {
+                if (ct.IsCancellationRequested) return;
+                apiRows.Children.Clear();
+                apiRows.Children.Add(Text(ex.Message, 13));
+                apiRows.Children.Add(ActionButton(T("重试", "Retry", "重試"), LoadApi));
+            }
+            finally
+            {
+                apiBusy = false;
+                Update();
+            }
+        }
+        void Pick(string loader, string version)
+        {
+            if (selectedLoader != null && selectedLoader != loader) return;
+            bool changedLoader = selectedLoader != loader;
+            selectedLoader = loader;
+            selectedBuild = version;
+            if (changedLoader)
+            {
+                if (loader == "Fabric")
+                {
+                    if (api == null && apiBuilds.Count > 0) api = apiBuilds[0];
+                }
+                else api = null;
+            }
+            if (loaders.TryGetValue(loader, out var card)) card.Expand(false);
+            Update();
+            if (loader == "Fabric" && !apiReady && !apiBusy) _ = LoadApi();
+        }
+        void ClearLoader(string kind)
+        {
+            if (selectedLoader != kind) return;
+            selectedLoader = null;
+            selectedBuild = null;
+            if (kind == "Fabric")
+            {
+                api = null;
+                components?.ClearBridge(true);
+            }
+            if (loaders.TryGetValue(kind, out var card)) card.Expand(false);
+            Update();
+        }
+        void AddLoader(string kind, string icon)
+        {
+            async Task Load(StackPanel body)
+            {
+                if (!loaderBusy.Add(kind)) return;
+                body.Children.Clear();
+                body.Children.Add(D.Loading(fetching));
+                try
+                {
+                    var items = (await Game.LoadersAsync(mc, kind, ct)).ToList();
+                    ct.ThrowIfCancellationRequested();
+                    loaderItems[kind] = items;
+                    loaderLoaded.Add(kind);
+                    void Render()
+                    {
+                        body.Children.Clear();
+                        var visible = kind == "Forge" && components?.Opt != null
+                            ? items.Where(build => components.AllowsForgeBuild(build)).ToList()
+                            : items;
+                        if (visible.Count == 0)
+                        {
+                            body.Children.Add(D.Caption(LoaderError(kind) ?? empty));
+                            return;
+                        }
+                        foreach (string build in visible)
+                            body.Children.Add(D.Item(icon, build, "", () =>
+                            {
+                                if (kind == "Forge" && components?.Opt != null && !components.AllowsForgeBuild(build)) return;
+                                Pick(kind, build);
+                            }));
+                    }
+                    loaderRender[kind] = Render;
+                    Render();
+                    Update();
+                }
+                catch (Exception ex)
+                {
+                    if (ct.IsCancellationRequested) return;
+                    body.Children.Clear();
+                    body.Children.Add(Text(ex.Message, 13));
+                    body.Children.Add(ActionButton(T("重试", "Retry", "重試"), () => Load(body)));
+                }
+                finally { loaderBusy.Remove(kind); }
+            }
+            var card = new D.Fold(kind, body => _ = Load(body), icon, () => ClearLoader(kind),
+                T("取消安装", "Clear selection", "取消安裝"));
+            loaders.Add(kind, card);
+            sheet.Children.Add(card.View);
+        }
+        addApi = new D.Fold("Fabric API", body =>
+        {
+            apiRows.Margin = new Thickness(0);
+            body.Children.Add(apiRows);
+        }, "Blocks/Fabric", () => PickApi(null), T("取消安装", "Clear selection", "取消安裝"));
+        components = new LoaderCards(ctx, mc, Update, ct, drop);
+        if (Version.TryParse(mc, out _)) AddLoader("Forge", "Blocks/Anvil");
+        if (game.ReleaseTime == default ? Version.TryParse(mc, out var parsed) && parsed >= new Version(1, 20, 1)
+            : game.ReleaseTime.UtcDateTime >= new DateTime(2023, 7, 11))
+            AddLoader("NeoForge", "Blocks/NeoForge");
+        if (Version.TryParse(mc, out var mcVersion) ? mcVersion >= new Version(1, 14) : game.ReleaseTime.Year >= 2018)
+        {
+            AddLoader("Fabric", "Blocks/Fabric");
+            sheet.Children.Add(addApi.View);
+        }
+        components.AddTo(sheet);
+        string downloadLabel = T("开始下载", "Start download", "開始下載");
+        var downloadIcon = new Avalonia.Controls.Shapes.Path
+        {
+            Data = Geometry.Parse("M955 610h-59c-15 0-29 13-29 29v196c0 15-13 29-29 29h-649c-15 0-29-13-29-29v-196c0-15-13-29-29-29h-59c-15 0-29 13-29 29V905c0 43 35 78 78 78h787c43 0 78-35 78-78V640c0-15-13-29-29-29zM492 740c11 11 29 11 41 0l265-265c11-11 11-29 0-41l-41-41c-11-11-29-11-41 0l-110 110c-11 11-33 3-33-13V68C571 53 555 39 541 39h-59c-15 0-29 13-29 29v417c0 17-21 25-33 13l-110-110c-11-11-29-11-41 0L226 433c-11 11-11 29 0 41L492 740z"),
+            Width = 19, Height = 19, Stretch = Stretch.Uniform, Fill = Brushes.White,
+            VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center
+        };
+        var downloadText = new TextBlock
+        {
+            Text = downloadLabel, FontSize = 16, Foreground = Brushes.White,
+            Margin = new Thickness(12, 0, 0, 0.8), VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center
+        };
+        var downloadContent = new StackPanel
+        {
+            Orientation = Avalonia.Layout.Orientation.Horizontal,
+            Children = { downloadIcon, downloadText }
+        };
+        download = new Button
+        {
+            Content = downloadContent, HorizontalAlignment = HorizontalAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Bottom, Height = 52, Padding = new Thickness(20, 0),
+            CornerRadius = new CornerRadius(21), BorderThickness = new Thickness(0),
+            Foreground = Brushes.White,
+            Background = (IBrush)Application.Current!.Resources["JimmBlue"]!,
+            Margin = new Thickness(20)
+        };
+        Avalonia.Automation.AutomationProperties.SetName(download, downloadLabel);
+        download.Click += async (_, _) => await Submit();
+        host.Children.Add(download);
+        async Task Submit()
+        {
+            if (download == null || !download.IsEnabled || submitting) return;
+            var button = download;
+            submitting = true;
+            button.IsEnabled = false;
+            var started = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+            Task? job = null;
+            try
+            {
+                job = Run(async token =>
+                {
+                    string requested = ResourceFiles.Leaf((name.Text ?? "").Trim());
+                    string root = ctx.Root;
+                    string? loader = selectedLoader, build = selectedBuild;
+                    var addon = api;
+                    var lite = components.Lite;
+                    var opt = components.Opt;
+                    var bridge = components.Bridge;
+                    bool layered = lite != null || opt != null;
+                    bool oldOptiFabric = D.IsOptiFabricOldRange(drop);
+                    if (opt != null && loader == "Fabric" && bridge == null && !oldOptiFabric)
+                        throw new InvalidOperationException(T("请先选择兼容的 OptiFabric。", "Select a compatible OptiFabric build.", "請先選取相容的 OptiFabric。"));
+                    if (opt != null && loader == null && Version.TryParse(mc, out var standalone) &&
+                        standalone >= new Version(1, 14))
+                        throw new InvalidOperationException(T("请先选择兼容的加载器", "Choose a compatible loader first", "請先選取相容的載入器"));
+                    if (loader == "Fabric" && apiBusy)
+                        throw new InvalidOperationException(T("正在获取 Fabric API，请稍后重试。", "Fabric API is loading. Please wait.", "正在取得 Fabric API，請稍後重試。"));
+                    var engine = new GameEngine(root);
+                    string id = mc;
+                    string parentId = loader == null ? mc : $"{mc}-{loader.ToLowerInvariant()}-{build}";
+                    if (((layered || sourceId != null) && requested == parentId) ||
+                        ((layered || sourceId != null || requested != defaultName) && Directory.Exists(ResourceFiles.Resolve(root, "versions/" + requested))))
+                        throw new IOException(T("实例名称已存在", "Instance name already in use", "實例名稱已存在") + " · " + requested);
+                    if (opt != null && !await ctx.ConfirmAsync(T(
+                        "OptiFine 将从 BMCLAPI 下载。该来源没有提供发布者校验值，仅检查文件大小和 JAR 结构。是否继续？",
+                        "Download OptiFine from BMCLAPI? No publisher digest is available. Only size and JAR structure can be checked.",
+                        "OptiFine 將從 BMCLAPI 下載。此來源沒有提供發佈者驗證值，僅檢查檔案大小和 JAR 結構。是否繼續？") + "\n" + opt.File)) return;
+                    // WPF McInstallStart returns to the version list as soon as the
+                    // install is queued; it must not hold the options page until the
+                    // download finishes. Signal after the real install task starts.
+                    if (loader != null && build != null)
+                    {
+                        var installing = engine.InstallLoaderAsync(mc, loader, build, new Progress<string>(ctx.Status), token);
+                        started.TrySetResult(true);
+                        id = await installing;
+                    }
+                    else
+                    {
+                        var installing = engine.InstallAsync(mc, new Progress<string>(ctx.Status), token);
+                        started.TrySetResult(true);
+                        await installing;
+                    }
+                    if (requested != id)
+                    {
+                        // Keep the downloaded base intact; named instances inherit the verified profile.
+                        var versions = ResourceFiles.DirectoryFor(root, "versions");
+                        string dest = ResourceFiles.Resolve(versions, requested);
+                        string stage = ResourceFiles.TempIn(versions);
+                        try
+                        {
+                            Directory.CreateDirectory(stage);
+                            var metadata = new JsonObject { ["id"] = requested, ["inheritsFrom"] = id, ["type"] = game.Type };
+                            if (layered)
+                            {
+                                Report(T("正在安装附加组件", "Installing components", "正在安裝附加元件") + " · " + requested);
+                                await OptComponents.Apply(root, stage, metadata, lite, opt, loader != null || lite != null, token);
+                            }
+                            foreach (var file in new[] { addon, bridge }.OfType<ResourceFile>())
+                                await ResourceFiles.Download(ctx.Http, file, ResourceFiles.DirectoryFor(stage, "mods"), Kind.Mod, token);
+                            await File.WriteAllTextAsync(Path.Combine(stage, requested + ".json"), metadata.ToJsonString(), token);
+                            token.ThrowIfCancellationRequested();
+                            Directory.Move(stage, dest);
+                            id = requested;
+                        }
+                        finally
+                        {
+                            if (Directory.Exists(stage)) Directory.Delete(stage, true);
+                        }
+                    }
+                    else if (addon != null)
+                    {
+                        string mods = ResourceFiles.DirectoryFor(root, $"versions/{id}/mods");
+                        string dest = ResourceFiles.Resolve(mods, ResourceFiles.Leaf(addon.Name));
+                        if (!File.Exists(dest)) await ResourceFiles.Download(ctx.Http, addon, mods, Kind.Mod, token);
+                    }
+                    if (ctx.Root == root)
+                    {
+                        if (addon != null || layered || sourceId != null)
+                        {
+                            ctx.For(id).Isolate = true;
+                            ctx.Save();
+                        }
+                    }
+                    Report(T("安装完成", "Installed", "安裝完成") + " · " + id);
+                });
+                await Task.WhenAny(started.Task, job);
+                if (started.Task.IsCompletedSuccessfully)
+                {
+                    // The background task keeps its own Run cancellation token;
+                    // only the options page's loader requests are canceled here.
+                    Leave();
+                    return;
+                }
+                await job;
+            }
+            catch (Exception ex) { Report(ex.Message); }
+            finally
+            {
+                submitting = false;
+                RefreshName();
+            }
+        }
+        name.TextChanged += (_, _) =>
+        {
+            if (!updatingName) nameEdited = true;
+            RefreshName();
+        };
+        name.KeyDown += async (_, e) =>
+        {
+            if (e.Key != Avalonia.Input.Key.Enter || download == null || !download.IsEnabled) return;
+            e.Handled = true;
+            await Submit();
+        };
+        if (sourceId != null && sourceId == ctx.Version)
+        {
+            var configured = ResourceFiles.Profile(ctx);
+            var loader = loaders.Keys.FirstOrDefault(k => k.Equals(configured.Loader, StringComparison.OrdinalIgnoreCase));
+            if (loader != null && configured.LoaderVersion.Length > 0) Pick(loader, configured.LoaderVersion);
+            else Update();
+        }
+        else Update();
+        return host;
+    }
+}

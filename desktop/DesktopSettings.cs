@@ -1,0 +1,129 @@
+using System.Globalization;
+using System.Text.Json;
+using System.Text.Json.Serialization;
+
+namespace JimmCL.Desktop;
+
+public sealed class InstanceSettings
+{
+    public string Name { get; set; } = "";
+    public bool Favorite { get; set; }
+    public bool? Isolate { get; set; }
+    public string JavaPath { get; set; } = "";
+    public int MemoryMb { get; set; }
+    public string Jvm { get; set; } = "";
+    public string Arguments { get; set; } = "";
+    public string Server { get; set; } = "";
+    public int Width { get; set; } = 960;
+    public int Height { get; set; } = 540;
+    public int? WindowMode { get; set; }
+    public bool FullScreen { get; set; }
+}
+public sealed class DesktopSettings
+{
+    public string Root { get; set; } = "";
+    public string Version { get; set; } = "";
+    public List<string> Folders { get; set; } = [];
+    public Dictionary<string, InstanceSettings> Instances { get; set; } = [];
+    public string Language { get; set; } = "";
+    public string Region { get; set; } = "";
+    public string Font { get; set; } = "";
+    public string MotdFont { get; set; } = "";
+    public int Theme { get; set; } = 42;
+    public bool Animations { get; set; } = true;
+    public bool Compact { get; set; }
+    public string LinkPlayerName { get; set; } = "";
+    public bool? PreferMicrosoft { get; set; }
+    public string ProfileSkin { get; set; } = "";
+    public List<string> OfflineNames { get; set; } = [];
+    public string CacheDownloadFolder { get; set; } = "";
+    public bool HideRooms { get; set; }
+    public bool HideServers { get; set; }
+    public string Background { get; set; } = "";
+    public string JavaPath { get; set; } = "";
+    public int? IsolationMode { get; set; }
+    public int? VisibilityMode { get; set; }
+    public string Jvm { get; set; } = "";
+    public string Arguments { get; set; } = "";
+    public int WindowMode { get; set; }
+    // WPF Settings.vb:107-108 defaults a fresh game window to 854x480.
+    public int LaunchWidth { get; set; } = 854;
+    public int LaunchHeight { get; set; } = 480;
+    public bool Isolate { get; set; } = true;
+    public int MemoryMb { get; set; } = 4096;
+    public string OfflineName { get; set; } = "Player";
+    public string OfflineSkinPath { get; set; } = "";
+    public bool Microsoft { get; set; }
+    public string ProfileIssuer { get; set; } = "";
+    public string ProfileName { get; set; } = "";
+    public int UpdateSource { get; set; }
+    public int UpdateMode { get; set; }
+    public bool HideDuringPlay { get; set; }
+    static readonly CultureInfo SystemUiCulture = CultureInfo.CurrentUICulture;
+    public string LauncherLanguage => Language is "en-US" or "zh-CN" or "zh-TW" ? Language :
+        ResolveSystemLanguage(SystemUiCulture);
+    static string ResolveSystemLanguage(CultureInfo culture)
+    {
+        string name = culture.Name;
+        if (!name.StartsWith("zh", StringComparison.OrdinalIgnoreCase)) return "en-US";
+        return name.IndexOf("Hant", StringComparison.OrdinalIgnoreCase) >= 0 ||
+            name is "zh-TW" or "zh-HK" or "zh-MO" or "zh-CHT" ? "zh-TW" : "zh-CN";
+    }
+    public void Normalize(string data)
+    {
+        Theme = Theme == 0 ? 0 : 42;
+        if (UpdateSource is < 0 or > 2) UpdateSource = 0;
+        if (UpdateMode is < 0 or > 2) UpdateMode = 0;
+        if (!Path.IsPathFullyQualified(Root)) Root = Path.Combine(data, ".minecraft");
+        Root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(Root));
+        if (!Folders.Contains(Root)) Folders.Add(Root);
+        if (Version is "." or ".." || Version.IndexOfAny(['/', '\\', ':', '\0']) >= 0) Version = "";
+        MemoryMb = Math.Clamp(MemoryMb, 512, 1048576);
+    }
+}
+internal static class LocalState
+{
+    static readonly JsonSerializerOptions Options = new() { WriteIndented = true, IgnoreReadOnlyProperties = true };
+    internal static string DataFolder()
+    {
+        var user = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+        var parent = OperatingSystem.IsMacOS() ? Path.Combine(user, "Library", "Application Support")
+            : OperatingSystem.IsLinux() ? (Environment.GetEnvironmentVariable("XDG_DATA_HOME") is string x && Path.IsPathFullyQualified(x)
+                ? x : Path.Combine(user, ".local", "share"))
+            : Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData);
+        var data = Path.Combine(parent, "JimmCL", "Desktop");
+        Directory.CreateDirectory(data);
+        return data;
+    }
+
+    internal static DesktopSettings Load(string data)
+    {
+        var path = Path.Combine(data, "desktop.json");
+        DesktopSettings settings = new();
+        if (File.Exists(path))
+        {
+            try { settings = JsonSerializer.Deserialize<DesktopSettings>(File.ReadAllBytes(path), Options) ?? new(); }
+            catch (JsonException) { File.Move(path, path + "." + DateTime.UtcNow.Ticks + ".invalid"); }
+        }
+        settings.Normalize(data);
+        return settings;
+    }
+
+    internal static void Write(string path, byte[] contents)
+    {
+        var temp = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
+        try
+        {
+            File.WriteAllBytes(temp, contents);
+            if (!OperatingSystem.IsWindows()) File.SetUnixFileMode(temp, UnixFileMode.UserRead | UnixFileMode.UserWrite);
+            File.Move(temp, path, true);
+        }
+        finally { File.Delete(temp); }
+    }
+
+    internal static void Save(string data, DesktopSettings settings)
+    {
+        settings.Normalize(data);
+        Write(Path.Combine(data, "desktop.json"), JsonSerializer.SerializeToUtf8Bytes(settings, Options));
+    }
+}

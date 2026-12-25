@@ -1,0 +1,130 @@
+<Application xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             x:Class="JimmCL.Desktop.App" RequestedThemeVariant="Light">
+  <Application.Resources>
+    <SolidColorBrush x:Key="ColorBrushWhite">White</SolidColorBrush>
+    <SolidColorBrush x:Key="ColorBrush8">#220D3472</SolidColorBrush>
+    <Color x:Key="ColorObject3">#2B4BAD</Color>
+    <SolidColorBrush x:Key="JimmBlue">#2B4BAD</SolidColorBrush>
+    <Color x:Key="SystemAccentColor">#2B4BAD</Color>
+    <SolidColorBrush x:Key="SystemControlHighlightAccentBrush" Color="{DynamicResource ColorObject3}"/>
+    <SolidColorBrush x:Key="SystemControlForegroundAccentBrush" Color="{DynamicResource ColorObject3}"/>
+  </Application.Resources>
+  <Application.Styles>
+    <FluentTheme />
+    <Style Selector="Window">
+      <Setter Property="Background" Value="#F5F5F5" />
+      <Setter Property="Foreground" Value="#2F323B" />
+      <Setter Property="FontSize" Value="13" />
+      <Setter Property="FontWeight" Value="Medium" />
+    </Style>
+    <Style Selector="Button">
+      <Setter Property="CornerRadius" Value="3" />
+      <Setter Property="MinHeight" Value="28" />
+      <Setter Property="Padding" Value="13,3" />
+      <Setter Property="FontSize" Value="13" />
+      <Setter Property="Background" Value="#002F56BE" />
+      <Setter Property="Foreground" Value="#2F323B" />
+      <Setter Property="BorderBrush" Value="{Binding Foreground, RelativeSource={RelativeSource Self}}" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="HorizontalContentAlignment" Value="Center" />
+      <Setter Property="VerticalContentAlignment" Value="Center" />
+      <Setter Property="Cursor" Value="Hand" />
+      <Setter Property="Template">
+        <ControlTemplate>
+          <ContentPresenter Name="PART_ContentPresenter"
+              CornerRadius="{TemplateBinding CornerRadius}" BorderThickness="{TemplateBinding BorderThickness}"
+              Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
+              Padding="{TemplateBinding Padding}" Content="{TemplateBinding Content}" ContentTemplate="{TemplateBinding ContentTemplate}"
+              HorizontalContentAlignment="{TemplateBinding HorizontalContentAlignment}" VerticalContentAlignment="{TemplateBinding VerticalContentAlignment}"/>
+        </ControlTemplate>
+      </Setter>
+    </Style>
+    <!-- Fluent's presenter state colors would otherwise override the active white tab. -->
+    <Style Selector="Button:pointerover /template/ ContentPresenter#PART_ContentPresenter, Button:pressed /template/ ContentPresenter#PART_ContentPresenter, Button:disabled /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="{Binding Background, RelativeSource={RelativeSource FindAncestor, AncestorType=Button}}" />
+      <Setter Property="Foreground" Value="{Binding Foreground, RelativeSource={RelativeSource FindAncestor, AncestorType=Button}}" />
+      <Setter Property="BorderBrush" Value="{Binding BorderBrush, RelativeSource={RelativeSource FindAncestor, AncestorType=Button}}" />
+    </Style>
+    <Style Selector="Button.primary, Button.link">
+      <Setter Property="Foreground" Value="{DynamicResource JimmBlue}" />
+    </Style>
+    <Style Selector="Button.flat, Button.link, Button.side, Button.pill, Button.chrome">
+      <Setter Property="BorderThickness" Value="0" />
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="Padding" Value="0" />
+      <Setter Property="MinHeight" Value="0" />
+    </Style>
+    <Style Selector="Button.side">
+      <Setter Property="HorizontalAlignment" Value="Stretch" />
+      <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+      <Setter Property="VerticalContentAlignment" Value="Stretch" />
+      <Setter Property="Height" Value="36" />
+      <Setter Property="CornerRadius" Value="0" />
+    </Style>
+    <Style Selector="Button.side.current, Button.pill">
+      <Setter Property="Foreground" Value="{DynamicResource JimmBlue}" />
+    </Style>
+    <Style Selector="Button.side:pointerover, Button.side:pressed">
+      <Setter Property="Foreground" Value="#2F323B" />
+      <Setter Property="Background" Value="Transparent" />
+    </Style>
+    <Style Selector="Button.side.current:pointerover, Button.side.current:pressed">
+      <Setter Property="Foreground" Value="{DynamicResource JimmBlue}" />
+      <Setter Property="Background" Value="Transparent" />
+    </Style>
+    <Style Selector="Button.pill, Button.chrome">
+      <Setter Property="CornerRadius" Value="15" />
+      <Setter Property="Height" Value="27" />
+      <Setter Property="ClipToBounds" Value="True"/>
+    </Style>
+    <Style Selector="Button.pill">
+      <Setter Property="Padding" Value="12,0" />
+    </Style>
+    <Style Selector="Button:pointerover">
+      <Setter Property="Foreground" Value="{DynamicResource JimmBlue}" />
+    </Style>
+    <Style Selector="Button:pressed">
+      <Setter Property="Foreground" Value="{DynamicResource JimmBlue}" />
+    </Style>
+    <Style Selector="Button.chrome">
+      <Setter Property="Foreground" Value="White" />
+    </Style>
+    <Style Selector="Button.chrome:pointerover">
+      <Setter Property="Foreground" Value="White" />
+      <Setter Property="Background" Value="#36FFFFFF" />
+    </Style>
+    <Style Selector="Button.chrome.current">
+      <Setter Property="Background" Value="White" />
+      <Setter Property="Foreground" Value="{DynamicResource JimmBlue}" />
+    </Style>
+    <Style Selector="Button.pill.current">
+      <Setter Property="Background" Value="{DynamicResource JimmBlue}" />
+      <Setter Property="Foreground" Value="White" />
+    </Style>
+    <Style Selector="Button:disabled">
+      <Setter Property="Opacity" Value="0.5" />
+    </Style>
+    <Style Selector="TextBox, ComboBox, AutoCompleteBox, NumericUpDown">
+      <Setter Property="CornerRadius" Value="3" />
+      <Setter Property="FontSize" Value="13" />
+      <Setter Property="MinHeight" Value="28" />
+      <Setter Property="Background" Value="Transparent"/>
+      <Setter Property="BorderBrush" Value="#8396DA"/>
+      <Setter Property="BorderThickness" Value="1"/>
+      <Setter Property="Padding" Value="7,3"/>
+    </Style>
+    <Style Selector="ComboBox, TextBox">
+      <Setter Property="Foreground" Value="#2F323B" />
+      <Setter Property="UseLayoutRounding" Value="False" />
+    </Style>
+    <Style Selector="CheckBox, RadioButton">
+      <Setter Property="FontSize" Value="13"/>
+      <Setter Property="MinHeight" Value="26"/>
+    </Style>
+    <StyleInclude Source="avares://JimmCL/Navigation/ScrollStyles.axaml"/>
+    <StyleInclude Source="avares://JimmCL/Navigation/ComboStyles.axaml"/>
+    <StyleInclude Source="avares://JimmCL/Navigation/MenuStyles.axaml"/>
+    <StyleInclude Source="avares://JimmCL/Navigation/FieldStyles.axaml"/>
+  </Application.Styles>
+</Application>
