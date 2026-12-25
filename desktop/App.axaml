@@ -66,6 +66,7 @@
     <Style Selector="Button.side">
       <Setter Property="HorizontalAlignment" Value="Stretch" />
       <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+      <Setter Property="VerticalContentAlignment" Value="Stretch" />
       <Setter Property="Height" Value="36" />
       <Setter Property="CornerRadius" Value="0" />
     </Style>
