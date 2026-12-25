@@ -134,6 +134,14 @@ internal static class DownloadStyle
 
     public static StackPanel Content() => new() { Margin = new Thickness(20, 12, 18, 15) };
 
+    public static MyLoading Loading(string text) => new()
+    {
+        Text = text,
+        Foreground = (IBrush)Application.Current!.Resources["JimmBlue"]!,
+        Height = 96,
+        Margin = new Thickness(0, 4, 0, 4)
+    };
+
     public static Avalonia.Controls.Shapes.Path Glyph(string data, double width, double height) => new()
     {
         Data = StreamGeometry.Parse(data), Width = width, Height = height, Stretch = Stretch.Fill,

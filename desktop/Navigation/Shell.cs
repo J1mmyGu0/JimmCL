@@ -10,6 +10,7 @@ using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using Avalonia.Threading;
+using JimmCL.Desktop.Motion;
 using JimmCL.Desktop.Navigation;
 using JimmCL.Desktop.Utility;
 using Shape = Avalonia.Controls.Shapes.Path;
@@ -45,6 +46,73 @@ public sealed partial class MainWindow
     string innerTitle = "";
     bool isLaunching;
     TextBlock? launchPhase;
+    Grid shellRoot = null!;
+    bool allowClose;
+    bool closingAnimated;
+    void PlayOpenAnimation()
+    {
+        if (!S.Animations) return;
+        var shift = new TranslateTransform(0, 30);
+        var tilt = new RotateTransform(-1.2);
+        shellRoot.RenderTransformOrigin = RelativePoint.Center;
+        shellRoot.RenderTransform = new TransformGroup { Children = { tilt, shift } };
+        shellRoot.Opacity = 0;
+        var ease = new BackEaseWithPowerOut(EasePower.Weak);
+        double previous = MotionClock.NowMs;
+        double elapsed = 0;
+        MotionClock.RequestFrame(this, Step);
+        void Step(TimeSpan _)
+        {
+            if (disposed || closingAnimated) return;
+            double now = MotionClock.NowMs;
+            elapsed += Math.Min(40, Math.Max(0, now - previous));
+            previous = now;
+            double t = Math.Max(0, elapsed - 100);
+            shellRoot.Opacity = Math.Clamp(t / 250d, 0, 1);
+            shift.Y = 30 * (1 - ease.Ease(Math.Clamp(t / 600d, 0, 1)));
+            tilt.Angle = -1.2 * (1 - ease.Ease(Math.Clamp(t / 500d, 0, 1)));
+            if (t < 600) MotionClock.RequestFrame(this, Step);
+            else
+            {
+                shellRoot.Opacity = 1;
+                shellRoot.RenderTransform = null;
+            }
+        }
+    }
+    void PlayCloseAnimation()
+    {
+        if (closingAnimated) return;
+        closingAnimated = true;
+        IsHitTestVisible = false;
+        var shift = new TranslateTransform(0, 0);
+        var tilt = new RotateTransform(0);
+        var scale = new ScaleTransform(1, 1);
+        shellRoot.RenderTransformOrigin = RelativePoint.Center;
+        shellRoot.RenderTransform = new TransformGroup { Children = { tilt, shift, scale } };
+        double startOpacity = shellRoot.Opacity;
+        var fadeEase = new FluentEaseOut(EasePower.Weak);
+        var tiltEase = new FluentEaseInOut(EasePower.Weak);
+        double previous = MotionClock.NowMs;
+        double elapsed = 0;
+        MotionClock.RequestFrame(this, Step);
+        void Step(TimeSpan _)
+        {
+            double now = MotionClock.NowMs;
+            elapsed += Math.Min(40, Math.Max(0, now - previous));
+            previous = now;
+            shellRoot.Opacity = startOpacity * (1 - fadeEase.Ease(Math.Clamp((elapsed - 40) / 140d, 0, 1)));
+            double s = 1 - 0.12 * Math.Clamp(elapsed / 180d, 0, 1);
+            scale.ScaleX = scale.ScaleY = s;
+            shift.Y = 20 * fadeEase.Ease(Math.Clamp(elapsed / 180d, 0, 1));
+            tilt.Angle = 0.6 * tiltEase.Ease(Math.Clamp(elapsed / 180d, 0, 1));
+            if (elapsed < 200) MotionClock.RequestFrame(this, Step);
+            else
+            {
+                allowClose = true;
+                Close();
+            }
+        }
+    }
     void InitializeShell()
     {
         WindowDecorations = WindowDecorations.None;
@@ -80,8 +148,8 @@ public sealed partial class MainWindow
         frame.Margin = new Thickness(10);
         var shadow = new MyDropShadow { Color = Color.Parse("#21000000"), ShadowRadius = 10,
             CornerRadius = new CornerRadius(6), CenterTransparent = true, Child = frame };
-        var root = new Grid { Children = { shadow } };
-        Content = root;
+        shellRoot = new Grid { Children = { shadow } };
+        Content = shellRoot;
         TransparencyBackgroundFallback = Ink("#F5F5F5");
         PropertyChanged += (_,e) =>
         {
@@ -126,7 +194,7 @@ public sealed partial class MainWindow
             if (grip.HorizontalAlignment != HorizontalAlignment.Stretch) grip.Width = grip.VerticalAlignment == VerticalAlignment.Stretch ? 10 : 13;
             if (grip.VerticalAlignment != VerticalAlignment.Stretch) grip.Height = grip.HorizontalAlignment == HorizontalAlignment.Stretch ? 10 : 13;
             grip.PointerPressed += (_,e) => { if (WindowState == WindowState.Normal && e.GetCurrentPoint(this).Properties.IsLeftButtonPressed) BeginResizeDrag(edge,e); };
-            root.Children.Add(grip);
+            shellRoot.Children.Add(grip);
         }
         Closed += (_,_) => { hintTimer.Stop(); foreach (var bitmap in icons.Values) bitmap.Dispose(); };
     }

@@ -1,6 +1,10 @@
 using Avalonia;
+using Avalonia.Controls;
 using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Markup.Xaml;
+using Avalonia.Media;
+using Avalonia.Media.Imaging;
+using Avalonia.Platform;
 
 namespace JimmCL.Desktop;
 
@@ -32,7 +36,53 @@ public partial class App : Application
     public override void OnFrameworkInitializationCompleted()
     {
         if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
-            desktop.MainWindow = new MainWindow();
+        {
+            desktop.ShutdownMode = ShutdownMode.OnMainWindowClose;
+            var splash = CreateSplash();
+            splash.Show();
+            var main = new MainWindow();
+            desktop.MainWindow = main;
+            main.Opened += async (_, _) =>
+            {
+                await Task.Delay(5000);
+                for (double opacity = 1; opacity > 0; opacity -= 0.08)
+                {
+                    splash.Opacity = Math.Max(0, opacity);
+                    await Task.Delay(16);
+                }
+                splash.Close();
+            };
+        }
         base.OnFrameworkInitializationCompleted();
+    }
+
+    internal static Bitmap LoadLogoBitmap()
+    {
+        using var stream = AssetLoader.Open(new Uri("avares://JimmCL/Images/jimmcl-logo.png"));
+        return new Bitmap(stream);
+    }
+
+    private static Window CreateSplash()
+    {
+        var bitmap = LoadLogoBitmap();
+        return new Window
+        {
+            Width = 200,
+            Height = 200,
+            CanResize = false,
+            ShowInTaskbar = false,
+            Topmost = true,
+            WindowDecorations = WindowDecorations.None,
+            TransparencyLevelHint = [WindowTransparencyLevel.Transparent],
+            Background = Brushes.Transparent,
+            WindowStartupLocation = WindowStartupLocation.CenterScreen,
+            Content = new Image
+            {
+                Source = bitmap,
+                Width = 160,
+                Height = 160,
+                Stretch = Stretch.Uniform
+            }
+        };
     }
 }
