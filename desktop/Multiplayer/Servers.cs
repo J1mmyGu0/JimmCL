@@ -224,7 +224,7 @@ public sealed partial class MultiplayerPages
         }
         fields.Children.Add(Field(T("端口", "Port", "連接埠"), Line("*,Auto,*", 14, port, Text(T("内存 (MB)", "RAM (MB)", "記憶體 (MB)")), memory)));
         fields.Children.Add(Field(T("联机方式", "Connection", "連線方式"), sharing));
-        var eula = new CheckBox { Content = T("我已阅读并同意", "I have read and accept the", "我已閱讀並同意"), MinHeight = 0, Height = 24 };
+        var eula = new CheckBox { Content = T("我已阅读并同意", "I have read and accept the", "我已閱讀並同意") };
         if (fresh)
         {
             var guide = Text("");

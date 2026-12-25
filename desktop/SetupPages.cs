@@ -29,7 +29,7 @@ public sealed partial class MainWindow
     static MyCard Fold(string title,params Control[] rows)
     {
         var body = Column(rows);
-        body.Margin = new Thickness(25,0,25,22);
+        body.Margin = new Thickness(25,14,25,22);
         return MyCard.Collapsible(title,body);
     }
     void ReloadSetup()
@@ -177,7 +177,7 @@ public sealed partial class MainWindow
         var radio = new RadioButton
         {
             Content = label, IsChecked = isChecked, GroupName = group,
-            MinHeight = 0, Height = 22, VerticalAlignment = VerticalAlignment.Center
+            VerticalAlignment = VerticalAlignment.Center
         };
         if (!string.IsNullOrEmpty(tip)) ToolTip.SetTip(radio, tip);
         return radio;
@@ -321,7 +321,7 @@ public sealed partial class MainWindow
         var skinButtons = SetupButtons(
             ActionButton(T("更改皮肤", "Change skin", "更改皮膚"), OpenWardrobe),
             Click(T("重置皮肤", "Reset skin", "重設皮膚"), () => { ctx.OfflineSkinPath = ""; cached.Remove("home"); }));
-        skinButtons.Margin = new Thickness(25, 0, 25, 20);
+        skinButtons.Margin = new Thickness(25, 14, 25, 20);
         var skinCard = MyCard.Collapsible(T("离线皮肤", "Offline skin", "離線皮膚"),skinButtons);
         return SetupScroll(25, optionsCard, SetupMemory(), skinCard, SetupAdvanced());
     }
@@ -331,7 +331,7 @@ public sealed partial class MainWindow
         var slider = new Slider
         {
             Minimum = 2, Maximum = Math.Max(49, SetupRamTick(S.MemoryMb)), Value = SetupRamTick(S.MemoryMb),
-            TickFrequency = 1, IsSnapToTickEnabled = true, VerticalAlignment = VerticalAlignment.Center, Height = 22
+            TickFrequency = 1, IsSnapToTickEnabled = true, VerticalAlignment = VerticalAlignment.Center
         };
         var choice = new Grid { ColumnDefinitions = new("130,*") };
         Cell(choice, SetupLabel(T("自定义", "Custom", "自訂")), 0, 0);
@@ -476,7 +476,7 @@ public sealed partial class MainWindow
                 SetJava(await Game.EnsureJavaAsync(versions[releases.SelectedIndex],new Progress<string>(ctx.Status),ct)))));
         var row = new WrapPanel { ItemSpacing = 20, LineSpacing = 9, Children = { releases, buttons } };
         var pane = Column(fields, row);
-        pane.Margin = new Thickness(25, 0, 25, 20);
+        pane.Margin = new Thickness(25, 14, 25, 20);
         return MyCard.Collapsible(T("高级选项","Advanced options","進階選項"), pane);
     }
 
@@ -561,8 +561,6 @@ public sealed partial class MainWindow
         var servers = Check(T("服务器","Servers","伺服器"),S.HideServers);
         foreach (var item in new[] { rooms, servers })
         {
-            item.MinHeight = 0;
-            item.Height = 22;
             item.Click += (_,_) =>
             {
                 S.HideRooms = rooms.IsChecked == true;
@@ -585,7 +583,7 @@ public sealed partial class MainWindow
         var animations = SetupCombo([T("正常","Normal","正常"), T("关闭","Off","關閉")],
             S.Animations ? 0 : 1, i => { S.Animations = i == 0; ReloadSetup(); });
         var pane = SetupRows((T("动画速度", "Animation speed", "動畫速度"), animations));
-        pane.Margin = new Thickness(25,0,25,15);
+        pane.Margin = new Thickness(25,14,25,18);
         return SetupScroll(25, launcher, MyCard.Collapsible(T("调试选项","Debug options","偵錯選項"),pane));
     }
 }

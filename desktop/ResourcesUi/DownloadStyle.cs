@@ -132,7 +132,7 @@ internal static class DownloadStyle
 
     public static StackPanel Sheet() => new() { Spacing = 15, Margin = new Thickness(25, 15, 25, 25) };
 
-    public static StackPanel Content() => new() { Margin = new Thickness(20, 0, 18, 15) };
+    public static StackPanel Content() => new() { Margin = new Thickness(20, 12, 18, 15) };
 
     public static Avalonia.Controls.Shapes.Path Glyph(string data, double width, double height) => new()
     {
