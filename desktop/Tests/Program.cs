@@ -10,6 +10,7 @@ using Avalonia.Media.Imaging;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using JimmCL.Desktop;
+using JimmCL.Desktop.Navigation;
 
 internal static class LayoutTests
 {
@@ -24,6 +25,7 @@ internal static class LayoutTests
         {
             UseHeadlessDrawing = false, OverlayPopups = true, ShouldRenderOnUIThread = true
         }).SetupWithoutStarting();
+        MotionClock.SetManual(true);
         var defaults = new DesktopSettings();
         Require(defaults.LaunchWidth == 854 && defaults.LaunchHeight == 480,
             "fresh game window defaults should match WPF 854x480");
@@ -75,10 +77,12 @@ internal static class LayoutTests
             (card.RenderTransform is not TranslateTransform shift || (Math.Abs(shift.X)<.1 && Math.Abs(shift.Y)<.1));
         Point Center(Control c) => c.TranslatePoint(new Point(c.Bounds.Width/2,c.Bounds.Height/2),w)!.Value;
 
-        // Actual transition code uses Stopwatch and RequestAnimationFrame. Merely
-        // raising events or advancing many timer ticks in a tight loop misses it.
+        // Step MotionClock manually so Stopwatch-backed RequestAnimationFrame
+        // transitions advance deterministically regardless of CPU or software Skia speed.
         void Tick()
         {
+            MotionClock.Advance(16);
+            MotionClock.FlushFrames();
             Dispatcher.UIThread.RunJobs();
             w.UpdateLayout();
             AvaloniaHeadlessPlatform.ForceRenderTimerTick();
@@ -86,8 +90,8 @@ internal static class LayoutTests
         }
         void Pump(int minimum = 16)
         {
-            var watch = Stopwatch.StartNew();
-            do { Tick(); } while (watch.ElapsedMilliseconds < minimum);
+            double start = MotionClock.NowMs;
+            do { Tick(); } while (MotionClock.ElapsedMs(start) < minimum);
         }
         void Capture(string name)
         {
@@ -97,8 +101,13 @@ internal static class LayoutTests
         }
         void WaitFor(Func<bool> test,string step)
         {
-            var watch = Stopwatch.StartNew();
-            while (!test() && watch.ElapsedMilliseconds < 3500) Tick();
+            double start = MotionClock.NowMs;
+            var real = Stopwatch.StartNew();
+            while (!test() && (MotionClock.ElapsedMs(start) < 3500 || real.ElapsedMilliseconds < 500) && real.ElapsedMilliseconds < 15000)
+            {
+                Tick();
+                if (!test() && MotionClock.ElapsedMs(start) >= 3500) Thread.Sleep(5);
+            }
             if (!test()) Console.WriteLine($"{scale}x {step}: {string.Join(" | ",Visible<TextBlock>().Take(14).Select(t=>t.Text))}");
             Require(test(),step);
         }
@@ -148,13 +157,13 @@ internal static class LayoutTests
             var tab = ButtonNamed("启动");
             w.MouseMove(Center(tab));
             var widths = new List<double>();
-            var watch = Stopwatch.StartNew();
+            double hoverStart = MotionClock.NowMs;
             do
             {
                 Tick();
                 widths.Add(tab.Bounds.Width);
                 if (tab.Bounds.Width is > 34 and < 56) Capture("tab-middle");
-            } while (watch.ElapsedMilliseconds < 290);
+            } while (MotionClock.ElapsedMs(hoverStart) < 290);
             Require(tab.Bounds.Width > 50,"hover expansion");
             if (motion)
                 Require(widths.Where(v => v > 32.1 && v < tab.Bounds.Width-.1).Distinct().Count() >= 2,
@@ -174,13 +183,13 @@ internal static class LayoutTests
             double Scale() => (button.Presenter?.RenderTransform as ScaleTransform)?.ScaleX ?? 1;
             w.MouseDown(p,MouseButton.Left);
             var samples = new List<double>();
-            var watch = Stopwatch.StartNew();
+            double pressStart = MotionClock.NowMs;
             do
             {
                 Tick();
                 samples.Add(Scale());
                 if (Scale() is < .99 and > .955) Capture("press-middle");
-            } while (watch.ElapsedMilliseconds < 135);
+            } while (MotionClock.ElapsedMs(pressStart) < 135);
             Require(button.IsPressed && Scale() is > .93 and < .97,"button did not compress while held");
             if (motion) Require(samples.Distinct().Count() > 1,"no intermediate press scale");
             else Require(Math.Abs(samples[0]-.955)<.001,"disabled press motion was delayed");
@@ -204,7 +213,8 @@ internal static class LayoutTests
             var p = Aim(ButtonNamed("设置"));
             Capture("settings-before");
             w.MouseDown(p,MouseButton.Left);
-            var watch = Stopwatch.StartNew();
+            double pageStart = MotionClock.NowMs;
+            var exitWatch = Stopwatch.StartNew();
             w.MouseUp(p,MouseButton.Left);
             w.MouseMove(pointerAway);
             Tick();
@@ -217,19 +227,19 @@ internal static class LayoutTests
             }
 
             // Observe the old page leaving, the replacement, and the staggered cards.
-            long swapped = -1, settled = -1;
+            long swapped = -1, swappedReal = -1, settled = -1;
             bool staggered = false;
             var samples = new HashSet<(double Alpha,double X,double Y)>();
             MyCard? first = null, second = null;
             do
             {
-                long ms = watch.ElapsedMilliseconds;
-                if (old.IsAttachedToVisualTree() && ms >= 35) Capture("settings-exit");
+                long ms = (long)MotionClock.ElapsedMs(pageStart);
+                if (old.IsAttachedToVisualTree() && exitWatch.ElapsedMilliseconds >= 35) Capture("settings-exit");
                 if (first == null && Has("启动选项"))
                 {
                     first = Label("启动选项").GetVisualAncestors().OfType<MyCard>().FirstOrDefault();
                     second = Visible<MyCard>().FirstOrDefault(c => c != first);
-                    if (first != null) swapped = ms;
+                    if (first != null) { swapped = ms; swappedReal = exitWatch.ElapsedMilliseconds; }
                 }
                 if (first != null)
                 {
@@ -251,9 +261,9 @@ internal static class LayoutTests
                     }
                 }
                 Tick();
-            } while (watch.ElapsedMilliseconds < 1350);
-            Console.WriteLine($"Settings transition {scale}x, swapped {swapped} ms, settled {settled} ms, {samples.Count} intermediate states");
-            Require(swapped >= 50,"home was replaced before the exit transition");
+            } while (MotionClock.ElapsedMs(pageStart) < 1350);
+            Console.WriteLine($"Settings transition {scale}x, swapped {swappedReal} ms, settled {settled} ms, {samples.Count} intermediate states");
+            Require(swappedReal >= 50,"home was replaced before the exit transition");
             Require(samples.Count >= 2,"missing intermediate settings card states");
             Require(staggered,"settings cards moved in lockstep");
             // Allow a frame/scheduling margin over the 600 ms animation budget.
@@ -368,7 +378,7 @@ internal static class LayoutTests
             var language = Label("区域格式");
             var point = Aim(ButtonNamed("更多"));
             w.MouseDown(point,MouseButton.Left);
-            var watch = Stopwatch.StartNew();
+            var moreWatch = Stopwatch.StartNew();
             w.MouseUp(point,MouseButton.Left);
             w.MouseMove(pointerAway);
             Tick();
@@ -378,10 +388,10 @@ internal static class LayoutTests
             {
                 WaitFor(() =>
                 {
-                    if (language.IsAttachedToVisualTree() && watch.ElapsedMilliseconds >= 35) Capture("more-exit");
+                    if (language.IsAttachedToVisualTree() && moreWatch.ElapsedMilliseconds >= 35) Capture("more-exit");
                     return Has("数据迁移") && !language.IsAttachedToVisualTree();
                 },"More page replacement");
-                Require(watch.ElapsedMilliseconds >= 50,"More skipped its exit animation");
+                Require(moreWatch.ElapsedMilliseconds >= 50,"More skipped its exit animation");
                 Pump(115);
                 Capture("more-enter");
             }
@@ -460,8 +470,8 @@ internal static class LayoutTests
             var rotation = (RotateTransform)typeof(MyLoading).GetField("pickaxeRotation",
                 System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.GetValue(loader)!;
             var angles = new HashSet<double>();
-            var watch = Stopwatch.StartNew();
-            while (watch.ElapsedMilliseconds < (motion ? 700 : 120))
+            double loadStart = MotionClock.NowMs;
+            while (MotionClock.ElapsedMs(loadStart) < (motion ? 700 : 120))
             {
                 Tick();
                 angles.Add(Math.Round(rotation.Angle, 2));

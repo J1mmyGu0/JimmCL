@@ -6,6 +6,7 @@ using Avalonia.Media;
 using Avalonia.Animation;
 using Avalonia.Animation.Easings;
 using JimmCL.Desktop.Game;
+using JimmCL.Desktop.Navigation;
 using JimmCL.Desktop.ResourcesUi;
 using D = JimmCL.Desktop.ResourcesUi.DownloadStyle;
 
@@ -184,22 +185,22 @@ public sealed partial class MainWindow
             outgoing.RenderTransform = from;
             incoming.Opacity = 0;
             var clock = TopLevel.GetTopLevel(host);
-            long start = System.Diagnostics.Stopwatch.GetTimestamp();
+            double start = MotionClock.NowMs;
             var ease = new Motion.FluentEaseOut(Motion.EasePower.ExtraStrong);
-            if (S.Animations && clock != null) clock.RequestAnimationFrame(Frame);
+            if (S.Animations && clock != null) MotionClock.RequestFrame(clock,Frame);
             else Finish();
 
             void Frame(TimeSpan stamp)
             {
                 if (generation != stageGeneration) return;
-                double elapsed = System.Diagnostics.Stopwatch.GetElapsedTime(start).TotalMilliseconds;
+                double elapsed = MotionClock.ElapsedMs(start);
                 if (elapsed >= 260 || TopLevel.GetTopLevel(host) != clock) { Finish(); return; }
                 outgoing.Opacity = 1 - Math.Clamp((elapsed - 10)/70,0,1);
                 from.X = -direction * 50 * Math.Clamp((elapsed - 10)/90,0,1);
                 if (elapsed >= 100) outgoing.IsVisible = false;
                 incoming.Opacity = Math.Clamp((elapsed - 100)/70,0,1);
                 to.X = direction * 50 * (1-ease.Ease((elapsed-100)/160));
-                clock!.RequestAnimationFrame(Frame);
+                MotionClock.RequestFrame(clock!,Frame);
             }
             void Finish()
             {

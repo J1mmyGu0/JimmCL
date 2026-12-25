@@ -58,20 +58,20 @@ public sealed partial class MainWindow
                 draw(duration);
                 return;
             }
-            long previous = Stopwatch.GetTimestamp();
+            double previous = MotionClock.NowMs;
             double elapsed = 0;
             draw(0);
-            window.RequestAnimationFrame(Frame);
+            MotionClock.RequestFrame(window, Frame);
             void Frame(TimeSpan _)
             {
                 if (ticket != generation || TopLevel.GetTopLevel(owner) != window) return;
-                long now = Stopwatch.GetTimestamp();
+                double now = MotionClock.NowMs;
                 // Clamp per-frame delta like PageMotion so a single slow frame
                 // cannot skip an entire short title transition.
-                elapsed += Math.Min(40, Stopwatch.GetElapsedTime(previous, now).TotalMilliseconds);
+                elapsed += Math.Min(40, Math.Max(0, now - previous));
                 previous = now;
                 draw(Math.Min(elapsed,duration));
-                if (elapsed < duration) window.RequestAnimationFrame(Frame);
+                if (elapsed < duration) MotionClock.RequestFrame(window, Frame);
             }
         }
     }
