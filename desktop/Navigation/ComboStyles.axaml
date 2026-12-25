@@ -148,11 +148,16 @@
                     Background="White"
                     BorderBrush="{TemplateBinding Foreground}"
                     BorderThickness="1"
-                    CornerRadius="3">
+                    CornerRadius="3"
+                    RenderTransformOrigin="50%,0%">
               <Border.Transitions>
                 <Transitions>
                   <DoubleTransition Property="Opacity"
-                                    Duration="0:0:0.15" />
+                                    Duration="0:0:0.18"
+                                    Easing="CubicEaseOut" />
+                  <TransformOperationsTransition Property="RenderTransform"
+                                                 Duration="0:0:0.18"
+                                                 Easing="CubicEaseOut" />
                 </Transitions>
               </Border.Transitions>
               <ScrollViewer Background="Transparent"
@@ -229,9 +234,11 @@
 
   <Style Selector="ComboBox /template/ Border#dropDownBorder">
     <Setter Property="Opacity" Value="0" />
+    <Setter Property="RenderTransform" Value="translateY(-6px) scaleY(0.92)" />
   </Style>
   <Style Selector="ComboBox:dropdownopen /template/ Border#dropDownBorder">
     <Setter Property="Opacity" Value="1" />
+    <Setter Property="RenderTransform" Value="translateY(0px) scaleY(1)" />
   </Style>
   <Style Selector="ComboBox:empty /template/ Border#dropDownBorder">
     <Setter Property="MinHeight" Value="26" />
