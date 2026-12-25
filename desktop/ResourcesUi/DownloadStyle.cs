@@ -12,8 +12,9 @@ namespace JimmCL.Desktop.ResourcesUi;
 internal static class DownloadStyle
 {
     public static readonly IBrush Grey = Brush.Parse("#6E7783");
+    public static readonly IBrush Ink = Brush.Parse("#2F323B");
     private static readonly Dictionary<string, Bitmap> Art = new();
-    public static Image Icon(string path, int size = 32)
+    private static Bitmap? ArtFor(string path)
     {
         if (!Art.TryGetValue(path, out var image))
         {
@@ -21,10 +22,15 @@ internal static class DownloadStyle
             try { if (File.Exists(file)) Art[path] = image = new Bitmap(file); }
             catch (Exception) { /* A missing optional image must not block downloads. */ }
         }
-        var control = new Image { Source = image, Width = size, Height = size, VerticalAlignment = VerticalAlignment.Center };
+        return image;
+    }
+    public static Image Icon(string path, int size = 32)
+    {
+        var control = new Image { Source = ArtFor(path), Width = size, Height = size, VerticalAlignment = VerticalAlignment.Center };
         if (path.StartsWith("Blocks/")) RenderOptions.SetBitmapInterpolationMode(control, BitmapInterpolationMode.None);
         return control;
     }
+    public static void SetIcon(Image control, string path) => control.Source = ArtFor(path);
 
     public static TextBlock Caption(string text, double size = 13, bool muted = false)
     {
@@ -32,6 +38,57 @@ internal static class DownloadStyle
             TextTrimming = TextTrimming.CharacterEllipsis };
         if (muted) label.Foreground = Grey;
         return label;
+    }
+
+    // Adapted from WPF MyHint.xaml(.vb) / PCL-CE MyHint.cs: a left 3px accent bar
+    // with the WPF red/yellow fill and text colours for install warnings and
+    // the live instance-name validation result.
+    public static TextBlock HintText(string text = "") => new()
+    {
+        Text = text, FontSize = 13, LineHeight = 16, TextWrapping = TextWrapping.Wrap,
+        VerticalAlignment = VerticalAlignment.Center
+    };
+    public static Border Hint(TextBlock label, bool yellow = false)
+    {
+        label.Foreground = Brush.Parse(yellow ? "#D86C00" : "#BF0B0B");
+        return new Border
+        {
+            Background = Brush.Parse(yellow ? "#FFEBD7" : "#FFDDDF"),
+            BorderBrush = Brush.Parse(yellow ? "#F57A00" : "#D82929"),
+            BorderThickness = new Thickness(3, 0, 0, 0),
+            CornerRadius = new CornerRadius(2), Child = label,
+            Padding = new Thickness(12, 9, 12, 8)
+        };
+    }
+
+    // Version gates mirror WPF PageDownloadInstall: Forge blocks OptiFine on
+    // 1.13-1.14.3, Fabric blocks it after 1.20.4, and 1.14-1.15 (drop 140-150)
+    // disables OptiFabric in favour of manual OptiFabric Origins.
+    public static bool IsForgeOptiFineBlocked(string version) =>
+        Version.TryParse(version, out var v) && v >= new Version(1, 13) && v <= new Version(1, 14, 3);
+    public static bool IsFabricOptiFineBlocked(string version) =>
+        Version.TryParse(version, out var v) && v > new Version(1, 20, 4);
+    public static bool IsOptiFabricOldRange(int drop) => drop is >= 140 and <= 150;
+    public static int VersionDrop(string version, DateTimeOffset released = default)
+    {
+        if (Version.TryParse(version, out var parsed) && parsed.Major == 1)
+            return parsed.Minor * 10;
+        if (version.Length >= 4 && char.IsDigit(version[0]) && char.IsDigit(version[1]) && version[2] == 'w' &&
+            int.TryParse(version.AsSpan(0, 2), out int year) && int.TryParse(version.AsSpan(3, 2), out int week))
+        {
+            if (year >= 20) return 160;
+            if (year == 19) return week >= 42 ? 150 : 140;
+            if (year == 18 && week >= 43) return 140;
+        }
+        if (released != default)
+        {
+            var time = released.UtcDateTime;
+            if (time >= new DateTime(2020, 6, 23)) return 160;
+            if (time >= new DateTime(2019, 12, 10)) return 150;
+            if (time >= new DateTime(2019, 4, 23)) return 140;
+            if (time >= new DateTime(2018, 10, 24)) return 130;
+        }
+        return 0;
     }
 
     public static Grid Line(string columns, params Control[] elements)
@@ -88,15 +145,43 @@ internal static class DownloadStyle
     {
         public readonly MyCard View;
         public readonly TextBlock Detail = Caption("", 13, true);
+        private Control? headerIcon;
         public bool Open => View.IsExpanded;
+        public Control? ClearButton => View.ClearButton;
+        public bool CanExpand { get => View.CanExpand; set => View.CanExpand = value; }
 
-        public Fold(string title, Action<StackPanel> populate, string? icon = null)
+        public Fold(string title, Action<StackPanel> populate, string? icon = null, Action? clear = null, string? clearTip = null)
         {
             var body = Content();
-            Control caption = icon == null ? Detail : Line("26,*",Icon(icon,18),Detail);
-            View = MyCard.Collapsible(title,body,caption,() => populate(body));
+            Control caption;
+            if (icon == null) caption = Detail;
+            else
+            {
+                headerIcon = Icon(icon, 18);
+                headerIcon.HorizontalAlignment = HorizontalAlignment.Left;
+                headerIcon.Margin = new Thickness(0, 0, 7, 0);
+                var header = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*") };
+                header.Children.Add(headerIcon);
+                Grid.SetColumn(Detail, 1);
+                header.Children.Add(Detail);
+                caption = header;
+            }
+            View = MyCard.Collapsible(title, body, caption, () => populate(body), clear, clearTip,
+                icon == null ? null : 103);
         }
         public void Expand(bool expanded) => View.Expand(expanded);
+        public void SetSelected(bool selected)
+        {
+            Detail.Foreground = selected ? Ink : Grey;
+            if (headerIcon != null) headerIcon.IsVisible = selected;
+            if (View.ClearButton != null) View.ClearButton.IsVisible = selected;
+        }
+    }
+
+    // WPF render lists in full without a "show more" row.
+    public static void RenderAll<T>(StackPanel content, IReadOnlyList<T> items, Func<T, Control> render)
+    {
+        foreach (var item in items) content.Children.Add(render(item));
     }
 
     // Expand large collections a page at a time so collapsed sections create no rows.

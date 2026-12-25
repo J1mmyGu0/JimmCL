@@ -7,31 +7,69 @@ namespace JimmCL.Desktop.Game;
 
 public sealed partial class GameEngine
 {
-    public async Task<Process> LaunchAsync(string id, GameAccount account, GameOptions options,
+    public Task<Process> LaunchAsync(string id, GameAccount account, GameOptions options,
         IProgress<string> progress, CancellationToken ct)
+        => LaunchCoreAsync(id, options, _ => Task.FromResult(account), progress, new LaunchRun(), ct);
+
+    public Task<Process> LaunchAsync(string id, GameAccount account, GameOptions options,
+        IProgress<string> progress, LaunchRun run, CancellationToken ct)
     {
-        if (string.IsNullOrWhiteSpace(account.Name) || string.IsNullOrWhiteSpace(account.Uuid))
-            throw new ArgumentException("Select a player profile.", nameof(account));
-        var game = await PrepareAsync(id, false, progress, ct).ConfigureAwait(false);
-        string java = string.IsNullOrWhiteSpace(options.JavaPath)
-            ? await SelectJavaAsync(game.Major, game.Component, progress, ct).ConfigureAwait(false)
-            : options.JavaPath.Trim().Trim('"');
-        if (Directory.Exists(java)) java = Path.Combine(java, "bin", JavaExecutable);
-        string folder = options.Isolate ? VersionDirectory(id) : home;
-        string natives = Path.Combine(home, "bin", "JimmCL-" + Guid.NewGuid().ToString("N"));
-        string logs = Directory.CreateDirectory(Path.Combine(folder, "logs")).FullName;
-        string logPath = Path.Combine(logs, $"JimmCL-{DateTime.Now:yyyyMMdd-HHmmss-fff}.log");
+        ArgumentNullException.ThrowIfNull(run);
+        return LaunchCoreAsync(id, options, _ => Task.FromResult(account), progress, run, ct);
+    }
+
+    // PlayPages uses this overload so account resolution/refresh happens inside the
+    // Login step, after Java, matching WPF's loader order (Java, Login, Files, ...).
+    public Task<Process> LaunchAsync(string id, GameOptions options,
+        Func<CancellationToken, Task<GameAccount>> resolveAccount, IProgress<string> progress,
+        LaunchRun run, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(resolveAccount);
+        ArgumentNullException.ThrowIfNull(run);
+        return LaunchCoreAsync(id, options, resolveAccount, progress, run, ct);
+    }
+
+    private async Task<Process> LaunchCoreAsync(string id, GameOptions options,
+        Func<CancellationToken, Task<GameAccount>> resolveAccount, IProgress<string> progress,
+        LaunchRun run, CancellationToken ct)
+    {
+        Process? process = null;
+        string? natives = null;
+        bool windowSeen = false;
+        void Begin(LaunchStepId step)
+        {
+            ct.ThrowIfCancellationRequested();
+            run.Start(step);
+        }
         try
         {
-            await ExtractNativesAsync(game.Libraries, natives, ct).ConfigureAwait(false);
+            progress.Report($"Minecraft · {id}");
+            Begin(LaunchStepId.Java);
+            var plan = await PlanAsync(id, ct).ConfigureAwait(false);
+            var game = plan.Game;
+            string java = string.IsNullOrWhiteSpace(options.JavaPath)
+                ? await SelectJavaAsync(game.Major, game.Component, progress, ct, run).ConfigureAwait(false)
+                : options.JavaPath.Trim().Trim('"');
+            if (Directory.Exists(java)) java = Path.Combine(java, "bin", JavaExecutable);
+            run.Complete(LaunchStepId.Java);
+
+            Begin(LaunchStepId.Login);
+            var account = await resolveAccount(ct).ConfigureAwait(false);
+            if (string.IsNullOrWhiteSpace(account.Name) || string.IsNullOrWhiteSpace(account.Uuid))
+                throw new ArgumentException("Select a player profile.", nameof(resolveAccount));
             var authentication = await AuthenticationArgumentsAsync(account, ct).ConfigureAwait(false);
-            await ConfigureSkinAsync(game, folder, account.Type == "legacy" ? options.OfflineSkinPath : null, ct)
-                .ConfigureAwait(false);
-            var start = new ProcessStartInfo(java)
-            {
-                UseShellExecute = false, WorkingDirectory = folder, CreateNoWindow = true,
-                RedirectStandardError = true, RedirectStandardOutput = true
-            };
+            run.Complete(LaunchStepId.Login);
+
+            Begin(LaunchStepId.Files);
+            await DownloadPreparedAsync(plan, false, progress, ct, run).ConfigureAwait(false);
+            run.Complete(LaunchStepId.Files);
+
+            string folder = options.Isolate ? VersionDirectory(id) : home;
+            natives = Path.Combine(home, "bin", "JimmCL-" + Guid.NewGuid().ToString("N"));
+            string logs = Directory.CreateDirectory(Path.Combine(folder, "logs")).FullName;
+            string logPath = Path.Combine(logs, $"JimmCL-{DateTime.Now:yyyyMMdd-HHmmss-fff}.log");
+
+            Begin(LaunchStepId.Arguments);
             var args = BuildArguments(game, id, folder, natives, account, options);
             args.InsertRange(0, authentication);
             // A single long Windows command line can exceed CreateProcess' limit with modded classpaths.
@@ -39,23 +77,95 @@ public sealed partial class GameEngine
             {
                 int main = args.IndexOf(Last(game.Chain, "mainClass")!.ToString());
                 string file = Path.Combine(natives, "jvm.args");
+                Directory.CreateDirectory(natives);
                 var lines = args.Take(main).Select(value => "\"" +
                     value.Replace("\\", "\\\\").Replace("\"", "\\\"") + "\"");
                 await File.WriteAllLinesAsync(file, lines, new UTF8Encoding(false), ct).ConfigureAwait(false);
-                start.ArgumentList.Add("@" + file);
-                args.RemoveRange(0, main);
+                args = args.Skip(main).ToList();
+                args.Insert(0, "@" + file);
             }
+            run.Complete(LaunchStepId.Arguments);
+
+            Begin(LaunchStepId.Natives);
+            await ExtractNativesAsync(game.Libraries, natives, ct).ConfigureAwait(false);
+            run.Complete(LaunchStepId.Natives);
+
+            Begin(LaunchStepId.PreLaunch);
+            await ConfigureSkinAsync(game, folder, account.Type == "legacy" ? options.OfflineSkinPath : null, ct)
+                .ConfigureAwait(false);
+            run.Complete(LaunchStepId.PreLaunch);
+
+            // This port has no user-defined launch commands; the step still exists to keep WPF's weights.
+            Begin(LaunchStepId.CustomCommand);
+            run.Complete(LaunchStepId.CustomCommand);
+
+            Begin(LaunchStepId.StartProcess);
+            var start = new ProcessStartInfo(java)
+            {
+                UseShellExecute = false, WorkingDirectory = folder, CreateNoWindow = true,
+                RedirectStandardError = true, RedirectStandardOutput = true
+            };
             foreach (string argument in args) start.ArgumentList.Add(argument);
             progress.Report($"{id} · Java {game.Major}");
             ct.ThrowIfCancellationRequested();
-            var process = Process.Start(start) ?? throw new InvalidOperationException("Java did not start.");
+            process = Process.Start(start) ?? throw new InvalidOperationException("Java did not start.");
             _ = FollowGameAsync(process, logPath, natives, account.AccessToken);
+            run.Complete(LaunchStepId.StartProcess);
+
+            Begin(LaunchStepId.WaitWindow);
+            await WaitForGameWindowAsync(process, ct).ConfigureAwait(false);
+            windowSeen = true;
+            run.Complete(LaunchStepId.WaitWindow);
+
+            Begin(LaunchStepId.End);
+            run.Complete(LaunchStepId.End);
             return process;
+        }
+        catch (OperationCanceledException)
+        {
+            run.Cancel();
+            if (!windowSeen) StopUnlaunchedProcess(process);
+            if (process is null && natives is not null) CleanupNatives(natives);
+            throw;
         }
         catch
         {
-            CleanupNatives(natives);
+            run.Fail();
+            if (!windowSeen) StopUnlaunchedProcess(process);
+            if (process is null && natives is not null) CleanupNatives(natives);
             throw;
+        }
+    }
+
+    private static async Task WaitForGameWindowAsync(Process process, CancellationToken ct)
+    {
+        // WPF waits for the Minecraft window (Watcher). Poll for a top-level window of
+        // the JVM process and cap the wait for hosts that do not expose MainWindowHandle.
+        long started = Stopwatch.GetTimestamp();
+        while (true)
+        {
+            ct.ThrowIfCancellationRequested();
+            process.Refresh();
+            if (process.HasExited)
+                throw new InvalidOperationException(
+                    $"Minecraft exited before a game window appeared (exit code {process.ExitCode}).");
+            if (process.MainWindowHandle != IntPtr.Zero) return;
+            if (Stopwatch.GetElapsedTime(started) >= TimeSpan.FromSeconds(60)) return;
+            await Task.Delay(150, ct).ConfigureAwait(false);
+        }
+    }
+
+    private static void StopUnlaunchedProcess(Process? process)
+    {
+        if (process is null) return;
+        try
+        {
+            if (!process.HasExited) process.Kill(entireProcessTree: true);
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or NotSupportedException
+                                       or System.ComponentModel.Win32Exception or IOException)
+        {
+            // The process exited or could not be signalled; launch cancellation still completes.
         }
     }
 

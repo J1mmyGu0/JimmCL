@@ -279,7 +279,8 @@ public sealed partial class MultiplayerPages
                 {
                     var created = await Task.Run(() => store.Create(profile, true, ((IProgress<string>)progress).Report, operation.Token), operation.Token);
                     if (disposed) return;
-                    if (TopLevel.GetTopLevel(form) != null) { context.Back(); ShowServer(created); }
+                    if (TopLevel.GetTopLevel(form) != null)
+                        context.ReplaceDetail(T("服务器管理", "Manage server", "伺服器管理") + " - " + created.Name, ServerDetails(created));
                     reloadList?.Invoke();
                     _ = StartServerAsync(created);
                 }
@@ -329,7 +330,9 @@ public sealed partial class MultiplayerPages
         var actions = Row(start, share, Sized(Copy(T("复制本机地址", "Copy local IP", "複製本機位址"), state, () => addr)), managePlugins);
         var summary = Surface(Column(14, ServerSummary($"{CoreName(initial.Core)} {initial.Version}", state), actions), new Thickness(25, 14, 25, 16));
         var logs = new TextBox { IsReadOnly = true, AcceptsReturn = true, Height = 158, TextWrapping = TextWrapping.Wrap,
-            Background = Brushes.Transparent, BorderThickness = new Thickness(0), Padding = new Thickness(2) };
+            Background = Brushes.Transparent, BorderThickness = new Thickness(0), Padding = new Thickness(2),
+            FontSize = 12, FontFamily = new FontFamily("Consolas, Microsoft YaHei UI") };
+        ScrollViewer.SetVerticalScrollBarVisibility(logs, Avalonia.Controls.Primitives.ScrollBarVisibility.Auto);
         var command = Edit();
         command.PlaceholderText = T("输入命令，按 Enter 发送", "Enter a command and press Enter", "輸入指令，按 Enter 傳送");
         command.MaxLength = 2048;

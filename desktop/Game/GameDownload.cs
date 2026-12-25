@@ -84,10 +84,11 @@ public sealed partial class GameEngine
     }
 
     private static async Task FetchAllAsync(IEnumerable<Artifact> source, bool verify, string label,
-        IProgress<string> progress, CancellationToken ct)
+        IProgress<string> progress, CancellationToken ct, Action<int, int>? counts = null)
     {
         var files = source.DistinctBy(file => file.Path).ToArray();
         int done = 0;
+        counts?.Invoke(0, files.Length);
         progress.Report($"{label} · 0/{files.Length}");
         await Parallel.ForEachAsync(files, new ParallelOptions { MaxDegreeOfParallelism = 10, CancellationToken = ct },
             async (file, token) =>
@@ -95,7 +96,10 @@ public sealed partial class GameEngine
                 await FetchAsync(file, verify, token).ConfigureAwait(false);
                 int count = Interlocked.Increment(ref done);
                 if (count == files.Length || count % Math.Max(1, files.Length / 100) == 0)
+                {
+                    counts?.Invoke(count, files.Length);
                     progress.Report($"{label} · {count}/{files.Length}");
+                }
             }).ConfigureAwait(false);
     }
 }

@@ -17,6 +17,7 @@ public sealed class DesktopContext : IDisposable
     internal MainWindow Window => owner;
     public void Navigate(string id) => owner.OpenPage(id);
     public void ShowDetail(string title, Control body) => owner.ShowDetail(title,body);
+    public void ReplaceDetail(string title, Control body) => owner.ReplaceDetail(title, body);
     public void Back() => owner.Back();
     internal Accounts Accounts { get; }
     public DesktopSettings Settings { get; }
@@ -138,4 +139,3 @@ public sealed class DesktopContext : IDisposable
     }
     public void Dispose() => Http.Dispose();
 }
-

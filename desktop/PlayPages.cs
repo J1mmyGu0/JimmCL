@@ -23,30 +23,39 @@ public sealed partial class MainWindow
         ctx.Open(folder);
     }
 
-    async Task MoveGameDirectory()
+    // Mirrors GameFolderMigration.MoveMinecraft. No recursive copies, deletes
+    // or merges. Only the selected, confirmed .minecraft folder can move.
+    internal async Task<string> MoveGameDirectory(Maintenance.ImportPlan plan,bool preview)
     {
-        if (operation != null || runningGames != 0)
-            throw new InvalidOperationException(T("请先关闭游戏并等待任务结束。","Close running games and finish active tasks first.","請先關閉遊戲並等候工作結束。"));
-        var original = Path.TrimEndingDirectorySeparator(Path.GetFullPath(ctx.Root));
-        var parent = await ctx.ChooseFolderAsync();
-        if (parent == null) return;
-        var target = Path.GetFullPath(Path.Combine(parent, ".minecraft"));
+        string original = Path.TrimEndingDirectorySeparator(Path.GetFullPath(plan.Preferences.Root ??
+            Path.Combine(Path.GetDirectoryName(plan.Source) ?? plan.Source,".minecraft")));
+        string target = Path.GetFullPath(Path.Combine(ctx.Data,"Minecraft"));
         var comparison = OperatingSystem.IsLinux() ? StringComparison.Ordinal : StringComparison.OrdinalIgnoreCase;
-        if (!Path.GetFileName(original).Equals(".minecraft",comparison) ||
-            Directory.Exists(target) || File.Exists(target) ||
-            target.StartsWith(original + Path.DirectorySeparatorChar,comparison) ||
-            ctx.Data.StartsWith(original + Path.DirectorySeparatorChar,comparison))
-            throw new InvalidOperationException(T("请选择同一磁盘上没有 .minecraft 的其他目录。",
-                "Choose a different folder on the same volume without a .minecraft directory.","請選取同一磁碟上沒有 .minecraft 的其他資料夾。"));
-        foreach (var path in new[] { original,parent })
-            for (DirectoryInfo? dir = new(path); dir != null; dir = dir.Parent)
-                if ((dir.Attributes & FileAttributes.ReparsePoint) != 0)
-                    throw new IOException(T("无法移动链接目录。","Cannot move linked folders.","無法移動連結目錄。"));
+        void Validate()
+        {
+            if (!Directory.Exists(original) || !Path.GetFileName(original).Equals(".minecraft",comparison) ||
+                !Directory.Exists(Path.Combine(original,"versions")) || Directory.Exists(target) || File.Exists(target) ||
+                !string.Equals(Path.GetPathRoot(original),Path.GetPathRoot(target),comparison) ||
+                target.StartsWith(original + Path.DirectorySeparatorChar,comparison) ||
+                plan.Source.StartsWith(original + Path.DirectorySeparatorChar,comparison))
+                throw new IOException(T("未找到可移动的 .minecraft，或目标已存在。","No movable .minecraft was found, or the destination already exists.","找不到可移動的 .minecraft，或目標已存在。"));
+            foreach (var path in new[] { original,ctx.Data })
+                for (DirectoryInfo? dir = new(path); dir != null; dir = dir.Parent)
+                    if ((dir.Attributes & FileAttributes.ReparsePoint) != 0)
+                        throw new IOException(T("无法移动链接目录。","Cannot move linked folders.","無法移動連結目錄。"));
+            if (!preview && IsGameOrDownloadBusy)
+                throw new InvalidOperationException(T("请先关闭游戏并等待任务结束。","Close running games and finish active tasks first.","請先關閉遊戲並等候工作結束。"));
+        }
+        Validate();
+        var paths = original + "\n→ " + target;
+        if (preview) return paths;
         if (!await ctx.ConfirmAsync(T("移动整个游戏目录（含所有存档）？共用此目录的其他启动器也需要重新选择位置。",
             "Move the entire game folder, including worlds? Other launchers sharing it will need the new location.",
             "移動整個遊戲目錄（含所有存檔）？共用此目錄的其他啟動器也需要重新選擇位置。") +
-            "\n" + original + "\n→ " + target)) return;
-        if (ctx.Root != original || operation != null || runningGames != 0) return;
+            "\n" + paths)) return "";
+        Validate();
+        bool selected = Path.TrimEndingDirectorySeparator(ctx.Root).Equals(original,comparison);
+        var previousRoot = S.Root;
         var oldProfiles = S.Instances;
         var oldFolders = S.Folders;
         var profiles = oldProfiles.ToDictionary(pair =>
@@ -56,22 +65,26 @@ public sealed partial class MainWindow
         try
         {
             S.Instances = profiles;
-            S.Root = target;
+            if (selected) S.Root = target;
             S.Folders = oldFolders.Where(f => !f.Equals(original,comparison)).ToList();
+            if (!S.Folders.Contains(target)) S.Folders.Add(target);
             ctx.Save();
         }
         catch
         {
-            S.Instances = oldProfiles; S.Root = original; S.Folders = oldFolders;
+            S.Instances = oldProfiles; S.Root = previousRoot; S.Folders = oldFolders;
             Directory.Move(target,original);
             throw;
         }
+        VersionDisplay.Move(original,target);
+        plan.Preferences.Root = target;
         cached.Clear();
-        RefreshPage();
+        return T("已移动到 ","Moved to ","已移動至 ") + target;
     }
 
     int runningGames;
-    async Task Launch(CancellationToken token)
+    async Task Launch(CancellationToken token) => await Launch(token, new LaunchRun());
+    async Task Launch(CancellationToken token, LaunchRun run)
     {
         var engine = Game;
         string id = ctx.Version;
@@ -95,8 +108,8 @@ public sealed partial class MainWindow
             Server = address, ServerPort = port, OfflineSkinPath = ctx.Account.Type == "legacy" ? ctx.OfflineSkinPath : null
         };
         Report(T("正在准备游戏…","Preparing Minecraft…","正在準備遊戲…"));
-        var account = await ctx.GetAccountAsync(token);
-        var process = await engine.LaunchAsync(id, account, options, new Progress<string>(ctx.Status), token);
+        var process = await engine.LaunchAsync(id, options, ctx.GetAccountAsync,
+            new Progress<string>(ctx.Status), run, token);
         runningGames++;
         playlist.OnGameStarted();
         Report(T("游戏已启动","Minecraft started","遊戲已啟動") + " · " + id);
@@ -116,8 +129,6 @@ public sealed partial class MainWindow
                 if (visibility == 1 && runningGames == 0) { Close(); return; }
                 if (!IsVisible && runningGames == 0) Show();
                 Report($"{id} · {T("游戏已退出","Game exited","遊戲已結束")} ({process.ExitCode})");
-                if (process.ExitCode != 0 && await ctx.ConfirmAsync(T("要打开百宝箱分析崩溃日志吗？","Open Toolbox to inspect the crash log?","要開啟百寶箱分析當機記錄嗎？")))
-                    await Navigate("tools");
             }
             catch (OperationCanceledException) { }
             catch (Exception ex) { Report(ex.Message); }

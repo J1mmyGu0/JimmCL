@@ -314,12 +314,6 @@ public sealed partial class MainWindow
         });
         Option(T("打开","Open","開啟"), () => { ctx.Open(path); return Task.CompletedTask; });
         Option(T("刷新","Refresh","重新整理"), () => { refresh(); return Task.CompletedTask; });
-        if (path == ctx.Root)
-            Option(T("移动游戏目录","Move game folder","移動遊戲目錄"), async () =>
-            {
-                await MoveGameDirectory();
-                if (ctx.Root != path) VersionDisplay.Move(path,ctx.Root);
-            });
         if (S.Folders.Count > 1)
             Option(T("移出列表","Remove from list","移出清單"),async () =>
             {
@@ -377,9 +371,18 @@ public sealed partial class MainWindow
             int currentRevision = ++revision;
             try
             {
-                var loading = Text(T("正在获取版本列表…","Loading versions…","正在取得版本清單…"));
-                loading.HorizontalAlignment = HorizontalAlignment.Center;
-                body.Content = loading;
+                var loading = new MyLoading
+                {
+                    Text = T("正在获取版本列表","Loading versions","正在取得版本清單"),
+                    Foreground = Blue
+                };
+                var loadingCard = new MyCard
+                {
+                    Child = loading, HorizontalAlignment = HorizontalAlignment.Center,
+                    VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(40),
+                    Padding = new Thickness(20, 20, 20, 17)
+                };
+                body.Content = loadingCard;
                 menu.Children.Clear();
                 menu.Children.Add(FolderGroup(T("文件夹列表","Folders","資料夾清單")));
                 foreach (string path in S.Folders.ToArray())
@@ -895,7 +898,9 @@ public sealed partial class MainWindow
         });
         var reset = ActionButton(T("初始化","Reset","初始化"),async () =>
         {
-            if (!await ctx.ConfirmAsync(T("重置此版本的启动设置？名称与收藏将保留。","Reset launch settings for this version? Name and favorite status will be kept.","重設此版本的啟動設定？名稱與收藏會保留。"))) return;
+            if (!await ctx.ConfirmAsync(T("是否要初始化该版本的版本独立设置？该操作不可撤销。",
+                "Initialize this version's per-instance settings? This cannot be undone.",
+                "是否要初始化該版本的版本獨立設定？此操作無法復原。"))) return;
             S.Instances[Path.Combine(ctx.Root,"versions",id)] = new() { Name = instance.Name, Favorite = instance.Favorite };
             ctx.Save();
             refresh();
@@ -933,7 +938,7 @@ public sealed partial class MainWindow
                 Setting(T("Java 虚拟机参数","JVM arguments","Java 虛擬機參數"),jvm),
                 Setting(T("游戏参数","Game arguments","遊戲參數"),args),
                 Row(release,download),
-                InstanceButtons(Click(T("保存设置","Save settings","儲存設定"),() => { Save(); Report(T("已保存","Saved","已儲存")); }),reset)));
+                InstanceButtons(reset)));
     }
 
     Control ExportVersion(string id)

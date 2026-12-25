@@ -21,6 +21,7 @@ public sealed partial class MainWindow
     // Path data from FormMain, PageLaunchLeft, PageLoginMs(Skin), PageDownloadLeft,
     // PageSetupLeft, PageLinkLeft, PageOtherLeft and ModBase in the original JimmCL tree.
     static readonly Dictionary<string,string> shapes = LoadPaths();
+    static readonly CultureInfo SystemRegionCulture = CultureInfo.CurrentCulture;
     static Dictionary<string,string> LoadPaths()
     {
         using var stream = typeof(MainWindow).Assembly.GetManifestResourceStream("JimmCL.OriginalPaths.json")!;
@@ -33,9 +34,10 @@ public sealed partial class MainWindow
     static SolidColorBrush Ink(string color) => new(Color.Parse(color));
     IBrush Blue => (IBrush)Application.Current!.Resources["JimmBlue"]!;
     readonly Border frame = new() { CornerRadius = new CornerRadius(6), ClipToBounds = true };
-    readonly Border hint = new() { CornerRadius = new CornerRadius(5), Background = Ink("#F72B3551"),
-        HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Bottom,
-        MaxWidth = 570, Padding = new Thickness(14,7), Margin = new Thickness(12,14), IsVisible = false };
+    readonly Border hint = new() { CornerRadius = new CornerRadius(4), Background = Ink("#F5334665"),
+        HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Bottom,
+        MaxWidth = 455, Padding = new Thickness(13,8), Margin = new Thickness(16,0,20,20),
+        IsHitTestVisible = false, IsVisible = false };
     readonly DispatcherTimer hintTimer = new() { Interval = TimeSpan.FromSeconds(4) };
     readonly Stack<(Control Body, string Title, bool Side)> details = new();
     readonly Dictionary<string,string> lastPage = new();
@@ -61,23 +63,15 @@ public sealed partial class MainWindow
         sidebar.PropertyChanged += (_,e) => { if (e.Property == IsVisibleProperty) divider.IsVisible = sidebar.IsVisible; };
         Grid.SetColumn(divider,1);
         middle.Children.Add(divider);
-        var bottom = new Grid { ColumnDefinitions = new("*,Auto"), ColumnSpacing = 12 };
         status.Foreground = Brushes.White;
         status.MaxLines = 3;
         status.TextWrapping = TextWrapping.Wrap;
-        cancel.Click += (_,_) => operation?.Cancel();
-        cancel.Foreground = Brushes.White;
-        bottom.Children.Add(status);
-        Grid.SetColumn(cancel,1); bottom.Children.Add(cancel);
-        hint.Child = bottom;
-        hintTimer.Tick += (_,_) => { hintTimer.Stop(); if (operation == null) hint.IsVisible = false; };
-        hint.PointerPressed += (_,_) => { if (operation == null) hint.IsVisible = false; };
+        hint.Child = status;
+        hintTimer.Tick += (_,_) => { hintTimer.Stop(); hint.IsVisible = false; };
         var all = new Grid { RowDefinitions = new("48,*") };
         Grid.SetRow(middle,1); all.Children.Add(middle);
         all.Children.Add(header);
         Grid.SetRow(hint,1); all.Children.Add(hint);
-        Grid.SetRow(busy,1); busy.VerticalAlignment = VerticalAlignment.Bottom;
-        all.Children.Add(busy);
         InitializeExtras(all);
         OverlayHost.Children.Add(all);
         frame.Child = OverlayHost;
@@ -142,9 +136,12 @@ public sealed partial class MainWindow
     void ShowHint()
     {
         if (isLaunching && launchPhase != null) { launchPhase.Text = status.Text; return; }
-        hint.IsVisible = operation != null || !string.IsNullOrEmpty(status.Text);
+        // An active operation belongs in the task manager, never over the launch buttons.
         hintTimer.Stop();
-        if (hint.IsVisible && operation == null) hintTimer.Start();
+        hint.IsVisible = operation == null && !string.IsNullOrWhiteSpace(status.Text);
+        if (!hint.IsVisible) return;
+        if (S.Animations) PageMotion.Enter(hint, false);
+        hintTimer.Start();
     }
     void ApplyPresentation()
     {
@@ -153,6 +150,7 @@ public sealed partial class MainWindow
         res["ColorObject3"] = res["SystemAccentColor"] = accent;
         res["JimmBlue"] = new SolidColorBrush(accent);
         res["JimmMotion"] = S.Animations;
+        Classes.Set("motion",S.Animations);
         res["JimmCardGlow"] = Color.FromRgb((byte)((accent.R + 255) / 2),(byte)((accent.G + 255) / 2),(byte)((accent.B + 255) / 2));
         var edge = Color.Parse(S.Theme == 0 ? "#1167A4" : "#243E8E");
         header.Background = new LinearGradientBrush
@@ -163,7 +161,9 @@ public sealed partial class MainWindow
         try
         {
             CultureInfo.CurrentCulture = CultureInfo.DefaultThreadCurrentCulture =
-                string.IsNullOrWhiteSpace(S.Region) ? CultureInfo.InstalledUICulture : CultureInfo.GetCultureInfo(S.Region);
+                string.IsNullOrWhiteSpace(S.Region) ? SystemRegionCulture : CultureInfo.GetCultureInfo(S.Region);
+            var uiCulture = CultureInfo.GetCultureInfo(ctx.Language);
+            CultureInfo.CurrentUICulture = CultureInfo.DefaultThreadCurrentUICulture = uiCulture;
             FontFamily = !string.IsNullOrWhiteSpace(S.Font) ? new FontFamily(S.Font) :
                 OperatingSystem.IsWindows() ? new FontFamily("avares://JimmCL/Fonts#PCL English, Microsoft YaHei UI") :
                 new FontFamily("avares://JimmCL/Fonts#PCL English, " + FontFamily.Default.Name);
@@ -177,7 +177,6 @@ public sealed partial class MainWindow
             catch (Exception ex) { Report(ex.Message); }
         }
         previous?.Dispose();
-        cancel.Content = T("取消","Cancel","取消");
         cached.Clear();
         groups = [
             new(T("启动","Play","啟動"), [
@@ -215,18 +214,17 @@ public sealed partial class MainWindow
                 new("help",T("帮助","Help","說明"),maintenance.Help,true),
                 new("about",T("关于与鸣谢","About & credits","關於與鳴謝"),About),
                 new("tools",T("百宝箱","Toolbox","百寶箱"),new UtilityPages(ctx).Tools,true),
-                new("feedback",T("反馈","Feedback","回饋"),About),
-                new("vote",T("新功能投票","Feature voting","新功能投票"),About),
                 new("migration",T("数据迁移","Migration","資料移轉"),maintenance.Migration)])
         ];
         groups[2].Pages.RemoveAll(i => i.Id == "rooms" ? S.HideRooms : S.HideServers);
         groups.RemoveAll(g => g.Pages.Count == 0);
         ShowTitle("");
+        refreshExtraLabels?.Invoke();
     }
     void SetSurface(bool home)
     {
         frame.Background = wallpaper != null ? new ImageBrush(wallpaper) { Stretch = Stretch.UniformToFill }
-            : Ink(home ? "#F5F5F5" : S.Theme == 0 ? "#E1ECF5" : "#E1E6F5");
+            : Ink("#F5F5F5");
     }
     int Where(string id) => groups.FindIndex(g => g.Pages.Any(p => p.Id == id));
     internal void OpenPage(string id) => _ = Navigate(id);
@@ -234,61 +232,129 @@ public sealed partial class MainWindow
     internal void ShowDetail(string title, Control body)
     {
         if (!accepted || disposed || page.Content is not Control view || ReferenceEquals(body,view)) return;
-        details.Push((view,innerTitle,sidebar.IsVisible));
-        sidebar.IsVisible = false;
-        SetSurface(false);
-        page.Content = body;
-        ShowTitle(title);
+        _ = SwitchPage(body, true, () =>
+        {
+            details.Push((view,innerTitle,sidebar.IsVisible));
+            sidebar.IsVisible = false;
+            SetSurface(false);
+            ShowTitle(title);
+        });
+    }
+    internal void ReplaceDetail(string title, Control body)
+    {
+        if (!accepted || disposed || page.Content is not Control view || ReferenceEquals(body, view)) return;
+        if (details.Count == 0) { ShowDetail(title, body); return; }
+        _ = SwitchPage(body, true, () =>
+        {
+            sidebar.IsVisible = false;
+            SetSurface(false);
+            ShowTitle(title);
+        });
     }
     internal void Back()
     {
-        if (details.TryPop(out var previous))
+        if (details.TryPeek(out var previous))
         {
-            page.Content = previous.Body;
-            sidebar.IsVisible = previous.Side;
-            SetSurface(current == "home" && details.Count == 0);
-            ShowTitle(previous.Title);
+            _ = SwitchPage(previous.Body, true, () =>
+            {
+                details.Pop();
+                sidebar.IsVisible = previous.Side;
+                SetSurface(current == "home" && details.Count == 0);
+                ShowTitle(previous.Title);
+            });
         }
         else if (innerTitle != "") ShowHome();
+    }
+    // Adapted from PCL-CE Navigation/PageRouter.cs. Keep the outgoing visual alive
+    // during its exit. Only the newest request may mount a page or update history.
+    int transitionGeneration;
+    bool changingPage;
+    internal async Task SwitchPage(Control next, bool animateLeft, Action mount)
+    {
+        int generation = ++transitionGeneration;
+        changingPage = true;
+        var old = page.Content;
+        bool animate = S.Animations && old != null && old != next && TopLevel.GetTopLevel(page) != null;
+        try
+        {
+            if (animate)
+            {
+                page.IsHitTestVisible = false;
+                PageMotion.Exit(old!,false);
+                if (animateLeft && sidebar.IsVisible) PageMotion.Exit(side,true);
+                // Same-group subpage switches use the WPF Page*Left 130 ms exit;
+                // top-level/cross-group switches keep FormMain's 110 ms exit.
+                await Task.Delay(animateLeft ? 110 : 130,closing.Token);
+                if (generation != transitionGeneration || disposed) return;
+            }
+            if (old != null) PageMotion.Reset(old);
+            PageMotion.Reset(side);
+            page.IsHitTestVisible = true;
+            page.Opacity = 1;
+            side.Opacity = 1;
+            mount();
+            page.ReleaseUnused(cached.Values);
+            if (cached.ContainsValue(next)) page.Prepare(next);
+            page.Content = next;
+            if (animate)
+            {
+                page.Opacity = 0;
+                if (animateLeft) side.Opacity = 0;
+                await Task.Delay(30,closing.Token);
+                if (generation != transitionGeneration || disposed) return;
+                page.Opacity = side.Opacity = 1;
+                if (animateLeft && sidebar.IsVisible) PageMotion.Enter(side,true);
+                PageMotion.Enter(next,false);
+            }
+        }
+        catch (OperationCanceledException) when (closing.IsCancellationRequested) { }
+        finally
+        {
+            if (generation == transitionGeneration && !disposed)
+            {
+                changingPage = false;
+                page.IsHitTestVisible = true;
+                page.Opacity = 1;
+                side.Opacity = 1;
+            }
+        }
     }
     async Task Navigate(string id)
     {
         if (navigating || !accepted || disposed || OverlayHost.Children.Count > 1) return;
         navigating = true;
+        bool handedOff = false;
         try
         {
             if (Where(id) < 0) id = "home";
             var index = Where(id);
             if (index == 1 && !await AcceptTerms(true)) return;
-            if (id is "feedback" or "vote")
-            {
-                if (await ctx.ConfirmAsync(id == "vote" ? T("是否要打开新功能投票网页？","Open feature voting?","要開啟新功能投票網頁嗎？")
-                    : T("在提交新反馈前，建议先搜索反馈列表，以避免重复提交。","Please search existing issues first.","提交前請先搜尋現有的回饋。")))
-                    ctx.Open(id == "feedback" ? "https://github.com/J1mmyGu0/JimmCL/issues/" :
-                        "https://github.com/Meloong-Git/PCL/discussions/categories/%E5%8A%9F%E8%83%BD%E6%8A%95%E7%A5%A8?discussions_q=category%3A%E5%8A%9F%E8%83%BD%E6%8A%95%E7%A5%A8+sort%3Adate_created");
-                return;
-            }
             if (id is "browse" or "pack" or "datapack" or "resourcepack" or "shader" or "world" or "plugin") await ctx.LoadCatalogKeysAsync();
             if (disposed) return;
             var group = groups[index];
             var section = group.Pages.First(p => p.Id == id);
-            details.Clear();
-            current = id;
-            if (index > 0) lastPage[group.Pages[0].Id] = id;
-            SetSurface(id == "home");
-            sidebar.IsVisible = index != 0;
-            if (sidebar.IsVisible) BuildSide(group);
-            var title = index != 0 || id == "home" ? "" : section.Label;
-            if (id == "instance") title = clients.Selected()?.Name ?? (S.Version.Length != 0 ? DisplayName(ctx.Version,ctx.For(ctx.Version)) : title);
-            ShowTitle(title);
             if (!cached.TryGetValue(id, out var view))
             {
                 view = section.Page();
                 if (section.Cache) cached[id] = view;
             }
-            page.Content = view;
+            bool leftChange = Where(current) != index || details.Count > 0;
+            navigating = false;
+            handedOff = true;
+            await SwitchPage(view, leftChange, () =>
+            {
+                details.Clear();
+                current = id;
+                if (index > 0) lastPage[group.Pages[0].Id] = id;
+                SetSurface(id == "home");
+                sidebar.IsVisible = index != 0;
+                if (sidebar.IsVisible) BuildSide(group);
+                var title = index != 0 || id == "home" ? "" : section.Label;
+                if (id == "instance") title = clients.Selected()?.Name ?? (S.Version.Length != 0 ? DisplayName(ctx.Version,ctx.For(ctx.Version)) : title);
+                ShowTitle(title);
+            });
         }
         catch (Exception ex) { page.Content = Scroll(Card(Text(ex.Message))); Report(ex.Message); }
-        finally { navigating = false; }
+        finally { if (!handedOff) navigating = false; }
     }
 }

@@ -16,6 +16,9 @@ internal sealed record HitPage(List<Project> Projects, bool HasMore, List<string
 internal sealed record ResourceFile(string Id, string Version, string Name, string Url, long Size, string Hash,
     string[] Games, string[] Loaders, string Published, string Channel, string[] Required)
 {
+    // Modrinth's "name" is the human-readable range label (e.g. "[1.21] Fabric API ...").
+    // It differs from Version (version_number) and Name (the jar filename).
+    public string Display { get; init; } = "";
     public bool Supports(string game, string loader) =>
         (game.Length == 0 || Games.Contains(game, StringComparer.OrdinalIgnoreCase)) &&
         (loader.Length == 0 || Loaders.Contains(loader, StringComparer.OrdinalIgnoreCase));
@@ -244,7 +247,7 @@ internal sealed class Catalog(DesktopContext context)
         return new(row.Field("id"), row.Field("version_number"), file.Field("filename"), url, file.Number("size"), sha,
             row["game_versions"].Strings(), row["loaders"].Strings(), row.Field("date_published"), row.Field("version_type"),
             row["dependencies"].Rows().Where(d => d.Field("dependency_type") == "required").Select(d => d.Field("project_id"))
-                .Where(id => id.Length > 0).ToArray());
+                .Where(id => id.Length > 0).ToArray()) { Display = row.Field("name") };
     }
 
     private static bool IsNewer(ResourceFile old, ResourceFile next, string game, string loader) =>

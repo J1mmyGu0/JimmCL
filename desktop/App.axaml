@@ -45,6 +45,15 @@
       <Setter Property="Foreground" Value="{Binding Foreground, RelativeSource={RelativeSource FindAncestor, AncestorType=Button}}" />
       <Setter Property="BorderBrush" Value="{Binding BorderBrush, RelativeSource={RelativeSource FindAncestor, AncestorType=Button}}" />
     </Style>
+    <Style Selector="Window.motion Button /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Transitions">
+        <Transitions>
+          <BrushTransition Property="Background" Duration="0:0:0.10"/>
+          <BrushTransition Property="Foreground" Duration="0:0:0.10"/>
+          <BrushTransition Property="BorderBrush" Duration="0:0:0.10"/>
+        </Transitions>
+      </Setter>
+    </Style>
     <Style Selector="Button.primary, Button.link">
       <Setter Property="Foreground" Value="{DynamicResource JimmBlue}" />
     </Style>
@@ -62,6 +71,14 @@
     </Style>
     <Style Selector="Button.side.current, Button.pill">
       <Setter Property="Foreground" Value="{DynamicResource JimmBlue}" />
+    </Style>
+    <Style Selector="Button.side:pointerover, Button.side:pressed">
+      <Setter Property="Foreground" Value="#2F323B" />
+      <Setter Property="Background" Value="Transparent" />
+    </Style>
+    <Style Selector="Button.side.current:pointerover, Button.side.current:pressed">
+      <Setter Property="Foreground" Value="{DynamicResource JimmBlue}" />
+      <Setter Property="Background" Value="Transparent" />
     </Style>
     <Style Selector="Button.pill, Button.chrome">
       <Setter Property="CornerRadius" Value="15" />
@@ -113,5 +130,9 @@
       <Setter Property="FontSize" Value="13"/>
       <Setter Property="MinHeight" Value="26"/>
     </Style>
+    <StyleInclude Source="avares://JimmCL/Navigation/ScrollStyles.axaml"/>
+    <StyleInclude Source="avares://JimmCL/Navigation/ComboStyles.axaml"/>
+    <StyleInclude Source="avares://JimmCL/Navigation/MenuStyles.axaml"/>
+    <StyleInclude Source="avares://JimmCL/Navigation/FieldStyles.axaml"/>
   </Application.Styles>
 </Application>

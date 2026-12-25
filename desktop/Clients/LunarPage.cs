@@ -18,9 +18,8 @@ internal sealed class LunarPage
 
     private readonly TextBlock statusText = new() { IsVisible = false, TextWrapping = TextWrapping.Wrap, FontSize = 12 };
     private readonly TextBlock launcherStatus = new() { TextWrapping = TextWrapping.Wrap };
-    private readonly StackPanel detailHost = new() { Margin = new Thickness(25,25,25,10) };
+    private readonly StackPanel detailHost = new() { Margin = new Thickness(25) };
     private CancellationTokenSource? operationCts;
-    private Button? locate;
 
     private LunarProfile? currentModsProfile;
     private string? currentModsFolder;
@@ -103,11 +102,7 @@ internal sealed class LunarPage
         refresh.Height = 35;
         refresh.Click += (_,_) => UpdateLauncherStatus();
         actions.Children.Add(refresh);
-        locate = UiKit.Button(context.T("定位启动器","Locate launcher","定位啟動器"));
-        locate.Height = 35;
-        locate.Click += AsyncClick(LocateLauncherAsync);
-        actions.Children.Add(locate);
-        var header = new StackPanel { Spacing = 12, Margin = new Thickness(3,4,3,0), Children = { intro,launcherStatus,actions,statusText } };
+        var header = new StackPanel { Spacing = 12, Children = { intro,launcherStatus,actions,statusText } };
         detailHost.Children.Add(UiKit.Card(header,"Lunar Client"));
         var tools = new StackPanel { Spacing = 6 };
         tools.Children.Add(UiKit.Body(context.T(
@@ -127,7 +122,6 @@ internal sealed class LunarPage
         viewTool.Width = 160;
         viewTool.Height = 35;
         viewTool.HorizontalAlignment = HorizontalAlignment.Center;
-        tools.Margin = new Thickness(3,4,3,0);
         tools.Spacing = 12;
         tools.Children.Add(viewTool);
         detailHost.Children.Add(UiKit.Card(tools,"NoMoreLunarPlus"));
@@ -212,38 +206,10 @@ internal sealed class LunarPage
     private void UpdateLauncherStatus()
     {
         string? exe = service.FindLauncher(prefs.LunarLauncherPath);
-        if (locate != null) locate.IsVisible = exe == null;
         launcherStatus.Text = exe == null
             ? context.T("未安装 Lunar Client。可以下载官方安装程序。","Lunar Client is not installed. Download the official installer.","尚未安裝 Lunar Client。可以下載官方安裝程式。")
             : context.T("已安装 Lunar Client。","Lunar Client is installed.","已安裝 Lunar Client。");
         ToolTip.SetTip(launcherStatus,exe);
-    }
-
-    private async Task LocateLauncherAsync()
-    {
-        string? file = await context.ChooseFileAsync();
-        if (string.IsNullOrWhiteSpace(file)) return;
-        try
-        {
-            string full = Path.GetFullPath(file);
-            if (!LunarService.IsLunarLauncherFile(full))
-            {
-                Notify(context.T("所选文件不是 Lunar Client 启动器。",
-                    "The selected file is not a Lunar Client launcher.",
-                    "所選檔案不是 Lunar Client 啟動器。"), true);
-                return;
-            }
-            prefs.LunarLauncherPath = full;
-            UpdateLauncherStatus();
-            Notify(context.T("已保存 Lunar Client 启动器位置。",
-                "Lunar Client launcher location saved.",
-                "已儲存 Lunar Client 啟動器位置。"));
-        }
-        catch (Exception ex)
-        {
-            Notify(context.T("保存启动器位置失败：", "Could not save the launcher location: ",
-                "儲存啟動器位置失敗：") + ex.Message, true);
-        }
     }
 
     private async Task DownloadInstallerAsync()

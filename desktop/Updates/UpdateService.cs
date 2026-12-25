@@ -18,21 +18,56 @@ public sealed class UpdateService(DesktopContext context)
     private int preparedSource;
     private string? lastNotes;
     private string? lastVersion;
-    private string? statusMessage;
+    private sealed record UpdateStatus(string Zh, string En, string Tw, string? Detail);
+    private UpdateStatus? statusMessage;
+    private string? lastReportedText;
     private event Action? StatusChanged;
 
     public string CurrentVersion => UpdateReleaseParser.CurrentVersion();
 
     private string T(string zh, string en, string tw) => context.T(zh, en, tw);
 
-    private string StatusText => statusMessage ??
-        T("尚未检查更新", "Not checked yet", "尚未檢查更新");
-
-    private void SetStatus(string message)
+    // The service survives language changes. Translate when a panel or a toast reads the status.
+    private string StatusText
     {
-        statusMessage = message;
-        try { context.Status(message); } catch { }
+        get
+        {
+            var value = statusMessage;
+            if (value == null) return T("尚未检查更新", "Not checked yet", "尚未檢查更新");
+            // Keep the user-visible status fully localized. Raw exception text
+            // is diagnostic-only and must not leak an English suffix into zh-*.
+            return T(value.Zh, value.En, value.Tw);
+        }
+    }
+
+    private void SetStatus(string zh, string en, string tw, string? detail = null, bool notify = true)
+    {
+        var value = statusMessage = new UpdateStatus(zh, en, tw, detail);
+        if (notify)
+        {
+            Dispatcher.UIThread.Post(() =>
+            {
+                if (!ReferenceEquals(value, statusMessage)) return;
+                lastReportedText = StatusText;
+                context.Window.Report(lastReportedText);
+            });
+        }
         NotifyStatusChanged();
+    }
+
+    internal void RefreshReportedStatus()
+    {
+        void Apply()
+        {
+            if (statusMessage is null || lastReportedText is null) return;
+            string previous = lastReportedText;
+            string current = StatusText;
+            if (string.Equals(previous, current, StringComparison.Ordinal)) return;
+            lastReportedText = current;
+            context.Window.ReplaceReportedStatus(previous, current);
+        }
+        if (Dispatcher.UIThread.CheckAccess()) Apply();
+        else Dispatcher.UIThread.Post(Apply);
     }
 
     private void NotifyStatusChanged()
@@ -139,7 +174,7 @@ public sealed class UpdateService(DesktopContext context)
                     context.Settings.UpdateMode = previous;
                     mode.SelectedIndex = previous;
                 }
-                SetStatus(T("保存更新设置失败", "Could not save update settings", "儲存更新設定失敗") + " · " + ex.Message);
+                SetStatus("保存更新设置失败", "Could not save update settings", "儲存更新設定失敗", detail: ex.Message);
                 return;
             }
             StagedUpdate? cancelled = null;
@@ -160,7 +195,7 @@ public sealed class UpdateService(DesktopContext context)
             if (cancelled != null)
             {
                 _ = Task.Run(() => UpdateInstaller.TryDeleteDirectory(cancelled.Directory));
-                SetStatus(T("已取消退出后安装更新。", "The scheduled update was canceled.", "已取消結束後安裝更新。"));
+                SetStatus("已取消退出后安装更新。", "The scheduled update was canceled.", "已取消結束後安裝更新。");
             }
             Refresh();
         }
@@ -254,9 +289,9 @@ public sealed class UpdateService(DesktopContext context)
         if (Interlocked.Exchange(ref busy, 1) != 0)
         {
             if (manual)
-                SetStatus(T("正在检查或下载更新，请稍候。",
+                SetStatus("正在检查或下载更新，请稍候。",
                     "An update check or download is already in progress.",
-                    "正在檢查或下載更新，請稍候。"));
+                    "正在檢查或下載更新，請稍候。");
             return;
         }
         NotifyStatusChanged();
@@ -266,11 +301,11 @@ public sealed class UpdateService(DesktopContext context)
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
-            SetStatus(T("文件下载已取消", "The update download was canceled", "檔案下載已取消"));
+            SetStatus("文件下载已取消", "The update download was canceled", "檔案下載已取消", notify: manual);
         }
         catch (Exception ex)
         {
-            SetStatus(T("检查更新失败", "Update check failed", "檢查更新失敗") + " · " + ex.Message);
+            SetStatus("检查更新失败", "Update check failed", "檢查更新失敗", detail: ex.Message, notify: manual);
         }
         finally
         {
@@ -367,7 +402,7 @@ public sealed class UpdateService(DesktopContext context)
         int currentMode = context.Settings.UpdateMode;
         int selection = context.Settings.UpdateSource;
         if (!manual && currentMode is not (0 or 1)) return;
-        SetStatus(T("正在检查更新……", "Checking for updates...", "正在檢查更新……"));
+        SetStatus("正在检查更新……", "Checking for updates...", "正在檢查更新……", notify: false);
         var (source, release, candidate) = await FindUpdateAsync(selection, ct);
         ct.ThrowIfCancellationRequested();
         if (selection != context.Settings.UpdateSource || (!manual && context.Settings.UpdateMode == 2)) return;
@@ -379,25 +414,25 @@ public sealed class UpdateService(DesktopContext context)
         }
         if (release is null)
         {
-            SetStatus(T("当前已是本仓库的最新发布版本。",
+            SetStatus("当前已是本仓库的最新发布版本。",
                 "JimmCL is up to date with the latest stable release.",
-                "目前已是本儲存庫的最新發佈版本。"));
+                "目前已是本儲存庫的最新發佈版本。", notify: manual);
             return;
         }
         if (candidate is null)
         {
             string channel = source == 2 ? "GitCode" : "GitHub";
             string platform = UpdatePlatform.Current()?.Id ?? System.Runtime.InteropServices.RuntimeInformation.RuntimeIdentifier;
-            SetStatus(T(
+            SetStatus(
                 $"{channel} 的 JimmCL {release.Tag} 未提供适用于 {platform} 的桌面 ZIP。当前版本保持不变。",
                 $"JimmCL {release.Tag} on {channel} has no desktop ZIP for {platform}. The current version will be kept.",
-                $"{channel} 的 JimmCL {release.Tag} 未提供適用於 {platform} 的桌面 ZIP。目前版本保持不變。"));
+                $"{channel} 的 JimmCL {release.Tag} 未提供適用於 {platform} 的桌面 ZIP。目前版本保持不變。", notify: manual);
             return;
         }
 
-        SetStatus(T($"发现新版本 · {release.Tag}",
+        SetStatus($"发现新版本 · {release.Tag}",
             $"Update available · {release.Tag}",
-            $"發現新版本 · {release.Tag}"));
+            $"發現新版本 · {release.Tag}", notify: false);
         StagedUpdate? existing;
         lock (gate) existing = prepared;
         if (!manual && (currentMode != 0 || context.Settings.UpdateMode != 0))
@@ -410,9 +445,9 @@ public sealed class UpdateService(DesktopContext context)
             notice += "\n\n" + T("更新内容", "Release notes", "更新內容") + "\n" +
                 (notes.Length > 0 ? notes : T("暂无更新内容。", "No release notes.", "暫無更新內容。"));
             await context.ConfirmAsync(notice);
-            SetStatus(T($"发现新版本 · {release.Tag}",
+            SetStatus($"发现新版本 · {release.Tag}",
                 $"Update available · {release.Tag}",
-                $"發現新版本 · {release.Tag}"));
+                $"發現新版本 · {release.Tag}", notify: false);
             return;
         }
         if (existing is not null && preparedSource == source && string.Equals(existing.Tag, release.Tag, StringComparison.Ordinal) &&
@@ -421,10 +456,10 @@ public sealed class UpdateService(DesktopContext context)
             (candidate.Sha256.Length == 0 || existing.ArchiveSha256 == candidate.Sha256) &&
             await Task.Run(() => UpdateInstaller.VerifyStaged(existing!, out _), ct))
         {
-            SetStatus(T(
+            SetStatus(
                 $"JimmCL {release.Tag} 已下载并校验，关闭后重新打开即可完成更新。",
                 $"JimmCL {release.Tag} has been downloaded and verified. Exit and reopen JimmCL to finish updating.",
-                $"JimmCL {release.Tag} 已下載並校驗，關閉後重新開啟即可完成更新。"));
+                $"JimmCL {release.Tag} 已下載並校驗，關閉後重新開啟即可完成更新。");
             return;
         }
 
@@ -433,18 +468,17 @@ public sealed class UpdateService(DesktopContext context)
             bool accepted = await context.ConfirmAsync(BuildPrompt(release));
             if (!accepted)
             {
-                SetStatus(T($"JimmCL {release.Tag} 可用，已暂不下载。",
+                SetStatus($"JimmCL {release.Tag} 可用，已暂不下载。",
                     $"JimmCL {release.Tag} is available; download skipped.",
-                    $"JimmCL {release.Tag} 可用，已暫不下載。"));
+                    $"JimmCL {release.Tag} 可用，已暫不下載。");
                 return;
             }
         }
 
         if (selection != context.Settings.UpdateSource || (!manual && context.Settings.UpdateMode != 0)) return;
-        string downloading = T($"正在后台下载 JimmCL {release.Tag} 更新……",
+        SetStatus($"正在后台下载 JimmCL {release.Tag} 更新……",
             $"Downloading JimmCL {release.Tag} in the background...",
             $"正在背景下載 JimmCL {release.Tag} 更新……");
-        SetStatus(downloading);
         var staged = await UpdateInstaller.StageAsync(context, release, candidate, manual, ct);
         StagedUpdate? previous;
         bool canceled;
@@ -458,18 +492,18 @@ public sealed class UpdateService(DesktopContext context)
         if (canceled)
         {
             UpdateInstaller.TryDeleteDirectory(staged.Directory);
-            SetStatus(T("已取消退出后安装更新。",
+            SetStatus("已取消退出后安装更新。",
                 "The scheduled update was canceled.",
-                "已取消結束後安裝更新。"));
+                "已取消結束後安裝更新。");
             return;
         }
         if (previous is not null &&
             !string.Equals(previous.Directory, staged.Directory, StringComparison.Ordinal))
             UpdateInstaller.TryDeleteDirectory(previous.Directory);
-        SetStatus(T(
+        SetStatus(
             $"JimmCL {release.Tag} 已下载并校验，关闭后重新打开即可完成更新。",
             $"JimmCL {release.Tag} has been downloaded and verified. Exit and reopen JimmCL to finish updating.",
-            $"JimmCL {release.Tag} 已下載並校驗，關閉後重新開啟即可完成更新。"));
+            $"JimmCL {release.Tag} 已下載並校驗，關閉後重新開啟即可完成更新。");
     }
 
     private void OpenReleasePage()
@@ -480,7 +514,7 @@ public sealed class UpdateService(DesktopContext context)
         try { context.Open(url); }
         catch (Exception ex)
         {
-            SetStatus(T("无法打开发布页", "Could not open the release page", "無法開啟發佈頁") + " · " + ex.Message);
+            SetStatus("无法打开发布页", "Could not open the release page", "無法開啟發佈頁", detail: ex.Message);
         }
     }
 
@@ -500,40 +534,39 @@ public sealed class UpdateService(DesktopContext context)
             if (!update.UserApproved && context.Settings.UpdateMode != 0)
             {
                 UpdateInstaller.TryDeleteDirectory(update.Directory);
-                SetStatus(T("已取消退出后安装更新。", "The scheduled update was canceled.",
-                    "已取消結束後安裝更新。"));
+                SetStatus("已取消退出后安装更新。", "The scheduled update was canceled.",
+                    "已取消結束後安裝更新。");
                 return;
             }
             if (!UpdateInstaller.VerifyStaged(update, out string reason))
             {
-                SetStatus(T("更新文件已变化，已取消替换。",
+                SetStatus("更新文件已变化，已取消替换。",
                     "The staged update changed; replacement was canceled.",
-                    "更新檔案已變更，已取消取代。") + " · " + reason);
+                    "更新檔案已變更，已取消取代。", detail: reason);
                 return;
             }
             if (!IsLauncherProcess(update.TargetPath))
             {
-                SetStatus(T("当前宿主不是 JimmCL，已跳过自动替换。",
+                SetStatus("当前宿主不是 JimmCL，已跳过自动替换。",
                     "The current process is not JimmCL; automatic replacement was skipped.",
-                    "目前宿主不是 JimmCL，已略過自動取代。"));
+                    "目前宿主不是 JimmCL，已略過自動取代。");
                 return;
             }
             if (!UpdateInstaller.LaunchInstaller(update, out string? error))
             {
-                SetStatus(T("无法启动更新安装程序，当前版本保持不变。",
+                SetStatus("无法启动更新安装程序，当前版本保持不变。",
                     "Could not start the update installer; the current version was kept.",
-                    "無法啟動更新安裝程式，目前版本保持不變。") +
-                    (string.IsNullOrEmpty(error) ? "" : " · " + error));
+                    "無法啟動更新安裝程式，目前版本保持不變。", detail: error);
                 return;
             }
-            SetStatus(T("退出后将自动安装更新。", "The update will be installed after exit.",
-                "結束後將自動安裝更新。"));
+            SetStatus("退出后将自动安装更新。", "The update will be installed after exit.",
+                "結束後將自動安裝更新。");
         }
         catch (Exception ex)
         {
-            SetStatus(T("更新安装准备失败，当前版本保持不变。",
+            SetStatus("更新安装准备失败，当前版本保持不变。",
                 "Could not prepare the update installation; the current version was kept.",
-                "更新安裝準備失敗，目前版本保持不變。") + " · " + ex.Message);
+                "更新安裝準備失敗，目前版本保持不變。", detail: ex.Message);
         }
     }
 

@@ -1,6 +1,4 @@
 using System.Diagnostics;
-using System.Globalization;
-using System.Text;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
@@ -112,78 +110,62 @@ public sealed partial class MaintenancePages(DesktopContext context)
         return button;
     }
 
+    // Source: WPF Pages/PageOther/PageDataMigration.vb (single card, three buttons, spacing and wording).
+    // Port changes: uses LegacyMigration for real preview/import, always preserves current settings,
+    // The optional game move is explicitly confirmed separately from preference import.
     public Control Migration()
     {
         var buttons = new List<Button>();
-        var importStatus = Label("");
-        var backupStatus = Label("");
-        var portableStatus = Label("");
-        importStatus.IsVisible = false;
-        backupStatus.IsVisible = false;
-        portableStatus.IsVisible = false;
+        var status = new TextBlock { TextWrapping = TextWrapping.Wrap, IsVisible = false };
 
         void ImportReport(string message)
         {
-            importStatus.Text = message;
-            importStatus.IsVisible = true;
-            context.Status(FirstLine(message));
-        }
-        void BackupReport(string message)
-        {
-            backupStatus.Text = message;
-            backupStatus.IsVisible = true;
-            context.Status(FirstLine(message));
-        }
-        void PortableReport(string message)
-        {
-            portableStatus.Text = message;
-            portableStatus.IsVisible = true;
+            status.Text = message;
+            status.IsVisible = true;
             context.Status(FirstLine(message));
         }
 
         var sourceBox = Input(
-            T("旧版 PCL 或 JimmCL 数据文件夹", "Legacy PCL or JimmCL data folder", "舊版 PCL 或 JimmCL 資料夾"),
-            360, LegacyMigration.DefaultSource(context));
+            T("原 PCL 文件夹", "Original PCL folder", "原 PCL 資料夾"),
+            double.NaN, LegacyMigration.DefaultSource(context));
         sourceBox.HorizontalAlignment = HorizontalAlignment.Stretch;
-        sourceBox.Width = double.NaN;
-        var preserve = new CheckBox
+        sourceBox.MinHeight = 28;
+
+        var moveGame = new CheckBox
         {
-            Content = Label(T("保留当前 JimmCL 设置（只补充默认值，已有媒体文件不覆盖）",
-                "Preserve current JimmCL settings (fill defaults only; keep existing media)",
-                "保留目前 JimmCL 設定（只補充預設值，既有媒體檔案不覆蓋）"), 13),
-            IsChecked = true,
-            Margin = new Thickness(0, 4, 0, 0)
+            Content = T("将原 PCL 的 .minecraft 移动到 JimmCL/Minecraft",
+                "Move the original .minecraft to JimmCL/Minecraft", "將原 PCL 的 .minecraft 移動至 JimmCL/Minecraft"),
+            Margin = new Thickness(0,12,0,0)
         };
-        var importNote = Label(T(
-            "会读取旧版界面偏好、字体、主题、内存、Java 路径、游戏目录和图片/音乐媒体。账号、令牌、密码、同意记录、命令和其他任意文件不会导入；旧版目录保持原样，不会移动或修改其中任何文件。",
-            "Reads legacy interface preferences, fonts, theme, memory, Java path, game folder and picture/music media. Accounts, tokens, passwords, consent records, commands and arbitrary files are never imported. The legacy folder is left unchanged.",
-            "會讀取舊版介面偏好、字型、主題、記憶體、Java 路徑、遊戲目錄和圖片/音樂媒體。帳號、權杖、密碼、同意記錄、命令和其他任意檔案不會匯入；舊版目錄保持原樣，不會移動或修改其中任何檔案。"), 13);
-        importNote.Opacity = 0.85;
 
         async Task PreviewImport()
         {
             string source = sourceBox.Text ?? "";
             var plan = await Task.Run(() => LegacyMigration.Scan(source, context));
-            var changes = LegacyMigration.ApplyPreferences(context, plan.Preferences, preserve.IsChecked == true, apply: false);
+            _ = LegacyMigration.ApplyPreferences(context, plan.Preferences, preserveExisting: true, apply: false);
             var copy = LegacyMigration.ApplyCopies(plan, preview: true);
-            ImportReport(BuildImportSummary(plan, changes, copy, preview: true));
+            string summary = BuildImportSummary(plan, copy, preview: true);
+            if (moveGame.IsChecked == true)
+                summary += "\n" + await context.Window.MoveGameDirectory(plan,true);
+            ImportReport(summary);
         }
 
         async Task RunImport()
         {
             string source = sourceBox.Text ?? "";
             var plan = await Task.Run(() => LegacyMigration.Scan(source, context));
-            bool keep = preserve.IsChecked == true;
-            var previewChanges = LegacyMigration.ApplyPreferences(context, plan.Preferences, keep, apply: false);
+            _ = LegacyMigration.ApplyPreferences(context, plan.Preferences, preserveExisting: true, apply: false);
+            bool moving = moveGame.IsChecked == true;
             var previewCopy = LegacyMigration.ApplyCopies(plan, preview: true);
             string question = T("确认导入以下旧版数据？原有文件会保留，账号、令牌、同意记录和命令不会被导入，旧版目录不会被修改。",
                 "Import the following legacy data? Existing files are preserved, accounts, tokens, consent records and commands are excluded, and the legacy folder is not modified.",
                 "確認匯入以下舊版資料？原有檔案會保留，帳號、權杖、同意記錄和命令不會被匯入，舊版目錄不會被修改。");
-            string details = BuildImportSummary(plan, previewChanges, previewCopy, preview: true);
+            string details = BuildImportSummary(plan, previewCopy, preview: true);
             if (!await context.ConfirmAsync(question + "\n" + plan.Source + "\n→ " + plan.Data + "\n" + details))
                 return;
+            string moved = moving ? await context.Window.MoveGameDirectory(plan,false) : "";
             var copy = await Task.Run(() => LegacyMigration.ApplyCopies(plan, preview: false));
-            var changes = LegacyMigration.ApplyPreferences(context, plan.Preferences, keep, apply: true);
+            var changes = LegacyMigration.ApplyPreferences(context, plan.Preferences, preserveExisting: true, apply: true);
             if (copy.Copied > 0 && plan.Preferences.Background is { } background &&
                 changes.Applied.Contains("Background") && string.IsNullOrWhiteSpace(context.Settings.Background))
             {
@@ -191,177 +173,88 @@ public sealed partial class MaintenancePages(DesktopContext context)
                 changes.SaveNeeded = true;
             }
             context.Save();
-            string summary = BuildImportSummary(plan, changes, copy, preview: false);
-            ImportReport(summary);
-            context.Refresh();
+            ImportReport(BuildImportSummary(plan, copy, preview: false) + (moved.Length > 0 ? "\n"+moved : ""));
         }
 
         async Task ChooseSource()
         {
-            if (await context.ChooseFolderAsync() is { } folder)
+            if (await context.ChooseFolderAsync() is { } folder) sourceBox.Text = folder;
+        }
+
+        var browse = ActionButton(T("选择文件夹", "Browse", "選擇資料夾"), ChooseSource, ImportReport, buttons);
+        var preview = ActionButton(T("预览迁移", "Preview import", "預覽遷移"), PreviewImport, ImportReport, buttons);
+        var run = ActionButton(T("开始迁移", "Import", "開始遷移"), RunImport, ImportReport, buttons);
+        foreach (var button in new[] { browse, preview, run })
+        {
+            button.Width = 130;
+            button.Height = 35;
+        }
+        var actions = Row(browse, preview, run);
+        actions.Margin = new Thickness(0, 15, 0, 10);
+
+        var card = new MyCard
+        {
+            Margin = new Thickness(0, 0, 0, 15),
+            Child = new Grid
             {
-                sourceBox.Text = folder;
-                ImportReport(T("已选择旧版数据文件夹，可先预览再导入。",
-                    "Legacy data folder selected. Preview before importing.",
-                    "已選擇舊版資料夾，可先預覽再匯入。"));
+                Children =
+                {
+                    new TextBlock
+                    {
+                        Text = T("从 PCL 导入", "Import from PCL", "從 PCL 匯入"),
+                        FontSize = 13,
+                        FontWeight = FontWeight.Bold,
+                        Margin = new Thickness(15, 12, 0, 0),
+                        HorizontalAlignment = HorizontalAlignment.Left,
+                        VerticalAlignment = VerticalAlignment.Top,
+                        IsHitTestVisible = false
+                    },
+                    new StackPanel
+                    {
+                        Margin = new Thickness(25, 40, 25, 20),
+                        Children =
+                        {
+                            new TextBlock
+                            {
+                                Text = T(
+                                    "导入 PCL 的外观、媒体和游戏文件夹路径，保留 JimmCL 已有设置。账号和登录令牌不会导入。",
+                                    "Import appearance, media and game folder paths from PCL. Existing JimmCL settings are preserved. Accounts and sign-in tokens are excluded.",
+                                    "匯入 PCL 的外觀、媒體和遊戲資料夾路徑，保留 JimmCL 既有設定。帳號和登入權杖不會匯入。"),
+                                TextWrapping = TextWrapping.Wrap,
+                                Margin = new Thickness(0, 0, 0, 15)
+                            },
+                            sourceBox,
+                            moveGame,
+                            actions,
+                            status
+                        }
+                    }
+                }
             }
-        }
-
-        async Task CreateBackup()
-        {
-            if (await context.ChooseFolderAsync() is not { } folder) return;
-            var result = await Task.Run(() => BackupPacks.CreateBackup(context, folder));
-            BackupReport(T(
-                $"已创建备份：{result.Path}（{result.Files} 个文件，{FormatSize(result.Bytes)}）",
-                $"Backup created: {result.Path} ({result.Files} files, {FormatSize(result.Bytes)})",
-                $"已建立備份：{result.Path}（{result.Files} 個檔案，{FormatSize(result.Bytes)}）"));
-        }
-
-        async Task RestoreBackup()
-        {
-            if (await context.ChooseFileAsync() is not { } file) return;
-            var plan = await Task.Run(() => BackupPacks.Inspect(context, file));
-            string kind = plan.Kind == "portable"
-                ? T("便携包", "Portable pack", "可攜包")
-                : T("备份", "Backup", "備份");
-            string details = T(
-                $"类型：{kind}；将恢复 {plan.Entries.Count} 个文件，共 {FormatSize(plan.TotalBytes)}。程序文件不会被恢复或覆盖。",
-                $"Type: {kind}; {plan.Entries.Count} files ({FormatSize(plan.TotalBytes)}) will be restored. Executables are never restored or overwritten.",
-                $"類型：{kind}；將還原 {plan.Entries.Count} 個檔案，共 {FormatSize(plan.TotalBytes)}。程式檔案不會被還原或覆蓋。");
-            string question = T("确认恢复此备份？备份中的安全偏好与媒体会写入 JimmCL 数据目录，同名文件会被更新。",
-                "Restore this backup? Safe preferences and media will be written to the JimmCL data folder and existing files with the same name will be updated.",
-                "確認還原此備份？備份中的安全偏好與媒體會寫入 JimmCL 資料目錄，同名檔案會被更新。");
-            if (!await context.ConfirmAsync(question + "\n" + plan.Archive + "\n" + details)) return;
-            var result = await Task.Run(() => BackupPacks.Restore(context, plan));
-            string summary = T(
-                $"已恢复备份：{result.Restored} 个文件（{FormatSize(result.Bytes)}）。",
-                $"Backup restored: {result.Restored} files ({FormatSize(result.Bytes)}).",
-                $"已還原備份：{result.Restored} 個檔案（{FormatSize(result.Bytes)}）。");
-            if (result.SettingsRestored)
-                summary += "\n" + T("设置已恢复并保存。", "Settings restored and saved.", "設定已還原並儲存。");
-            BackupReport(summary);
-            context.Refresh();
-        }
-
-        async Task CreatePortable()
-        {
-            if (await context.ChooseFolderAsync() is not { } folder) return;
-            var result = await Task.Run(() => BackupPacks.CreatePortablePack(context, folder));
-            PortableReport(T(
-                $"已生成便携包 {result.Path}（{FormatSize(result.Bytes)}）。解压后从 Launcher 文件夹启动 JimmCL。",
-                $"Portable pack saved to {result.Path} ({FormatSize(result.Bytes)}). Extract it and start JimmCL from the Launcher folder.",
-                $"已產生可攜包 {result.Path}（{FormatSize(result.Bytes)}）。解壓縮後從 Launcher 資料夾啟動 JimmCL。"));
-        }
-
-        var importCard = Card(
-            T("从 PCL 导入", "Import from PCL", "從 PCL 匯入"),
-            Label(T("导入 PCL 的外观、媒体和游戏文件夹路径，保留 JimmCL 已有设置。账号和登录令牌不会导入。",
-                "Import appearance, media and game folder paths from PCL. Existing JimmCL settings are preserved. Accounts and sign-in tokens are excluded.",
-                "匯入 PCL 的外觀、媒體和遊戲資料夾路徑，保留 JimmCL 既有設定。帳號和登入權杖不會匯入。"), 13),
-            sourceBox,
-            preserve,
-            Row(ActionButton(T("选择文件夹", "Browse", "選擇資料夾"), ChooseSource, ImportReport, buttons),
-                ActionButton(T("预览迁移", "Preview import", "預覽遷移"), PreviewImport, ImportReport, buttons),
-                ActionButton(T("开始迁移", "Import", "開始遷移"), RunImport, ImportReport, buttons)),
-            importNote,
-            importStatus);
-
-        var backupCard = Card(
-            T("备份与恢复", "Backup and restore", "備份與還原"),
-            Label(T("备份偏好、图片、音乐和自定义帮助。选择便携包恢复时，只导入可迁移的偏好和媒体。",
-                "Back up preferences, pictures, music and custom help. Restoring a portable pack imports only transferable preferences and media.",
-                "備份偏好、圖片、音樂和自訂說明。選取可攜包還原時，只匯入可移轉的偏好和媒體。"), 13),
-            Row(ActionButton(T("创建备份", "Create backup", "建立備份"), CreateBackup, BackupReport, buttons),
-                ActionButton(T("恢复备份", "Restore backup", "還原備份"), RestoreBackup, BackupReport, buttons)),
-            backupStatus);
-
-        var portableCard = Card(
-            T("便携包", "Portable pack", "可攜包"),
-            Label(T("打包当前系统和处理器架构的完整 JimmCL、运行库、偏好、图片和音乐。换电脑后可在「备份与恢复」中选择原 ZIP 导入数据。",
-                "Include JimmCL and its runtime for this operating system and processor, plus preferences, pictures and music. On another computer, choose the ZIP in Backup and restore to import your data.",
-                "打包目前系統和處理器架構的完整 JimmCL、執行階段、偏好、圖片和音樂。換電腦後可在「備份與還原」選取原 ZIP 匯入資料。"), 13),
-            Row(ActionButton(T("生成便携包", "Create portable pack", "產生可攜包"), CreatePortable, PortableReport, buttons)),
-            portableStatus);
-
-        var cards = new StackPanel();
-        cards.Children.Add(importCard);
-        cards.Children.Add(backupCard);
-        cards.Children.Add(portableCard);
-        return Page(cards);
+        };
+        card.VerticalAlignment = VerticalAlignment.Top;
+        return Page(card);
     }
 
-    private string BuildImportSummary(ImportPlan plan, PreferenceChanges changes, CopyResult copy, bool preview)
+    private string BuildImportSummary(ImportPlan plan, CopyResult copy, bool preview)
     {
-        var builder = new StringBuilder();
-        string head = preview
-            ? T($"可导入：{changes.Applied.Count} 项偏好；复制 {copy.Copied} 个文件；保留已有 {copy.Preserved} 个；跳过 {copy.Rejected} 个。",
-                $"Preview: {changes.Applied.Count} preferences; {copy.Copied} files to copy; {copy.Preserved} preserved; {copy.Rejected} skipped.",
-                $"可匯入：{changes.Applied.Count} 項偏好；複製 {copy.Copied} 個檔案；保留既有 {copy.Preserved} 個；略過 {copy.Rejected} 個。")
-            : T($"已导入：{changes.Applied.Count} 项偏好；复制 {copy.Copied} 个文件；保留已有 {copy.Preserved} 个；跳过 {copy.Rejected} 个。",
-                $"Imported: {changes.Applied.Count} preferences; {copy.Copied} files copied; {copy.Preserved} preserved; {copy.Rejected} skipped.",
-                $"已匯入：{changes.Applied.Count} 項偏好；複製 {copy.Copied} 個檔案；保留既有 {copy.Preserved} 個；略過 {copy.Rejected} 個。");
-        builder.Append(head);
-        var applied = changes.Applied.Distinct().Select(PreferenceName).ToArray();
-        if (applied.Length > 0)
+        var lines = new List<string>
         {
-            builder.Append('\n').Append(preview
-                ? T("将应用设置：", "Settings to apply: ", "將套用設定：")
-                : T("已应用设置：", "Applied settings: ", "已套用設定："));
-            builder.Append(string.Join(T("、", ", ", "、"), applied));
-        }
-        var preserved = changes.Preserved.Distinct().Select(PreferenceName).ToArray();
-        if (preserved.Length > 0)
-        {
-            builder.Append('\n').Append(T("保留当前设置：", "Preserved current settings: ", "保留目前設定："));
-            builder.Append(string.Join(T("、", ", ", "、"), preserved));
-        }
-        if (plan.Copies.Count > 0)
-        {
-            builder.Append('\n').Append(T("文件：", "Files: ", "檔案："));
-            builder.Append(string.Join(", ", plan.Copies.Take(8).Select(item => item.Relative)));
-            if (plan.Copies.Count > 8) builder.Append(", … +").Append(plan.Copies.Count - 8);
-        }
+            preview
+                ? T($"可导入：{copy.Copied}；保留已有文件：{copy.Preserved}；跳过：{copy.Rejected}",
+                    $"Preview: {copy.Copied}; preserved: {copy.Preserved}; skipped: {copy.Rejected}",
+                    $"可匯入：{copy.Copied}；保留既有檔案：{copy.Preserved}；略過：{copy.Rejected}")
+                : T($"已导入：{copy.Copied}；保留已有文件：{copy.Preserved}；跳过：{copy.Rejected}",
+                    $"Imported: {copy.Copied}; preserved: {copy.Preserved}; skipped: {copy.Rejected}",
+                    $"已匯入：{copy.Copied}；保留既有檔案：{copy.Preserved}；略過：{copy.Rejected}")
+        };
         if (plan.Preferences.Notes.Contains("themeFallback"))
-            builder.Append('\n').Append(T("旧主题不受支持，已回退为星蓝主题（42）。",
+            lines.Add(T("旧主题不受支持，已回退为星蓝主题（42）。",
                 "The legacy theme is unsupported and falls back to Star Blue (42).",
                 "舊主題不受支援，已回退為星藍主題（42）。"));
-        if (plan.PreferenceKeys.Any(k => k == "__RootCandidate"))
-            builder.Append('\n').Append(T("检测到旧版游戏目录路径；不会移动或修改其中的游戏文件。",
-                "A legacy game folder path was detected; game files are never moved or modified.",
-                "偵測到舊版遊戲目錄路徑；不會移動或修改其中的遊戲檔案。"));
         if (copy.Errors.Count > 0)
-            builder.Append('\n').Append(string.Join('\n', copy.Errors.Take(4)));
-        builder.Append('\n').Append(T("账号、令牌、密码、同意记录和命令不会导入，旧版数据保持不变。",
-            "Accounts, tokens, passwords, consent records and commands are excluded; the legacy data is unchanged.",
-            "帳號、權杖、密碼、同意記錄和命令不會匯入，舊版資料保持不變。"));
-        if (!preview)
-            builder.Append('\n').Append(T("已应用到当前配置；部分界面更改可能需要重新打开页面。",
-                "Applied to the current configuration; some interface changes may require reopening a page.",
-                "已套用到目前設定；部分介面變更可能需要重新開啟頁面。"));
-        return builder.ToString();
-    }
-
-    private string PreferenceName(string key) => key switch
-    {
-        "Language" => T("界面语言", "Language", "介面語言"),
-        "Region" => T("区域格式", "Region", "區域格式"),
-        "Font" => T("全局字体", "Global font", "全域字型"),
-        "MotdFont" => T("MOTD 字体", "MOTD font", "MOTD 字型"),
-        "Theme" => T("主题", "Theme", "主題"),
-        "MemoryMb" => T("内存", "Memory", "記憶體"),
-        "Isolate" => T("版本隔离", "Instance isolation", "版本隔離"),
-        "Root" => T("游戏目录", "Game folder", "遊戲目錄"),
-        "JavaPath" => T("Java 路径", "Java path", "Java 路徑"),
-        "Background" => T("背景图片", "Background", "背景圖片"),
-        _ => key
-    };
-
-    private static string FormatSize(long bytes)
-    {
-        if (bytes < 1024) return $"{bytes} B";
-        if (bytes < 1024L * 1024) return (bytes / 1024d).ToString("0.0", CultureInfo.InvariantCulture) + " KB";
-        if (bytes < 1024L * 1024 * 1024) return (bytes / 1024d / 1024d).ToString("0.0", CultureInfo.InvariantCulture) + " MB";
-        return (bytes / 1024d / 1024d / 1024d).ToString("0.0", CultureInfo.InvariantCulture) + " GB";
+            lines.Add(string.Join('\n', copy.Errors.Take(4)));
+        return string.Join('\n', lines);
     }
 
     private static string FirstLine(string message)

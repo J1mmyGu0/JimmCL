@@ -214,7 +214,7 @@ public sealed partial class MultiplayerPages : IDisposable
     {
         updateServer?.Invoke();
         updateRoom?.Invoke();
-        if (roomActive && !polling) _ = PollRoomAsync();
+        if (roomActive && !polling && !leaving) _ = PollRoomAsync();
     }
 
     public void Dispose()

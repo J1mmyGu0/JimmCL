@@ -12,7 +12,8 @@ namespace JimmCL.Desktop;
 public sealed partial class MainWindow
 {
     readonly Grid OverlayHost = new();
-    internal async Task<bool> PromptAsync(string message,string title,string confirm,(string Label,string Url)[] links)
+    Action? refreshExtraLabels;
+    internal async Task<bool> PromptAsync(string message,string title,string confirm,(string Label,string Url)[] links,bool singleButton = false)
     {
         if (disposed) return false;
         var result = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -31,7 +32,7 @@ public sealed partial class MainWindow
         var no = Click(T("取消","Cancel","取消"),() => result.TrySetResult(false));
         yes.Height = no.Height = 35;
         yes.MinWidth = no.MinWidth = 88;
-        var actions = Line(10,yes,no);
+        var actions = singleButton ? Line(10,yes) : Line(10,yes,no);
         actions.HorizontalAlignment = HorizontalAlignment.Right;
         var heading = Text(title);
         heading.FontSize = 20;
@@ -56,7 +57,7 @@ public sealed partial class MainWindow
         using var registration = closing.Token.Register(() => result.TrySetResult(false));
         try
         {
-            no.Focus();
+            (singleButton ? yes : no).Focus();
             return await result.Task;
         }
         finally
@@ -82,8 +83,8 @@ public sealed partial class MainWindow
         }
         ScrollViewer? scroll = null;
         var top = Extra(Glyph("BtnExtraBack",16),() => scroll?.ScrollToHome());
-        var tasks = Extra(Glyph("BtnExtraDownload",18),() =>
-            ShowDetail(T("任务管理","Tasks","工作管理"),network.Tasks()));
+        var tasks = Extra(Glyph("BtnExtraDownload",18),OpenTaskManager);
+        taskExtraButton = tasks;
         var play = new PathIcon { Width = 14, Height = 14 };
         var music = Extra(play,playlist.TogglePlayback);
         music.PointerPressed += (_,e) =>
@@ -95,16 +96,16 @@ public sealed partial class MainWindow
         var pauseShape = Geometry.Parse("M1,0 H6 V16 H1Z M10,0 H15 V16 H10Z");
         var playShape = Geometry.Parse("M1,0 L15,8 L1,16 Z");
         Cell(layout,buttons,1);
-        var refresh = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(450) };
+        var refresh = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(300) };
         refresh.Tick += (_,_) =>
         {
             if (disposed || WindowState == WindowState.Minimized || !IsVisible) return;
             if (scroll == null || !scroll.IsAttachedToVisualTree())
                 scroll = page.GetVisualDescendants().OfType<ScrollViewer>().FirstOrDefault(x => x.IsEffectivelyVisible && x.Viewport.Height > 220);
             top.IsVisible = scroll?.Offset.Y > 350;
-            tasks.IsVisible = network.HasTasks && innerTitle == "";
             music.IsVisible = playlist.HasTracks;
             play.Data = playlist.IsPlaying ? pauseShape : playShape;
+            RefreshTasks();
         };
         void SetLabels()
         {
@@ -112,6 +113,7 @@ public sealed partial class MainWindow
             ToolTip.SetTip(tasks,T("任务管理","Tasks","工作管理"));
             ToolTip.SetTip(music,T("播放或暂停，右键下一首","Play or pause. Right-click for next track.","播放或暫停，右鍵下一首"));
         }
+        refreshExtraLabels = SetLabels;
         Opened += (_,_) => { SetLabels(); refresh.Start(); };
         Closed += (_,_) => refresh.Stop();
     }

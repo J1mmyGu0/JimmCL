@@ -8,8 +8,8 @@ public class SkinPages(DesktopContext context)
     private readonly LittleSkinClient _littleSkin = new(context);
     private readonly MinecraftSkinClient _minecraft = new(context);
 
-    public Control Wardrobe() =>
-        new WardrobeView(context, _store, _littleSkin, _minecraft).Build();
+    public Control Wardrobe(bool capes = false) =>
+        new WardrobeView(context, _store, _littleSkin, _minecraft).Build(false, capes);
 
     public Control Browse() =>
         new WardrobeView(context, _store, _littleSkin, _minecraft).Build(true);

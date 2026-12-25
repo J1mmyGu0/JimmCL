@@ -3,6 +3,7 @@ using Avalonia.Controls;
 using Avalonia.Input.Platform;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Avalonia.Platform.Storage;
 using JimmCL.Desktop.Multiplayer.Engine;
 using D = JimmCL.Desktop.ResourcesUi.DownloadStyle;
 
@@ -14,6 +15,7 @@ public sealed partial class ResourcePages
     {
         var work = new Work(context);
         var sheet = D.Sheet();
+        sheet.Margin = new Thickness(25);
         var view = new ScrollViewer { Content = sheet };
         var links = new WrapPanel { Margin = new Thickness(0, 8, 0, 0) };
         if (Uri.TryCreate(project.Url, UriKind.Absolute, out var url) && url.Scheme == "https")
@@ -29,31 +31,41 @@ public sealed partial class ResourcePages
                 context.Status(T("已复制名称", "Name copied", "已複製名稱"));
             }
         })));
+        foreach (var button in links.Children.OfType<Button>())
+        {
+            button.Height = 35;
+            button.Margin = new Thickness(0, 0, 20, 0);
+        }
         var summary = Column(ProjectSummary(project, true), links);
         var servers = new JimmServerStore(Path.Combine(context.Data, "Servers"));
         List<JimmServerStore.Profile> profiles = project.Kind == Kind.Plugin ? servers.PluginServers() : [];
-        var target = Options([T("选择其他目录", "Choose another folder", "選擇其他目錄"),
+        var target = Options([T("另存为…", "Save as…", "另存新檔…"),
             .. profiles.Select(s => $"{s.Name} · {s.Core} {s.Version}")]);
         if (profiles.Count > 0)
         {
             int selected = profiles.FindIndex(p => p.Id == JimmServerStore.PreferredPluginServerId);
-            target.SelectedIndex = selected >= 0 ? selected + 1 : profiles[0].LastStartedUtc != null ? 1 : 0;
+            target.SelectedIndex = selected >= 0 ? selected + 1 : 1;
             summary.Children.Add(D.Line("Auto,*", Label(T("目标服务器  ", "Server  ", "目標伺服器  ")), target));
         }
-        sheet.Children.Add(D.Card(summary, new Thickness(22, 18, 22, 19)));
-        var cancel = Command(T("取消", "Cancel", "取消"), work.Cancel, false, 60);
-        var busy = D.Line("*,Auto", work.Activity, cancel);
-        busy.IsVisible = false;
-        work.Activity.PropertyChanged += (_, e) =>
+        var intro = D.Card(summary, new Thickness(22, 18, 22, 19));
+        intro.Margin = new Thickness(0, 0, 0, 10);
+        sheet.Children.Add(intro);
+        var loading = new JimmCL.Desktop.MyLoading
         {
-            if (e.Property == Visual.IsVisibleProperty) busy.IsVisible = work.Activity.IsVisible;
+            Text = T("正在获取版本列表", "Loading versions", "正在取得版本清單"),
+            Foreground = (IBrush)Application.Current!.Resources["JimmBlue"]!,
+            Margin = new Thickness(20, 20, 20, 17)
         };
+        loading.Running = false;
+        var loadingCard = D.Card(loading);
+        loadingCard.Margin = new Thickness(0, 0, 0, 10);
+        loadingCard.IsVisible = false;
         work.Message.PropertyChanged += (_, e) =>
         {
             if (e.Property == TextBlock.TextProperty) work.Message.IsVisible = !string.IsNullOrWhiteSpace(work.Message.Text);
         };
         work.Message.IsVisible = false;
-        sheet.Children.Add(busy);
+        sheet.Children.Add(loadingCard);
         sheet.Children.Add(work.Message);
         var filterButtons = new WrapPanel();
         var filters = D.Card(filterButtons, new Thickness(12, 8));
@@ -63,39 +75,123 @@ public sealed partial class ResourcePages
         sheet.Children.Add(releases);
         bool ready = false;
         string more = T("显示更多", "Show more", "顯示更多");
-        Control FileRow(ResourceFile file)
+        var dependencies = new Dictionary<string, Project>(StringComparer.Ordinal);
+        string? lastFolder = null;
+
+        async Task Save(ResourceFile file, CancellationToken token)
+        {
+            // Match the original save dialog. Start in the selected instance's
+            // matching subfolder and remember another folder chosen for this project.
+            string? folder = lastFolder;
+            if (folder == null && project.Kind is Kind.Mod or Kind.Shader or Kind.Resourcepack)
+            {
+                var profile = ResourceFiles.Profile(context);
+                bool compatible = project.Kind != Kind.Mod || (file.Games.Length == 0 || file.Games.Contains(profile.Game))
+                    && (file.Loaders.Length == 0 || file.Loaders.Contains(profile.Loader, StringComparer.OrdinalIgnoreCase));
+                folder = compatible && context.Version.Length > 0
+                    ? ResourceFiles.DirectoryFor(context.Instance, project.Kind switch
+                        { Kind.Mod => "mods", Kind.Shader => "shaderpacks", _ => "resourcepacks" })
+                    : context.Root;
+            }
+            var provider = context.Window.StorageProvider;
+            var original = ResourceFiles.Leaf(file.Name);
+            string extension = Path.GetExtension(original);
+            var location = folder == null || !Directory.Exists(folder) ? null : await provider.TryGetFolderFromPathAsync(folder);
+            var targetFile = await provider.SaveFilePickerAsync(new FilePickerSaveOptions
+            {
+                Title = T("另存为", "Save as", "另存新檔"), SuggestedFileName = original,
+                SuggestedStartLocation = location, DefaultExtension = extension.TrimStart('.')
+            });
+            if (targetFile?.TryGetLocalPath() is not { } path) return;
+            var name = ResourceFiles.Leaf(Path.GetFileName(path));
+            if (!Path.GetExtension(name).Equals(extension, StringComparison.OrdinalIgnoreCase))
+                throw new InvalidDataException(T("请保留文件扩展名", "Keep the file extension", "請保留檔案副檔名") + " " + extension);
+            lastFolder = Path.GetDirectoryName(path)!;
+            token.ThrowIfCancellationRequested();
+            context.Status(await ResourceFiles.Download(context.Http, file with { Name = name }, lastFolder, project.Kind, token));
+        }
+
+        Control FileRow(ResourceFile file, bool duplicate)
         {
             string icon = "ReleaseTypes/" + (file.Channel switch { "release" => "Release", "beta" => "Beta", _ => "Alpha" });
             string meta = $"{file.Published.Split('T')[0]}    {file.Size / 1048576d:N2} MiB    {string.Join(" / ", file.Loaders)}";
-            void InstallFile() => work.Run(token => Install(project, file, token,
-                target.SelectedIndex > 0 ? profiles[target.SelectedIndex - 1] : null));
-            var row = D.Item(icon, file.Version.Length > 0 ? file.Version : file.Name, meta, InstallFile);
-            ToolTip.SetTip(row, file.Name + "\n" + string.Join(", ", file.Games));
-            var buttons = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
-            var extra = new WrapPanel();
-            if (file.Required.Length > 0)
+            // WPF lets packs/maps install directly; data packs only use Save As.
+            // Plugins keep their existing server-target flow in the desktop port.
+            bool direct = project.Kind is Kind.Modpack or Kind.World or Kind.Plugin;
+            void Primary() => work.Run(async token =>
             {
-                var dependencies = Command(T("前置", "Requires", "前置"), () => work.Run(async token =>
+                var server = target.SelectedIndex > 0 ? profiles[target.SelectedIndex - 1] : null;
+                if (project.Kind == Kind.Plugin && server == null)
                 {
-                    if (extra.Children.Count > 0) { extra.IsVisible = !extra.IsVisible; return; }
-                    var items = new List<Project>();
-                    foreach (var id in file.Required.Distinct()) items.Add(await catalog.GetProject(project.Source, id, token));
-                    foreach (var p in items) extra.Children.Add(ActionButton(p.Name, () => ShowProject(p, query)));
-                }), false, 48);
-                buttons.Children.Add(dependencies);
-            }
-            buttons.Children.Add(Command(T("安装", "Install", "安裝"), InstallFile, true, 52));
-            var save = D.Surface(D.Glyph("M8,0 V11 M3,6 8,11 13,6 M1,11 V15 H15 V11", 14, 15), () => work.Run(async token =>
-            {
-                if (await context.ChooseFolderAsync() is { } dest)
-                    context.Status(await ResourceFiles.Download(context.Http, file, dest, project.Kind, token));
-            }));
-            save.Width = 29;
-            save.Height = 28;
-            ToolTip.SetTip(save, T("另存为", "Save to folder", "另存新檔"));
-            buttons.Children.Add(save);
-            return new StackPanel { Children = { D.Line("*,Auto", row, buttons), extra } };
+                    if (profiles.Count == 0 && !await context.ConfirmAsync(T(
+                        "未找到兼容的服务器，可将插件另存为文件。",
+                        "No compatible server was found. The plugin can be saved as a file.",
+                        "找不到相容的伺服器，可將外掛另存為檔案。"))) return;
+                    await Save(file, token);
+                    return;
+                }
+                if (direct) await Install(project, file, token, server);
+                else await Save(file, token);
+            });
+            var row = D.Item(icon, duplicate || file.Version.Length == 0 ? file.Name : file.Version, meta, Primary);
+            row.Height = 42;
+            ToolTip.SetTip(row, file.Name + "\n" + string.Join(", ", file.Games));
+            if (!direct) return row;
+            var save = D.Surface(D.Glyph("M8,0 V11 M3,6 8,11 13,6 M1,11 V15 H15 V11", 14, 15), () => work.Run(token => Save(file, token)));
+            save.Width = save.Height = 28;
+            ToolTip.SetTip(save, T("另存为", "Save as", "另存新檔"));
+            return D.Line("*,Auto", row, save);
         }
+
+        void VersionList(StackPanel body, IReadOnlyList<ResourceFile> rows)
+        {
+            // One dependency list per expanded card. Modpack relations describe
+            // the contents of a pack and must not be presented as prerequisites.
+            string[] ids = project.Kind == Kind.Modpack ? [] : rows.SelectMany(x => x.Required)
+                .Where(id => id.Length > 0 && id != project.Id).Distinct().Order().ToArray();
+            if (ids.Length > 0)
+            {
+                var required = new StackPanel();
+                var header = Label(T("前置资源", "Dependencies", "前置資源"), 14);
+                header.Margin = new Thickness(6, 2, 0, 5);
+                var versions = Label(T("版本列表", "Versions", "版本清單"), 14);
+                versions.Margin = new Thickness(6, 12, 0, 5);
+                body.Children.Add(header);
+                body.Children.Add(required);
+                body.Children.Add(versions);
+                CancellationTokenSource? pending = null;
+                bool loaded = false;
+                required.AttachedToVisualTree += async (_, _) =>
+                {
+                    if (loaded) return;
+                    using var request = new CancellationTokenSource();
+                    pending = request;
+                    required.Children.Clear();
+                    try
+                    {
+                        foreach (string id in ids)
+                        {
+                            if (!dependencies.TryGetValue(id, out var item))
+                            {
+                                try { item = await catalog.GetProject(project.Source, id, request.Token); }
+                                catch (Exception) when (!request.IsCancellationRequested) { continue; }
+                                request.Token.ThrowIfCancellationRequested();
+                                dependencies[id] = item;
+                            }
+                            required.Children.Add(D.Surface(ProjectSummary(item, false), () => ShowProject(item, query)));
+                        }
+                        header.IsVisible = versions.IsVisible = required.Children.Count > 0;
+                        loaded = true;
+                    }
+                    catch (Exception) when (request.IsCancellationRequested) { }
+                    finally { if (pending == request) pending = null; }
+                };
+                required.DetachedFromVisualTree += (_, _) => pending?.Cancel();
+            }
+            bool duplicate = rows.DistinctBy(x => x.Version).Count() < rows.Count;
+            D.Fill(body, rows, file => FileRow(file, duplicate), more);
+        }
+
         string Group(string version, bool byDrop, bool old)
         {
             if (string.IsNullOrWhiteSpace(version)) return T("其他", "Other", "其他");
@@ -145,7 +241,7 @@ public sealed partial class ResourcePages
                 }
                 void Add(string title, IReadOnlyList<ResourceFile> rows, bool expand)
                 {
-                    var card = new D.Fold(title, body => D.Fill(body, rows, FileRow, more));
+                    var card = new D.Fold(title, body => VersionList(body, rows));
                     if (expand) card.Expand(true);
                     releases.Children.Add(card.View);
                 }
@@ -172,22 +268,43 @@ public sealed partial class ResourcePages
             }
             Render();
         }
-        void Load() => work.Run(async token =>
+        void Load()
         {
-            releases.Children.Clear();
-            filterButtons.Children.Clear();
-            try
+            loading.IsError = false;
+            loading.Text = T("正在获取版本列表", "Loading versions", "正在取得版本清單");
+            loading.Progress = 0;
+            loading.Running = true;
+            loadingCard.IsVisible = true;
+            filters.IsVisible = releases.IsVisible = false;
+            work.Message.IsVisible = false;
+            work.Run(async token =>
             {
-                var files = await catalog.Versions(project, token);
-                token.ThrowIfCancellationRequested();
-                Populate(files);
-                ready = true;
-            }
-            finally
-            {
-                if (!ready) releases.Children.Add(Command(T("重试", "Retry", "重試"), Load));
-            }
-        });
+                releases.Children.Clear();
+                filterButtons.Children.Clear();
+                try
+                {
+                    var files = await catalog.Versions(project, token);
+                    token.ThrowIfCancellationRequested();
+                    Populate(files);
+                    ready = true;
+                    loading.Running = false;
+                    loadingCard.IsVisible = false;
+                    releases.IsVisible = true;
+                }
+                catch (OperationCanceledException) when (token.IsCancellationRequested) { throw; }
+                catch (Exception ex)
+                {
+                    loading.Running = false;
+                    loading.IsError = true;
+                    loading.TextError = work.Describe(ex);
+                    context.Status(work.Describe(ex));
+                }
+            });
+        }
+        loadingCard.PointerReleased += (_, e) =>
+        {
+            if (loading.IsError && e.InitialPressMouseButton == Avalonia.Input.MouseButton.Left) Load();
+        };
         view.Loaded += (_, _) => { if (!ready) Load(); };
         view.DetachedFromVisualTree += (_, _) => work.Cancel();
         context.ShowDetail(project.Name, view);

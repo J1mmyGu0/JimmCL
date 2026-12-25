@@ -30,12 +30,11 @@ public sealed partial class MainWindow : Window
     readonly Media.LocalPlaylist playlist;
     readonly CancellationTokenSource closing = new();
     readonly TextBlock status = new() { TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center };
-    readonly ContentControl page = new() { HorizontalContentAlignment = HorizontalAlignment.Stretch, VerticalContentAlignment = VerticalAlignment.Stretch };
+    readonly Navigation.PageViewport page = new() { ClipToBounds = true };
     readonly StackPanel side = new() { Margin = new Thickness(0,12) };
     readonly Border header = new();
     readonly Border sidebar = new() { Background = Brushes.White };
-    readonly ProgressBar busy = new() { Height = 3, IsVisible = false };
-    readonly Button cancel = new() { IsVisible = false };
+    bool quietOperation;
     readonly List<string> history = new();
     readonly Dictionary<string, Control> cached = new();
     List<Group> groups = [];
@@ -43,6 +42,7 @@ public sealed partial class MainWindow : Window
     CancellationTokenSource? operation;
     Bitmap? wallpaper;
     bool navigating;
+    internal bool IsGameOrDownloadBusy => runningGames > 0 || operation != null;
     bool accepted;
     bool disposed;
     DesktopSettings S => ctx.Settings;
@@ -79,6 +79,7 @@ public sealed partial class MainWindow : Window
         Closed += (_,_) =>
         {
             disposed = true;
+            hintTimer.Stop();
             operation?.Cancel();
             closing.Cancel();
             network.Dispose();
@@ -119,6 +120,7 @@ public sealed partial class MainWindow : Window
     {
         if (disposed) return;
         status.Text = message;
+        if (!quietOperation) RefreshTasks();
         ShowHint();
         if (history.Count == 0 || !history[^1].EndsWith(message, StringComparison.Ordinal))
         {
@@ -126,19 +128,43 @@ public sealed partial class MainWindow : Window
             if (history.Count > 300) history.RemoveAt(0);
         }
     }
+    internal void ReplaceReportedStatus(string previous, string message)
+    {
+        if (disposed || string.Equals(previous, message, StringComparison.Ordinal)) return;
+        if (status.Text == previous)
+        {
+            status.Text = message;
+            ShowHint();
+        }
+        for (int i = history.Count - 1; i >= 0; i--)
+        {
+            if (!history[i].EndsWith(previous, StringComparison.Ordinal)) continue;
+            history[i] = history[i][..^previous.Length] + message;
+            break;
+        }
+    }
     Control Activity() => Scroll(new SelectableTextBlock { Text = string.Join(Environment.NewLine,history.AsEnumerable().Reverse()),
         TextWrapping = TextWrapping.Wrap });
-    async Task Run(Func<CancellationToken,Task> action)
+    async Task Run(Func<CancellationToken,Task> action, bool silent = false)
     {
         if (operation != null) { Report(T("有任务正在运行。","Another task is running.","有工作正在執行。")); return; }
         using var source = CancellationTokenSource.CreateLinkedTokenSource(closing.Token);
         operation = source;
-        ShowHint();
-        cancel.IsVisible = busy.IsVisible = busy.IsIndeterminate = true;
+        quietOperation = silent || isLaunching;
+        hintTimer.Stop();
+        hint.IsVisible = false;
+        status.Text = "";
+        RefreshTasks();
         try { await action(source.Token); }
         catch (OperationCanceledException) { Report(T("已取消","Canceled","已取消")); }
         catch (Exception ex) { Report(ex.Message); }
-        finally { cancel.IsVisible = busy.IsVisible = busy.IsIndeterminate = false; operation = null; ShowHint(); }
+        finally
+        {
+            operation = null;
+            quietOperation = false;
+            RefreshTasks();
+            ShowHint();
+        }
     }
 
     Button ActionButton(string label, Func<Task> action, bool primary = false)

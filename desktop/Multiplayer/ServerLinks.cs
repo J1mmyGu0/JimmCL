@@ -1,4 +1,5 @@
 using Avalonia.Controls;
+using Avalonia.Input.Platform;
 using JimmCL.Desktop.Multiplayer.Engine;
 using Profile = JimmCL.Desktop.Multiplayer.Engine.JimmServerStore.Profile;
 
@@ -39,11 +40,24 @@ public sealed partial class MultiplayerPages
                 account = await LoliaAccount.RestoreAsync(saved, login.Token);
                 return;
             }
-            var progress = new Progress<string>(code =>
+            var progress = new Progress<string>(async code =>
             {
                 if (signingIn != login || login.IsCancellationRequested) return;
+                bool fresh = deviceCode != code;
                 deviceCode = code;
                 updateServer?.Invoke();
+                if (fresh)
+                {
+                    try
+                    {
+                        if (context.Window.Clipboard is { } clipboard)
+                        {
+                            await clipboard.SetTextAsync(code);
+                            context.Status(T("已复制设备码", "Device code copied", "已複製裝置碼"));
+                        }
+                    }
+                    catch { /* clipboard can be temporarily occupied */ }
+                }
                 try { Open("https://dash.lolia.link/oauth/device"); }
                 catch { Status("https://dash.lolia.link/oauth/device"); }
             });

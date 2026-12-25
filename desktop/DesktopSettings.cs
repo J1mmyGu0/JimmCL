@@ -46,21 +46,29 @@ public sealed class DesktopSettings
     public string Jvm { get; set; } = "";
     public string Arguments { get; set; } = "";
     public int WindowMode { get; set; }
-    public int LaunchWidth { get; set; } = 960;
-    public int LaunchHeight { get; set; } = 540;
+    // WPF Settings.vb:107-108 defaults a fresh game window to 854x480.
+    public int LaunchWidth { get; set; } = 854;
+    public int LaunchHeight { get; set; } = 480;
     public bool Isolate { get; set; } = true;
     public int MemoryMb { get; set; } = 4096;
     public string OfflineName { get; set; } = "Player";
     public string OfflineSkinPath { get; set; } = "";
     public bool Microsoft { get; set; }
+    public string ProfileIssuer { get; set; } = "";
     public string ProfileName { get; set; } = "";
     public int UpdateSource { get; set; }
     public int UpdateMode { get; set; }
     public bool HideDuringPlay { get; set; }
+    static readonly CultureInfo SystemUiCulture = CultureInfo.CurrentUICulture;
     public string LauncherLanguage => Language is "en-US" or "zh-CN" or "zh-TW" ? Language :
-        CultureInfo.InstalledUICulture.Name switch {
-            "zh-Hant" or "zh-HK" or "zh-TW" or "zh-MO" => "zh-TW",
-            var name when name.StartsWith("zh") => "zh-CN", _ => "en-US" };
+        ResolveSystemLanguage(SystemUiCulture);
+    static string ResolveSystemLanguage(CultureInfo culture)
+    {
+        string name = culture.Name;
+        if (!name.StartsWith("zh", StringComparison.OrdinalIgnoreCase)) return "en-US";
+        return name.IndexOf("Hant", StringComparison.OrdinalIgnoreCase) >= 0 ||
+            name is "zh-TW" or "zh-HK" or "zh-MO" or "zh-CHT" ? "zh-TW" : "zh-CN";
+    }
     public void Normalize(string data)
     {
         Theme = Theme == 0 ? 0 : 42;

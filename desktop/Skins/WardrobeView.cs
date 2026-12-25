@@ -76,12 +76,14 @@ internal sealed class WardrobeView
     private bool _detailOpen;
     private bool _attached;
     private bool _browse;
+    private bool _openCapes;
     private LittleSkinPage? _page;
     private Button? _skinTab, _capeTab;
 
-    public Control Build(bool browse = false)
+    public Control Build(bool browse = false, bool capes = false)
     {
         _browse = browse;
+        _openCapes = capes;
         ConfigureControls();
         var content = new StackPanel { Margin = new Thickness(25), Spacing = 15 };
         if (browse) content.Children.Add(BuildBrowseCard());
@@ -121,6 +123,11 @@ internal sealed class WardrobeView
                 HideLocalDetail();
                 UpdateOfflineStatus();
                 RefreshLocalFromDisk();
+                if (_openCapes)
+                {
+                    _openCapes = false;
+                    ShowTab(true);
+                }
             }
         };
         root.DetachedFromVisualTree += (_, _) =>

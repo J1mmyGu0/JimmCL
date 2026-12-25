@@ -111,6 +111,7 @@ public sealed partial class ResourcePages(DesktopContext context)
         public readonly ProgressBar Activity = new() { IsIndeterminate = true, IsVisible = false, Height = 3 };
 
         public void Cancel() => running?.Cancel();
+        public string Describe(Exception ex) => Explain(ex);
 
         private string Explain(Exception ex)
         {

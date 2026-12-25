@@ -13,3 +13,10 @@ The following files are adapted from the same Apache-2.0 revision. Attribution a
 - `PCL.Launcher/UI/Controls/Containers/MyCard.cs` adapts the shadow, surface, heading, deferred construction, hover and folding behavior. It uses Avalonia property transitions and the window clock in place of CE application services. The surface uses the JimmCL WPF card opacity, with no dependency on CE blur settings.
 - `PCL.Launcher/UI/Controls/Buttons/ButtonMotion.cs` adapts the timing and scale targets of MyButton.axaml.cs to native buttons. The corresponding styles in desktop/App.axaml keep JimmCL colors.
 - The desktop shell in desktop/Navigation/Shell.cs and platform setup in desktop/App.axaml.cs adapt the window shadow host and X11 startup from Views/MainWindow.axaml and LinuxPlatformStartup.cs. Navigation paths and the typeface come from JimmCL's original WPF resources.
+
+## Further adaptations from the same CE revision
+
+- `PCL.Launcher/Navigation/PageViewport.cs` uses native text and combo controls and releases evicted cache entries. `PCL.Core.UI/Animation/Easings` includes FluentEasings, EasePower and BackEaseWithPowerOut with local namespaces.
+- JimmCL's Navigation/Shell, PageMotion, TitleBar and LaunchPanel adapt PageRouter, MyPageLeft, MyPageRight, MyRadioButton, MyListItem and MySkin for the WPF layout and the Avalonia frame clock. ButtonMotion and MyCard preserve the CE timing and add the original install selection behavior.
+- Navigation/ComboStyles, FieldStyles, ScrollStyles and MenuStyles adapt MyComboBox, MyComboBoxItem, MyTextBox, MyCheckBox, ScrollBars and Global styles for native Avalonia controls and the local palette.
+- Navigation/LoginOverlay, Overlays and TaskView adapt MyMsgLogin, TaskManagerHost and PageSpeed UI to local operations. DownloadPages and ResourcesUi adapt DownloadVersionList, InstallLoaderCard, InstallLoaderSelector and PageDownloadInstall to the existing local installer. JimmCL retains separate account and service configuration.

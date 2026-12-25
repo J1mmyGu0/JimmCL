@@ -8,7 +8,7 @@ public sealed record GameAccount(string Name, string Uuid, string AccessToken, s
 {
     public string? AuthServer { get; init; }
     public string Xuid { get; init; } = "";
-    public string ClientId { get; init; } = "6c7a72a2-eb07-4179-b567-bff878c9a4cb";
+    public string ClientId { get; init; } = "";
     public override string ToString() => Name;
 }
 
@@ -32,6 +32,13 @@ public sealed record GameVersion(string Id, string Type)
 public sealed partial class GameEngine(string root)
 {
     private const string ManifestUrl = "https://piston-meta.mojang.com/mc/game/version_manifest_v2.json";
+    private static readonly string[] ManifestUrls =
+    [
+        ManifestUrl,
+        "https://bmclapi2.bangbang93.com/mc/game/version_manifest.json"
+    ];
+    private static readonly SemaphoreSlim ManifestGate = new(1, 1);
+    private static JsonObject? cachedManifest;
     private readonly string home = Path.GetFullPath(root);
     private string Versions => Path.Combine(home, "versions");
     private string Libraries => Path.Combine(home, "libraries");
@@ -136,9 +143,44 @@ public sealed partial class GameEngine(string root)
         finally { File.Delete(temp); }
     }
 
+    // WPF MlSourceLoader tries Mojang first and falls back to BMCLAPI. Cache the
+    // successful manifest so FetchVersionAsync reuses the same source URLs.
+    private static async Task<JsonObject> LoadManifestAsync(CancellationToken ct)
+    {
+        if (cachedManifest is { } ready) return ready;
+        await ManifestGate.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            if (cachedManifest is { } cached) return cached;
+            Exception? last = null;
+            foreach (string url in ManifestUrls)
+            {
+                using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
+                timeout.CancelAfter(TimeSpan.FromSeconds(8));
+                try
+                {
+                    var manifest = (await JsonFromAsync(url, timeout.Token).ConfigureAwait(false)).AsObject();
+                    var versions = manifest["versions"] as JsonArray;
+                    if (versions is null || versions.Count == 0)
+                        throw new InvalidDataException("Empty Minecraft version manifest.");
+                    cachedManifest = manifest;
+                    return manifest;
+                }
+                catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
+                catch (Exception ex) when (ex is HttpRequestException or OperationCanceledException
+                    or IOException or InvalidDataException or JsonException)
+                {
+                    last = ex;
+                }
+            }
+            throw last ?? new IOException("Minecraft version manifest is unavailable.");
+        }
+        finally { ManifestGate.Release(); }
+    }
+
     public async Task<IReadOnlyList<GameVersion>> CatalogAsync(CancellationToken ct)
     {
-        var manifest = await JsonFromAsync(ManifestUrl, ct).ConfigureAwait(false);
+        var manifest = await LoadManifestAsync(ct).ConfigureAwait(false);
         return manifest["versions"]!.AsArray().Select(entry => new GameVersion(
             entry!["id"]!.ToString(), entry["type"]!.ToString())
         {
@@ -148,7 +190,7 @@ public sealed partial class GameEngine(string root)
 
     private async Task FetchVersionAsync(string id, CancellationToken ct)
     {
-        var manifest = await JsonFromAsync(ManifestUrl, ct).ConfigureAwait(false);
+        var manifest = await LoadManifestAsync(ct).ConfigureAwait(false);
         var entry = manifest["versions"]!.AsArray().FirstOrDefault(n => n?["id"]?.ToString() == id)
             ?? throw new InvalidDataException($"Version or parent not found: {id}");
         await FetchAsync(Artifact.From(entry, Metadata(id)), true, ct).ConfigureAwait(false);
@@ -181,6 +223,10 @@ public sealed partial class GameEngine(string root)
     private sealed record Prepared(List<JsonObject> Chain, string Client, List<Library> Libraries,
         string AssetId, string? Logging, int Major, string? Component);
 
+    // Metadata resolution is separate from downloading so a launch can learn its Java
+    // requirement first, then advance Java -> Login -> Files in the WPF loader order.
+    private sealed record PreparedPlan(Prepared Game, List<Artifact> Files);
+
     public async Task InstallAsync(string id, IProgress<string> progress, CancellationToken ct)
     {
         var game = await PrepareAsync(id, true, progress, ct).ConfigureAwait(false);
@@ -190,6 +236,13 @@ public sealed partial class GameEngine(string root)
     private async Task<Prepared> PrepareAsync(string id, bool verify, IProgress<string> progress, CancellationToken ct)
     {
         progress.Report($"Minecraft · {id}");
+        var plan = await PlanAsync(id, ct).ConfigureAwait(false);
+        await DownloadPreparedAsync(plan, verify, progress, ct, null).ConfigureAwait(false);
+        return plan.Game;
+    }
+
+    private async Task<PreparedPlan> PlanAsync(string id, CancellationToken ct)
+    {
         var chain = await ResolveAsync(id, ct).ConfigureAwait(false);
         string jarId = Last(chain, "jar")?.ToString() ??
             (chain.LastOrDefault(p => p["downloads"]?["client"] is not null) ?? chain[0])["id"]!.ToString();
@@ -207,15 +260,28 @@ public sealed partial class GameEngine(string root)
             logFile = Path.Combine(Assets, "log_configs", FileName(logging["id"]!.ToString()));
             files.Add(Artifact.From(logging, logFile));
         }
-        await FetchAllAsync(files, verify, "Libraries", progress, ct).ConfigureAwait(false);
-        var assetId = await InstallAssetsAsync(chain, verify, progress, ct).ConfigureAwait(false);
         var runtime = Last(chain, "javaVersion");
         int major = runtime?["majorVersion"]?.GetValue<int>() ?? 8;
-        return new Prepared(chain, client.Path, libraries, assetId, logFile, major, runtime?["component"]?.ToString());
+        var assetIndex = Last(chain, "assetIndex");
+        string assetId = FileName(assetIndex?["id"]?.ToString() ?? Last(chain, "assets")?.ToString() ?? "legacy");
+        return new PreparedPlan(new Prepared(chain, client.Path, libraries, assetId, logFile, major,
+            runtime?["component"]?.ToString()), files);
+    }
+
+    private async Task DownloadPreparedAsync(PreparedPlan plan, bool verify, IProgress<string> progress,
+        CancellationToken ct, LaunchRun? run)
+    {
+        var game = plan.Game;
+        run?.Report(LaunchStepId.Files, 0.02);
+        await FetchAllAsync(plan.Files, verify, "Libraries", progress, ct,
+            (done, total) => run?.Report(LaunchStepId.Files, 0.02 + (total == 0 ? 0d : 0.58 * done / total)))
+            .ConfigureAwait(false);
+        await InstallAssetsAsync(game.Chain, verify, progress, ct, run).ConfigureAwait(false);
+        run?.Report(LaunchStepId.Files, 0.99);
     }
 
     private async Task<string> InstallAssetsAsync(List<JsonObject> chain, bool verify,
-        IProgress<string> progress, CancellationToken ct)
+        IProgress<string> progress, CancellationToken ct, LaunchRun? run = null)
     {
         var metadata = Last(chain, "assetIndex");
         string id = FileName(metadata?["id"]?.ToString() ?? Last(chain, "assets")?.ToString() ?? "legacy");
@@ -235,7 +301,10 @@ public sealed partial class GameEngine(string root)
                 hash, meta["size"]?.GetValue<long>() ?? 0));
             if (legacy) virtualFiles.Add((path, name));
         }
-        await FetchAllAsync(files, verify, "Assets", progress, ct).ConfigureAwait(false);
+        run?.Report(LaunchStepId.Files, 0.6);
+        await FetchAllAsync(files, verify, "Assets", progress, ct,
+            (done, total) => run?.Report(LaunchStepId.Files, 0.6 + (total == 0 ? 0d : 0.38 * done / total)))
+            .ConfigureAwait(false);
         if (legacy)
         {
             foreach (var (real, name) in virtualFiles)

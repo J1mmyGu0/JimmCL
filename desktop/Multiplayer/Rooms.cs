@@ -12,7 +12,7 @@ namespace JimmCL.Desktop.Multiplayer;
 public sealed partial class MultiplayerPages
 {
     private TerracottaIntegration.RoomState room = new();
-    private bool roomActive, polling;
+    private bool roomActive, polling, leaving;
     private string? hostId;
     private string invite = "";
     private CancellationTokenSource? entering;
@@ -47,7 +47,7 @@ public sealed partial class MultiplayerPages
         string createTitle = T("创建房间", "Create room", "建立房間");
         async Task Connect(bool join)
         {
-            if (entering != null || roomActive) return;
+            if (entering != null || roomActive || leaving) return;
             string? value = null;
             if (join)
             {
@@ -103,11 +103,12 @@ public sealed partial class MultiplayerPages
 
         void Refresh()
         {
-            bool active = entering != null || roomActive;
+            bool active = entering != null || roomActive || leaving;
             session.IsVisible = active;
             idle.IsVisible = nickname.IsEnabled = !active;
             note.Text = roomError ?? tip;
-            state.Text = entering != null ? roomProgress ?? T("正在准备陶瓦联机……", "Preparing Terracotta…", "正在準備陶瓦連線……") : DescribeRoom();
+            state.Text = leaving ? T("正在断开连接……", "Disconnecting…", "正在中斷連線……")
+                : entering != null ? roomProgress ?? T("正在准备陶瓦联机……", "Preparing Terracotta…", "正在準備陶瓦連線……") : DescribeRoom();
             bool hosting = room.State == "host-ok", joined = room.State == "guest-ok";
             var value = hosting ? room.Room : joined ? room.Address : "";
             if (ticket.Text != value) ticket.Text = value;
@@ -116,11 +117,12 @@ public sealed partial class MultiplayerPages
             members.Text = members.IsVisible ? T("房间成员", "Members", "房間成員") + "  ·  " + string.Join("  /  ", room.Players) : "";
             copy.Content = hosting ? T("复制房间码", "Copy code", "複製房間碼") : T("复制地址", "Copy address", "複製位址");
             leave.Content = hosting ? T("关闭房间", "Close room", "關閉房間") : joined ? T("退出房间", "Leave room", "離開房間") : cancel;
+            leave.IsEnabled = !leaving;
         }
         Refresh();
         view.AttachedToVisualTree += (_, _) =>
         {
-            if (entering == null && !roomActive) nickname.Text = context.Settings.LinkPlayerName;
+            if (entering == null && !roomActive && !leaving) nickname.Text = context.Settings.LinkPlayerName;
             updateRoom = Refresh;
             servers.IsVisible = !context.Settings.HideServers;
             view.Offset = default;
@@ -140,13 +142,13 @@ public sealed partial class MultiplayerPages
         "guest-ok" => T("已加入房间，在游戏的「多人游戏」中选择局域网世界，或使用下方地址直接连接。",
             "Joined the room. Choose the LAN world in Multiplayer or use Direct Connection with the address below.",
             "已加入房間，在遊戲的「多人遊戲」中選擇區域網路世界，或使用下方位址直接連接。"),
-        "exception" => room.ErrorMessage,
+        "exception" when !string.IsNullOrWhiteSpace(room.ErrorMessage) => room.ErrorMessage,
         _ => T("房间已断开，请重新连接。", "Room disconnected. Try connecting again.", "房間已中斷，請重新連線。")
     };
 
     private async Task StartRoomAsync(string? invitation, Profile? profile = null)
     {
-        if (roomActive || entering != null) throw new InvalidOperationException(T("请先退出房间", "Leave your current room first", "請先離開房間"));
+        if (roomActive || entering != null || leaving) throw new InvalidOperationException(T("请先退出房间", "Leave your current room first", "請先離開房間"));
         if (profile != null && !store.IsReady(profile)) throw new InvalidOperationException(WaitForServer);
         int generation = ++roomGeneration;
         using var request = CancellationTokenSource.CreateLinkedTokenSource(closing.Token);
@@ -174,13 +176,14 @@ public sealed partial class MultiplayerPages
         }
         catch (Exception ex)
         {
+            bool quiet = ex is OperationCanceledException && request.IsCancellationRequested;
             if (generation == roomGeneration)
             {
                 hostId = null;
-                if (ex is not OperationCanceledException) roomError = ex.Message;
+                if (!quiet && ex is not OperationCanceledException) roomError = ex.Message;
                 try { await TerracottaIntegration.LeaveAsync(); } catch { }
             }
-            throw;
+            if (!quiet) throw;
         }
         finally
         {
@@ -191,19 +194,27 @@ public sealed partial class MultiplayerPages
 
     private async Task LeaveRoomAsync()
     {
+        if (leaving) return;
         ++roomGeneration;
         entering?.Cancel();
-        roomActive = false;
-        hostId = null;
-        roomError = null;
-        room = new();
+        leaving = true;
+        updateRoom?.Invoke();
         try { await TerracottaIntegration.LeaveAsync(); }
         catch (Exception ex) { Status(ex.Message); }
-        updateRoom?.Invoke();
+        finally
+        {
+            leaving = false;
+            roomActive = false;
+            hostId = null;
+            roomError = null;
+            room = new();
+            updateRoom?.Invoke();
+        }
     }
 
     private async Task PollRoomAsync()
     {
+        if (leaving) return;
         int generation = roomGeneration;
         polling = true;
         try
@@ -212,7 +223,7 @@ public sealed partial class MultiplayerPages
             if (generation != roomGeneration) return;
             room = current;
             roomError = null;
-            if (room.State is "exception" or "waiting")
+            if (room.State is not ("host-scanning" or "host-starting" or "guest-starting" or "guest-connecting" or "host-ok" or "guest-ok"))
             {
                 var message = DescribeRoom();
                 await LeaveRoomAsync();

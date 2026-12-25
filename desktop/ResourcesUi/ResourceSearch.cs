@@ -37,31 +37,42 @@ public sealed partial class ResourcePages
 
     private Control ProjectSummary(Project project, bool full)
     {
-        var body = new StackPanel { Spacing = 3, VerticalAlignment = VerticalAlignment.Center };
-        var title = D.Caption(project.Name, 15);
-        title.FontWeight = FontWeight.SemiBold;
+        var body = new StackPanel { Spacing = 1, VerticalAlignment = VerticalAlignment.Center };
+        var title = D.Caption(project.Name, 14);
         var count = project.Downloads >= 10000 && context.Language != "en-US"
             ? (project.Downloads / 10000d).ToString("0.#") + T(" 万", "", " 萬") : project.Downloads.ToString("N0");
-        var meta = D.Caption($"{project.Source}    {project.Author}    ↓ {count}", 12, true);
-        var description = Label(project.Description, 13);
+        var meta = D.Caption($"↓ {count}             {project.Source}             {project.Author}", 12, true);
+        var description = Label(project.Description, 12);
+        description.Foreground = D.Grey;
         description.TextTrimming = TextTrimming.CharacterEllipsis;
-        if (!full) description.MaxLines = 2;
+        if (!full) description.MaxLines = 1;
+        if (!string.IsNullOrWhiteSpace(project.Description)) ToolTip.SetTip(description, project.Description);
         body.Children.Add(title);
         body.Children.Add(description);
         body.Children.Add(meta);
-        var box = new Border { Padding = full ? new Thickness(0) : new Thickness(10, 9), Child = WithIcon(project, body) };
-        return box;
+        Control content = WithIcon(project, body);
+        if (content is Grid layout && layout.Children[0] is Image icon)
+        {
+            layout.ColumnDefinitions = new ColumnDefinitions("58,*");
+            icon.Width = icon.Height = 50;
+            icon.HorizontalAlignment = HorizontalAlignment.Left;
+            icon.VerticalAlignment = VerticalAlignment.Center;
+            icon.Clip = new RectangleGeometry { Rect = new Rect(0, 0, 50, 50), RadiusX = 6, RadiusY = 6 };
+        }
+        else content = D.Line("58,*", D.Icon("Icons/NoIcon", 50), body);
+        return new Border { Padding = full ? default : new Thickness(7, 0), MinHeight = 64, Child = content };
     }
 
     private Control Browse(Kind kind)
     {
         var work = new Work(context);
         var sheet = D.Sheet();
+        sheet.Margin = new Thickness(25);
         var view = new ScrollViewer { Content = sheet };
         string all = T("全部", "All", "全部");
         var header = Label(SearchTitle(kind), 14, true);
         header.Margin = new Thickness(15, 0, 0, 0);
-        var search = new TextBox { MinHeight = 28, FontSize = 13, Padding = new Thickness(7, 2) };
+        var search = new TextBox { MinHeight = 28, FontSize = 13 };
         var sources = new List<Source> { Source.All, Source.CurseForge, Source.Modrinth };
         if (kind == Kind.Mod) sources.Add(Source.Builder);
         var source = Options(sources.Select(x => x switch
@@ -72,24 +83,21 @@ public sealed partial class ResourcePages
         string anyVersion = T("全部 (也可自行输入)", "All (or enter a version)", "全部 (也可自行輸入)");
         var game = Options([anyVersion, "26.2", "26.1", "1.21.11", "1.21.8", "1.21.4", "1.21.1", "1.20.1",
             "1.19.2", "1.18.2", "1.16.5", "1.12.2", "1.7.10"], true);
-        bool showLoader = kind is Kind.Mod or Kind.Modpack or Kind.Plugin;
-        string[] loaders = kind == Kind.Plugin
-            ? [T("任意服务端", "Any server", "任意伺服器"), "Paper", "Spigot", "Bukkit", "Purpur", "Folia"]
-            : [T("任意 Mod 加载器", "Any mod loader", "任意 Mod 載入器"), "Forge", "NeoForge", "Fabric", "LiteLoader", "Quilt"];
+        string[] loaders = [T("任意 Mod 加载器", "Any mod loader", "任意 Mod 載入器"), "Forge", "NeoForge", "Fabric", "LiteLoader"];
         var loader = Options(loaders);
-        loader.IsVisible = showLoader;
+        loader.IsVisible = false;
         loader.Margin = new Thickness(10, 0, 0, 0);
         var categories = Categories(kind);
-        var category = Options([all, .. categories.Select(c => c.Name)], true);
+        var category = Options([all, .. categories.Select(c => c.Name)]);
         var filters = new Grid
         {
-            ColumnDefinitions = new ColumnDefinitions("Auto,1.3*,1.2*,36,Auto,1.18*"),
-            RowDefinitions = new RowDefinitions("Auto,9,Auto"),
-            Margin = new Thickness(25, 0, 25, 14)
+            ColumnDefinitions = new ColumnDefinitions("Auto,1.3*,1.2*,50,Auto,*"),
+            RowDefinitions = new RowDefinitions("28,9,28"),
+            Margin = new Thickness(25, 0, 25, 15)
         };
         void Field(Control control, int col, int row, int span = 1)
         {
-            if (control is TextBlock) control.Margin = new Thickness(0, 0, 14, 0);
+            if (control is TextBlock) control.Margin = new Thickness(0, 0, 18, 0);
             Grid.SetRow(control, row);
             Grid.SetColumn(control, col);
             Grid.SetColumnSpan(control, span);
@@ -100,8 +108,24 @@ public sealed partial class ResourcePages
         Field(Label(T("来源", "Source", "來源"), 13), 4, 0);
         Field(source, 5, 0);
         Field(Label(T("版本", "Version", "版本"), 13), 0, 2);
-        Field(game, 1, 2, showLoader ? 1 : 2);
-        if (showLoader) Field(loader, 2, 2);
+        Field(game, 1, 2, 2);
+        if (kind == Kind.Mod) Field(loader, 2, 2);
+        string GameVersion()
+        {
+            var version = game.Text?.Trim() ?? "";
+            return version != anyVersion && (version.Contains('.') || version.Contains('w')) ? version : "";
+        }
+        void UpdateLoader()
+        {
+            if (kind != Kind.Mod || game.IsDropDownOpen) return;
+            loader.IsVisible = GameVersion().Length > 0;
+            Grid.SetColumnSpan(game, loader.IsVisible ? 1 : 2);
+            if (!loader.IsVisible) loader.SelectedIndex = 0;
+        }
+        game.PropertyChanged += (_, e) =>
+        {
+            if (e.Property == ComboBox.TextProperty || e.Property == ComboBox.IsDropDownOpenProperty) UpdateLoader();
+        };
         Field(Label(T("类型", "Type", "類型"), 13), 4, 2);
         Field(category, 5, 2);
 
@@ -112,11 +136,8 @@ public sealed partial class ResourcePages
         pagination.HorizontalAlignment = HorizontalAlignment.Center;
         projects.IsVisible = pagination.IsVisible = false;
         Query? previous = null;
-        var buttons = new WrapPanel { Margin = new Thickness(25, 0, 12, 15) };
-        var cancel = Command(T("取消", "Cancel", "取消"), work.Cancel, false, 60);
-        cancel.IsVisible = false;
+        var buttons = new WrapPanel { Margin = new Thickness(25, 0, 5, 21) };
         var status = new StackPanel { Spacing = 7, Margin = new Thickness(25, 0, 25, 0) };
-        status.Children.Add(work.Activity);
         status.Children.Add(work.Message);
         work.Message.IsVisible = false;
         work.Message.FontSize = 13;
@@ -125,13 +146,25 @@ public sealed partial class ResourcePages
         {
             if (e.Property == TextBlock.TextProperty) work.Message.IsVisible = !string.IsNullOrWhiteSpace(work.Message.Text);
         };
+        var loadingView = new JimmCL.Desktop.MyLoading
+        {
+            Text = T("正在加载列表", "Loading list", "正在載入清單"),
+            Foreground = (IBrush)Application.Current!.Resources["JimmBlue"]!,
+            Margin = new Thickness(20, 20, 20, 17)
+        };
+        loadingView.Running = false;
+        var loadingCard = D.Card(loadingView);
+        loadingCard.IsVisible = false;
+        loadingCard.Margin = new Thickness(25, 0, 25, 10);
         work.Activity.PropertyChanged += (_, e) =>
         {
-            if (e.Property == Visual.IsVisibleProperty) cancel.IsVisible = work.Activity.IsVisible;
+            if (e.Property != Visual.IsVisibleProperty) return;
+            loadingView.Running = work.Activity.IsVisible;
+            loadingCard.IsVisible = work.Activity.IsVisible;
         };
-        var title = D.Line("*,Auto", header, cancel);
+        var title = header;
         title.Height = 40;
-        var form = new StackPanel { Children = { title, filters, buttons, status } };
+        var form = new StackPanel { Children = { title, filters, buttons, status, loadingCard } };
         sheet.Children.Add(D.Card(form, new Thickness(0)));
         sheet.Children.Add(projects);
         sheet.Children.Add(pagination);
@@ -140,17 +173,15 @@ public sealed partial class ResourcePages
         {
             var profile = ResourceFiles.Profile(context);
             game.Text = profile.Game;
+            UpdateLoader();
             loader.SelectedIndex = Math.Max(0, Array.FindIndex(loaders, x => x.Equals(profile.Loader, StringComparison.OrdinalIgnoreCase)));
         }
 
         Query ReadQuery()
         {
-            string version = game.Text?.Trim() ?? "";
-            string type = category.Text?.Trim() ?? "";
-            var selected = categories.FirstOrDefault(c => c.Name == type);
             return new Query(kind, sources[Math.Max(0, source.SelectedIndex)], search.Text?.Trim() ?? "",
-                version == anyVersion ? "" : version, loader.SelectedIndex > 0 ? loaders[loader.SelectedIndex] : "",
-                type == all ? "" : selected.Tag ?? type);
+                GameVersion(), loader.IsVisible && loader.SelectedIndex > 0 ? loaders[loader.SelectedIndex] : "",
+                category.SelectedIndex > 0 ? categories[category.SelectedIndex - 1].Tag : "");
         }
 
         void Search(int page, bool reuse = false) => work.Run(async ct =>
@@ -192,44 +223,37 @@ public sealed partial class ResourcePages
             source.SelectedIndex = kind == Kind.World ? 1 : 0;
             game.SelectedIndex = loader.SelectedIndex = category.SelectedIndex = 0;
             game.Text = anyVersion;
-            category.Text = all;
-            Search(0);
+            UpdateLoader();
         }
         buttons.Children.Add(Command(T("搜索", "Search", "搜尋"), () => Search(0), true));
         buttons.Children.Add(Command(T("重置条件", "Reset filters", "重設條件"), Reset));
-        if (kind is Kind.Modpack or Kind.World)
-        {
-            string import = kind == Kind.Modpack ? T("安装已有整合包", "Import pack", "安裝已有整合包") : T("导入世界", "Import world", "匯入世界");
-            buttons.Children.Add(Command(import, () => work.Run(async token =>
-            {
-                if (await context.ChooseFileAsync() is not { } path) return;
-                if (kind == Kind.World) context.Status(await Packs.InstallWorld(path, context.Instance, token));
-                else await new Packs(context, catalog).Install(path, token);
-            })));
-        }
         if (kind == Kind.Modpack)
-            buttons.Children.Add(Command(T("导出", "Export", "匯出"), ShowExport, false, 62));
-        else if (kind != Kind.Plugin)
-        {
-            var match = Command(T("匹配实例", "Use instance", "符合實例"), () => work.Run(_ =>
+            buttons.Children.Add(Command(T("安装已有整合包", "Import pack", "安裝已有整合包"), () => work.Run(async token =>
             {
-                Match();
-                return Task.CompletedTask;
-            }), false, 80);
-            match.Classes.Add("link");
-            buttons.Children.Add(match);
+                if (await context.ChooseFileAsync() is { } path) await new Packs(context, catalog).Install(path, token);
+            })));
+        foreach (var button in buttons.Children.OfType<Button>())
+        {
+            button.Height = 35;
+            button.Margin = new Thickness(0, 0, 20, 0);
         }
-        filters.KeyDown += (_, e) => { if (e.Key == Key.Enter) { e.Handled = true; Search(0); } };
+        void Submit(object? sender, KeyEventArgs e)
+        {
+            if (e.Key != Key.Enter) return;
+            e.Handled = true;
+            Search(0);
+        }
+        search.KeyDown += Submit;
+        game.KeyDown += Submit;
         string? lastServer = null;
         view.Loaded += (_, _) =>
         {
             bool fresh = previous == null;
-            if (kind == Kind.Mod && searchForInstance)
+            if (kind == Kind.Mod && searchForInstance is { } keyword)
             {
-                searchForInstance = false;
-                search.Text = "";
+                searchForInstance = null;
+                search.Text = keyword;
                 source.SelectedIndex = category.SelectedIndex = 0;
-                category.Text = all;
                 Match();
                 fresh = true;
             }

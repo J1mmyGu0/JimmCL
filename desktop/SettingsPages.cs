@@ -9,6 +9,24 @@ namespace JimmCL.Desktop;
 
 public sealed partial class MainWindow
 {
+    async Task LoginMicrosoftAsync()
+    {
+        await Run(async token =>
+        {
+            IDisposable? dialog = null;
+            try
+            {
+                await ctx.Accounts.ResolveAsync(token, (url, challenge) =>
+                {
+                    token.ThrowIfCancellationRequested();
+                    dialog = ShowLoginOverlay(url, challenge, () => operation?.Cancel());
+                    return Task.CompletedTask;
+                });
+            }
+            finally { dialog?.Dispose(); }
+            ShowHome();
+        }, silent: true);
+    }
     Control AccountPage()
     {
         var name = Field(S.OfflineName,"Player");
@@ -16,23 +34,6 @@ public sealed partial class MainWindow
         var username = Field("",T("外置账号","Provider account","外部帳號"));
         var password = Field("",T("外置账号密码","Provider password","外部帳號密碼"));
         password.PasswordChar = '●';
-        var code = new SelectableTextBlock { TextWrapping = TextWrapping.Wrap, FontSize = 17, IsVisible = false };
-        async Task Login(CancellationToken token)
-        {
-            try
-            {
-                await ctx.Accounts.ResolveAsync(token,(url, challenge) =>
-                {
-                    code.Text = T("在微软网页输入代码","Enter this code on the Microsoft page","在微軟網頁輸入代碼")
-                        + "   " + challenge + "\n" + url;
-                    code.IsVisible = true;
-                    ctx.Open(url.AbsoluteUri);
-                    return Task.CompletedTask;
-                });
-                ShowHome();
-            }
-            finally { code.Text = ""; code.IsVisible = false; }
-        }
         async Task ThirdParty(CancellationToken token)
         {
             var url = new Uri((server.Text ?? "").Trim().TrimEnd('/') + "/", UriKind.Absolute);
@@ -45,13 +46,13 @@ public sealed partial class MainWindow
             finally { password.Text = ""; }
             ShowHome();
         }
-        return Scroll(Card(Text("Microsoft · " + (S.ProfileName.Length == 0 ? "Minecraft" : S.ProfileName),19),
+        return Scroll(Card(Text("Microsoft · " + (!ctx.Accounts.HasProfile || S.ProfileName.Length == 0 ? "Minecraft" : S.ProfileName),19),
                 Text(T("登录后可使用已购买的 Minecraft Java 版。","Sign in with a Microsoft account that owns Java Edition.","登入後可使用已購買的 Minecraft Java 版。")),
-                Row(ActionButton(T("微软登录","Sign in with Microsoft","微軟登入"),() => Run(Login),true),
+                Row(ActionButton(T("微软登录","Sign in with Microsoft","微軟登入"),LoginMicrosoftAsync,true),
                     ActionButton(T("退出账号","Sign out","登出帳號"),async () =>
                     {
                         await ctx.Accounts.SignOut(); cached.Clear(); RefreshPage();
-                    })),code),
+                    }))),
             Card(Text(T("离线账号","Offline profile","離線帳號"),18),
                 Row(name,Click(T("使用离线账号","Use offline profile","使用離線帳號"),() =>
                 {

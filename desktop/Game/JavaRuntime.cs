@@ -92,7 +92,8 @@ public sealed partial class GameEngine
     public Task<string> EnsureJavaAsync(int major, IProgress<string> progress, CancellationToken ct) =>
         SelectJavaAsync(major, null, progress, ct);
 
-    private async Task<string> SelectJavaAsync(int major, string? component, IProgress<string> progress, CancellationToken ct)
+    private async Task<string> SelectJavaAsync(int major, string? component, IProgress<string> progress,
+        CancellationToken ct, LaunchRun? run = null)
     {
         if (major is < 7 or > 99) throw new InvalidDataException("Invalid Java version.");
         major = Math.Max(8, major);
@@ -129,7 +130,8 @@ public sealed partial class GameEngine
                 {
                     try
                     {
-                        available = await DownloadMojangAsync(staging, component, progress, ct).ConfigureAwait(false);
+                        run?.Report(LaunchStepId.Java, 0.02);
+                        available = await DownloadMojangAsync(staging, component, progress, ct, run).ConfigureAwait(false);
                     }
                     catch (HttpRequestException) { /* Fall back to an architecture-matched Temurin release. */ }
                 }
@@ -148,7 +150,7 @@ public sealed partial class GameEngine
     }
 
     private static async Task<bool> DownloadMojangAsync(string staging, string component, IProgress<string> progress,
-        CancellationToken ct)
+        CancellationToken ct, LaunchRun? run = null)
     {
         var index = await JsonFromAsync(RuntimeManifest, ct).ConfigureAwait(false);
         var manifest = (index[RuntimePlatform]?[component] as JsonArray)?.FirstOrDefault()?["manifest"];
@@ -178,7 +180,10 @@ public sealed partial class GameEngine
                     break;
             }
         }
-        await FetchAllAsync(downloads, true, "Java", progress, ct).ConfigureAwait(false);
+        run?.Report(LaunchStepId.Java, 0.05);
+        await FetchAllAsync(downloads, true, "Java", progress, ct,
+            (done, total) => run?.Report(LaunchStepId.Java, 0.05 + (total == 0 ? 0d : 0.9 * done / total)))
+            .ConfigureAwait(false);
         if (!OperatingSystem.IsWindows())
             foreach (string path in executables)
                 File.SetUnixFileMode(path, File.GetUnixFileMode(path) | UnixFileMode.UserExecute);

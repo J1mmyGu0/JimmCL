@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Globalization;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Layout;
 using Avalonia.Media;
@@ -31,8 +32,9 @@ internal sealed class HorizonPage
 
     private StackPanel releasesPanel = null!;
     private TextBlock releasesStatus = null!;
+    private MyLoading releaseLoading = null!;
+    private MyCard releaseLoadingCard = null!;
     private Border installCard = null!;
-    private TextBlock installCardTitle = null!;
     private TextBox installNameBox = null!;
     private HorizonRelease? selectedRelease;
     private List<HorizonRelease> releases = new();
@@ -46,6 +48,10 @@ internal sealed class HorizonPage
     private readonly List<string> modCategoryKeys = new();
     private StackPanel modRowsPanel = null!;
     private TextBlock modStatus = null!;
+    private MyCard modSearchCard = null!;
+    private MyCard modProjectsCard = null!;
+    private MyLoading modLoading = null!;
+    private MyCard modLoadingCard = null!;
     private MyCard paginationBar = null!;
     private TextBlock modPageLabel = null!;
     private Button modFirstButton = null!;
@@ -247,6 +253,24 @@ internal sealed class HorizonPage
         installNameBox = new TextBox();
         installCard = BuildInstallCard();
         panel.Children.Add(installCard);
+        releaseLoading = new MyLoading
+        {
+            Text = context.T("正在获取 Horizon 版本列表", "Loading Horizon versions", "正在取得 Horizon 版本清單"),
+            Foreground = (IBrush)Application.Current!.Resources["JimmBlue"]!
+        };
+        releaseLoading.Running = false;
+        releaseLoadingCard = new MyCard
+        {
+            Child = releaseLoading, Padding = new Thickness(20, 20, 20, 17),
+            HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
+            Margin = new Thickness(40), IsVisible = false
+        };
+        releaseLoadingCard.PointerReleased += (_, e) =>
+        {
+            if (releaseLoading.IsError && e.InitialPressMouseButton == Avalonia.Input.MouseButton.Left)
+                _ = RunSafeAsync(() => LoadReleasesAsync(true));
+        };
+        panel.Children.Add(releaseLoadingCard);
         releasesStatus = new TextBlock { TextWrapping = TextWrapping.Wrap, FontSize = 13, IsVisible = false };
         var refresh = UiKit.Button(context.T("刷新","Refresh","重新整理"));
         refresh.Click += AsyncClick(() => LoadReleasesAsync(true));
@@ -260,46 +284,112 @@ internal sealed class HorizonPage
 
     private Border BuildInstallCard()
     {
-        var body = new StackPanel { Spacing = 8 };
-        installCardTitle = new TextBlock { FontWeight = FontWeight.SemiBold, FontSize = 14, TextWrapping = TextWrapping.Wrap };
-        body.Children.Add(installCardTitle);
-        body.Children.Add(UiKit.Muted(context.T("实例名称", "Instance name", "實例名稱")));
-        body.Children.Add(installNameBox);
-        var actions = UiKit.Wrap();
-        Button install = UiKit.Button(context.T("下载并安装", "Download & install", "下載並安裝"), primary: true);
-        install.Click += AsyncClick(InstallSelectedReleaseAsync);
-        Button cancel = UiKit.Button(context.T("取消", "Cancel", "取消"));
-        cancel.Click += (_, _) =>
+        return new Border
+        {
+            IsVisible = false,
+            Background = Brushes.Transparent,
+            Margin = new Thickness(0, 0, 0, 12)
+        };
+    }
+
+    // Mirrors PageDownloadInstall's Horizon branch: CardSelectName followed by the
+    // two switchable "Minecraft" and "Horizon" cards and the bottom download button.
+    private void ShowInstallSelection(HorizonRelease release)
+    {
+        var stack = new StackPanel { Spacing = 15 };
+        var top = new StackPanel { Spacing = 6 };
+        var back = D.Surface(D.Glyph("M8,1 L1,8 8,15", 14, 16), () =>
         {
             selectedRelease = null;
             installCard.IsVisible = false;
             releasesPanel.IsVisible = true;
-        };
-        actions.Children.Add(install);
-        actions.Children.Add(cancel);
-        body.Children.Add(actions);
-        return new Border
+            versionsScroll.Offset = default;
+        });
+        back.Width = back.Height = 30;
+        back.Margin = new Thickness(2, 0, 6, 0);
+        var logo = D.Icon("Icons/Horizon", 32);
+        logo.Margin = new Thickness(0, 0, 6, 0);
+        installNameBox = new TextBox
         {
-            Child = body,
-            IsVisible = false,
-            Padding = new Thickness(14),
-            Margin = new Thickness(0, 0, 0, 12),
-            CornerRadius = new CornerRadius(8),
-            BorderBrush = UiKit.Accent,
-            BorderThickness = new Thickness(1),
-            Background = UiKit.CardFill
+            FontSize = 15, MinHeight = 30, HorizontalAlignment = HorizontalAlignment.Stretch,
+            Margin = new Thickness(0)
         };
+        installNameBox.Text = store.SuggestInstanceName(release);
+        top.Children.Add(D.Line("Auto,Auto,*", back, logo, installNameBox));
+        var hint = new TextBlock { Foreground = UiKit.Danger, FontSize = 12.5, IsVisible = false };
+        top.Children.Add(hint);
+        stack.Children.Add(D.Card(top, new Thickness(14, 11, 16, 11)));
+
+        var minecraft = new D.Fold("Minecraft", body =>
+        {
+            body.Children.Clear();
+            foreach (var group in releases.Where(x => x.CanInstall).OrderBy(x => x.Archived)
+                         .GroupBy(x => x.MinecraftVersion))
+            {
+                HorizonRelease target = group.Key == release.MinecraftVersion ? release : group.First();
+                var item = D.Item("Icons/Horizon", group.Key, target.Title, () => SelectRelease(target));
+                item.Height = 46;
+                body.Children.Add(item);
+            }
+        });
+        minecraft.Detail.Text = release.MinecraftVersion;
+        stack.Children.Add(minecraft.View);
+
+        var horizon = new D.Fold("Horizon", body =>
+        {
+            body.Children.Clear();
+            foreach (var itemRelease in releases.Where(x => x.CanInstall && x.MinecraftVersion == release.MinecraftVersion)
+                         .OrderBy(x => x.Archived).ThenByDescending(x => x.Title))
+            {
+                var captured = itemRelease;
+                var item = D.Item("Icons/Horizon", captured.Title, captured.Archived
+                    ? context.T("可从本地缓存安装", "Can install from local cache", "可從本機快取安裝")
+                    : "Minecraft " + captured.MinecraftVersion + " · " +
+                      (captured.Size / 1048576.0).ToString("0.0", CultureInfo.InvariantCulture) + " MB",
+                    () => SelectRelease(captured));
+                item.Height = 46;
+                body.Children.Add(item);
+            }
+        }, "Icons/Horizon");
+        horizon.Detail.Text = release.Title;
+        stack.Children.Add(horizon.View);
+
+        Button start = new()
+        {
+            Content = context.T(release.Archived ? "从本地安装" : "开始下载",
+                release.Archived ? "Install from cache" : "Start download",
+                release.Archived ? "從本機安裝" : "開始下載"),
+            Height = 42, MinWidth = 148, Padding = new Thickness(20, 0, 20, 0),
+            HorizontalAlignment = HorizontalAlignment.Center, FontSize = 16,
+            CornerRadius = new CornerRadius(21), BorderThickness = new Thickness(0),
+            Foreground = Brushes.White, Background = (IBrush)Application.Current!.Resources["JimmBlue"]!,
+            Margin = new Thickness(0, 18, 0, 16)
+        };
+        void Validate()
+        {
+            string name = installNameBox.Text?.Trim() ?? "";
+            bool valid = name.Length is > 0 and <= 70;
+            start.IsEnabled = valid;
+            hint.IsVisible = !valid;
+            hint.Text = name.Length == 0
+                ? context.T("请输入实例名称", "Enter an instance name", "請輸入實例名稱")
+                : name.Length > 70
+                    ? context.T("实例名称最多 70 个字符", "Instance name must be at most 70 characters",
+                        "實例名稱最多 70 個字元")
+                    : "";
+        }
+        installNameBox.TextChanged += (_, _) => Validate();
+        start.Click += AsyncClick(InstallSelectedReleaseAsync);
+        stack.Children.Add(start);
+        Validate();
+        installCard.Child = stack;
     }
 
     private void SelectRelease(HorizonRelease release)
     {
         if (!release.CanInstall) return;
         selectedRelease = release;
-        string suffix = release.Archived
-            ? " · " + context.T("从本地缓存安装", "Install from local cache", "從本機快取安裝")
-            : "";
-        installCardTitle.Text = release.Title + " · Minecraft " + release.MinecraftVersion + suffix;
-        installNameBox.Text = store.SuggestInstanceName(release);
+        ShowInstallSelection(release);
         installCard.IsVisible = true;
         releasesPanel.IsVisible = false;
         versionsScroll.Offset = default;
@@ -311,6 +401,12 @@ internal sealed class HorizonPage
     {
         if (releasesLoading) return;
         releasesLoading = true;
+        releaseLoading.IsError = false;
+        releaseLoading.Text = context.T("正在获取 Horizon 版本列表", "Loading Horizon versions", "正在取得 Horizon 版本清單");
+        releaseLoading.Running = true;
+        releaseLoadingCard.IsVisible = true;
+        releasesPanel.IsVisible = false;
+        installCard.IsVisible = false;
         releasesStatus.IsVisible = true;
         releasesStatus.Foreground = Brushes.Gray;
         releasesStatus.Text = context.T("正在读取 Horizon 版本列表……",
@@ -340,12 +436,26 @@ internal sealed class HorizonPage
                 releasesStatus.IsVisible = false;
             }
             RefreshReleaseRows();
+            releaseLoading.Running = false;
+            releaseLoadingCard.IsVisible = false;
+            if (selectedRelease is not null)
+            {
+                ShowInstallSelection(selectedRelease);
+                installCard.IsVisible = true;
+                releasesPanel.IsVisible = false;
+            }
+            else releasesPanel.IsVisible = true;
         }
         catch (OperationCanceledException)
         {
         }
         catch (Exception ex)
         {
+            releaseLoading.Running = false;
+            releaseLoading.IsError = true;
+            releaseLoading.TextError = context.T("无法获取 Horizon 版本列表，请检查网络后重试。",
+                "Could not load Horizon versions. Check your network and retry.",
+                "無法取得 Horizon 版本清單，請檢查網路後重試。");
             releasesStatus.IsVisible = true;
             releasesStatus.Foreground = UiKit.Danger;
             releasesStatus.Text = context.T("读取 Horizon 版本列表失败：",
@@ -423,22 +533,6 @@ internal sealed class HorizonPage
             var row = D.Line("*,Auto",item,delete);
             row.PointerEntered += (_,_) => delete.Opacity = 1;
             row.PointerExited += (_,_) => delete.Opacity = 0;
-            var menu = new ContextMenu();
-            void Add(string label, Func<Task> command)
-            {
-                var entry = new MenuItem { Header = label };
-                entry.Click += AsyncClick(command);
-                menu.Items.Add(entry);
-            }
-            Add(context.T("版本设置","Version settings","版本設定"), () =>
-            {
-                prefs.Select(installed.Tag);
-                context.Navigate("instance");
-                return Task.CompletedTask;
-            });
-            Add(context.T("准备资源","Prepare resources","準備資源"), () => PrepareBuildAsync(installed));
-            Add(context.T("复制实例","Duplicate instance","複製實例"), () => DuplicateBuildAsync(installed));
-            row.ContextMenu = menu;
             return row;
         }
     }
@@ -764,66 +858,100 @@ internal sealed class HorizonPage
 
     private Grid BuildModsView()
     {
-        var listPanel = new StackPanel { Margin = new Thickness(25, 25, 25, 10), Spacing = 0 };
-        var toolbar = new StackPanel { Spacing = 6 };
-        var searchRow = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto") };
+        // WPF PageDownloadHorizonMod.xaml: card title "搜索 Horizion Mod" (typo kept
+        // from the original), inner StackPanel Margin="25,40,25,15", 3-row filter.
+        var listPanel = D.Sheet();
+        listPanel.Margin = new Thickness(25);
+        var form = new StackPanel { Margin = new Thickness(25, 40, 25, 15) };
+        var filters = new Grid
+        {
+            ColumnDefinitions = new ColumnDefinitions("Auto,1.3*,1.2*,50,Auto,1*"),
+            RowDefinitions = new RowDefinitions("28,9,28"),
+            Margin = new Thickness(0, 0, 0, 11),
+            HorizontalAlignment = HorizontalAlignment.Stretch
+        };
+        void Field(Control control, int column, int row, int span = 1)
+        {
+            if (control is TextBlock) control.Margin = new Thickness(0, 0, 18, 0);
+            Grid.SetColumn(control, column);
+            Grid.SetRow(control, row);
+            Grid.SetColumnSpan(control, span);
+            filters.Children.Add(control);
+        }
+        TextBlock Label(string text) => new()
+        {
+            Text = text, FontSize = 13, VerticalAlignment = VerticalAlignment.Center,
+            HorizontalAlignment = HorizontalAlignment.Left
+        };
         modSearchBox = new TextBox
         {
             PlaceholderText = context.T("搜索 Horizion Mod 名称、作者或描述",
                 "Search Horizion Mods by name, author or description",
                 "搜尋 Horizion Mod 名稱、作者或描述")
         };
-        modSearchBox.TextChanged += (_, _) =>
+        modSearchBox.KeyDown += (_, e) =>
         {
-            if (modsLoaded && !modsLoading)
-            {
-                modQuery = modSearchBox.Text?.Trim() ?? "";
-                modPageIndex = 0;
-                ApplyModFilter();
-            }
+            if (e.Key != Key.Enter) return;
+            e.Handled = true;
+            ApplyModQuery();
         };
-        searchRow.Children.Add(modSearchBox);
-        modCategoryBox = new ComboBox
+        var sourceBox = new ComboBox
         {
-            MinWidth = 150,
-            Margin = new Thickness(8, 0, 0, 0),
-            IsEnabled = false
+            ItemsSource = new[] { "Horizon" }, SelectedIndex = 0, IsEnabled = false,
+            HorizontalAlignment = HorizontalAlignment.Stretch
         };
-        Grid.SetColumn(modCategoryBox, 1);
-        searchRow.Children.Add(modCategoryBox);
-        toolbar.Children.Add(searchRow);
-        var tools = UiKit.Wrap();
+        var versionBox = new ComboBox
+        {
+            ItemsSource = new[] { "Minecraft 26.3" }, SelectedIndex = 0, IsEnabled = false,
+            HorizontalAlignment = HorizontalAlignment.Stretch
+        };
+        modCategoryBox = new ComboBox { IsEnabled = false, HorizontalAlignment = HorizontalAlignment.Stretch };
+        Field(Label(context.T("名称", "Name", "名稱")), 0, 0);
+        Field(modSearchBox, 1, 0, 2);
+        Field(Label(context.T("来源", "Source", "來源")), 4, 0);
+        Field(sourceBox, 5, 0);
+        Field(Label(context.T("版本", "Version", "版本")), 0, 2);
+        Field(versionBox, 1, 2, 2);
+        Field(Label(context.T("类型", "Type", "類型")), 4, 2);
+        Field(modCategoryBox, 5, 2);
+        var tools = new Grid
+        {
+            ColumnDefinitions = new ColumnDefinitions("Auto,Auto"),
+            HorizontalAlignment = HorizontalAlignment.Left,
+            Height = 35,
+            Margin = new Thickness(0, 4, 0, 6)
+        };
         Button search = UiKit.Button(context.T("搜索", "Search", "搜尋"), primary: true);
+        search.MinWidth = 140;
+        search.Height = 35;
+        search.Padding = new Thickness(13, 0);
+        search.Margin = new Thickness(0, 0, 20, 0);
         search.Click += (_, _) => ApplyModQuery();
         tools.Children.Add(search);
-        Button reset = UiKit.Button(context.T("重置", "Reset", "重設"));
-        reset.Click += (_, _) =>
-        {
-            modSearchBox.Text = "";
-            modQuery = "";
-            modCategory = "";
-            if (modCategoryKeys.Count > 0) modCategoryBox.SelectedIndex = 0;
-            modPageIndex = 0;
-            ApplyModFilter();
-        };
+        Button reset = UiKit.Button(context.T("重置条件", "Reset filters", "重設條件"));
+        reset.MinWidth = 140;
+        reset.Height = 35;
+        reset.Padding = new Thickness(13, 0);
+        reset.Margin = new Thickness(0, 0, 20, 0);
+        reset.Click += (_, _) => ResetModQuery();
+        Grid.SetColumn(reset, 1);
         tools.Children.Add(reset);
-        Button refresh = UiKit.Button(context.T("刷新目录", "Refresh catalog", "重新整理目錄"));
-        refresh.Click += AsyncClick(() => LoadModCatalogAsync(true));
-        tools.Children.Add(refresh);
-        toolbar.Children.Add(tools);
-        listPanel.Children.Add(UiKit.Card(toolbar, context.T("Horizion Mod",
-            "Horizion Mods", "Horizion Mod")));
-        modStatus = new TextBlock
-        {
-            TextWrapping = TextWrapping.Wrap,
-            FontSize = 12,
-            Margin = new Thickness(2, 0, 2, 8),
-            IsVisible = false
-        };
-        listPanel.Children.Add(modStatus);
+        form.Children.Add(filters);
+        form.Children.Add(tools);
+        modSearchCard = UiKit.Card(form, context.T("搜索 Horizion Mod", "Search Horizion Mods",
+            "搜尋 Horizion Mod"), 0);
+        modSearchCard.IsVisible = false;
+        listPanel.Children.Add(modSearchCard);
+
         modRowsPanel = new StackPanel { Spacing = 0 };
-        listPanel.Children.Add(modRowsPanel);
-        var pagerBody = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6 };
+        modProjectsCard = D.Card(modRowsPanel, new Thickness(12));
+        modProjectsCard.IsVisible = false;
+        listPanel.Children.Add(modProjectsCard);
+
+        var pagerBody = new StackPanel
+        {
+            Orientation = Orientation.Horizontal, Spacing = 4, Margin = new Thickness(10, 7)
+        };
         modFirstButton = UiKit.Button(context.T("首页", "First", "首頁"));
         modFirstButton.Click += (_, _) => SetModPage(0);
         pagerBody.Children.Add(modFirstButton);
@@ -834,15 +962,56 @@ internal sealed class HorizonPage
         {
             VerticalAlignment = VerticalAlignment.Center,
             FontWeight = FontWeight.SemiBold,
+            FontSize = 15,
             Margin = new Thickness(8, 0, 8, 0)
         };
         pagerBody.Children.Add(modPageLabel);
         modNextButton = UiKit.Button(context.T("下一页", "Next", "下一頁"));
         modNextButton.Click += (_, _) => SetModPage(modPageIndex + 1);
         pagerBody.Children.Add(modNextButton);
-        paginationBar = UiKit.Card(pagerBody, null, 0);
+        foreach (Button button in new[] { modFirstButton, modPrevButton, modNextButton })
+        {
+            button.Height = 28;
+            button.MinHeight = 0;
+            button.Margin = new Thickness(0);
+            button.Padding = new Thickness(10, 0);
+        }
+        paginationBar = D.Card(pagerBody, new Thickness(0));
+        paginationBar.HorizontalAlignment = HorizontalAlignment.Center;
         paginationBar.IsVisible = false;
         listPanel.Children.Add(paginationBar);
+
+        modLoading = new JimmCL.Desktop.MyLoading
+        {
+            Text = context.T("正在获取 Horizon Mod 列表", "Loading Horizon Mod list", "正在取得 Horizon Mod 清單"),
+            TextError = context.T("无法获取 Horizon Mod 列表，请检查网络后重试。",
+                "Could not load the Horizon Mod list. Check your network and try again.",
+                "無法取得 Horizon Mod 清單。請檢查網路後重試。"),
+            ShowProgress = true,
+            Running = false,
+            Foreground = (IBrush)Application.Current!.Resources["JimmBlue"]!,
+            Margin = new Thickness(20, 20, 20, 17)
+        };
+        modLoadingCard = D.Card(modLoading, new Thickness(0));
+        modLoadingCard.HorizontalAlignment = HorizontalAlignment.Center;
+        modLoadingCard.Margin = new Thickness(40, 50);
+        modLoadingCard.IsVisible = false;
+        modLoadingCard.PointerReleased += (_, e) =>
+        {
+            if (modLoading.IsError && !modsLoading && e.InitialPressMouseButton == MouseButton.Left)
+                _ = RunSafeAsync(() => LoadModCatalogAsync(true));
+        };
+        listPanel.Children.Add(modLoadingCard);
+
+        modStatus = new TextBlock
+        {
+            TextWrapping = TextWrapping.Wrap,
+            FontSize = 12,
+            Margin = new Thickness(2, 0, 2, 0),
+            IsVisible = false
+        };
+        listPanel.Children.Add(modStatus);
+
         modListScroll = UiKit.Scroll(listPanel);
         modDetailPanel = new StackPanel { Margin = new Thickness(25, 25, 25, 10), Spacing = 0 };
         modDetailScroll = UiKit.Scroll(modDetailPanel);
@@ -857,10 +1026,20 @@ internal sealed class HorizonPage
     {
         if (modsLoading) return;
         modsLoading = true;
-        modStatus.IsVisible = true;
-        modStatus.Foreground = Brushes.Gray;
-        modStatus.Text = context.T("正在读取 Horizion Mod 目录……", "Loading Horizion Mods...",
-            "正在讀取 Horizion Mod 目錄……");
+        modStatus.IsVisible = false;
+        modSearchCard.IsVisible = false;
+        modRowsPanel.IsVisible = false;
+        modProjectsCard.IsVisible = false;
+        paginationBar.IsVisible = false;
+        modLoading.IsError = false;
+        modLoading.Text = context.T("正在获取 Horizon Mod 列表", "Loading Horizon Mod list",
+            "正在取得 Horizon Mod 清單");
+        modLoading.TextError = context.T("无法获取 Horizon Mod 列表，请检查网络后重试。",
+            "Could not load the Horizon Mod list. Check your network and try again.",
+            "無法取得 Horizon Mod 清單。請檢查網路後重試。");
+        modLoading.Progress = 0;
+        modLoading.Running = true;
+        modLoadingCard.IsVisible = true;
         try
         {
             modProjects = await store.FetchModCatalogAsync(force, lifetime.Token);
@@ -871,18 +1050,26 @@ internal sealed class HorizonPage
             modPageIndex = 0;
             modSearchBox.Text = "";
             if (modCategoryKeys.Count > 0) modCategoryBox.SelectedIndex = 0;
+            modLoading.Running = false;
+            modLoadingCard.IsVisible = false;
+            modSearchCard.IsVisible = true;
             ApplyModFilter();
-            modStatus.IsVisible = false;
         }
         catch (OperationCanceledException)
         {
+            modLoading.Running = false;
+            modLoadingCard.IsVisible = false;
         }
         catch (Exception ex)
         {
+            modsLoaded = false;
+            modLoading.Running = false;
+            modLoading.IsError = true;
+            modLoadingCard.IsVisible = true;
             modStatus.IsVisible = true;
             modStatus.Foreground = UiKit.Danger;
-            modStatus.Text = context.T("读取 Horizion Mod 目录失败：",
-                "Could not load the Horizion Mod catalog: ", "讀取 Horizion Mod 目錄失敗：") + ex.Message;
+            modStatus.Text = context.T("读取 Horizon Mod 目录失败：",
+                "Could not load the Horizon Mod catalog: ", "讀取 Horizon Mod 目錄失敗：") + ex.Message;
         }
         finally
         {
@@ -914,11 +1101,22 @@ internal sealed class HorizonPage
 
     private void ApplyModQuery()
     {
+        if (!modsLoaded || modsLoading) return;
         modQuery = modSearchBox.Text?.Trim() ?? "";
         int index = modCategoryBox.SelectedIndex;
         modCategory = index > 0 && index < modCategoryKeys.Count ? modCategoryKeys[index] : "";
         modPageIndex = 0;
         ApplyModFilter();
+        modListScroll.Offset = default;
+    }
+
+    private void ResetModQuery()
+    {
+        modSearchBox.Text = "";
+        modQuery = "";
+        modCategory = "";
+        if (modCategoryKeys.Count > 0) modCategoryBox.SelectedIndex = 0;
+        ApplyModQuery();
     }
 
     private bool MatchesMod(HorizonModProject project)
@@ -946,6 +1144,8 @@ internal sealed class HorizonPage
         int pages = Math.Max(1, (int)Math.Ceiling(filteredProjects.Count / (double)ModPageSize));
         if (modPageIndex >= pages) modPageIndex = pages - 1;
         if (modPageIndex < 0) modPageIndex = 0;
+        modRowsPanel.IsVisible = true;
+        modProjectsCard.IsVisible = true;
         modRowsPanel.Children.Clear();
         if (filteredProjects.Count == 0)
         {
@@ -957,7 +1157,7 @@ internal sealed class HorizonPage
             foreach (HorizonModProject project in filteredProjects.Skip(modPageIndex * ModPageSize).Take(ModPageSize))
                 modRowsPanel.Children.Add(CreateModRow(project));
         }
-        paginationBar.IsVisible = pages > 1;
+        paginationBar.IsVisible = modsLoaded && pages > 1;
         modPageLabel.Text = (modPageIndex + 1).ToString(CultureInfo.InvariantCulture);
         modFirstButton.IsEnabled = modPageIndex > 0;
         modPrevButton.IsEnabled = modPageIndex > 0;
@@ -979,32 +1179,116 @@ internal sealed class HorizonPage
 
     private Control CreateModRow(HorizonModProject project)
     {
-        var info = new StackPanel { Spacing = 3 };
-        info.Children.Add(UiKit.Body(project.Name, true, 14));
+        // Compact WPF MyResourceItem: 7 | 50 logo | 8 | text, 64 px minimum height,
+        // title plus author subtitle, tags plus summary, then one meta line.
+        var layout = new Grid
+        {
+            ColumnDefinitions = new ColumnDefinitions("7,50,8,*"),
+            MinHeight = 64
+        };
+        Image icon = D.Icon("Icons/NoIcon", 50);
+        icon.Clip = new RectangleGeometry { Rect = new Rect(0, 0, 50, 50), RadiusX = 6, RadiusY = 6 };
+        Grid.SetColumn(icon, 1);
+        layout.Children.Add(icon);
+        string? cachedIcon = store.CachedModIconPath(project.Id);
+        if (cachedIcon is not null)
+        {
+            Bitmap? bitmap = UiKit.TryBitmap(cachedIcon);
+            if (bitmap is not null) icon.Source = bitmap;
+        }
+        else if (!string.IsNullOrWhiteSpace(project.IconUrl))
+        {
+            _ = LoadModRowIconAsync(project, icon);
+        }
+
+        var info = new StackPanel { Spacing = 1, VerticalAlignment = VerticalAlignment.Center };
+        Grid.SetColumn(info, 3);
+        var titleLine = new DockPanel { LastChildFill = true };
+        TextBlock title = D.Caption(project.Name, 14);
+        title.Foreground = D.Ink;
+        title.VerticalAlignment = VerticalAlignment.Bottom;
+        DockPanel.SetDock(title, Dock.Left);
+        titleLine.Children.Add(title);
         string authors = string.Join(" · ", project.Authors.Where(author => !string.IsNullOrWhiteSpace(author)).Take(2));
-        if (authors.Length > 0) info.Children.Add(UiKit.Muted(authors));
-        if (!string.IsNullOrWhiteSpace(project.Summary)) info.Children.Add(UiKit.Body(project.Summary));
-        var tags = UiKit.Wrap(new Thickness(0, 2, 0, 0));
+        if (authors.Length > 0)
+        {
+            TextBlock subtitle = D.Caption("  |  " + authors, 12, true);
+            subtitle.VerticalAlignment = VerticalAlignment.Bottom;
+            subtitle.Margin = new Thickness(2, 0, 0, 1);
+            titleLine.Children.Add(subtitle);
+        }
+        info.Children.Add(titleLine);
+
+        var tags = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
         foreach (string category in project.Categories.Take(3))
-            tags.Children.Add(UiKit.Tag(UiKit.Category(context, category)));
-        if (tags.Children.Count > 0) info.Children.Add(tags);
+        {
+            tags.Children.Add(new Border
+            {
+                Child = new TextBlock
+                {
+                    Text = UiKit.Category(context, category), FontSize = 11, Foreground = Brush.Parse("#868686")
+                },
+                Background = new SolidColorBrush(Color.Parse("#11000000")),
+                Padding = new Thickness(3, 1),
+                CornerRadius = new CornerRadius(3),
+                Margin = new Thickness(0, 0, 3, 0),
+                VerticalAlignment = VerticalAlignment.Center
+            });
+        }
+        string summaryText = project.Summary ?? "";
+        var summaryLine = new Grid
+        {
+            ColumnDefinitions = new ColumnDefinitions("Auto,*"),
+            Margin = new Thickness(0, 1, 0, 1)
+        };
+        summaryLine.Children.Add(tags);
+        if (!string.IsNullOrWhiteSpace(summaryText))
+        {
+            var summary = new TextBlock
+            {
+                Text = summaryText, FontSize = 12, Foreground = D.Grey,
+                TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center,
+                Margin = new Thickness(tags.Children.Count > 0 ? 3 : 0, 0, 0, 0)
+            };
+            Grid.SetColumn(summary, 1);
+            summaryLine.Children.Add(summary);
+        }
+        if (tags.Children.Count > 0 || !string.IsNullOrWhiteSpace(summaryText))
+            info.Children.Add(summaryLine);
+
         string latestGame = string.IsNullOrEmpty(project.LatestVersion?.Game) ? "26.3" : project.LatestVersion!.Game;
         string kind = project.IsNative
             ? context.T("原生 Mod", "Native Mod", "原生 Mod")
             : context.T("内容 Mod", "Content Mod", "內容 Mod");
-        string footer = kind + " · Minecraft " + latestGame + " · " + UiKit.Count(context, project.Downloads) + " " +
-            context.T("次下载", "downloads", "次下載");
+        var footerParts = new List<string>
+        {
+            kind + " · Minecraft " + latestGame,
+            "Horizon",
+            UiKit.Count(context, project.Downloads) + " " + context.T("次下载", "downloads", "次下載")
+        };
         if (!string.IsNullOrWhiteSpace(project.LatestVersion?.Published))
-            footer += " · " + project.LatestVersion!.Published;
-        info.Children.Add(UiKit.Muted(footer));
-        Button details = UiKit.Button(context.T("详情", "Details", "詳細"));
-        details.VerticalAlignment = VerticalAlignment.Top;
-        details.Click += (_, _) => ShowModDetail(project);
-        var row = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto") };
-        row.Children.Add(info);
-        Grid.SetColumn(details, 1);
-        row.Children.Add(details);
-        return UiKit.RowCard(row);
+            footerParts.Add(project.LatestVersion!.Published);
+        info.Children.Add(new TextBlock
+        {
+            Text = string.Join(" · ", footerParts), FontSize = 12, Foreground = D.Grey,
+            TextTrimming = TextTrimming.CharacterEllipsis
+        });
+        layout.Children.Add(info);
+        return D.Surface(layout, () => ShowModDetail(project));
+    }
+
+    private async Task LoadModRowIconAsync(HorizonModProject project, Image image)
+    {
+        try
+        {
+            string? path = await store.FetchModIconAsync(project.Id, project.IconUrl, lifetime.Token);
+            if (path is null) return;
+            Bitmap? bitmap = UiKit.TryBitmap(path);
+            if (bitmap is not null) image.Source = bitmap;
+        }
+        catch
+        {
+        }
     }
 
     private void ShowModDetail(HorizonModProject project)
