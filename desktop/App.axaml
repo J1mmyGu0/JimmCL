@@ -16,13 +16,14 @@
       <Setter Property="Background" Value="#F5F5F5" />
       <Setter Property="Foreground" Value="#2F323B" />
       <Setter Property="FontSize" Value="13" />
+      <Setter Property="FontWeight" Value="Medium" />
     </Style>
     <Style Selector="Button">
       <Setter Property="CornerRadius" Value="3" />
       <Setter Property="MinHeight" Value="28" />
       <Setter Property="Padding" Value="13,3" />
       <Setter Property="FontSize" Value="13" />
-      <Setter Property="Background" Value="#80FFFFFF" />
+      <Setter Property="Background" Value="#002F56BE" />
       <Setter Property="Foreground" Value="#2F323B" />
       <Setter Property="BorderBrush" Value="{Binding Foreground, RelativeSource={RelativeSource Self}}" />
       <Setter Property="BorderThickness" Value="1" />
@@ -45,15 +46,6 @@
       <Setter Property="Foreground" Value="{Binding Foreground, RelativeSource={RelativeSource FindAncestor, AncestorType=Button}}" />
       <Setter Property="BorderBrush" Value="{Binding BorderBrush, RelativeSource={RelativeSource FindAncestor, AncestorType=Button}}" />
     </Style>
-    <Style Selector="Window.motion Button /template/ ContentPresenter#PART_ContentPresenter">
-      <Setter Property="Transitions">
-        <Transitions>
-          <BrushTransition Property="Background" Duration="0:0:0.10"/>
-          <BrushTransition Property="Foreground" Duration="0:0:0.10"/>
-          <BrushTransition Property="BorderBrush" Duration="0:0:0.10"/>
-        </Transitions>
-      </Setter>
-    </Style>
     <Style Selector="Button.primary, Button.link">
       <Setter Property="Foreground" Value="{DynamicResource JimmBlue}" />
     </Style>
@@ -66,6 +58,7 @@
     <Style Selector="Button.side">
       <Setter Property="HorizontalAlignment" Value="Stretch" />
       <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+      <Setter Property="VerticalContentAlignment" Value="Stretch" />
       <Setter Property="Height" Value="36" />
       <Setter Property="CornerRadius" Value="0" />
     </Style>
@@ -89,11 +82,10 @@
       <Setter Property="Padding" Value="12,0" />
     </Style>
     <Style Selector="Button:pointerover">
-      <Setter Property="Background" Value="#142F56BE" />
       <Setter Property="Foreground" Value="{DynamicResource JimmBlue}" />
     </Style>
     <Style Selector="Button:pressed">
-      <Setter Property="Background" Value="#302F56BE"/>
+      <Setter Property="Foreground" Value="{DynamicResource JimmBlue}" />
     </Style>
     <Style Selector="Button.chrome">
       <Setter Property="Foreground" Value="White" />
