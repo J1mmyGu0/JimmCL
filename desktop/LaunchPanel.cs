@@ -14,6 +14,7 @@ using Avalonia.Platform.Storage;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using JimmCL.Desktop.Game;
+using JimmCL.Desktop.Navigation;
 using JimmCL.Desktop.Skins;
 using Rectangle = Avalonia.Controls.Shapes.Rectangle;
 
@@ -66,7 +67,7 @@ public sealed partial class MainWindow
             apply(to);
             return;
         }
-        long start = Stopwatch.GetTimestamp();
+        double start = MotionClock.NowMs;
         void Frame(TimeSpan _)
         {
             if (slot.Version != version) return;
@@ -75,18 +76,18 @@ public sealed partial class MainWindow
                 apply(to);
                 return;
             }
-            double elapsed = Stopwatch.GetElapsedTime(start).TotalMilliseconds;
+            double elapsed = MotionClock.ElapsedMs(start);
             if (elapsed < delay)
             {
-                top.RequestAnimationFrame(Frame);
+                MotionClock.RequestFrame(top,Frame);
                 return;
             }
             double progress = Math.Clamp((elapsed - delay) / duration, 0d, 1d);
             double eased = ease is null ? progress : ease(progress);
             apply(from + (to - from) * eased);
-            if (progress < 1d) top.RequestAnimationFrame(Frame);
+            if (progress < 1d) MotionClock.RequestFrame(top,Frame);
         }
-        top.RequestAnimationFrame(Frame);
+        MotionClock.RequestFrame(top,Frame);
     }
 
     void AnimateBrush(Control host, TweenSlot slot, SolidColorBrush brush, Color to, int duration)
@@ -104,7 +105,7 @@ public sealed partial class MainWindow
             brush.Color = to;
             return;
         }
-        long start = Stopwatch.GetTimestamp();
+        double start = MotionClock.NowMs;
         void Frame(TimeSpan _)
         {
             if (slot.Version != version) return;
@@ -113,11 +114,11 @@ public sealed partial class MainWindow
                 brush.Color = to;
                 return;
             }
-            double progress = Math.Clamp(Stopwatch.GetElapsedTime(start).TotalMilliseconds / duration, 0d, 1d);
+            double progress = Math.Clamp(MotionClock.ElapsedMs(start) / duration, 0d, 1d);
             brush.Color = LerpColor(from, to, EaseOutCubic(progress));
-            if (progress < 1d) top.RequestAnimationFrame(Frame);
+            if (progress < 1d) MotionClock.RequestFrame(top,Frame);
         }
-        top.RequestAnimationFrame(Frame);
+        MotionClock.RequestFrame(top,Frame);
     }
 
     static void Cell(Grid grid, Control child, int row, int column = 0)

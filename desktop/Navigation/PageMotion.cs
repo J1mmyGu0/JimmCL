@@ -206,7 +206,7 @@ internal static class PageMotion
         readonly bool sidebar;
         readonly bool enter;
         public readonly List<Item> Items = [];
-        long previous = Stopwatch.GetTimestamp();
+        double previous = MotionClock.NowMs;
         double elapsed;
         public bool Entering { get; }
         public Animation(Control root, TopLevel clock, bool sidebar, bool enter)
@@ -220,13 +220,13 @@ internal static class PageMotion
         public void Frame(TimeSpan stamp)
         {
             if (!Active.TryGetValue(root,out var current) || current != this) return;
-            long now = Stopwatch.GetTimestamp();
+            double now = MotionClock.NowMs;
             // Don't lose the whole fade to the first layout pass on a cold page.
-            elapsed += Math.Min(40,Stopwatch.GetElapsedTime(previous,now).TotalMilliseconds);
+            elapsed += Math.Min(40,Math.Max(0,now-previous));
             previous = now;
             bool more = false;
             foreach (var item in Items) more |= item.Update(elapsed,sidebar,enter);
-            if (more) clock.RequestAnimationFrame(Frame);
+            if (more) MotionClock.RequestFrame(clock,Frame);
             else if (enter) Reset(root);
             // Leave the exiting page transparent until the host actually swaps.
         }

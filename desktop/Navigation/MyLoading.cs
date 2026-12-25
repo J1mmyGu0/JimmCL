@@ -11,6 +11,8 @@ using Avalonia.Threading;
 using Avalonia.VisualTree;
 using Path = Avalonia.Controls.Shapes.Path;
 
+using JimmCL.Desktop.Navigation;
+
 namespace JimmCL.Desktop;
 
 internal sealed class MyLoading : Grid
@@ -37,7 +39,7 @@ internal sealed class MyLoading : Grid
     private readonly TextBlock label;
     private IBrush foreground = new SolidColorBrush(Color.Parse("#1370F3"));
     private TopLevel? clock;
-    private long started;
+    private double started;
     private bool looping;
     private bool running = true;
     private bool error;
@@ -188,8 +190,8 @@ internal sealed class MyLoading : Grid
         if (this.TryFindResource("JimmMotion", out var motion) && motion is false) return;
         clock = top;
         looping = true;
-        started = Stopwatch.GetTimestamp();
-        top.RequestAnimationFrame(Frame);
+        started = MotionClock.NowMs;
+        MotionClock.RequestFrame(top,Frame);
     }
 
     private void Frame(TimeSpan _)
@@ -199,7 +201,7 @@ internal sealed class MyLoading : Grid
             looping = false;
             return;
         }
-        double elapsed = Stopwatch.GetElapsedTime(started).TotalMilliseconds;
+        double elapsed = MotionClock.ElapsedMs(started);
         double cycle = elapsed % 1500;
         if (cycle < 250) pickaxeRotation.Angle = 55;
         else if (cycle < 600) pickaxeRotation.Angle = 55 - 75 * EaseInBack((cycle - 250) / 350);
@@ -225,7 +227,7 @@ internal sealed class MyLoading : Grid
             leftShift.Y = rightShift.Y = -6 * sparkEase;
         }
         InvalidateVisual();
-        clock!.RequestAnimationFrame(Frame);
+        MotionClock.RequestFrame(clock!,Frame);
     }
 
     private static double OutFluent(double t) => 1 - Math.Pow(1 - Math.Clamp(t, 0, 1), 3);
