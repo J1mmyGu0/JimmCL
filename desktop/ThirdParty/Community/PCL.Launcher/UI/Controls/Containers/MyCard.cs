@@ -43,7 +43,8 @@ internal sealed class MyCard : Grid
     RotateTransform? rotation;
     Button? clearButton;
     TextBlock? titleText;
-    PathIcon? swapIndicator;
+    Control? swapIndicator;
+    Avalonia.Controls.Shapes.Path? swapChevron;
     int generation;
     bool motion = true;
     bool canExpand = true;
@@ -87,15 +88,15 @@ internal sealed class MyCard : Grid
         ] : null;
         if (rotation != null)
             rotation.Transitions = motion ? [new DoubleTransition { Property = RotateTransform.AngleProperty,
-                Duration = TimeSpan.FromMilliseconds(250),
-                Easing = new MotionEasing(new FluentEaseOut(EasePower.ExtraStrong)) }] : null;
+                Duration = TimeSpan.FromMilliseconds(180),
+                Easing = new Avalonia.Animation.Easings.CubicEaseOut() }] : null;
         if (titleText != null)
             titleText.Transitions = motion ? [new BrushTransition { Property = TextBlock.ForegroundProperty,
                 Duration = TimeSpan.FromMilliseconds(90) }] : null;
-        if (swapIndicator != null)
-            swapIndicator.Transitions = motion ? [new BrushTransition
+        if (swapChevron != null)
+            swapChevron.Transitions = motion ? [new BrushTransition
             {
-                Property = PathIcon.ForegroundProperty, Duration = TimeSpan.FromMilliseconds(90)
+                Property = Avalonia.Controls.Shapes.Shape.StrokeProperty, Duration = TimeSpan.FromMilliseconds(90)
             }] : null;
     }
     protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
@@ -112,7 +113,7 @@ internal sealed class MyCard : Grid
         chrome.Color = hover && this.TryFindResource("JimmCardGlow",out var color) && color is Color glow ? glow : Color.FromRgb(47,50,59);
         chrome.Opacity = hover ? DropShadowHoverOpacity : DropShadowIdleOpacity;
         if (titleText != null) titleText.Foreground = Brush.Parse(hover ? "#0B5BCB" : "#343D4A");
-        if (swapIndicator != null) swapIndicator.Foreground = Brush.Parse(hover ? "#0B5BCB" : "#343D4A");
+        if (swapChevron != null) swapChevron.Stroke = Brush.Parse(hover ? "#0B5BCB" : "#343D4A");
     }
     void OnCardSizeChanged(object? sender, SizeChangedEventArgs e)
     {
@@ -167,12 +168,25 @@ internal sealed class MyCard : Grid
             Foreground = Brush.Parse("#343D4A") };
         if (titleWidth.HasValue) label.Width = titleWidth.Value;
         var rotation = new RotateTransform();
-        var arrow = new PathIcon
+        var chevron = new Avalonia.Controls.Shapes.Path
         {
-            Data = Geometry.Parse("M2,4 l-2,2 10,10 10,-10 -2,-2 -8,8 -8,-8 z"),
-            Width = 10, Height = 6, Margin = new Thickness(0,0,16,0), RenderTransform = rotation,
-            RenderTransformOrigin = RelativePoint.Center, VerticalAlignment = VerticalAlignment.Center,
-            Foreground = Brush.Parse("#343D4A")
+            Data = Geometry.Parse("M0,0 L4,4 L8,0"),
+            Stretch = Stretch.None,
+            Stroke = Brush.Parse("#343D4A"),
+            StrokeThickness = 1.5,
+            StrokeLineCap = PenLineCap.Round,
+            StrokeJoin = PenLineJoin.Round,
+            HorizontalAlignment = HorizontalAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Center
+        };
+        var arrow = new Border
+        {
+            Width = 18, Height = 18, Margin = new Thickness(0,0,12,0),
+            Background = Brushes.Transparent,
+            RenderTransform = rotation,
+            RenderTransformOrigin = RelativePoint.Center,
+            VerticalAlignment = VerticalAlignment.Center,
+            Child = chevron
         };
         var row = new Grid { ColumnDefinitions = new("Auto,*,Auto"), Children = { label } };
         if (detail != null)
@@ -188,6 +202,7 @@ internal sealed class MyCard : Grid
         var card = new MyCard { Child = new StackPanel { Children = { toggle,body } }, rotation = rotation,
             swapControl = body, IsExpanded = false, populate = populate, titleText = label };
         card.swapIndicator = arrow;
+        card.swapChevron = chevron;
         if (clear != null)
         {
             var glyph = new Avalonia.Controls.Shapes.Path

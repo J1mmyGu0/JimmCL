@@ -1037,7 +1037,7 @@ public sealed partial class MainWindow
         var links = Line(30,buy,site);
         links.HorizontalAlignment = HorizontalAlignment.Center;
         links.Margin = new Thickness(2,30,2,0);
-        links.Opacity = .3;
+        links.Opacity = 1;
         var body = Column(logo,credentials,links);
         body.Spacing = 0;
         body.Margin = new Thickness(0,10,0,0);
