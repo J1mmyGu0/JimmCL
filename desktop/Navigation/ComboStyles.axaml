@@ -107,24 +107,31 @@
                    PlaceholderText="{TemplateBinding PlaceholderText}"
                    IsVisible="{TemplateBinding IsEditable}" />
 
-          <Path x:Name="DropDownGlyph"
-                Width="15"
-                Margin="0,0,1.5,0"
-                HorizontalAlignment="Right"
-                VerticalAlignment="Center"
-                Data="M1,1L4.5,4.5L8,1"
-                Stretch="None"
-                Stroke="{TemplateBinding Foreground}"
-                StrokeThickness="1.5"
-                RenderTransformOrigin="0.3,0.5"
-                IsHitTestVisible="False">
-            <Path.Transitions>
+          <Border x:Name="DropDownGlyph"
+                  Width="18"
+                  Height="18"
+                  Margin="0,0,4,0"
+                  HorizontalAlignment="Right"
+                  VerticalAlignment="Center"
+                  Background="Transparent"
+                  RenderTransformOrigin="50%,50%"
+                  IsHitTestVisible="False">
+            <Border.Transitions>
               <Transitions>
                 <TransformOperationsTransition Property="RenderTransform"
-                                              Duration="0:0:0.2" />
+                                               Duration="0:0:0.18"
+                                               Easing="CubicEaseOut" />
               </Transitions>
-            </Path.Transitions>
-          </Path>
+            </Border.Transitions>
+            <Path Data="M0,0 L4,4 L8,0"
+                  Stretch="None"
+                  Stroke="{TemplateBinding Foreground}"
+                  StrokeThickness="1.5"
+                  StrokeLineCap="Round"
+                  StrokeJoin="Round"
+                  HorizontalAlignment="Center"
+                  VerticalAlignment="Center" />
+          </Border>
 
           <Popup Name="PART_Popup"
                  Placement="BottomEdgeAlignedLeft"
@@ -213,10 +220,10 @@
     <Setter Property="BorderBrush" Value="#CCCCCC" />
   </Style>
 
-  <Style Selector="ComboBox /template/ Path#DropDownGlyph">
+  <Style Selector="ComboBox /template/ Border#DropDownGlyph">
     <Setter Property="RenderTransform" Value="rotate(0deg)" />
   </Style>
-  <Style Selector="ComboBox:dropdownopen /template/ Path#DropDownGlyph">
+  <Style Selector="ComboBox:dropdownopen /template/ Border#DropDownGlyph">
     <Setter Property="RenderTransform" Value="rotate(180deg)" />
   </Style>
 
