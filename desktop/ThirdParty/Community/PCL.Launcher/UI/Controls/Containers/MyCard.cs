@@ -20,7 +20,7 @@ internal sealed class MyCard : Grid
     const int ShadowColorTime = 90;
     const double SwappedHeight = 40;
     const int SwapDuration = 320;
-    const int SmallSwapDuration = 150;
+    const int SmallSwapDuration = 220;
     static readonly FluentEaseOut SmallSwapEase = new(EasePower.ExtraStrong);
     static readonly SmoothSpringEasing ExpandHeightSpring = new(.73,24,.32);
     static readonly SmoothSpringEasing CollapseHeightSpring = new(.78,24,.32);
@@ -40,6 +40,7 @@ internal sealed class MyCard : Grid
         CornerRadius = new CornerRadius(5), Background = new SolidColorBrush(Color.FromArgb(245,255,255,255))
     };
     Control? swapControl;
+    TranslateTransform? swapSlide;
     RotateTransform? rotation;
     Button? clearButton;
     TextBlock? titleText;
@@ -199,8 +200,10 @@ internal sealed class MyCard : Grid
         var toggle = new Button { Content = row, Height = SwappedHeight, HorizontalAlignment = HorizontalAlignment.Stretch,
             HorizontalContentAlignment = HorizontalAlignment.Stretch, Classes = { "flat" } };
         Avalonia.Automation.AutomationProperties.SetName(toggle,title);
+        var slide = new TranslateTransform();
+        body.RenderTransform = slide;
         var card = new MyCard { Child = new StackPanel { Children = { toggle,body } }, rotation = rotation,
-            swapControl = body, IsExpanded = false, populate = populate, titleText = label };
+            swapControl = body, swapSlide = slide, IsExpanded = false, populate = populate, titleText = label };
         card.swapIndicator = arrow;
         card.swapChevron = chevron;
         if (clear != null)
@@ -262,6 +265,17 @@ internal sealed class MyCard : Grid
         }
 
         double start = Bounds.Height;
+        double startOpacity = swapControl.IsVisible ? swapControl.Opacity : 0;
+        double startY = swapSlide?.Y ?? 0;
+        double endOpacity = expanded ? 1 : 0;
+        double endY = expanded ? 0 : -6;
+        if (expanded && !startOpacity.Equals(1) && start <= SwappedHeight + 1)
+        {
+            startOpacity = 0;
+            startY = -10;
+        }
+        swapControl.Opacity = startOpacity;
+        if (swapSlide != null) swapSlide.Y = startY;
         swapControl.IsVisible = true;
         double end = SwappedHeight;
         if (expanded)
@@ -279,8 +293,6 @@ internal sealed class MyCard : Grid
             end = Math.Max(end,surface.DesiredSize.Height);
         }
         if (Math.Abs(end-start) < .5) { FinishSwap(); return; }
-        // WPF MyCard uses a 150 ms Fluent ExtraStrong height track for deltas
-        // up to 800 px; keep the spring only for the long-list path.
         bool small = Math.Abs(end - start) <= 800;
         JimmCL.Desktop.Motion.Easing curve = small ? SmallSwapEase : expanded ? ExpandHeightSpring : CollapseHeightSpring;
         double duration = small ? SmallSwapDuration : SwapDuration;
@@ -297,7 +309,11 @@ internal sealed class MyCard : Grid
             previous = now;
             double elapsed = ms / duration;
             if (elapsed >= 1) { FinishSwap(); return; }
-            Height = Math.Max(SwappedHeight,start + (end-start)*curve.Ease(elapsed));
+            double eased = curve.Ease(elapsed);
+            double fade = SmallSwapEase.Ease(Math.Clamp(expanded ? elapsed * 1.15 : elapsed * 1.4, 0, 1));
+            Height = Math.Max(SwappedHeight,start + (end-start)*eased);
+            swapControl.Opacity = Math.Clamp(startOpacity + (endOpacity - startOpacity) * fade, 0, 1);
+            if (swapSlide != null) swapSlide.Y = startY + (endY - startY) * eased;
             clock.RequestAnimationFrame(NextFrame);
         }
     }
@@ -307,6 +323,8 @@ internal sealed class MyCard : Grid
         naturalAnimating = false;
         if (swapControl == null) return;
         swapControl.IsVisible = IsExpanded;
+        swapControl.Opacity = 1;
+        if (swapSlide != null) swapSlide.Y = 0;
         surface.ClipToBounds = false;
         Height = IsExpanded ? double.NaN : SwappedHeight;
     }
