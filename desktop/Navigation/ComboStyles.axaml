@@ -150,16 +150,12 @@
                     BorderThickness="1"
                     CornerRadius="3"
                     RenderTransformOrigin="50%,0%">
-              <Border.Transitions>
-                <Transitions>
-                  <DoubleTransition Property="Opacity"
-                                    Duration="0:0:0.18"
-                                    Easing="CubicEaseOut" />
-                  <TransformOperationsTransition Property="RenderTransform"
-                                                 Duration="0:0:0.18"
-                                                 Easing="CubicEaseOut" />
-                </Transitions>
-              </Border.Transitions>
+              <Border.RenderTransform>
+                <TransformGroup>
+                  <ScaleTransform ScaleY="1" />
+                  <TranslateTransform Y="0" />
+                </TransformGroup>
+              </Border.RenderTransform>
               <ScrollViewer Background="Transparent"
                             HorizontalContentAlignment="Stretch"
                             HorizontalScrollBarVisibility="{TemplateBinding (ScrollViewer.HorizontalScrollBarVisibility)}"
@@ -234,11 +230,22 @@
 
   <Style Selector="ComboBox /template/ Border#dropDownBorder">
     <Setter Property="Opacity" Value="0" />
-    <Setter Property="RenderTransform" Value="translateY(-6px) scaleY(0.92)" />
   </Style>
   <Style Selector="ComboBox:dropdownopen /template/ Border#dropDownBorder">
-    <Setter Property="Opacity" Value="1" />
-    <Setter Property="RenderTransform" Value="translateY(0px) scaleY(1)" />
+    <Style.Animations>
+      <Animation Duration="0:0:0.18" Easing="CubicEaseOut" FillMode="Forward">
+        <KeyFrame Cue="0%">
+          <Setter Property="Opacity" Value="0" />
+          <Setter Property="ScaleTransform.ScaleY" Value="0.90" />
+          <Setter Property="TranslateTransform.Y" Value="-8" />
+        </KeyFrame>
+        <KeyFrame Cue="100%">
+          <Setter Property="Opacity" Value="1" />
+          <Setter Property="ScaleTransform.ScaleY" Value="1" />
+          <Setter Property="TranslateTransform.Y" Value="0" />
+        </KeyFrame>
+      </Animation>
+    </Style.Animations>
   </Style>
   <Style Selector="ComboBox:empty /template/ Border#dropDownBorder">
     <Setter Property="MinHeight" Value="26" />
