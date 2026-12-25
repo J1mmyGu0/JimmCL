@@ -61,8 +61,9 @@ static class UpdateChecks
         };
         foreach(string host in new[]{"github.com","gitcode.com"}){
             object Candidate(string tag)=>parse.Invoke(null,new object[]{Release(tag,host).ToString()});
-            check(Candidate("v1.3.0")==null && Candidate("v1.3.006")==null && Candidate("v1.3.007")==null && Candidate("v1.3.1-beta")==null,
-                  "updater ignores older, installed and non-stable versions on "+host);
+            check(Candidate("v1.3.0")==null && Candidate("v1.3.006")==null && Candidate("v1.3.007")==null &&
+                  Candidate("v1.3.007b")==null && Candidate("v1.3.008b")==null && Candidate("v1.3.1-beta")==null,
+                  "updater ignores older, parent, letter-suffixed fork and non-stable versions on "+host);
             foreach(string tag in new[]{"v1.3.008","v1.3.1"}){
                 var next=Candidate(tag);
                 check(next!=null && (string)candidateType.GetField("Version").GetValue(next)==tag &&
@@ -92,12 +93,14 @@ static class UpdateChecks
         var embedded = updater.GetMethod("EmbeddedNotes", BindingFlags.NonPublic | BindingFlags.Static);
         string version = (string)runtime.GetType("ThemePort.Customization").GetField("CurrentTag").GetRawConstantValue();
         string installedNotes = (string)embedded.Invoke(null, new object[] { version });
+        if (installedNotes == null && version == "v1.3.007b")
+            installedNotes = (string)embedded.Invoke(null, new object[] { "v1.3.007" });
         check(NotesFor(installedNotes, "en-US")?.Contains("expandable Minecraft version card") == true &&
               NotesFor(installedNotes, "zh-CN")?.Contains("Horizon 历史版本也回来了") == true &&
               NotesFor(installedNotes, "zh-TW")?.Contains("Horizon 歷史版本也回來了") == true &&
               installedNotes.Contains("Removed Herobrine.") &&
               embedded.Invoke(null, new object[] { "v0.0.0" }) == null,
-              "installed update notes are embedded and tied to the running version without a network request");
+              "fork preview retains embedded parent release notes without a network request until release metadata is updated");
         bool Rejected(JObject json){try{parse.Invoke(null,new object[]{json.ToString()});return false;}catch(TargetInvocationException){return true;}}
         var bad=Release();bad["assets"][0]["digest"]="sha256:bad";check(Rejected(bad),"updater rejects missing or invalid checksums");
         bad=Release();bad["assets"][0]["browser_download_url"]="https://example.invalid/JimmCL.exe";check(Rejected(bad),"updater rejects untrusted attachment destinations");

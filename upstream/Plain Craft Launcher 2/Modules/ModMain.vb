@@ -229,20 +229,26 @@ EndHint:
                              Optional Button1 As String = "确定", Optional Button2 As String = "", Optional Button3 As String = "",
                              Optional IsWarn As Boolean = False, Optional HighLight As Boolean = True, Optional ForceWait As Boolean = False,
                              Optional Button1Action As Action = Nothing, Optional Button2Action As Action = Nothing, Optional Button3Action As Action = Nothing) As Integer
-        Return ShowTextMessage(Caption, Title, Button1, Button2, Button3, IsWarn, HighLight, ForceWait, Button1Action, Button2Action, Button3Action, Nothing)
+        Return ShowTextMessage(Caption, Title, Button1, Button2, Button3, IsWarn, HighLight, ForceWait, Button1Action, Button2Action, Button3Action, Nothing, False)
+    End Function
+
+    Public Function MyMsgBoxPreserveText(Caption As String, Optional Title As String = "提示") As Integer
+        Return ShowTextMessage(Caption, Title, "确定", "", "", False, True, False, Nothing, Nothing, Nothing, Nothing, True)
     End Function
 
     Public Function MyMsgBoxWithLinks(Caption As String, Title As String, Button1 As String, Button2 As String,
                                       Links As IEnumerable(Of (Label As String, Url As String))) As Integer
-        Return ShowTextMessage(Caption, Title, Button1, Button2, "", False, True, False, Nothing, Nothing, Nothing, Links)
+        Return ShowTextMessage(Caption, Title, Button1, Button2, "", False, True, False, Nothing, Nothing, Nothing, Links, False)
     End Function
 
     Private Function ShowTextMessage(Caption As String, Title As String, Button1 As String, Button2 As String, Button3 As String,
                                      IsWarn As Boolean, HighLight As Boolean, ForceWait As Boolean, Button1Action As Action,
                                      Button2Action As Action, Button3Action As Action,
-                                     Links As IEnumerable(Of (Label As String, Url As String))) As Integer
-        Caption = LauncherPresentation.Translate(Caption, LauncherPresentation.CurrentLanguage())
-        Title = LauncherPresentation.Translate(Title, LauncherPresentation.CurrentLanguage())
+                                     Links As IEnumerable(Of (Label As String, Url As String)), PreserveText As Boolean) As Integer
+        If Not PreserveText Then
+            Caption = LauncherPresentation.Translate(Caption, LauncherPresentation.CurrentLanguage())
+            Title = LauncherPresentation.Translate(Title, LauncherPresentation.CurrentLanguage())
+        End If
         Button1 = LauncherPresentation.Translate(Button1, LauncherPresentation.CurrentLanguage())
         Button2 = LauncherPresentation.Translate(Button2, LauncherPresentation.CurrentLanguage())
         Button3 = LauncherPresentation.Translate(Button3, LauncherPresentation.CurrentLanguage())

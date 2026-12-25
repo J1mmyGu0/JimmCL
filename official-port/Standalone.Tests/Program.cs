@@ -93,6 +93,7 @@ class Program
             Check((string)customization.GetField("LatestApi").GetRawConstantValue()=="https://api.github.com/repositories/1495679693/releases/latest","update checks target owned repository ID");
             var evaluate=customization.GetMethod("NewReleaseUrl");
             string currentTag=(string)customization.GetField("CurrentTag").GetRawConstantValue();
+            Check(currentTag=="v1.3.007b","compliance fork embeds version tag v1.3.007b");
             var compare=customization.GetMethod("IsNewerVersion",BindingFlags.NonPublic|BindingFlags.Static);
             bool Newer(string next,string installed)=>(bool)compare.Invoke(null,new object[]{next,installed});
             string[] order={"1.2.10","1.3.0","1.3.001","1.3.002","1.3.003","1.3.004","1.3.005","1.3.006","1.3.007","1.3.009","1.3.010","1.3.1","1.3.2","1.3.10","1.4.0","2.0.0"};
@@ -100,13 +101,22 @@ class Program
                 for(int j=0;j<order.Length;j++)
                     Check(Newer(order[i],order[j])==(i>j),$"version order {order[i]} vs {order[j]}");
             Check(!Newer("1.3.1-beta","1.3.001") && !Newer("1.3.1","") &&
-                  !Newer("1.3.2147483648","1.3.001"),"invalid or overflowing releases do not trigger updates");
-            var currentVersion=new Version(currentTag.Substring(1));
-            string nextTag=$"v{currentVersion.Major}.{currentVersion.Minor}.{currentVersion.Build+1}";
+                  !Newer("1.3.2147483648","1.3.001") && !Newer("1.3.007b","1.3.006") &&
+                  !Newer("1.3.007b","1.3.007") && !Newer("1.3.007b","1.3.007b") &&
+                  !Newer("1.3.007","1.3.007b") && !Newer("1.3.006","1.3.007b"),
+                  "invalid, overflowing, parent and letter-suffixed fork tags are never offered as updates");
+            Check(Newer("1.3.008","1.3.007b") && Newer("1.3.1","1.3.007b") &&
+                  !Newer("1.3.008","1.3.009"),"installed fork version remains comparable to later numeric stable releases");
+            string installedText=currentTag.Substring(1);
+            if(char.IsLetter(installedText[installedText.Length-1]))installedText=installedText.Substring(0,installedText.Length-1);
+            var currentVersion=new Version(installedText);
+            string nextTag=$"v{currentVersion.Major}.{currentVersion.Minor}.{currentVersion.Build+1:D3}";
             string releaseUrl="https://github.com/J1mmyGu0/JimmCL/releases/tag/"+nextTag;
-            Check((string)evaluate.Invoke(null,new object[]{"{\"tag_name\":\""+nextTag+"\",\"html_url\":\""+releaseUrl+"\"}"})==releaseUrl,"new repository release detected");
+            Check((string)evaluate.Invoke(null,new object[]{"{\"tag_name\":\""+nextTag+"\",\"html_url\":\""+releaseUrl+"\"}"})==releaseUrl,"later numeric stable repository release is detected from the fork");
             Check(evaluate.Invoke(null,new object[]{"{\"tag_name\":\"v2.99.1.1-theme.1\",\"html_url\":\""+releaseUrl+"\"}"})==null,"older release is not offered as update");
             Check(evaluate.Invoke(null,new object[]{"{\"tag_name\":\""+currentTag+"\",\"html_url\":\""+releaseUrl+"\"}"})==null,"current JimmCL version is not an update");
+            Check(evaluate.Invoke(null,new object[]{"{\"tag_name\":\"v1.3.007\",\"html_url\":\""+releaseUrl+"\"}"})==null,"fork never offers its numeric parent as an update");
+            Check(evaluate.Invoke(null,new object[]{"{\"tag_name\":\"v1.3.007b\",\"html_url\":\""+releaseUrl+"\"}"})==null,"letter-suffixed fork tag is never offered as an update by any launcher rule");
             Check(evaluate.Invoke(null,new object[]{"{\"tag_name\":\"v0.9.9\",\"html_url\":\""+releaseUrl+"\"}"})==null,"older JimmCL SemVer is not an update");
             Check(evaluate.Invoke(null,new object[]{"{\"tag_name\":\""+currentTag+"\",\"prerelease\":true,\"html_url\":\""+releaseUrl+"\"}"})==null,"preview JimmCL release is not a stable update");
             var star=page.FindName("RadioLauncherTheme42") as FrameworkElement;

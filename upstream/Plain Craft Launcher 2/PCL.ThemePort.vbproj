@@ -117,6 +117,7 @@
     <Compile Include="Modules\BuilderModSource.vb" />
     <Compile Include="Controls\TitleSnow.vb" />
     <Compile Include="Modules\JimmUpdateTaskbar.vb" />
+    <Compile Include="Modules\JimmCompliance.vb" />
   </ItemGroup>
 </Project>
 

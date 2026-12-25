@@ -337,7 +337,7 @@ UnknownType:
                 LabTypeOne.Text = LauncherPresentation.Caption(LabTypeOne, "Text", "正版登录")
                 RadioLoginType5.Visibility = Visibility.Visible
                 RadioLoginType0.Visibility = Visibility.Collapsed
-            Case 2 '仅离线
+            Case 2 '仅离线（入口已禁用；旧设置仍保留在只读的阻止态）
                 Type = PageType.Legacy
                 Settings.Set("LoginType", McLoginType.Legacy)
                 PanType.Visibility = Visibility.Collapsed
@@ -378,6 +378,13 @@ UnknownType:
         If Control IsNot Nothing Then Control.Checked = True
     End Sub
     Private Sub RadioLoginType_Change(sender As Object, raiseByMouse As Boolean) Handles RadioLoginType0.Check, RadioLoginType5.Check
+        If sender Is RadioLoginType0 AndAlso raiseByMouse Then
+            ' Block the choice before it can activate offline login; keep Microsoft selected.
+            RadioLoginType5.Checked = True
+            Settings.Set("LoginType", McLoginType.Ms)
+            JimmCompliance.BlockOfflineLaunch()
+            Return
+        End If
         If raiseByMouse Then RefreshPage(True, True)
     End Sub
 
@@ -663,6 +670,10 @@ Finish:
             Hint("已有游戏正在启动中！", HintType.Red)
             Return
         End If
+        If Settings.Get(Of McLoginType)("LoginType") = McLoginType.Legacy Then
+            JimmCompliance.BlockOfflineLaunch()
+            Return
+        End If
         If Settings.Get(Of McLoginType)("LoginType") <> McLoginType.Ms Then
             MyMsgBox(PageDownloadSkin.L("Horizon（Rust 版）涉及修改游戏本体代码。离线启动可能涉及破解或盗版，因此 JimmCL 不支持以离线模式启动该版本。") & vbCrLf & vbCrLf &
                      PageDownloadSkin.L("请在启动页选择「正版」，使用拥有 Minecraft 的微软账号登录后再试。"), "Rust 版不支持离线启动")
@@ -692,6 +703,7 @@ Finish:
 
     Private Sub HorizonLaunchLogin(Task As LoaderTask(Of Object, Object))
         HorizonLaunchSession = Nothing
+        If Settings.Get(Of McLoginType)("LoginType") = McLoginType.Legacy Then Throw New InvalidOperationException(JimmCompliance.OfflineLaunchBlockedMessage)
         If Settings.Get(Of McLoginType)("LoginType") <> McLoginType.Ms Then Throw New InvalidOperationException(PageDownloadSkin.L("Rust 版不支持离线启动"))
         Try
             If McLoginLoader.State <> LoadState.Loading Then McLoginLoader.Start()

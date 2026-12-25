@@ -36,6 +36,11 @@ Public Module ModLaunch
             Hint("已有游戏正在启动中！", HintType.Red)
             Return False
         End If
+        ' JimmCL 1.3.007b: offline launch is prohibited for every caller.
+        If Settings.Get(Of McLoginType)("LoginType") = McLoginType.Legacy Then
+            JimmCompliance.BlockOfflineLaunch()
+            Return False
+        End If
         '强制切换需要启动的版本
         If CurrentLaunchOptions.Instance IsNot Nothing AndAlso McInstanceSelected <> CurrentLaunchOptions.Instance Then
             McLaunchLog("在启动前切换到版本 " & CurrentLaunchOptions.Instance.Name)
@@ -56,6 +61,10 @@ Public Module ModLaunch
             McInstanceSelected = CurrentLaunchOptions.Instance
             FrmLaunchLeft.RefreshButtonsUI()
             FrmLaunchLeft.RefreshPage(False, False)
+        End If
+        If Settings.Get(Of McLoginType)("LoginType") = McLoginType.Legacy Then
+            JimmCompliance.BlockOfflineLaunch()
+            Return False
         End If
         If McInstanceSelected IsNot Nothing AndAlso McInstanceLock.IsLocked(McInstanceSelected) Then
             Hint($"版本 {McInstanceSelected.Name} 正在被修改，请稍后再启动！", HintType.Red)
@@ -422,7 +431,7 @@ NextInner:
                     Return ""
                 End If
             Case McLoginType.Legacy
-                Return FrmLoginLegacy.IsVaild()
+                Return JimmCompliance.OfflineLaunchBlockedMessage
             Case McLoginType.Nide
                 If Settings.Get(Of String)("CacheNideAccess") = "" Then
                     Return FrmLoginNide.IsVaild()
@@ -447,7 +456,7 @@ NextInner:
             Case McLoginType.Ms
                 Return PageLoginMs.IsVaild(LoginData)
             Case McLoginType.Legacy
-                Return PageLoginLegacy.IsVaild(LoginData)
+                Return JimmCompliance.OfflineLaunchBlockedMessage
             Case McLoginType.Nide
                 Return PageLoginNide.IsVaild(LoginData)
             Case McLoginType.Auth
@@ -671,23 +680,8 @@ LoginFinish:
         End Try
     End Sub
     Private Sub McLoginLegacyStart(Data As LoaderTask(Of McLoginLegacy, McLoginResult))
-        Dim Input As McLoginLegacy = Data.Input
-        McLaunchLog("登录方式：离线（" & Input.UserName & "）")
-        Data.Progress = 0.1
-        With Data.Output
-            .Name = Input.UserName
-            .Uuid = McLoginLegacyUuidWithCustomSkin(Input.UserName, Input.SkinType, Input.SkinName)
-            .Type = "Legacy"
-        End With
-        '将结果扩展到所有项目中
-        Data.Output.AccessToken = Data.Output.Uuid
-        Data.Output.ClientToken = Data.Output.Uuid
-        '保存启动记录
-        Dim Names As New List(Of String)
-        If Not Settings.Get(Of String)("LoginLegacyName") = "" Then Names.AddRange(Settings.Get(Of String)("LoginLegacyName").ToString.Split("¨"))
-        Names.Remove(Input.UserName)
-        Names.Insert(0, Input.UserName)
-        Settings.Set("LoginLegacyName", Names.Join("¨"c))
+        ' JimmCL 1.3.007b: keep this lower layer fail-closed as well.
+        Throw New InvalidOperationException(JimmCompliance.OfflineLaunchBlockedMessage)
     End Sub
 
     'Server 登录：三种验证方式的请求

@@ -352,6 +352,19 @@ PreFin:
         If ComboServerLogin.SelectedIndex = 4 AndAlso Not TextServerAuthServer.IsValidated Then Return
         '检查结果是否发生改变，未改变则不触发设置改变
         If ComboServerLoginLast = ComboServerLogin.SelectedIndex Then Return
+        If ComboServerLogin.SelectedIndex = 2 Then
+            ' JimmCL 1.3.007b: reject the offline-only choice and restore the previous mode.
+            Dim Previous = If(ComboServerLoginLast = 2, 1, ComboServerLoginLast)
+            AniControlEnabled += 1
+            Try
+                ComboServerLogin.SelectedIndex = Previous
+            Finally
+                AniControlEnabled -= 1
+            End Try
+            UpdateServerLoginUI()
+            JimmCompliance.BlockOfflineLaunch()
+            Return
+        End If
         '触发
         ComboServerLoginLast = ComboServerLogin.SelectedIndex
         Settings.Set("VersionServerLogin", ComboServerLogin.SelectedIndex, Instance:=PageInstanceLeft.Instance)

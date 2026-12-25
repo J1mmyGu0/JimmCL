@@ -457,10 +457,22 @@ static class HorizonChecks
                 var before = Items(queue).Count();
                 launchPageType.GetMethod("LaunchHorizonBuild", F).Invoke(launchPage, new object[] { chosen });
                 var notice = Items(queue).Skip(before).Single();
-                check(Text(notice, "Title").Contains("Rust") &&
+                var compliance = asm.GetType("PCL.JimmCompliance");
+                var translateNotice = asm.GetType("PCL.LauncherPresentation").GetMethod("Translate", F);
+                var language = (string)asm.GetType("PCL.LauncherPresentation").GetMethod("CurrentLanguage", F).Invoke(null, null);
+                string NoticeText(string key) => (string)translateNotice.Invoke(null, new object[] { compliance.GetField(key, F).GetRawConstantValue(), language });
+                check(Text(notice, "Text") == NoticeText("OfflineLaunchBlockedMessage") && Text(notice, "Title") == NoticeText("OfflineLaunchBlockedTitle") &&
                       !(bool)integrationType.GetProperty("LaunchBusy", F).GetValue(null, null) &&
                       launchPageType.GetField("HorizonLaunchLoader", F).GetValue(launchPage) == null,
-                      "Offline Horizon launch queues a Rust notice before creating a launch task");
+                      "Offline Horizon launch queues the compliance notice before creating a launch task");
+                setSetting.Invoke(null, new object[] { "LoginType", 2, null });
+                before = Items(queue).Count();
+                launchPageType.GetMethod("LaunchHorizonBuild", F).Invoke(launchPage, new object[] { chosen });
+                var thirdPartyNotice = Items(queue).Skip(before).Single();
+                check(Text(thirdPartyNotice, "Title") == (string)translateNotice.Invoke(null, new object[] { "Rust 版不支持离线启动", language }) &&
+                      !(bool)integrationType.GetProperty("LaunchBusy", F).GetValue(null, null) &&
+                      launchPageType.GetField("HorizonLaunchLoader", F).GetValue(launchPage) == null,
+                      "Non-Microsoft third-party Horizon launches keep the edition restriction");
                 // Fully exercise the Microsoft-account path using a cached, unexpired fake session.
                 var loginKeys = new[] { "LoginType", "CacheMsV2Access", "CacheMsV2OAuthRefresh", "CacheMsV2Uuid", "CacheMsV2Name", "CacheMsV2ProfileJson", "CacheMsV2Expires" };
                 var oldLoginValues = loginKeys.ToDictionary(k => k, k => rawGetSetting.Invoke(null, new object[] { k, null }));

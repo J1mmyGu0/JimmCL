@@ -11,7 +11,7 @@ namespace ThemePort
 {
     public static class Customization
     {
-        public const string CurrentTag="v1.3.007";
+        public const string CurrentTag="v1.3.007b";
 #if JIMMCL_LOCAL_LUNAR
         public static readonly bool IsLocalPreview=true;
 #else
@@ -31,8 +31,11 @@ namespace ThemePort
             }
         }
         public static void ConfigureUpdates(){Settings.Set("SystemSystemUpdate",3);if(IsLocalPreview)return;if(ModMain.FrmMain!=null)AutoUpdater.Attach(ModMain.FrmMain);}
-        // The third component can be a zero-prefixed revision between patches 0 and 1.
-        // Keep the original spelling in URLs and UI. Only the ordering key has four parts.
+        // Published update candidates keep the original strict numeric format. A fork
+        // build may have one lowercase suffix on its installed version (1.3.007b):
+        // older launchers ignore that tag as an update, and this fork must not offer
+        // itself or its numeric parent as an upgrade. It can still see a later numeric
+        // stable release. Keep the original spelling in URLs and UI.
         static Version ReleaseOrder(string text)
         {
             if (text == null || !System.Text.RegularExpressions.Regex.IsMatch(text, @"\A[0-9]+\.[0-9]+\.[0-9]+\z") ||
@@ -42,10 +45,17 @@ namespace ThemePort
                 : new Version(version.Major, version.Minor, version.Build, 0);
         }
 
+        static Version InstalledReleaseOrder(string text)
+        {
+            if (text != null && System.Text.RegularExpressions.Regex.IsMatch(text, @"\A[0-9]+\.[0-9]+\.[0-9]+[a-z]\z"))
+                text = text.Substring(0, text.Length - 1);
+            return ReleaseOrder(text);
+        }
+
         internal static bool IsNewerVersion(string candidate, string installed)
         {
             var next = ReleaseOrder(candidate);
-            var current = ReleaseOrder(installed);
+            var current = InstalledReleaseOrder(installed);
             return next != null && current != null && next > current;
         }
 
