@@ -1,0 +1,517 @@
+<!--
+    原生 CheckBox / TextBox 字段样式（Avalonia 12.2.1）。
+
+    来源与修改说明：
+    - CheckBox 视觉与动效迁自 CE：
+      CE/PCL.Launcher/UI/Controls/Inputs/MyCheckBox.axaml
+      CE/PCL.Launcher/UI/Controls/Inputs/MyCheckBox.axaml.cs
+      并以 WPF/Controls/MyCheckBox.xaml 与 WPF/Controls/MyCheckBox.xaml.vb 为准绳。
+      修改：改为原生 CheckBox 的两态 bool + Content（不再提供 CE 三态/自定义 UserControl 逻辑，
+      保留原生点击、空格键、焦点、禁用与对象 Content）；去掉自定义 FocusRing。
+      按 WPF 修正 CE 偏差：悬停只改边框/文字色（不铺 Bg1，Bg1 仅按下），已选悬停同样进入强调色，
+      禁用色使用 WPF 的 Gray5(#CCCCCC) 而非 CE 的 Gray4(#A6A6A6)。
+      颜色以 WPF Application.xaml 原值为准，强调色接动态资源 JimmBlue。
+    - TextBox 模板迁自 CE/PCL.Launcher/UI/Styles/Controls/MyTextBox.axaml
+      与 CE/PCL.Launcher/UI/Controls/Inputs/MyTextBox.cs，并以 WPF/Controls/MyTextBox.vb 与
+      WPF/Application.xaml 为准绳。
+      修改：MyScrollViewer 改为原生 ScrollViewer；移除 CE 自定义校验错误层/200ms 防抖/平滑滚轮，
+      保留 DataValidationErrors、原生密码/占位/IME/选择/键盘与右键菜单；补齐 WPF 的
+      MaxLength=1000、UndoLimit=15、IsUndoEnabled；补齐 WPF 配色、焦点/悬浮/错误/禁用状态过渡。
+      不加三态、下划线、FocusRing、延迟校验或滚轮劫持。
+    引入顺序：请由集成者在 App.axaml 的 Application.Styles 中，位于 FluentTheme 及
+    现有通用 TextBox/CheckBox 样式之后通过 StyleInclude 引入。
+-->
+<Styles xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        x:CompileBindings="False">
+    <Styles.Resources>
+        <!-- 迁自 CE MyCheckBox.axaml / WPF MyCheckBox.xaml，适配为原生 CheckBox。
+             模板子元素的默认 Width/Height/Background 放在下方样式中，避免本地值压过状态样式。 -->
+        <ControlTheme x:Key="JimmFieldCheckBoxTheme"
+                      TargetType="CheckBox">
+            <Setter Property="MinWidth"
+                    Value="20" />
+            <Setter Property="MinHeight"
+                    Value="20" />
+            <Setter Property="HorizontalAlignment"
+                    Value="Left" />
+            <Setter Property="Background"
+                    Value="Transparent" />
+            <Setter Property="Foreground"
+                    Value="#343D4A" />
+            <Setter Property="BorderBrush"
+                    Value="#343D4A" />
+            <Setter Property="FontSize"
+                    Value="13" />
+            <Setter Property="Focusable"
+                    Value="True" />
+            <Setter Property="FocusAdorner"
+                    Value="{x:Null}" />
+            <Setter Property="UseLayoutRounding"
+                    Value="False" />
+            <Setter Property="HorizontalContentAlignment"
+                    Value="Left" />
+            <Setter Property="VerticalContentAlignment"
+                    Value="Center" />
+            <Setter Property="Template">
+                <ControlTemplate>
+                    <Grid MinWidth="20"
+                          MinHeight="20"
+                          Background="{TemplateBinding Background}">
+                        <!-- 对应 WPF LabText：Margin 26,0,0,0，FontSize 13，左对齐垂直居中。 -->
+                        <ContentPresenter Name="PART_ContentPresenter"
+                                          Margin="26,0,0,0"
+                                          Content="{TemplateBinding Content}"
+                                          ContentTemplate="{TemplateBinding ContentTemplate}"
+                                          Foreground="{TemplateBinding Foreground}"
+                                          FontSize="{TemplateBinding FontSize}"
+                                          HorizontalContentAlignment="{TemplateBinding HorizontalContentAlignment}"
+                                          VerticalContentAlignment="{TemplateBinding VerticalContentAlignment}" />
+
+                        <!-- 对应 WPF ShapeBorder + ShapeCheck，Geometry 与 18x18 / 12x12 尺寸一致。 -->
+                        <Grid Width="18"
+                              Height="18"
+                              Margin="1,0,0,0"
+                              HorizontalAlignment="Left"
+                              VerticalAlignment="Center">
+                            <Border Name="PART_CheckBorder"
+                                    HorizontalAlignment="Center"
+                                    VerticalAlignment="Center"
+                                    BorderBrush="{TemplateBinding BorderBrush}"
+                                    BorderThickness="1.1"
+                                    CornerRadius="3"
+                                    IsHitTestVisible="False">
+                                <Border.Transitions>
+                                    <Transitions>
+                                        <BrushTransition Property="Background"
+                                                         Duration="0:0:0.1" />
+                                        <DoubleTransition Property="Width"
+                                                          Duration="0:0:0.4" />
+                                        <DoubleTransition Property="Height"
+                                                          Duration="0:0:0.4" />
+                                    </Transitions>
+                                </Border.Transitions>
+                            </Border>
+
+                            <Path Name="PART_CheckMark"
+                                  HorizontalAlignment="Center"
+                                  VerticalAlignment="Center"
+                                  Stretch="Fill"
+                                  Fill="{TemplateBinding BorderBrush}"
+                                  Data="M 0,6 L 1.5,4.5 L 4.5,7.5 L 10.5,1.5 L 12,3 L 4.5,10.5 L 0,6 Z"
+                                  IsHitTestVisible="False">
+                                <Path.Transitions>
+                                    <Transitions>
+                                        <DoubleTransition Property="Width"
+                                                          Duration="0:0:0.15" />
+                                        <DoubleTransition Property="Height"
+                                                          Duration="0:0:0.15" />
+                                        <DoubleTransition Property="Opacity"
+                                                          Duration="0:0:0.15" />
+                                    </Transitions>
+                                </Path.Transitions>
+                            </Path>
+                        </Grid>
+                    </Grid>
+                </ControlTemplate>
+            </Setter>
+        </ControlTheme>
+
+        <!-- 迁自 CE MyTextBox.axaml 的模板，替换为原生 TextBox 的属性与控件。
+             保留 CE 的 PART_BorderElement / PART_ScrollViewer / PART_TextPresenter /
+             PART_Placeholder、PasswordChar、RevealPassword、选择与 IME PreeditText 隐藏水印逻辑。 -->
+        <ControlTheme x:Key="JimmFieldTextBoxTheme"
+                      TargetType="TextBox">
+            <Setter Property="CornerRadius"
+                    Value="3" />
+            <Setter Property="FontSize"
+                    Value="13" />
+            <Setter Property="MinHeight"
+                    Value="28" />
+            <Setter Property="Background"
+                    Value="#55FFFFFF" />
+            <Setter Property="BorderBrush"
+                    Value="#96C0F9" />
+            <Setter Property="BorderThickness"
+                    Value="1" />
+            <Setter Property="Padding"
+                    Value="0" />
+            <Setter Property="Foreground"
+                    Value="#343D4A" />
+            <Setter Property="CaretBrush"
+                    Value="#343D4A" />
+            <Setter Property="PlaceholderForeground"
+                    Value="#A6A6A6" />
+            <Setter Property="SelectionBrush"
+                    Value="{DynamicResource JimmBlue}" />
+            <Setter Property="SelectionForegroundBrush"
+                    Value="#FFFFFF" />
+            <Setter Property="VerticalContentAlignment"
+                    Value="Center" />
+            <Setter Property="HorizontalContentAlignment"
+                    Value="Left" />
+            <Setter Property="FocusAdorner"
+                    Value="{x:Null}" />
+            <Setter Property="ContextFlyout"
+                    Value="{DynamicResource DefaultTextBoxContextFlyout}" />
+            <Setter Property="IsUndoEnabled"
+                    Value="True" />
+            <Setter Property="UndoLimit"
+                    Value="15" />
+            <Setter Property="MaxLength"
+                    Value="1000" />
+            <Setter Property="Transitions">
+                <Transitions>
+                    <BrushTransition Property="BorderBrush"
+                                     Duration="0:0:0.1" />
+                    <BrushTransition Property="Background"
+                                     Duration="0:0:0.1" />
+                    <BrushTransition Property="Foreground"
+                                     Duration="0:0:0.2" />
+                </Transitions>
+            </Setter>
+            <Setter Property="Template">
+                <ControlTemplate>
+                    <DataValidationErrors>
+                        <Panel MinHeight="28">
+                            <Border Name="PART_BorderElement"
+                                    Background="{TemplateBinding Background}"
+                                    BorderBrush="{TemplateBinding BorderBrush}"
+                                    BorderThickness="{TemplateBinding BorderThickness}"
+                                    CornerRadius="{TemplateBinding CornerRadius}" />
+
+                            <ScrollViewer Name="PART_ScrollViewer"
+                                          Margin="8.5,0,0,0"
+                                          Padding="0,0,8.5,0"
+                                          Cursor="IBeam"
+                                          HorizontalScrollBarVisibility="{TemplateBinding (ScrollViewer.HorizontalScrollBarVisibility)}"
+                                          VerticalScrollBarVisibility="{TemplateBinding (ScrollViewer.VerticalScrollBarVisibility)}"
+                                          IsScrollChainingEnabled="{TemplateBinding (ScrollViewer.IsScrollChainingEnabled)}"
+                                          AllowAutoHide="{TemplateBinding (ScrollViewer.AllowAutoHide)}"
+                                          BringIntoViewOnFocusChange="{TemplateBinding (ScrollViewer.BringIntoViewOnFocusChange)}">
+                                <Panel>
+                                    <TextPresenter Name="PART_TextPresenter"
+                                                   Margin="{TemplateBinding Padding}"
+                                                   Text="{TemplateBinding Text, Mode=TwoWay}"
+                                                   CaretBlinkInterval="{TemplateBinding CaretBlinkInterval}"
+                                                   CaretIndex="{TemplateBinding CaretIndex}"
+                                                   SelectionStart="{TemplateBinding SelectionStart}"
+                                                   SelectionEnd="{TemplateBinding SelectionEnd}"
+                                                   TextAlignment="{TemplateBinding TextAlignment}"
+                                                   TextWrapping="{TemplateBinding TextWrapping}"
+                                                   TextElement.FontFamily="{TemplateBinding FontFamily}"
+                                                   TextElement.FontSize="{TemplateBinding FontSize}"
+                                                   TextElement.Foreground="{TemplateBinding Foreground}"
+                                                   LineHeight="{TemplateBinding LineHeight}"
+                                                   LetterSpacing="{TemplateBinding LetterSpacing}"
+                                                   PasswordChar="{TemplateBinding PasswordChar}"
+                                                   RevealPassword="{TemplateBinding RevealPassword}"
+                                                   SelectionBrush="{TemplateBinding SelectionBrush}"
+                                                   SelectionForegroundBrush="{TemplateBinding SelectionForegroundBrush}"
+                                                   CaretBrush="{TemplateBinding CaretBrush}"
+                                                   HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
+                                                   VerticalAlignment="{TemplateBinding VerticalContentAlignment}" />
+                                </Panel>
+                            </ScrollViewer>
+
+                            <!-- WPF labHint：Margin 7,0,0,0；沿用 CE 的 8.5,0 与文字起点对齐。
+                                 通过 PreeditText 判空保留 IME 组合输入期间的水印行为。 -->
+                            <Border Margin="{TemplateBinding Padding}"
+                                    IsHitTestVisible="False"
+                                    HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
+                                    VerticalAlignment="{TemplateBinding VerticalContentAlignment}"
+                                    BorderThickness="0">
+                                <TextBlock Name="PART_Placeholder"
+                                           Margin="8.5,0"
+                                           FontFamily="{TemplateBinding FontFamily}"
+                                           FontSize="{TemplateBinding FontSize}"
+                                           Foreground="{TemplateBinding PlaceholderForeground}"
+                                           Text="{TemplateBinding PlaceholderText}"
+                                           TextAlignment="{TemplateBinding TextAlignment}"
+                                           TextWrapping="{TemplateBinding TextWrapping}">
+                                    <TextBlock.IsVisible>
+                                        <MultiBinding Converter="{x:Static BoolConverters.And}">
+                                            <Binding ElementName="PART_TextPresenter"
+                                                     Path="PreeditText"
+                                                     Converter="{x:Static StringConverters.IsNullOrEmpty}" />
+                                            <Binding RelativeSource="{RelativeSource TemplatedParent}"
+                                                     Path="Text"
+                                                     Converter="{x:Static StringConverters.IsNullOrEmpty}" />
+                                        </MultiBinding>
+                                    </TextBlock.IsVisible>
+                                </TextBlock>
+                            </Border>
+                        </Panel>
+                    </DataValidationErrors>
+                </ControlTemplate>
+            </Setter>
+        </ControlTheme>
+    </Styles.Resources>
+
+    <!-- ============================== CheckBox ============================== -->
+
+    <Style Selector="CheckBox">
+        <Setter Property="Theme"
+                Value="{DynamicResource JimmFieldCheckBoxTheme}" />
+        <Setter Property="Foreground"
+                Value="#343D4A" />
+        <Setter Property="BorderBrush"
+                Value="#343D4A" />
+        <Setter Property="Background"
+                Value="Transparent" />
+        <Setter Property="MinWidth"
+                Value="20" />
+        <Setter Property="MinHeight"
+                Value="20" />
+        <Setter Property="HorizontalAlignment"
+                Value="Left" />
+        <Setter Property="FontSize"
+                Value="13" />
+        <Setter Property="Focusable"
+                Value="True" />
+        <Setter Property="FocusAdorner"
+                Value="{x:Null}" />
+        <Setter Property="UseLayoutRounding"
+                Value="False" />
+        <Setter Property="HorizontalContentAlignment"
+                Value="Left" />
+        <Setter Property="VerticalContentAlignment"
+                Value="Center" />
+        <Setter Property="Transitions">
+            <Transitions>
+                <BrushTransition Property="Foreground"
+                                 Duration="0:0:0.15" />
+                <BrushTransition Property="BorderBrush"
+                                 Duration="0:0:0.15" />
+            </Transitions>
+        </Setter>
+    </Style>
+
+    <!-- 模板子元素默认值（半透明白底对应 WPF ColorBrushHalfWhite，18x18 对应 ShapeBorder）。 -->
+    <Style Selector="CheckBox /template/ Border#PART_CheckBorder">
+        <Setter Property="Width"
+                Value="18" />
+        <Setter Property="Height"
+                Value="18" />
+        <Setter Property="Background"
+                Value="#55FFFFFF" />
+    </Style>
+
+    <Style Selector="CheckBox /template/ Path#PART_CheckMark">
+        <Setter Property="Width"
+                Value="0" />
+        <Setter Property="Height"
+                Value="0" />
+        <Setter Property="Opacity"
+                Value="0" />
+    </Style>
+
+    <!-- WPF：已选边框 ColorBrush2，接入主题动态强调色；未选保持 ColorBrush1。 -->
+    <Style Selector="CheckBox:checked">
+        <Setter Property="BorderBrush"
+                Value="{DynamicResource JimmBlue}" />
+    </Style>
+
+    <!-- WPF MouseEnter：边框与文字同时变为 ColorBrush3（已选也响应悬停），不改变方框底色。 -->
+    <Style Selector="CheckBox:pointerover">
+        <Setter Property="Foreground"
+                Value="{DynamicResource JimmBlue}" />
+        <Setter Property="BorderBrush"
+                Value="{DynamicResource JimmBlue}" />
+    </Style>
+
+    <!-- WPF 勾选显示：0 -> 1 约 300ms，带回弹；使用模板子元素动画，退选时由 Path 过渡隐藏。 -->
+    <Style Selector="CheckBox:checked /template/ Path#PART_CheckMark">
+        <Setter Property="Width"
+                Value="12" />
+        <Setter Property="Height"
+                Value="12" />
+        <Setter Property="Opacity"
+                Value="1" />
+        <Style.Animations>
+            <Animation Duration="0:0:0.3"
+                       FillMode="None">
+                <KeyFrame Cue="0%">
+                    <Setter Property="Width"
+                            Value="0" />
+                    <Setter Property="Height"
+                            Value="0" />
+                    <Setter Property="Opacity"
+                            Value="0" />
+                </KeyFrame>
+                <KeyFrame Cue="70%">
+                    <Setter Property="Width"
+                            Value="12.9" />
+                    <Setter Property="Height"
+                            Value="12.9" />
+                    <Setter Property="Opacity"
+                            Value="1" />
+                </KeyFrame>
+                <KeyFrame Cue="100%">
+                    <Setter Property="Width"
+                            Value="12" />
+                    <Setter Property="Height"
+                            Value="12" />
+                    <Setter Property="Opacity"
+                            Value="1" />
+                </KeyFrame>
+            </Animation>
+        </Style.Animations>
+    </Style>
+
+    <!-- WPF 勾选边框回弹：18 -> 12 (150ms) -> 回弹至 18（总约 450ms）。 -->
+    <Style Selector="CheckBox:checked /template/ Border#PART_CheckBorder">
+        <Style.Animations>
+            <Animation Duration="0:0:0.45"
+                       FillMode="None">
+                <KeyFrame Cue="0%">
+                    <Setter Property="Width"
+                            Value="18" />
+                    <Setter Property="Height"
+                            Value="18" />
+                </KeyFrame>
+                <KeyFrame Cue="33%">
+                    <Setter Property="Width"
+                            Value="12" />
+                    <Setter Property="Height"
+                            Value="12" />
+                </KeyFrame>
+                <KeyFrame Cue="80%">
+                    <Setter Property="Width"
+                            Value="18.4" />
+                    <Setter Property="Height"
+                            Value="18.4" />
+                </KeyFrame>
+                <KeyFrame Cue="100%">
+                    <Setter Property="Width"
+                            Value="18" />
+                    <Setter Property="Height"
+                            Value="18" />
+                </KeyFrame>
+            </Animation>
+        </Style.Animations>
+    </Style>
+
+    <!-- WPF 按下：底色 ColorBrushBg1，100ms；方框 18 -> 16.5 约 1000ms；移出/松开由 400ms 过渡复原。 -->
+    <Style Selector="CheckBox:pressed:pointerover /template/ Border#PART_CheckBorder">
+        <Setter Property="Background"
+                Value="#BEE0EAFD" />
+        <Style.Animations>
+            <Animation Duration="0:0:1"
+                       FillMode="Forward">
+                <KeyFrame Cue="0%">
+                    <Setter Property="Width"
+                            Value="18" />
+                    <Setter Property="Height"
+                            Value="18" />
+                </KeyFrame>
+                <KeyFrame Cue="100%">
+                    <Setter Property="Width"
+                            Value="16.5" />
+                    <Setter Property="Height"
+                            Value="16.5" />
+                </KeyFrame>
+            </Animation>
+        </Style.Animations>
+    </Style>
+
+    <!-- WPF 禁用：边框/文字/勾选为 ColorBrushGray5 (#CCCCCC)，保留半透明白底；覆盖悬停与已选。 -->
+    <Style Selector="CheckBox:disabled, CheckBox:disabled:pointerover, CheckBox:disabled:checked, CheckBox:disabled:checked:pointerover">
+        <Setter Property="Foreground"
+                Value="#CCCCCC" />
+        <Setter Property="BorderBrush"
+                Value="#CCCCCC" />
+    </Style>
+
+    <!-- ============================== TextBox ============================== -->
+
+    <Style Selector="TextBox">
+        <Setter Property="Theme"
+                Value="{DynamicResource JimmFieldTextBoxTheme}" />
+        <!-- 覆盖通用 TextBox 样式，保持 WPF Application.xaml 的原色与尺寸。 -->
+        <Setter Property="CornerRadius"
+                Value="3" />
+        <Setter Property="FontSize"
+                Value="13" />
+        <Setter Property="MinHeight"
+                Value="28" />
+        <Setter Property="Background"
+                Value="#55FFFFFF" />
+        <Setter Property="BorderBrush"
+                Value="#96C0F9" />
+        <Setter Property="BorderThickness"
+                Value="1" />
+        <Setter Property="Padding"
+                Value="0" />
+        <Setter Property="Foreground"
+                Value="#343D4A" />
+        <Setter Property="UseLayoutRounding"
+                Value="False" />
+        <Setter Property="CaretBrush"
+                Value="#343D4A" />
+        <Setter Property="PlaceholderForeground"
+                Value="#A6A6A6" />
+        <Setter Property="SelectionBrush"
+                Value="{DynamicResource JimmBlue}" />
+        <Setter Property="SelectionForegroundBrush"
+                Value="#FFFFFF" />
+        <Setter Property="VerticalContentAlignment"
+                Value="Center" />
+        <Setter Property="HorizontalContentAlignment"
+                Value="Left" />
+        <Setter Property="FocusAdorner"
+                Value="{x:Null}" />
+        <Setter Property="IsUndoEnabled"
+                Value="True" />
+        <Setter Property="UndoLimit"
+                Value="15" />
+        <Setter Property="MaxLength"
+                Value="1000" />
+        <Setter Property="Transitions">
+            <Transitions>
+                <BrushTransition Property="BorderBrush"
+                                 Duration="0:0:0.1" />
+                <BrushTransition Property="Background"
+                                 Duration="0:0:0.1" />
+                <BrushTransition Property="Foreground"
+                                 Duration="0:0:0.2" />
+            </Transitions>
+        </Setter>
+    </Style>
+
+    <!-- WPF IsMouseOver：边框 ColorBrush4 (#4890F5)，底色 ColorBrush7 (#E0EAFD)。 -->
+    <Style Selector="TextBox:pointerover">
+        <Setter Property="BorderBrush"
+                Value="#4890F5" />
+        <Setter Property="Background"
+                Value="#E0EAFD" />
+    </Style>
+
+    <!-- WPF IsFocused：边框 ColorBrush3 / 动态 JimmBlue，底色 ColorBrush7；声明在悬停之后使焦点优先。 -->
+    <Style Selector="TextBox:focus">
+        <Setter Property="BorderBrush"
+                Value="{DynamicResource JimmBlue}" />
+        <Setter Property="Background"
+                Value="#E0EAFD" />
+    </Style>
+
+    <!-- WPF 校验失败配色：ColorBrushRedLight (#FF4C4C) / ColorBrushRedBack (#80FBDDDD)；
+         原生 TextBox 用 :error 伪类接入（错误层文本/防抖不在本文件新增）。 -->
+    <Style Selector="TextBox:error, TextBox:error:pointerover, TextBox:error:focus">
+        <Setter Property="BorderBrush"
+                Value="#FF4C4C" />
+        <Setter Property="Background"
+                Value="#80FBDDDD" />
+    </Style>
+
+    <!-- WPF 禁用：边框 Gray5 (#CCCCCC)、底色 Gray6 (#EBEBEB)、文字 Gray4 (#A6A6A6)；
+         放在最后并覆盖焦点/悬停/错误组合，优先级与 WPF IsEnabled 分支一致。 -->
+    <Style Selector="TextBox:disabled, TextBox:disabled:pointerover, TextBox:disabled:focus, TextBox:disabled:error">
+        <Setter Property="BorderBrush"
+                Value="#CCCCCC" />
+        <Setter Property="Background"
+                Value="#EBEBEB" />
+        <Setter Property="Foreground"
+                Value="#A6A6A6" />
+    </Style>
+</Styles>

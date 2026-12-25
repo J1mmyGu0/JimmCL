@@ -1,0 +1,591 @@
+using System.Globalization;
+using JimmCL.Desktop.Utility;
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Layout;
+using Avalonia.Media;
+using Avalonia.Threading;
+using JimmCL.Desktop.Game;
+
+namespace JimmCL.Desktop;
+
+public sealed partial class MainWindow
+{
+    Grid Setting(string name,Control input)
+    {
+        var row = new Grid { ColumnDefinitions = new(ctx.Language == "en-US" ? "160,*" : "122,*") };
+        input.HorizontalAlignment = HorizontalAlignment.Stretch;
+        row.Children.Add(Text(name));
+        Cell(row,input,0,1);
+        return row;
+    }
+    static MyCard Options(string title,params Control[] rows)
+    {
+        var content = Column(rows);
+        content.Spacing = 16;
+        content.Margin = new Thickness(10,9,10,10);
+        return Card(Text(title,18),content);
+    }
+    static MyCard Fold(string title,params Control[] rows)
+    {
+        var body = Column(rows);
+        body.Margin = new Thickness(25,0,25,22);
+        return MyCard.Collapsible(title,body);
+    }
+    void ReloadSetup()
+    {
+        Dispatcher.UIThread.Post(() =>
+        {
+            if (disposed) return;
+            ApplyPresentation();
+            updates.RefreshReportedStatus();
+            OpenPage(current);
+        });
+    }
+    static MyCard SetupCard(string title, Control content, Thickness? bodyMargin = null)
+    {
+        var header = new TextBlock
+        {
+            Text = title, FontSize = 13, FontWeight = FontWeight.Bold,
+            Margin = new Thickness(15, 12, 0, 0), HorizontalAlignment = HorizontalAlignment.Left,
+            VerticalAlignment = VerticalAlignment.Top, IsHitTestVisible = false
+        };
+        var body = new Border { Padding = bodyMargin ?? new Thickness(25, 40, 25, 15), Child = content };
+        return new MyCard { Padding = new Thickness(0), Child = new Grid { Children = { header, body } } };
+    }
+    static ScrollViewer SetupScroll(double top, params Control[] cards)
+    {
+        var panel = new StackPanel { Margin = new Thickness(25, top, 25, 10) };
+        foreach (var card in cards)
+        {
+            card.Margin = new Thickness(0, 0, 0, 15);
+            panel.Children.Add(card);
+        }
+        return new ScrollViewer
+        {
+            Content = panel,
+            HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled,
+            VerticalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Auto
+        };
+    }
+    static TextBlock SetupLabel(string text) => new()
+    {
+        Text = text, VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Left,
+        Margin = new Thickness(0, 0, 25, 0), TextWrapping = TextWrapping.Wrap
+    };
+    ComboBox SetupCombo(string[] items, int selected, Action<int>? save = null, string[]? tips = null)
+    {
+        var box = new ComboBox
+        {
+            ItemsSource = items, SelectedIndex = Math.Clamp(selected, 0, items.Length - 1),
+            MinHeight = 0, Height = 28, HorizontalAlignment = HorizontalAlignment.Stretch,
+            VerticalAlignment = VerticalAlignment.Center
+        };
+        if (tips != null)
+        {
+            box.ContainerPrepared += (_, e) =>
+            {
+                if (e.Index >= 0 && e.Index < tips.Length) ToolTip.SetTip(e.Container, tips[e.Index]);
+            };
+        }
+        if (save != null)
+        {
+            box.SelectionChanged += (_, _) =>
+            {
+                if (box.SelectedIndex < 0 || box.SelectedIndex >= items.Length) return;
+                // Finish the active overlay selection before replacing a localized page.
+                box.IsDropDownOpen = false;
+                try { save(box.SelectedIndex); ctx.Save(); }
+                catch (Exception ex) { Report(ex.Message); }
+            };
+        }
+        return box;
+    }
+
+    Grid PresentationRow(string caption, ComboBox editor)
+    {
+        var row = new Grid { ColumnDefinitions = new($"{LabelWidth()},*"), Margin = new Thickness(0,4) };
+        editor.Margin = new Thickness(12,4,0,4);
+        Cell(row, Text(caption), 0, 0);
+        Cell(row, editor, 0, 1);
+        return row;
+    }
+    string LabelWidth() => ctx.Language == "en-US" ? "160" : "110";
+
+    static readonly string[] LanguageCodes = ["", "zh-CN", "zh-TW", "en-US"];
+    static readonly string[] RegionCodes = ["", "zh-CN", "zh-TW", "en-US", "en-GB"];
+
+    Control LanguageSettings()
+    {
+        var language = SetupCombo([T("跟随系统语言", "System language", "跟隨系統語言"), "简体中文", "繁體中文", "English"],
+            Array.IndexOf(LanguageCodes, S.Language), i =>
+            {
+                S.Language = LanguageCodes[i];
+                ReloadSetup();
+            });
+        language.Name = "PresentationLanguage";
+        var region = SetupCombo([T("跟随系统区域格式", "Follow system regional format", "跟隨系統區域格式"),
+                T("中国大陆", "Mainland China", "中國大陸"), T("台灣", "Taiwan", "台灣"), "United States", "United Kingdom"],
+            Array.IndexOf(RegionCodes, S.Region), i =>
+            {
+                S.Region = RegionCodes[i];
+                ReloadSetup();
+            });
+        region.Name = "PresentationRegion";
+        var body = new StackPanel { Children =
+        {
+            PresentationRow(T("界面语言", "Interface language", "介面語言"), language),
+            PresentationRow(T("区域格式", "Regional format", "區域格式"), region)
+        }};
+        return SetupScroll(25, SetupCard(T("语言", "Language", "語言"), body, new Thickness(25, 40, 25, 18)));
+    }
+
+    Control LinkSettings()
+    {
+        var name = Field(S.LinkPlayerName, T("留空使用匿名昵称", "Leave blank to stay anonymous", "留空將使用匿名暱稱"));
+        name.MaxLength = 32;
+        name.MinHeight = 0;
+        name.Height = 28;
+        name.LostFocus += (_,_) => { S.LinkPlayerName = name.Text?.Trim() ?? ""; ctx.Save(); cached.Remove("rooms"); };
+        var row = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*") };
+        var caption = SetupLabel(T("联机昵称", "Nickname", "連線暱稱"));
+        caption.Margin = new Thickness(0, 0, 20, 0);
+        Cell(row, caption, 0, 0);
+        Cell(row, name, 0, 1);
+        var note = Text(T("昵称仅用于房间成员列表。加入或创建房间时会自动准备联机组件。",
+            "Your nickname appears only in the room’s member list. JimmCL sets up Terracotta when you join or create a room.",
+            "暱稱僅用於房間成員清單。加入或建立房間時會自動準備連線元件。"));
+        note.Margin = new Thickness(0, 14, 0, 0);
+        var link = Click(T("Terracotta 陶瓦联机 © Burning_TNT 及贡献者",
+            "Terracotta © Burning_TNT and contributors",
+            "Terracotta 陶瓦連線 © Burning_TNT 及貢獻者"), () => ctx.Open("https://github.com/burningtnt/Terracotta"));
+        link.Classes.Add("link");
+        link.Padding = new Thickness(0);
+        link.MinHeight = 0;
+        link.HorizontalAlignment = HorizontalAlignment.Left;
+        link.Margin = new Thickness(0, 12, 0, 0);
+        ToolTip.SetTip(link, "https://github.com/burningtnt/Terracotta");
+        var content = new StackPanel();
+        content.Children.Add(row);
+        content.Children.Add(note);
+        content.Children.Add(link);
+        var card = SetupCard(T("陶瓦联机", "Terracotta", "陶瓦連線"), content, new Thickness(25, 40, 25, 22));
+        return SetupScroll(25, card);
+    }
+    static RadioButton SetupRadio(string label, bool isChecked, string group, string? tip = null)
+    {
+        var radio = new RadioButton
+        {
+            Content = label, IsChecked = isChecked, GroupName = group,
+            MinHeight = 0, Height = 22, VerticalAlignment = VerticalAlignment.Center
+        };
+        if (!string.IsNullOrEmpty(tip)) ToolTip.SetTip(radio, tip);
+        return radio;
+    }
+    // Mirrors the original PageSetupLaunch.GetRam(LaunchRamCustom) tick mapping.
+    static double SetupRamGb(double tick) => tick switch
+    {
+        <= 12 => tick * 0.1 + 0.3,
+        <= 25 => (tick - 12) * 0.5 + 1.5,
+        <= 33 => tick - 25 + 8,
+        _ => (tick - 33) * 2 + 16
+    };
+    static int SetupRamMb(int tick) =>
+        Math.Clamp((int)Math.Round(SetupRamGb(Math.Max(2, tick)) * 1024), 512, 1048576);
+    static int SetupRamTick(int mb)
+    {
+        double gb = mb / 1024d;
+        int best = 0;
+        double distance = double.MaxValue;
+        for (int tick = 2; tick <= 49 || SetupRamGb(tick - 1) < gb; tick++)
+        {
+            double next = Math.Abs(SetupRamGb(tick) - gb);
+            if (next < distance) { distance = next; best = tick; }
+        }
+        return best;
+    }
+
+
+    static Grid SetupRows(params (string Name, Control Editor)[] fields)
+    {
+        var grid = new Grid { ColumnDefinitions = new("Auto,*"),
+            RowDefinitions = new(string.Join(",9,", fields.Select(_ => "28"))) };
+        for (int i = 0; i < fields.Length; i++)
+        {
+            Cell(grid, SetupLabel(fields[i].Name), 2 * i, 0);
+            fields[i].Editor.MinHeight = 0;
+            fields[i].Editor.HorizontalAlignment = HorizontalAlignment.Stretch;
+            Cell(grid, fields[i].Editor, 2 * i, 1);
+        }
+        return grid;
+    }
+
+    static WrapPanel SetupButtons(params Button[] buttons)
+    {
+        var row = new WrapPanel { ItemSpacing = 20, LineSpacing = 9 };
+        foreach (var button in buttons)
+        {
+            button.MinWidth = 140;
+            button.Height = 35;
+            button.Padding = new Thickness(13,0);
+            row.Children.Add(button);
+        }
+        return row;
+    }
+
+    Control Preferences()
+    {
+        var isolationTips = new[]
+        {
+            T("所有版本均使用同一档案，存档、Mod、资源包等均为公用。\n若存在多个安装了 Mod 的版本，可能会导致 Mod 冲突。",
+                "All versions share one game folder, including worlds, mods and resource packs.\nMultiple modded versions may conflict with each other.",
+                "所有版本均使用同一檔案，存檔、Mod、資源包等均為公用。\n若存在多個安裝了 Mod 的版本，可能會導致 Mod 衝突。"),
+            T("可安装 Mod 的版本（例如 Forge、Fabric）均互相独立以避免 Mod 冲突，其他版本（例如原版）则不会被隔离。",
+                "Modded versions (Forge, Fabric, etc.) are isolated from each other to avoid mod conflicts; other versions are not isolated.",
+                "可安裝 Mod 的版本（例如 Forge、Fabric）均互相獨立以避免 Mod 衝突，其他版本（例如原版）則不會被隔離。"),
+            T("将 Minecraft 快照、预发布版、远古版本、愚人节版本与其他版本进行隔离。",
+                "Isolates Minecraft snapshots, pre-releases, old versions and April Fools versions from other versions.",
+                "將 Minecraft 快照、預發布版、遠古版本、愚人節版本與其他版本進行隔離。"),
+            T("将可安装 Mod 的版本、Minecraft 快照、预发布版、远古版本、愚人节版本与其他版本进行隔离。",
+                "Isolates modded versions, snapshots, pre-releases, old versions and April Fools versions from other versions.",
+                "將可安裝 Mod 的版本、Minecraft 快照、預發布版、遠古版本、愚人節版本與其他版本進行隔離。"),
+            T("不同版本之间的存档、Mod、资源包等均不互通。\n这会导致不同原版版本间的存档不能共用，所以一般不推荐。",
+                "Worlds, mods and resource packs are separate for every version.\nSaves cannot be shared between vanilla versions, so this is usually not recommended.",
+                "不同版本之間的存檔、Mod、資源包等均不互通。\n這會導致不同原版版本間的存檔不能共用，所以一般不推薦。")
+        };
+        var isolation = SetupCombo([
+            T("关闭","Off","關閉"),
+            T("隔离可安装 Mod 的版本","Modded versions","隔離可安裝 Mod 的版本"),
+            T("隔离非正式版","Previews","隔離非正式版"),
+            T("隔离可安装 Mod 的版本与非正式版","Modded versions and previews","隔離可安裝 Mod 的版本與非正式版"),
+            T("隔离所有版本","All versions","隔離所有版本")
+        ], S.IsolationMode ?? (S.Isolate ? 4 : 0),
+        i => { S.IsolationMode = i; S.Isolate = i == 4; cached.Clear(); }, isolationTips);
+
+        int visibilityIndex = Math.Clamp(S.VisibilityMode ?? (S.HideDuringPlay ? 2 : 4), 0, 4);
+        var visibilityBox = SetupCombo([
+            T("游戏启动后立即关闭","Close after launch","遊戲啟動後立即關閉"),
+            T("游戏启动后隐藏，游戏退出后自动关闭","Hide and close when the game exits","遊戲啟動後隱藏，遊戲退出後自動關閉"),
+            T("游戏启动后隐藏，游戏退出后重新打开","Hide until the game exits","遊戲啟動後隱藏，遊戲退出後重新開啟"),
+            T("游戏启动后最小化","Minimize after launch","遊戲啟動後最小化"),
+            T("游戏启动后仍保持不变","Keep visible","遊戲啟動後仍保持不變")
+        ], visibilityIndex, i =>
+        {
+            S.VisibilityMode = i;
+            S.HideDuringPlay = i == 2;
+        });
+
+        var width = Field(S.LaunchWidth.ToString(CultureInfo.InvariantCulture));
+        var height = Field(S.LaunchHeight.ToString(CultureInfo.InvariantCulture));
+        var times = Text(" × ");
+        times.FontSize = 18;
+        width.Margin = new Thickness(50,0,0,0);
+        foreach (var box in new[] { width, height })
+        {
+            box.MinWidth = box.Width = 60;
+            box.MinHeight = 0;
+            box.Height = 28;
+            box.MaxLength = 5;
+            box.Padding = new Thickness(0, 0, 5, 0);
+            box.HorizontalContentAlignment = HorizontalAlignment.Center;
+            box.LostFocus += (_, _) =>
+            {
+                if (int.TryParse(box.Text, NumberStyles.None, CultureInfo.InvariantCulture, out var value) && value is >= 1 and <= 99999)
+                {
+                    if (box == width) S.LaunchWidth = value; else S.LaunchHeight = value;
+                    ctx.Save();
+                }
+                box.Text = (box == width ? S.LaunchWidth : S.LaunchHeight).ToString(CultureInfo.InvariantCulture);
+            };
+        }
+        void ShowCustomSize() => width.IsVisible = times.IsVisible = height.IsVisible = S.WindowMode == 2;
+        var size = SetupCombo([T("全屏", "Full screen", "全螢幕"), T("默认", "Default", "預設"),
+            T("自定义尺寸", "Custom size", "自訂尺寸")],
+            S.WindowMode switch { 1 => 0, 2 => 2, _ => 1 }, i =>
+            {
+                S.WindowMode = i switch { 0 => 1, 2 => 2, _ => 0 };
+                ShowCustomSize();
+            });
+        ShowCustomSize();
+        var resolution = new Grid { ColumnDefinitions = new("*,Auto,Auto,Auto") };
+        Cell(resolution,size,0,0);
+        Cell(resolution,width,0,1);
+        Cell(resolution,times,0,2);
+        Cell(resolution,height,0,3);
+
+        var launchGrid = SetupRows(
+            (T("默认版本隔离", "Version isolation", "預設版本隔離"),isolation),
+            (T("启动器可见性","Launcher visibility","啟動器可見性"),visibilityBox),
+            (T("窗口大小","Window size","視窗大小"),resolution));
+        var optionsCard = SetupCard(T("启动选项", "Launch options", "啟動選項"), launchGrid, new Thickness(25, 40, 25, 25));
+        var skinButtons = SetupButtons(
+            ActionButton(T("更改皮肤", "Change skin", "更改皮膚"), OpenWardrobe),
+            Click(T("重置皮肤", "Reset skin", "重設皮膚"), () => { ctx.OfflineSkinPath = ""; cached.Remove("home"); }));
+        skinButtons.Margin = new Thickness(25, 0, 25, 20);
+        var skinCard = MyCard.Collapsible(T("离线皮肤", "Offline skin", "離線皮膚"),skinButtons);
+        return SetupScroll(25, optionsCard, SetupMemory(), skinCard, SetupAdvanced());
+    }
+
+    MyCard SetupMemory()
+    {
+        var slider = new Slider
+        {
+            Minimum = 2, Maximum = Math.Max(49, SetupRamTick(S.MemoryMb)), Value = SetupRamTick(S.MemoryMb),
+            TickFrequency = 1, IsSnapToTickEnabled = true, VerticalAlignment = VerticalAlignment.Center, Height = 22
+        };
+        var choice = new Grid { ColumnDefinitions = new("130,*") };
+        Cell(choice, SetupLabel(T("自定义", "Custom", "自訂")), 0, 0);
+        Cell(choice, slider, 0, 1);
+        var usedColumn = new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) };
+        var gameColumn = new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) };
+        var emptyColumn = new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) };
+        var ramBar = new Grid { Margin = new Thickness(0, 11, 2, 0), RowDefinitions = new RowDefinitions("Auto,4,Auto") };
+        ramBar.ColumnDefinitions.Add(usedColumn);
+        ramBar.ColumnDefinitions.Add(gameColumn);
+        ramBar.ColumnDefinitions.Add(emptyColumn);
+        var usedTitle = new TextBlock
+        {
+            Text = T("已使用内存", "Used memory", "已使用記憶體"), FontSize = 11, Opacity = 0.7,
+            Margin = new Thickness(2, 0, 0, 5)
+        };
+        var gameTitle = new TextBlock
+        {
+            Text = T("游戏分配", "Allocated to game", "遊戲分配"), FontSize = 11, Opacity = 0.7,
+            Margin = new Thickness(2, 0, 0, 5)
+        };
+        var captions = new Grid { ColumnDefinitions = new("*,*") };
+        var values = new Grid { ColumnDefinitions = new("*,*") };
+        Grid.SetColumnSpan(captions, 3);
+        Grid.SetColumnSpan(values, 3);
+        Cell(ramBar, captions, 0, 0);
+        Cell(ramBar, values, 2, 0);
+        Cell(captions, usedTitle, 0, 0);
+        Cell(captions, gameTitle, 0, 1);
+        Cell(ramBar, new Border
+        {
+            Background = new LinearGradientBrush
+            {
+                StartPoint = new RelativePoint(0, 0.5, RelativeUnit.Relative),
+                EndPoint = new RelativePoint(1, 0.5, RelativeUnit.Relative),
+                GradientStops =
+                [
+                    new GradientStop(Color.Parse("#2B4BAD"), 0),
+                    new GradientStop(Color.Parse("#7C9BE8"), 0.5)
+                ]
+            }
+        }, 1, 0);
+        Cell(ramBar, new Border { Background = Blue, Opacity = 0.5 }, 1, 1);
+        Cell(ramBar, new Border { Background = Ink("#C5CAD6"), Opacity = 0.7 }, 1, 2);
+        var usedValue = new TextBlock { FontSize = 16, VerticalAlignment = VerticalAlignment.Center };
+        var totalValue = new TextBlock { FontSize = 16, VerticalAlignment = VerticalAlignment.Center };
+        var usedLine = new StackPanel
+        {
+            Orientation = Orientation.Horizontal, Margin = new Thickness(2, 3, 0, 0),
+            Children = { usedValue, totalValue }
+        };
+        var gameValue = new TextBlock { FontSize = 16, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(2, 3, 0, 0) };
+        Cell(values, usedLine, 0, 0);
+        Cell(values, gameValue, 0, 1);
+
+        void UpdateRamBar()
+        {
+            var memory = GC.GetGCMemoryInfo();
+            double totalGb = Math.Max(0, memory.TotalAvailableMemoryBytes / 1073741824d);
+            double usedGb = Math.Clamp(memory.MemoryLoadBytes / 1073741824d, 0, totalGb);
+            double availableGb = totalGb - usedGb;
+            double gameGb = Math.Max(0, S.MemoryMb / 1024d);
+            double gameActual = Math.Min(gameGb, availableGb);
+            double emptyGb = Math.Max(0, totalGb - usedGb - gameGb);
+            usedColumn.Width = new GridLength(Math.Max(0.01, usedGb), GridUnitType.Star);
+            gameColumn.Width = new GridLength(Math.Max(0.01, gameActual), GridUnitType.Star);
+            emptyColumn.Width = new GridLength(Math.Max(0.01, emptyGb), GridUnitType.Star);
+            string Gb(double value) => Math.Round(value, 1).ToString("0.0", CultureInfo.CurrentCulture);
+            usedValue.Text = usedGb > 0 ? Gb(usedGb) + " GB" : "—";
+            totalValue.Text = totalGb > 0 ? " / " + Gb(totalGb) + " GB" : "";
+            gameValue.Text = Gb(gameGb) + " GB" +
+                (usedGb > 0 && Math.Abs(gameGb - gameActual) > 0.005 ? " (" + T("可用", "Available", "可用") + " " + Gb(gameActual) + " GB)" : "");
+        }
+        slider.ValueChanged += (_, _) =>
+        {
+            if (!slider.IsEnabled) return;
+            int next = SetupRamMb((int)Math.Round(slider.Value));
+            if (S.MemoryMb == next) return;
+            S.MemoryMb = next;
+            ctx.Save();
+            UpdateRamBar();
+        };
+        UpdateRamBar();
+        var timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
+        timer.Tick += (_,_) => UpdateRamBar();
+        ramBar.AttachedToVisualTree += (_,_) => timer.Start();
+        ramBar.DetachedFromVisualTree += (_,_) => timer.Stop();
+        return SetupCard(T("内存分配", "Memory allocation", "記憶體分配"), new StackPanel { Children = { choice, ramBar } });
+    }
+
+    MyCard SetupAdvanced()
+    {
+        var vm = Field(S.Jvm);
+        vm.LostFocus += (_,_) => { S.Jvm = vm.Text ?? ""; ctx.Save(); };
+        var args = Field(S.Arguments);
+        args.LostFocus += (_,_) => { S.Arguments = args.Text ?? ""; ctx.Save(); };
+        var java = new ComboBox { Height = 28, MinHeight = 0, HorizontalAlignment = HorizontalAlignment.Stretch };
+        string[] paths = [];
+        bool populating = false;
+        void RefreshJava(string path, IEnumerable<string>? results = null)
+        {
+            populating = true;
+            try
+            {
+                paths = new[] { path }.Concat(results ?? paths).Where(p => !string.IsNullOrWhiteSpace(p)).Distinct().ToArray();
+                java.ItemsSource = new[] { T("自动选择 Java", "Select Java automatically", "自動選擇 Java") }.Concat(paths).ToArray();
+                java.SelectedIndex = Array.IndexOf(paths,path) + 1;
+            }
+            finally { populating = false; }
+        }
+        void SetJava(string path) { S.JavaPath = path; RefreshJava(path); ctx.Save(); }
+        RefreshJava(S.JavaPath);
+        java.SelectionChanged += (_,_) =>
+        {
+            if (populating || java.SelectedIndex < 0) return;
+            S.JavaPath = java.SelectedIndex == 0 ? "" : paths[java.SelectedIndex - 1];
+            ctx.Save();
+        };
+        var scan = ActionButton(T("搜索 Java", "Scan for Java", "搜尋 Java"), async () =>
+        {
+            var found = await Task.Run(() => GameEngine.JavaCandidates().Distinct().ToArray());
+            RefreshJava(S.JavaPath, found);
+            Report(T($"找到 {found.Length} 个 Java", $"Found {found.Length} Java runtimes", $"找到 {found.Length} 個 Java"));
+        });
+        var javaRow = new Grid { ColumnDefinitions = new("*,Auto") };
+        scan.Classes.Add("flat");
+        scan.MinHeight = 0;
+        scan.Height = 28;
+        scan.Margin = new Thickness(5,0,0,0);
+        Cell(javaRow, java, 0);
+        Cell(javaRow, scan, 0, 1);
+        var fields = SetupRows((T("Java 虚拟机参数","JVM arguments","Java 虛擬機參數"), vm),
+            (T("游戏参数","Game arguments","遊戲參數"), args), (T("Java 列表","Java runtimes","Java 清單"), javaRow));
+        int[] versions = [8,16,17,21,25];
+        var releases = SetupCombo(versions.Select(v => "Java " + v).ToArray(),3);
+        var buttons = SetupButtons(
+            ActionButton(T("手动导入", "Import Java", "手動匯入"),async () =>
+            {
+                if (await ctx.ChooseFileAsync() is string path) SetJava(path);
+            }),
+            ActionButton(T("下载 Java","Download Java","下載 Java"),() => Run(async ct =>
+                SetJava(await Game.EnsureJavaAsync(versions[releases.SelectedIndex],new Progress<string>(ctx.Status),ct)))));
+        var row = new WrapPanel { ItemSpacing = 20, LineSpacing = 9, Children = { releases, buttons } };
+        var pane = Column(fields, row);
+        pane.Margin = new Thickness(25, 0, 25, 20);
+        return MyCard.Collapsible(T("高级选项","Advanced options","進階選項"), pane);
+    }
+
+    static string[] SetupFontNames() => FontManager.Current.SystemFonts.Select(f => f.Name)
+        .Where(name => !string.IsNullOrWhiteSpace(name))
+        .Distinct(StringComparer.OrdinalIgnoreCase).OrderBy(name => name, StringComparer.CurrentCulture).ToArray();
+
+    Control Appearance()
+    {
+        var announcement = Text(T("蓝色，蓝色，还是蓝色！想要更多主题？请使用 PCL 官方快照版！",
+            "Blue, blue and more blue! For more themes, try the official PCL snapshot.",
+            "藍色，藍色，還是藍色！想要更多主題？請使用 PCL 官方快照版！"));
+        announcement.TextAlignment = TextAlignment.Center;
+        announcement.Margin = new Thickness(0,0,0,12);
+        var official = Click(T("获取官方快照版","Get the official snapshot","取得官方快照版"),
+            () => ctx.Open("https://meloong.com/afd/a/LTCat"));
+        official.MinWidth = 210;
+        official.Height = 35;
+        official.Padding = new Thickness(16,0);
+        official.HorizontalAlignment = HorizontalAlignment.Center;
+        var promo = new Border
+        {
+            Background = Ink("#087F7F7F"), CornerRadius = new CornerRadius(4), Padding = new Thickness(18,15),
+            Margin = new Thickness(0,8,0,14), Child = new StackPanel { Children = { announcement,official } }
+        };
+        var themes = new Grid { Height = 34, ColumnDefinitions = new("Auto,*,*"), Margin = new Thickness(0,0,0,7) };
+        var themeLabel = SetupLabel(T("主题", "Theme", "主題"));
+        themeLabel.Margin = new Thickness(0,0,20,0);
+        Cell(themes,themeLabel,0);
+        void Theme(int col, int id, string label)
+        {
+            var radio = SetupRadio(label, S.Theme == id, "SetupTheme");
+            radio.Click += (_,_) =>
+            {
+                if (radio.IsChecked != true || S.Theme == id) return;
+                S.Theme = id;
+                ctx.Save();
+                ReloadSetup();
+            };
+            Cell(themes,radio,0,col);
+        }
+        Theme(1,0,T("原版蓝","Original Blue","原版藍"));
+        Theme(2,42,T("星空蓝","Star Blue","星空藍"));
+        var general = SetupCard(T("基础","General","基礎"),new StackPanel { Children = { promo,themes } },
+            new Thickness(25,40,25,17));
+
+        var names = SetupFontNames();
+        ComboBox FontChoice(string name, string saved, Action<string> save)
+        {
+            var editor = SetupCombo([T("默认","Default","預設"), .. names],
+                Array.FindIndex(names, font => string.Equals(font,saved,StringComparison.OrdinalIgnoreCase)) + 1,
+                i => { save(i == 0 ? "" : names[i-1]); ReloadSetup(); });
+            editor.Name = name;
+            editor.MinWidth = 240;
+            return editor;
+        }
+        var fontControls = new StackPanel { Children =
+        {
+            PresentationRow(T("全局字体","Global font","全域字型"),FontChoice("UiGlobalFont",S.Font,v => S.Font = v)),
+            PresentationRow(T("MOTD 字体","MOTD font","MOTD 字型"),FontChoice("UiMotdFont",S.MotdFont,v => S.MotdFont = v)),
+            new UtilityPages(ctx).MotdPreview()
+        }};
+        var fontCard = SetupCard(T("字体","Fonts","字型"),fontControls,new Thickness(25,40,25,18));
+
+        void SetImage(string file)
+        {
+            S.Background = file;
+            ctx.Save();
+            ReloadSetup();
+        }
+        var choose = ActionButton(T("选择背景", "Choose image", "選擇背景"),async () =>
+        {
+            if (await ctx.ChooseFileAsync() is string file) SetImage(file);
+        });
+        var clear = Click(T("清空背景图片","Clear background","清空背景圖片"),() => SetImage(""));
+        clear.IsVisible = S.Background.Length != 0;
+        var image = SetupCard(T("背景图片","Background image","背景圖片"),SetupButtons(choose,clear),new Thickness(25,40,25,20));
+        var music = SetupCard(T("背景音乐","Background music","背景音樂"),
+            SetupButtons(Click(T("管理本地音乐","Local music","管理本機音樂"),
+                () => ShowDetail(T("背景音乐","Background music","背景音樂"),playlist.Panel()))),new Thickness(25,42,25,20));
+        var rooms = Check(T("联机","Multiplayer","連線"),S.HideRooms);
+        var servers = Check(T("服务器","Servers","伺服器"),S.HideServers);
+        foreach (var item in new[] { rooms, servers })
+        {
+            item.MinHeight = 0;
+            item.Height = 22;
+            item.Click += (_,_) =>
+            {
+                S.HideRooms = rooms.IsChecked == true;
+                S.HideServers = servers.IsChecked == true;
+                ctx.Save();
+                ReloadSetup();
+            };
+        }
+        var hidden = SetupCard(T("功能隐藏", "Hide features", "功能隱藏"),Row(rooms,servers));
+        return SetupScroll(25,general,fontCard,image,music,hidden);
+    }
+
+    Control SystemSettings()
+    {
+        // PageSetupSystem.xaml.vb currently uses the same hint for both buttons.
+        void Pending() => Report(T("该功能尚在开发中！","This feature is still under development!","此功能尚在開發中！"));
+        var launcher = SetupCard(T("启动器", "Launcher", "啟動器"),SetupButtons(
+            Click(T("导出设置", "Export settings", "匯出設定"),Pending),
+            Click(T("导入设置", "Import settings", "匯入設定"),Pending)),new Thickness(25,40,25,20));
+        var animations = SetupCombo([T("正常","Normal","正常"), T("关闭","Off","關閉")],
+            S.Animations ? 0 : 1, i => { S.Animations = i == 0; ReloadSetup(); });
+        var pane = SetupRows((T("动画速度", "Animation speed", "動畫速度"), animations));
+        pane.Margin = new Thickness(25,0,25,15);
+        return SetupScroll(25, launcher, MyCard.Collapsible(T("调试选项","Debug options","偵錯選項"),pane));
+    }
+}
