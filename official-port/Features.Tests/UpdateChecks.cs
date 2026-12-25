@@ -93,14 +93,12 @@ static class UpdateChecks
         var embedded = updater.GetMethod("EmbeddedNotes", BindingFlags.NonPublic | BindingFlags.Static);
         string version = (string)runtime.GetType("ThemePort.Customization").GetField("CurrentTag").GetRawConstantValue();
         string installedNotes = (string)embedded.Invoke(null, new object[] { version });
-        if (installedNotes == null && version == "v1.3.007b")
-            installedNotes = (string)embedded.Invoke(null, new object[] { "v1.3.007" });
-        check(NotesFor(installedNotes, "en-US")?.Contains("expandable Minecraft version card") == true &&
-              NotesFor(installedNotes, "zh-CN")?.Contains("Horizon 历史版本也回来了") == true &&
-              NotesFor(installedNotes, "zh-TW")?.Contains("Horizon 歷史版本也回來了") == true &&
+        check(NotesFor(installedNotes, "en-US")?.Contains("compliance fork") == true &&
+              NotesFor(installedNotes, "zh-CN")?.Contains("禁止离线启动") == true &&
+              NotesFor(installedNotes, "zh-TW")?.Contains("禁止離線啟動") == true &&
               installedNotes.Contains("Removed Herobrine.") &&
               embedded.Invoke(null, new object[] { "v0.0.0" }) == null,
-              "fork preview retains embedded parent release notes without a network request until release metadata is updated");
+              "installed release notes are embedded and tied to the running 1.3.007b version without a network request");
         bool Rejected(JObject json){try{parse.Invoke(null,new object[]{json.ToString()});return false;}catch(TargetInvocationException){return true;}}
         var bad=Release();bad["assets"][0]["digest"]="sha256:bad";check(Rejected(bad),"updater rejects missing or invalid checksums");
         bad=Release();bad["assets"][0]["browser_download_url"]="https://example.invalid/JimmCL.exe";check(Rejected(bad),"updater rejects untrusted attachment destinations");

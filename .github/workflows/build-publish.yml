@@ -92,7 +92,7 @@ jobs:
           $exe = Join-Path $PWD '成品/JimmCL/JimmCL.exe'
           $manifest = Get-Content release-source.json -Raw | ConvertFrom-Json
           $tag = [string]$manifest.tag
-          if ($tag -notmatch '^v\d+\.\d+\.\d+$') { throw 'Invalid release tag' }
+          if ($tag -notmatch '^v\d+\.\d+\.\d+[a-z]?$') { throw 'Invalid release tag' }
           $version = (Get-Item -LiteralPath $exe).VersionInfo
           if ($version.ProductName -ne 'JimmCL' -or $version.ProductVersion.Trim() -ne $tag.Substring(1)) {
             throw "Built product does not match release tag $tag"
@@ -134,7 +134,7 @@ jobs:
           BUILD_TAG: ${{ needs.build.outputs.tag }}
         run: |
           $ErrorActionPreference = 'Stop'
-          if ($env:BUILD_TAG -notmatch '^v\d+\.\d+\.\d+$' -or $env:BUILD_SHA256 -notmatch '^[a-f0-9]{64}$') {
+          if ($env:BUILD_TAG -notmatch '^v\d+\.\d+\.\d+[a-z]?$' -or $env:BUILD_SHA256 -notmatch '^[a-f0-9]{64}$') {
             throw 'Invalid build verification outputs'
           }
           if ((Get-FileHash -LiteralPath 'dist/JimmCL.exe' -Algorithm SHA256).Hash.ToLowerInvariant() -ne $env:BUILD_SHA256) {
@@ -155,7 +155,7 @@ jobs:
         run: |
           $manifest = Get-Content release-source.json -Raw | ConvertFrom-Json
           $tag = $manifest.tag
-          if ($tag -notmatch '^v\d+\.\d+\.\d+$' -or $tag -ne $env:BUILD_TAG) { throw 'Invalid tag' }
+          if ($tag -notmatch '^v\d+\.\d+\.\d+[a-z]?$' -or $tag -ne $env:BUILD_TAG) { throw 'Invalid tag' }
           $asset = "JimmCL-$tag.exe"
           Copy-Item dist/JimmCL.exe $asset
           $hash = (Get-FileHash $asset -Algorithm SHA256).Hash.ToLowerInvariant()

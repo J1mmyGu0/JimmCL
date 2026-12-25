@@ -75,5 +75,10 @@ class MirrorTests(unittest.TestCase):
         e={'name':'JimmCL-v1.0.9.exe','size':10,'digest':'sha256:'+'a'*64}
         with self.assertRaises(m.MirrorError):m.validate_source({'tag_name':'v1.0.9','draft':True},e,b'')
         with self.assertRaises(m.MirrorError):m.validate_source({'tag_name':'v1.0.9'},e,b'b'*64+b'  JimmCL-v1.0.9.exe')
+    def test_letter_suffix_release_is_accepted(self):
+        data=b'verified binary';name='JimmCL-v1.3.007b.exe';sha=m.digest(data)
+        source={'tag_name':'v1.3.007b'}
+        exe={'name':name,'size':len(data),'digest':'sha256:'+sha}
+        self.assertEqual(m.validate_source(source,exe,(sha+'  '+name+'\n').encode()),sha)
 
 unittest.main()

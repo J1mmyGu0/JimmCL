@@ -97,7 +97,7 @@ def one_asset(release, name):
 
 def validate_source(release, exe, checksums):
     tag = release.get('tag_name', '')
-    if release.get('draft') or not re.fullmatch(r'v1\.\d+\.\d+(?:r|-[A-Za-z0-9.-]+)?', tag):
+    if release.get('draft') or not re.fullmatch(r'v1\.\d+\.\d+(?:[a-z]|-[A-Za-z0-9.-]+)?', tag):
         raise MirrorError('Only published JimmCL product releases can be mirrored')
     if exe['size'] <= 0 or exe['size'] > MAX_BYTES:
         raise MirrorError('Invalid source EXE size')
@@ -259,4 +259,3 @@ if __name__ == '__main__':
     except Exception:
         print('::error::GitCode mirror failed; no credentials or remote response bodies were logged.')
         sys.exit(1)
-

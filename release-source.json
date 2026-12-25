@@ -1,5 +1,5 @@
 {
-  "tag": "v1.3.007",
+  "tag": "v1.3.007b",
   "prerelease": false,
-  "notes": "Horizon now has an expandable Minecraft version card and lists older builds again. You can install retired builds from verified local packages.\n\n简体：点击 Minecraft 卡片即可选择版本，Horizon 历史版本也回来了，有校验通过的本地安装包就能安装旧版喵\n\n繁體：點選 Minecraft 卡片即可選擇版本，Horizon 歷史版本也回來了，有通過驗證的本機安裝包就能安裝舊版喵\n\nRemoved Herobrine. / 移除了 Herobrine。 / 移除了 Herobrine。"
+  "notes": "This compliance fork of v1.3.007 blocks offline launch. Microsoft and third-party online sign-in remain available.\n\n简体：本合规分支基于 v1.3.007，已禁止离线启动。正版与第三方在线登录保持可用。\n\n繁體：本合規分支基於 v1.3.007，已禁止離線啟動。正版與第三方線上登入保持可用。\n\nRemoved Herobrine. / 移除了 Herobrine。 / 移除了 Herobrine。"
 }
