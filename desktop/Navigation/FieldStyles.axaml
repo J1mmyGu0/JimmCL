@@ -519,46 +519,91 @@
         <Setter Property="ClipToBounds" Value="False" />
         <Setter Property="MinHeight" Value="30" />
         <Setter Property="Cursor" Value="Hand" />
-    </Style>
-    <Style Selector="Slider:horizontal /template/ RepeatButton#PART_DecreaseButton">
-        <Setter Property="Height" Value="4" />
-        <Setter Property="CornerRadius" Value="2" />
-        <Setter Property="Background" Value="{DynamicResource JimmBlue}" />
-    </Style>
-    <Style Selector="Slider:horizontal /template/ RepeatButton#PART_IncreaseButton">
-        <Setter Property="Height" Value="4" />
-        <Setter Property="CornerRadius" Value="2" />
-        <Setter Property="Background" Value="#DCE3F0" />
-    </Style>
-    <Style Selector="Slider:horizontal /template/ RepeatButton#PART_DecreaseButton > Border, Slider:horizontal /template/ RepeatButton#PART_IncreaseButton > Border">
-        <Setter Property="Height" Value="4" />
-        <Setter Property="CornerRadius" Value="2" />
-        <Setter Property="Background" Value="{Binding Background, RelativeSource={RelativeSource TemplatedParent}}" />
-    </Style>
-    <Style Selector="Slider:horizontal /template/ Thumb">
-        <Setter Property="Width" Value="16" />
-        <Setter Property="Height" Value="16" />
-        <Setter Property="Background" Value="White" />
-        <Setter Property="BorderBrush" Value="{DynamicResource JimmBlue}" />
-        <Setter Property="BorderThickness" Value="2.5" />
-        <Setter Property="RenderTransformOrigin" Value="50%,50%" />
-        <Setter Property="RenderTransform" Value="scale(1)" />
-        <Setter Property="Transitions">
-            <Transitions>
-                <TransformOperationsTransition Property="RenderTransform" Duration="0:0:0.15" Easing="CubicEaseOut" />
-                <BrushTransition Property="BorderBrush" Duration="0:0:0.15" Easing="CubicEaseOut" />
-                <BrushTransition Property="Background" Duration="0:0:0.15" Easing="CubicEaseOut" />
-            </Transitions>
+        <Setter Property="Template">
+            <ControlTemplate>
+                <Grid VerticalAlignment="Center" Height="30" ClipToBounds="False">
+                    <Track Name="PART_Track"
+                           Minimum="{TemplateBinding Minimum}"
+                           Maximum="{TemplateBinding Maximum}"
+                           Value="{TemplateBinding Value, Mode=TwoWay}"
+                           IsDirectionReversed="{TemplateBinding IsDirectionReversed}"
+                           Orientation="Horizontal"
+                           ClipToBounds="False">
+                        <Track.DecreaseButton>
+                            <RepeatButton Name="PART_DecreaseButton"
+                                          Background="Transparent"
+                                          BorderThickness="0"
+                                          Padding="0"
+                                          Margin="0"
+                                          Focusable="False"
+                                          HorizontalAlignment="Stretch"
+                                          VerticalAlignment="Stretch">
+                                <RepeatButton.Template>
+                                    <ControlTemplate>
+                                        <Border Background="Transparent" Height="24" VerticalAlignment="Center">
+                                            <Border Height="4" CornerRadius="2" VerticalAlignment="Center" Background="#2B4BAD" />
+                                        </Border>
+                                    </ControlTemplate>
+                                </RepeatButton.Template>
+                            </RepeatButton>
+                        </Track.DecreaseButton>
+                        <Track.IncreaseButton>
+                            <RepeatButton Name="PART_IncreaseButton"
+                                          Background="Transparent"
+                                          BorderThickness="0"
+                                          Padding="0"
+                                          Margin="0"
+                                          Focusable="False"
+                                          HorizontalAlignment="Stretch"
+                                          VerticalAlignment="Stretch">
+                                <RepeatButton.Template>
+                                    <ControlTemplate>
+                                        <Border Background="Transparent" Height="24" VerticalAlignment="Center">
+                                            <Border Height="4" CornerRadius="2" VerticalAlignment="Center" Background="#DCE3F0" />
+                                        </Border>
+                                    </ControlTemplate>
+                                </RepeatButton.Template>
+                            </RepeatButton>
+                        </Track.IncreaseButton>
+                        <Track.Thumb>
+                            <Thumb Name="thumb"
+                                   Width="16"
+                                   Height="16"
+                                   Background="White"
+                                   BorderBrush="#2B4BAD"
+                                   BorderThickness="2.5"
+                                   RenderTransformOrigin="50%,50%"
+                                   RenderTransform="scale(1)">
+                                <Thumb.Template>
+                                    <ControlTemplate>
+                                        <Border CornerRadius="8"
+                                                Background="{TemplateBinding Background}"
+                                                BorderBrush="{TemplateBinding BorderBrush}"
+                                                BorderThickness="{TemplateBinding BorderThickness}" />
+                                    </ControlTemplate>
+                                </Thumb.Template>
+                                <Thumb.Transitions>
+                                    <Transitions>
+                                        <TransformOperationsTransition Property="RenderTransform" Duration="0:0:0.14" Easing="CubicEaseOut" />
+                                        <BrushTransition Property="BorderBrush" Duration="0:0:0.14" Easing="CubicEaseOut" />
+                                        <BrushTransition Property="Background" Duration="0:0:0.14" Easing="CubicEaseOut" />
+                                    </Transitions>
+                                </Thumb.Transitions>
+                            </Thumb>
+                        </Track.Thumb>
+                    </Track>
+                </Grid>
+            </ControlTemplate>
         </Setter>
     </Style>
-    <Style Selector="Slider:horizontal:pointerover /template/ Thumb">
+    <Style Selector="Slider:horizontal:pointerover /template/ Thumb#thumb, Slider:horizontal /template/ Thumb#thumb:pointerover">
         <Setter Property="RenderTransform" Value="scale(1.18)" />
         <Setter Property="BorderBrush" Value="#3B6BE8" />
         <Setter Property="Background" Value="#F3F7FF" />
     </Style>
-    <Style Selector="Slider:horizontal:pressed /template/ Thumb">
-        <Setter Property="RenderTransform" Value="scale(1.06)" />
+    <Style Selector="Slider:horizontal:pressed /template/ Thumb#thumb, Slider:horizontal /template/ Thumb#thumb:pressed">
+        <Setter Property="RenderTransform" Value="scale(1.26)" />
         <Setter Property="BorderBrush" Value="#1E3A8A" />
-        <Setter Property="Background" Value="#E0EAFD" />
+        <Setter Property="Background" Value="#2B4BAD" />
     </Style>
 </Styles>
