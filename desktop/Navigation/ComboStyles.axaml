@@ -1,0 +1,241 @@
+<!--
+    ComboBox / ComboBoxItem global styles for native Avalonia controls.
+
+    Source: PCL-CE (PCL-Community/PCL-CE, Apache-2.0; see Port/ThirdParty/Community/NOTICE.md):
+      CE/PCL.Launcher/UI/Styles/Controls/MyComboBox.axaml
+      CE/PCL.Launcher/UI/Styles/Controls/MyComboBoxItem.axaml
+      CE/PCL.Launcher/UI/Controls/Inputs/MyComboBox.cs (width/input states)
+      CE/PCL.Launcher/UI/Controls/Inputs/MyComboBoxItem.cs (item state colors)
+    Baselines from JimmCL WPF Application.xaml and Controls/MyComboBox*.vb.
+
+    Changes for JimmCL.Desktop:
+      - Port the templates to global Style selectors for native ComboBox/ComboBoxItem;
+        remove CE custom controls, theme resources and runtime dependencies.
+      - Apply the WPF sizes/colors: 1px border/radius 3, MaxDropDownHeight 320,
+        content margins 8.5,0,21.5,0 (editable 1.5,0,21.5,0), 15px arrow with 1.5
+        stroke, 6,4 item padding, transparent/selected/hover/disabled item states.
+      - Anchor the popup to Background with BottomEdgeAlignedLeft, -1.5 offset,
+        same width as the control, white rounded border, empty height 26 and no
+        shadow; keep Avalonia 12.2.1 PART_* names and template bindings.
+      - Use JimmBlue for the dynamic accent and native popup/keyboard behavior.
+-->
+<Styles xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+  <Styles.Resources>
+    <!-- A keyed ControlTheme replaces Fluent's implicit item theme, so its
+         named template triggers cannot add a grey/accent selection layer. -->
+    <ControlTheme x:Key="JimmComboBoxItemTheme" TargetType="ComboBoxItem">
+      <Setter Property="Padding" Value="6,4" />
+      <Setter Property="MinHeight" Value="0" />
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="Foreground" Value="#343D4A" />
+      <Setter Property="FontSize" Value="13" />
+      <Setter Property="HorizontalContentAlignment" Value="Left" />
+      <Setter Property="VerticalContentAlignment" Value="Center" />
+      <Setter Property="FocusAdorner" Value="{x:Null}" />
+      <Setter Property="Template">
+        <ControlTemplate>
+          <Border x:Name="ItemBorder"
+                  Padding="{TemplateBinding Padding}"
+                  Background="{TemplateBinding Background}">
+            <ContentPresenter Background="Transparent" Foreground="#343D4A" Content="{TemplateBinding Content}"
+                              ContentTemplate="{TemplateBinding ContentTemplate}"
+                              HorizontalContentAlignment="{TemplateBinding HorizontalContentAlignment}"
+                              VerticalContentAlignment="{TemplateBinding VerticalContentAlignment}" />
+          </Border>
+        </ControlTemplate>
+      </Setter>
+      <Style Selector="^:pointerover">
+        <Setter Property="Background" Value="#EAF2FE" />
+      </Style>
+      <Style Selector="^:selected">
+        <Setter Property="Background" Value="#D5E6FD" />
+      </Style>
+      <Style Selector="^:selected:pointerover">
+        <Setter Property="Background" Value="#D5E6FD" />
+      </Style>
+      <Style Selector="^:disabled">
+        <Setter Property="Opacity" Value="0.4" />
+      </Style>
+    </ControlTheme>
+  </Styles.Resources>
+  <Style Selector="ComboBox">
+    <Setter Property="Foreground" Value="#96C0F9" />
+    <Setter Property="Background" Value="#55FFFFFF" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="CornerRadius" Value="3" />
+    <Setter Property="FontSize" Value="13" />
+    <Setter Property="MinHeight" Value="0" />
+    <Setter Property="MaxDropDownHeight" Value="320" />
+    <Setter Property="Padding" Value="0" />
+    <Setter Property="FocusAdorner" Value="{x:Null}" />
+    <Setter Property="HorizontalContentAlignment" Value="Left" />
+    <Setter Property="VerticalContentAlignment" Value="Center" />
+    <Setter Property="ScrollViewer.HorizontalScrollBarVisibility" Value="Disabled" />
+    <Setter Property="ScrollViewer.VerticalScrollBarVisibility" Value="Auto" />
+    <Setter Property="Template">
+      <ControlTemplate>
+        <Grid>
+          <Border x:Name="Background"
+                  Background="{TemplateBinding Background}"
+                  BorderBrush="{TemplateBinding Foreground}"
+                  BorderThickness="{TemplateBinding BorderThickness}"
+                  CornerRadius="{TemplateBinding CornerRadius}" />
+
+          <ContentPresenter x:Name="PART_ContentPresenter"
+                            Content="{TemplateBinding SelectionBoxItem}"
+                            ContentTemplate="{TemplateBinding SelectionBoxItemTemplate}"
+                            Margin="8.5,0,21.5,0"
+                            Foreground="#343D4A"
+                            HorizontalContentAlignment="{TemplateBinding HorizontalContentAlignment}"
+                            VerticalContentAlignment="{TemplateBinding VerticalContentAlignment}"
+                            IsHitTestVisible="False"
+                            IsVisible="{TemplateBinding IsEditable, Converter={x:Static BoolConverters.Not}}" />
+
+          <TextBox Name="PART_EditableTextBox"
+                   Margin="1.5,0,21.5,0"
+                   Padding="0"
+                   MinHeight="0"
+                   Background="Transparent"
+                   BorderThickness="0"
+                   CornerRadius="0"
+                   FontSize="{TemplateBinding FontSize}"
+                   Foreground="#343D4A"
+                   VerticalAlignment="Center"
+                   VerticalContentAlignment="Center"
+                   Text="{TemplateBinding Text, Mode=TwoWay}"
+                   PlaceholderText="{TemplateBinding PlaceholderText}"
+                   IsVisible="{TemplateBinding IsEditable}" />
+
+          <Path x:Name="DropDownGlyph"
+                Width="15"
+                Margin="0,0,1.5,0"
+                HorizontalAlignment="Right"
+                VerticalAlignment="Center"
+                Data="M1,1L4.5,4.5L8,1"
+                Stretch="None"
+                Stroke="{TemplateBinding Foreground}"
+                StrokeThickness="1.5"
+                RenderTransformOrigin="0.3,0.5"
+                IsHitTestVisible="False">
+            <Path.Transitions>
+              <Transitions>
+                <TransformOperationsTransition Property="RenderTransform"
+                                              Duration="0:0:0.2" />
+              </Transitions>
+            </Path.Transitions>
+          </Path>
+
+          <Popup Name="PART_Popup"
+                 Placement="BottomEdgeAlignedLeft"
+                 PlacementTarget="{Binding RelativeSource={RelativeSource TemplatedParent}}"
+                 VerticalOffset="-1.5"
+                 WindowManagerAddShadowHint="False"
+                 IsOpen="{TemplateBinding IsDropDownOpen, Mode=TwoWay}"
+                 MinWidth="{Binding Bounds.Width, RelativeSource={RelativeSource TemplatedParent}}"
+                 IsLightDismissEnabled="True"
+                 InheritsTransform="True">
+            <Border x:Name="dropDownBorder"
+                    Width="{Binding Bounds.Width, RelativeSource={RelativeSource TemplatedParent}}"
+                    MaxHeight="{TemplateBinding MaxDropDownHeight}"
+                    Background="White"
+                    BorderBrush="{TemplateBinding Foreground}"
+                    BorderThickness="1"
+                    CornerRadius="3">
+              <Border.Transitions>
+                <Transitions>
+                  <DoubleTransition Property="Opacity"
+                                    Duration="0:0:0.15" />
+                </Transitions>
+              </Border.Transitions>
+              <ScrollViewer Background="Transparent"
+                            HorizontalContentAlignment="Stretch"
+                            HorizontalScrollBarVisibility="{TemplateBinding (ScrollViewer.HorizontalScrollBarVisibility)}"
+                            VerticalScrollBarVisibility="{TemplateBinding (ScrollViewer.VerticalScrollBarVisibility)}"
+                            IsScrollChainingEnabled="False">
+                <ItemsPresenter Name="PART_ItemsPresenter"
+                                ItemsPanel="{TemplateBinding ItemsPanel}"
+                                HorizontalAlignment="Stretch" />
+              </ScrollViewer>
+            </Border>
+          </Popup>
+        </Grid>
+      </ControlTemplate>
+    </Setter>
+  </Style>
+
+  <Style Selector="ComboBox:pointerover">
+    <Setter Property="Foreground" Value="#4890F5" />
+    <Setter Property="Background" Value="#E0EAFD" />
+  </Style>
+  <Style Selector="ComboBox:dropdownopen">
+    <Setter Property="Foreground" Value="{DynamicResource JimmBlue}" />
+    <Setter Property="Background" Value="#E0EAFD" />
+  </Style>
+  <Style Selector="ComboBox:pressed">
+    <Setter Property="Foreground" Value="{DynamicResource JimmBlue}" />
+    <Setter Property="Background" Value="#E0EAFD" />
+  </Style>
+  <Style Selector="ComboBox[IsEditable=true]:focus-within">
+    <Setter Property="Foreground" Value="{DynamicResource JimmBlue}" />
+    <Setter Property="Background" Value="#E0EAFD" />
+  </Style>
+  <Style Selector="ComboBox:disabled">
+    <Setter Property="Foreground" Value="#CCCCCC" />
+    <Setter Property="Background" Value="#EBEBEB" />
+  </Style>
+
+  <!-- Keep the template border/frame in sync even if Fluent child styles target the same names. -->
+  <Style Selector="ComboBox /template/ Border#Background">
+    <Setter Property="Background" Value="#55FFFFFF" />
+    <Setter Property="BorderBrush" Value="#96C0F9" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="CornerRadius" Value="3" />
+  </Style>
+  <Style Selector="ComboBox:pointerover /template/ Border#Background">
+    <Setter Property="Background" Value="#E0EAFD" />
+    <Setter Property="BorderBrush" Value="#4890F5" />
+  </Style>
+  <Style Selector="ComboBox:dropdownopen /template/ Border#Background">
+    <Setter Property="Background" Value="#E0EAFD" />
+    <Setter Property="BorderBrush" Value="{DynamicResource JimmBlue}" />
+  </Style>
+  <Style Selector="ComboBox:pressed /template/ Border#Background">
+    <Setter Property="Background" Value="#E0EAFD" />
+    <Setter Property="BorderBrush" Value="{DynamicResource JimmBlue}" />
+  </Style>
+  <Style Selector="ComboBox[IsEditable=true]:focus-within /template/ Border#Background">
+    <Setter Property="Background" Value="#E0EAFD" />
+    <Setter Property="BorderBrush" Value="{DynamicResource JimmBlue}" />
+  </Style>
+  <Style Selector="ComboBox:disabled /template/ Border#Background">
+    <Setter Property="Background" Value="#EBEBEB" />
+    <Setter Property="BorderBrush" Value="#CCCCCC" />
+  </Style>
+
+  <Style Selector="ComboBox /template/ Path#DropDownGlyph">
+    <Setter Property="RenderTransform" Value="rotate(0deg)" />
+  </Style>
+  <Style Selector="ComboBox:dropdownopen /template/ Path#DropDownGlyph">
+    <Setter Property="RenderTransform" Value="rotate(180deg)" />
+  </Style>
+
+  <Style Selector="ComboBox /template/ Border#dropDownBorder">
+    <Setter Property="Opacity" Value="0" />
+  </Style>
+  <Style Selector="ComboBox:dropdownopen /template/ Border#dropDownBorder">
+    <Setter Property="Opacity" Value="1" />
+  </Style>
+  <Style Selector="ComboBox:empty /template/ Border#dropDownBorder">
+    <Setter Property="MinHeight" Value="26" />
+  </Style>
+
+  <Style Selector="ComboBox[IsEditable=true]">
+    <Setter Property="IsTabStop" Value="False" />
+    <Setter Property="KeyboardNavigation.TabNavigation" Value="Local" />
+  </Style>
+
+  <Style Selector="ComboBoxItem">
+    <Setter Property="Theme" Value="{DynamicResource JimmComboBoxItemTheme}" />
+  </Style>
+</Styles>
