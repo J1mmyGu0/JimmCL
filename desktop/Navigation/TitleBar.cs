@@ -1,0 +1,560 @@
+// Title and sidebar motion adapted from JimmCL FormMain.xaml.vb and PCL-Community/PCL-CE
+// MyRadioButton, MyListItem and PageNavigationListBuilder (Apache-2.0, see NOTICE.md).
+using System.Diagnostics;
+using Avalonia;
+using Avalonia.Automation;
+using Avalonia.Controls;
+using Avalonia.Layout;
+using Avalonia.Media;
+using Avalonia.Media.Imaging;
+using JimmCL.Desktop.Motion;
+using JimmCL.Desktop.Navigation;
+using Shape = Avalonia.Controls.Shapes.Path;
+
+namespace JimmCL.Desktop;
+
+public sealed partial class MainWindow
+{
+    static StackPanel Line(double spacing, params Control[] children)
+    {
+        var line = new StackPanel { Orientation = Orientation.Horizontal, Spacing = spacing, VerticalAlignment = VerticalAlignment.Center };
+        foreach (var child in children) line.Children.Add(child);
+        return line;
+    }
+    static Button Bare(string style, string label, Control content)
+    {
+        var button = new Button { Content = content };
+        button.Classes.Add(style);
+        AutomationProperties.SetName(button,label);
+        return button;
+    }
+    Button ChromeButton(string name, string path, Action action, double size = 13)
+    {
+        var glyph = Glyph(path,size);
+        if (path == "BtnTitleMin") glyph.Height = 1.75;
+        var button = Bare("chrome",name,glyph);
+        button.Width = button.Height = 28;
+        button.Click += (_,_) => action();
+        ToolTip.SetTip(button,name);
+        return button;
+    }
+    static Shape Wordmark(string key,double width,double lastX)
+    {
+        // WPF reserves half the pen on each side. Avalonia's Path measures
+        // the centreline, which otherwise clips the ends and joins "-" to "J".
+        const double pen = 2.7;
+        var data = Geometry.Parse(shapes[key]);
+        // Both original paths begin at x=3 and share a baseline. Geometry.Bounds
+        // can omit the zero-height final dash, so use its actual endpoint (94).
+        double scale = (width-pen)/(lastX-3);
+        data.Transform = new MatrixTransform(new Matrix(scale,0,0,scale,
+            pen/2-3*scale,10-15.5*scale));
+        return new Shape
+        {
+            Name = key, Data = data, Width = width, Height = 20, Stretch = Stretch.None,
+            Stroke = Brushes.White, StrokeThickness = pen, StrokeLineCap = PenLineCap.Round,
+            StrokeJoin = PenLineJoin.Round, IsHitTestVisible = false, UseLayoutRounding = false
+        };
+    }
+
+    // Separate tracks let a pointer reversal start from the current frame without
+    // cancelling the independent transition between the two title layers.
+    sealed class TitleTrack
+    {
+        int generation;
+        public void Run(Control owner, bool animate, double duration, Action<double> draw)
+        {
+            int ticket = ++generation;
+            if (!animate || TopLevel.GetTopLevel(owner) is not { } window)
+            {
+                draw(duration);
+                return;
+            }
+            long start = Stopwatch.GetTimestamp();
+            draw(0);
+            window.RequestAnimationFrame(Frame);
+            void Frame(TimeSpan _)
+            {
+                if (ticket != generation || TopLevel.GetTopLevel(owner) != window) return;
+                double elapsed = Stopwatch.GetElapsedTime(start).TotalMilliseconds;
+                draw(Math.Min(elapsed,duration));
+                if (elapsed < duration) window.RequestAnimationFrame(Frame);
+            }
+        }
+    }
+    static readonly FluentEaseInOut BrandEase = new(middle:.25);
+    static readonly FluentEaseInOut TabWidthEase = new(middle:.24);
+    static readonly FluentEaseInOut TabFadeEase = new(EasePower.Weak);
+    static readonly FluentEaseOut TabSlideEase = new();
+    static readonly FluentEaseOut TitleSoftOut = new(EasePower.Weak);
+    static readonly BackEaseWithPowerOut TitleBack = new(EasePower.Weak);
+    static readonly BackEaseWithPowerOut TitleForward = new();
+    static double TitleMix(double start,double end,double t) => start + (end-start)*Math.Clamp(t,0,1);
+    static Color NavigationColor(string key,Color fallback) =>
+        Application.Current!.TryFindResource(key,out var value) && value is Color color ? color : fallback;
+
+    Control Brand(Grid layer)
+    {
+        // Keep both shapes rigid, with the original three-DIP gap. Slide the
+        // pair behind the left clip instead of re-measuring the paths per tick.
+        const double extension = 53;
+        var prefix = Wordmark("ShapeTitlePrefix",50,94);
+        prefix.Opacity = 0;
+        var word = Wordmark("ShapeTitleLogo",78,149);
+        Canvas.SetLeft(word,extension);
+        var shift = new TranslateTransform(-extension,0);
+        var pair = new Canvas { Width = 131,Height = 20,RenderTransform = shift,
+            HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Center,
+            Children = { prefix,word }, IsHitTestVisible = false, UseLayoutRounding = false };
+        var logo = new Grid { Name = "PanTitleBrand", Margin = new Thickness(16,0,0,0), Height = 34,
+            Width = 78, ClipToBounds = true, Background = Brushes.Transparent, UseLayoutRounding = false,
+            HorizontalAlignment = HorizontalAlignment.Left,VerticalAlignment = VerticalAlignment.Center, Children = { pair } };
+        var track = new TitleTrack();
+        void SetPrefix(bool open,bool animate)
+        {
+            double start = shift.X, alpha = prefix.Opacity, duration = open ? 270 : 220;
+            track.Run(logo,animate,duration,ms =>
+            {
+                shift.X = TitleMix(start,open ? 0 : -extension,BrandEase.Ease(ms/duration));
+                logo.Width = 131 + shift.X;
+                prefix.Opacity = TitleMix(alpha,open ? 1 : 0,open ? (ms-40)/165 : ms/105);
+            });
+        }
+        logo.PointerEntered += (_,_) => SetPrefix(true,S.Animations);
+        logo.PointerExited += (_,_) => SetPrefix(false,S.Animations);
+        layer.PropertyChanged += (_,e) =>
+        {
+            if (e.Property == IsVisibleProperty && !layer.IsVisible) SetPrefix(false,false);
+        };
+        logo.PropertyChanged += (_,e) =>
+        {
+            if (e.Property == IsVisibleProperty && !logo.IsVisible) SetPrefix(false,false);
+        };
+        return logo;
+    }
+
+    sealed class HeaderTab(Button button, TextBlock label, TranslateTransform offset)
+    {
+        readonly TitleTrack track = new();
+        readonly TitleTrack colorTrack = new();
+        readonly SolidColorBrush fill = new(Colors.Transparent);
+        readonly SolidColorBrush ink = new(Colors.White);
+        readonly Color tint = NavigationColor("ColorObject8",Color.Parse("#F3F6FC"));
+        public void Attach(bool motion)
+        {
+            fill.Color = Color.FromArgb(1,tint.R,tint.G,tint.B);
+            button.Background = fill;
+            button.Foreground = ink;
+            button.PropertyChanged += (_,e) =>
+            {
+                if (e.Property == IsPointerOverProperty || e.Property == Button.IsPressedProperty)
+                    Paint(motion);
+            };
+        }
+        public void Select(bool selected,bool motion)
+        {
+            if (button.Classes.Contains("current") == selected) return;
+            button.Classes.Set("current",selected);
+            Paint(motion);
+        }
+        void Paint(bool motion)
+        {
+            // MyRadioButton.ColorState.White uses independent press, hover,
+            // leave and selection durations, not a single presenter transition.
+            bool selected = button.Classes.Contains("current");
+            var oldFill = fill.Color;
+            var oldInk = ink.Color;
+            var targetInk = selected ? NavigationColor("ColorObject3",Color.Parse("#2B4BAD")) : Colors.White;
+            var targetFill = selected ? Colors.White
+                : Color.FromArgb(button.IsPressed ? (byte)120 : button.IsPointerOver ? (byte)50 : (byte)1,tint.R,tint.G,tint.B);
+            double duration = selected ? 120 : button.IsPressed ? 60 : button.IsPointerOver ? 90 : 150;
+            colorTrack.Run(button,motion,duration,ms =>
+            {
+                fill.Color = LerpColor(oldFill,targetFill,ms/duration);
+                ink.Color = LerpColor(oldInk,targetInk,ms/duration);
+            });
+        }
+        public void Expand(bool open,bool animate)
+        {
+            double width = button.Width, x = offset.X, alpha = label.Opacity;
+            double target = open ? 32 + Math.Ceiling(label.DesiredSize.Width) : 32;
+            track.Run(button,animate,220,ms =>
+            {
+                button.Width = TitleMix(width,target,TabWidthEase.Ease(ms/220));
+                offset.X = TitleMix(x,open ? 0 : 5,TabSlideEase.Ease(ms/200));
+                label.Opacity = TitleMix(alpha,open ? 1 : 0,
+                    open ? TabFadeEase.Ease((ms-92)/125) : TitleSoftOut.Ease(ms/86));
+            });
+        }
+    }
+    readonly List<HeaderTab> tabs = [];
+    HeaderTab? expandedTab;
+    int tabLeaveGeneration;
+
+    Control TabStrip()
+    {
+        tabLeaveGeneration++;
+        expandedTab = null;
+        tabs.Clear();
+        var strip = Line(0);
+        strip.Height = 27;
+        strip.UseLayoutRounding = false;
+        strip.HorizontalAlignment = HorizontalAlignment.Center;
+        foreach (var group in groups)
+        {
+            string id = group.Pages[0].Id;
+            var (index,size) = group.Key switch
+            {
+                "home" => (0,14.4), "install" => (1,14.4), "rooms" or "servers" => (2,16.8),
+                "settings" => (3,17.6), _ => (4,14.9)
+            };
+            var offset = new TranslateTransform(5,0);
+            var text = Text(group.Label,14);
+            text.TextWrapping = TextWrapping.NoWrap;
+            text.Margin = new Thickness(0,0,10,0);
+            text.Opacity = 0;
+            text.RenderTransform = offset;
+            var symbol = new Grid { Width = 32, Children = { Glyph("BtnTitleSelect" + index,size) } };
+            var tab = Bare("chrome",group.Label,Line(0,symbol,text));
+            tab.IsVisible = !Hidden("top-" + group.Key);
+            tab.Width = 32;
+            tab.Margin = new Thickness(5,0);
+            tab.UseLayoutRounding = false;
+            tab.HorizontalContentAlignment = HorizontalAlignment.Left;
+            var entry = new HeaderTab(tab,text,offset);
+            entry.Attach(S.Animations);
+            tab.PointerEntered += (_,_) =>
+            {
+                tabLeaveGeneration++;
+                if (expandedTab == entry) return;
+                expandedTab?.Expand(false,S.Animations);
+                expandedTab = entry;
+                entry.Expand(true,S.Animations);
+            };
+            tab.PointerExited += async (_,_) =>
+            {
+                if (expandedTab != entry) return;
+                int ticket = ++tabLeaveGeneration;
+                if (S.Animations) await Task.Delay(42);
+                if (disposed || ticket != tabLeaveGeneration || expandedTab != entry || tab.IsPointerOver) return;
+                expandedTab = null;
+                entry.Expand(false,S.Animations);
+            };
+            tab.Click += async (_,_) =>
+            {
+                var target = lastPage.GetValueOrDefault(id,id);
+                if (target == current) { ReturnToCurrentPage(); return; }
+                await Navigate(group.Pages.Any(s => s.Id == target) ? target : id);
+            };
+            tabs.Add(entry);
+            strip.Children.Add(tab);
+        }
+        return new WidthLane { Child = strip, UseLayoutRounding = false };
+    }
+
+    List<Group>? titleGroups;
+    Grid outerBar = null!, innerBar = null!;
+    TextBlock innerCaption = null!;
+    Control? titleBrand;
+    TextBlock? titleLogoText;
+    Image? titleLogoImage;
+    Bitmap? titleLogoBitmap;
+    string titleLogoTextValue = "", titleLogoImageValue = "", titleLogoImagePath = "";
+    int titleLogoMode = 1;
+    bool titleLogoClosed;
+    readonly TitleTrack titleSwap = new(), captionSwap = new();
+    void BuildTitleLayers()
+    {
+        titleGroups = groups;
+        var bar = new Grid { Background = Brushes.Transparent, ClipToBounds = true };
+        if (S.Theme == 42) bar.Children.Add(new TitleSnow(S.Animations));
+        outerBar = new Grid { RenderTransform = new TranslateTransform() };
+        titleBrand = Brand(outerBar);
+        titleLogoText = new TextBlock
+        {
+            IsVisible = false, MaxWidth = 205, HorizontalAlignment = HorizontalAlignment.Left,
+            VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(18,0,0,0),
+            Foreground = Brushes.White, FontSize = 17, TextTrimming = TextTrimming.CharacterEllipsis,
+            TextWrapping = TextWrapping.NoWrap, IsHitTestVisible = false
+        };
+        titleLogoImage = new Image
+        {
+            IsVisible = false, MaxWidth = 205, HorizontalAlignment = HorizontalAlignment.Left,
+            VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(7),
+            IsHitTestVisible = false
+        };
+        outerBar.Children.Add(titleBrand);
+        outerBar.Children.Add(titleLogoText);
+        outerBar.Children.Add(titleLogoImage);
+        outerBar.Children.Add(TabStrip());
+        innerCaption = Text("",15);
+        innerCaption.TextTrimming = TextTrimming.CharacterEllipsis;
+        innerCaption.TextWrapping = TextWrapping.NoWrap;
+        innerCaption.Foreground = Brushes.White;
+        innerCaption.Margin = new Thickness(47,0,88,0);
+        var back = ChromeButton(T("返回","Back","返回"),"BtnTitleInner",Back,15.6);
+        back.HorizontalAlignment = HorizontalAlignment.Left;
+        back.Margin = new Thickness(12,0,0,0);
+        innerBar = new Grid { RenderTransform = new TranslateTransform(), Children = { innerCaption,back } };
+        bar.Children.Add(outerBar);
+        bar.Children.Add(innerBar);
+        var controls = Line(4,
+            ChromeButton(T("最小化","Minimize","最小化"),"BtnTitleMin",() => WindowState = WindowState.Minimized),
+            ChromeButton(T("关闭","Close","關閉"),"BtnTitleClose",Close));
+        controls.HorizontalAlignment = HorizontalAlignment.Right;
+        controls.Margin = new Thickness(0,0,12,0);
+        bar.Children.Add(controls);
+        header.Child = bar;
+        if (!titleLogoClosed)
+        {
+            titleLogoClosed = true;
+            Closed += (_,_) =>
+            {
+                if (titleLogoImage is not null) titleLogoImage.Source = null;
+                titleLogoBitmap?.Dispose();
+                titleLogoBitmap = null;
+            };
+        }
+        RefreshTitleLogo();
+    }
+    void ApplyTitleLogo(int mode,string text,string image)
+    {
+        if (mode is < 0 or > 3) mode = 1;
+        text ??= "";
+        image ??= "";
+        if (titleLogoMode == mode && string.Equals(titleLogoTextValue,text,StringComparison.Ordinal) &&
+            string.Equals(titleLogoImageValue,image,StringComparison.Ordinal)) return;
+        titleLogoMode = mode;
+        titleLogoTextValue = text;
+        titleLogoImageValue = image;
+        RefreshTitleLogo();
+    }
+    void RefreshTitleLogo()
+    {
+        if (titleBrand is null || titleLogoText is null || titleLogoImage is null) return;
+        bool brand = titleLogoMode == 1, label = titleLogoMode == 2, picture = titleLogoMode == 3;
+        if (titleBrand.IsVisible != brand) titleBrand.IsVisible = brand;
+        if (titleLogoText.IsVisible != label) titleLogoText.IsVisible = label;
+        if (titleLogoImage.IsVisible != picture) titleLogoImage.IsVisible = picture;
+        if (!string.Equals(titleLogoText.Text,titleLogoTextValue,StringComparison.Ordinal))
+            titleLogoText.Text = titleLogoTextValue;
+        if (!picture) return;
+        if (!string.Equals(titleLogoImagePath,titleLogoImageValue,StringComparison.Ordinal))
+        {
+            titleLogoImagePath = titleLogoImageValue;
+            Bitmap? next = null;
+            if (titleLogoImageValue.Length != 0 && File.Exists(titleLogoImageValue))
+            {
+                try { next = new Bitmap(titleLogoImageValue); }
+                catch { next = null; }
+            }
+            var old = titleLogoBitmap;
+            titleLogoBitmap = next;
+            if (!ReferenceEquals(titleLogoImage.Source,next)) titleLogoImage.Source = next;
+            old?.Dispose();
+            return;
+        }
+        if (!ReferenceEquals(titleLogoImage.Source,titleLogoBitmap))
+            titleLogoImage.Source = titleLogoBitmap;
+    }
+    void SwitchTitleLayers(bool inner,bool animate)
+    {
+        var outgoing = inner ? outerBar : innerBar;
+        var incoming = inner ? innerBar : outerBar;
+        var leave = (TranslateTransform)outgoing.RenderTransform!;
+        var enter = (TranslateTransform)incoming.RenderTransform!;
+        double fromX = leave.X, fromOpacity = outgoing.Opacity;
+        double toX = incoming.IsVisible ? enter.X : inner ? -16 : 12;
+        double toOpacity = incoming.IsVisible ? incoming.Opacity : 0;
+        outgoing.IsHitTestVisible = false;
+        incoming.IsVisible = true;
+        if (inner)
+        {
+            tabLeaveGeneration++;
+            expandedTab?.Expand(false,animate);
+            expandedTab = null;
+        }
+        titleSwap.Run(incoming,animate,550,ms =>
+        {
+            double t = Math.Min(ms/150,1);
+            outgoing.Opacity = fromOpacity*(1-t);
+            leave.X = TitleMix(fromX,inner ? 12 : -18,inner ? t*t : t*t*t);
+            if (ms >= 150) outgoing.IsVisible = false;
+            incoming.Opacity = TitleMix(toOpacity,1,(ms-200)/150);
+            incoming.IsHitTestVisible = incoming.Opacity > 0;
+            enter.X = toX*(1-(inner ? TitleForward : TitleBack).Ease((ms-200)/350));
+        });
+    }
+    void ShowTitle(string title)
+    {
+        bool rebuild = !ReferenceEquals(titleGroups,groups);
+        if (rebuild) BuildTitleLayers();
+        bool inner = title.Length != 0;
+        bool switching = inner != (innerTitle.Length != 0);
+        if (rebuild || title != innerTitle)
+        {
+            double alpha = innerCaption.Opacity;
+            // Keep the old caption visible while the inner layer leaves.
+            captionSwap.Run(innerCaption,inner && !switching && !rebuild && S.Animations,310,ms =>
+            {
+                if (ms >= 130 && inner) innerCaption.Text = title;
+                innerCaption.Opacity = ms < 130 ? alpha*(1-ms/130) : Math.Clamp((ms-160)/150,0,1);
+            });
+        }
+        innerTitle = title;
+        if (rebuild || switching) SwitchTitleLayers(inner,!rebuild && S.Animations);
+        SelectTab(Where(current),!rebuild);
+    }
+    void SelectTab(int selected,bool animate = true)
+    {
+        for (int i = 0; i < tabs.Count; i++) tabs[i].Select(i == selected,animate && S.Animations);
+    }
+
+    Control SideIcon(string id)
+    {
+        if (id == "horizon")
+        {
+            var path = Path.Combine(AppContext.BaseDirectory,"Images","Icons","Horizon.png");
+            if (File.Exists(path))
+            {
+                if (!icons.TryGetValue(id,out var source)) icons[id] = source = new Bitmap(path);
+                return new Image { Source = source, Width = 20, Height = 20 };
+            }
+        }
+        if (id == "lunar") return new PathIcon { Data = Geometry.Parse(Clients.InstanceIcons.Lunar),Width=17,Height=17 };
+        var name = id switch
+        {
+            "install" => "ItemInstall", "browse" or "horizon-mod" => "ItemMod", "pack" => "ItemPack", "datapack" => "ItemDataPack",
+            "resourcepack" => "ItemResourcePack", "shader" => "ItemShader", "world" => "ItemWorld", "plugin" => "ItemPlugin",
+            "skins" => "ItemSkin", "servers" => "ServerLogo", "rooms" or "link-settings" => "ItemLink", "settings" => "ItemLaunch",
+            "appearance" => "ItemUI", "system" => "ItemSystem", "language" => "ItemLanguage", "updates" => "IconButtonRefresh",
+            "help" => "ItemHelp", "about" => "ItemAbout", "tools" => "ItemTest",
+            "migration" => "ItemMigration", _ => "ItemOverall"
+        };
+        return Glyph(name,id is "settings" or "system" ? 16 : 19);
+    }
+
+    sealed class SideEntry(string id, Button button, Border indicator)
+    {
+        readonly TitleTrack track = new();
+        readonly TitleTrack hoverTrack = new();
+        readonly SolidColorBrush tint = new(NavigationColor("ColorObject7",Color.Parse("#DEE9FD")));
+        readonly SolidColorBrush ink = new(NavigationColor("ColorObject1",Color.Parse("#2F323B")));
+        readonly Border back = new()
+        {
+            Name = "RectBack", Opacity = 0, IsHitTestVisible = false,
+            BorderBrush = new SolidColorBrush(NavigationColor("ColorObject6",Color.Parse("#D5E6FD")))
+        };
+        bool motionEnabled;
+        public void Attach(Grid content, bool motion)
+        {
+            // Side rows use MyListItem.IsScaleAnimationEnabled = False.
+            // The fill spans all 36 DIP. Only RectCheck is inset by 6 on each
+            // edge. Keep the button's transform free for PageLeft's slide.
+            motionEnabled = motion;
+            back.Background = tint;
+            content.Children.Insert(0, back);
+            button.Background = Brushes.Transparent;
+            button.Foreground = ink;
+            button.VerticalContentAlignment = VerticalAlignment.Stretch;
+            button.RenderTransform = null;
+            button.Transitions = null;
+            button.PropertyChanged += (_,e) =>
+            {
+                if (e.Property == Button.IsPressedProperty || e.Property == IsPointerOverProperty ||
+                    (e.Property == RenderTransformProperty && (button.IsPointerOver || back.Opacity > 0)))
+                    Paint();
+            };
+            button.DetachedFromVisualTree += (_,_) => back.Opacity = 0;
+        }
+        void Paint()
+        {
+            bool hovered = button.IsPointerOver && button.RenderTransform is not TranslateTransform;
+            bool pressed = button.IsPressed && !button.Classes.Contains("current");
+            double duration = hovered ? 120 : 180;
+            back.BorderThickness = new Thickness(1/(TopLevel.GetTopLevel(button)?.RenderScaling ?? 1));
+            double startAlpha = back.Opacity;
+            Color from = tint.Color;
+            var target = pressed ? NavigationColor("ColorObject6",Color.Parse("#D5E6FD"))
+                                 : NavigationColor("ColorObjectBg1",Color.Parse("#BEDEECFD"));
+            hoverTrack.Run(button,motionEnabled,duration,ms =>
+            {
+                double t = ms / duration;
+                if (hovered) tint.Color = LerpColor(from,target,t);
+                back.Opacity = hovered ? TitleMix(startAlpha,1,TabSlideEase.Ease(t)) : startAlpha*(1-t);
+            });
+        }
+        public void Select(string current,bool animate)
+        {
+            bool selected = id == current;
+            if (button.Classes.Contains("current") == selected) return;
+            button.Classes.Set("current",selected);
+            double height = indicator.Height, alpha = indicator.Opacity;
+            var from = ink.Color;
+            var target = selected ? NavigationColor(button.Height >= 40 ? "ColorObject2" : "ColorObject3",Color.Parse("#2B4BAD"))
+                                  : NavigationColor("ColorObject1",Color.Parse("#2F323B"));
+            track.Run(button,animate,selected ? 300 : 120,ms =>
+            {
+                ink.Color = LerpColor(from,target,Math.Min(1,ms/(selected ? 200 : 120)));
+                if (selected)
+                {
+                    double progress = .4*TitleSoftOut.Ease(ms/200) + .6*TitleBack.Ease(ms/300);
+                    indicator.Height = height + ((button.Height >= 40 ? 28 : 24)-height)*progress;
+                    indicator.Opacity = TitleMix(alpha,1,ms/30);
+                }
+                else
+                {
+                    double t = ms/120;
+                    indicator.Height = height*(1-t*t);
+                    indicator.Opacity = TitleMix(alpha,0,(ms-40)/70);
+                }
+            });
+        }
+    }
+    Group? sideGroup;
+    readonly List<SideEntry> sideEntries = [];
+    void BuildSide(Group group)
+    {
+        side.Margin = new Thickness(0,12,0,0);
+        sidebar.Width = double.NaN;
+        sidebar.MinWidth = group.Key switch
+        {
+            "settings" => 121, _ when S.Compact => 102, "help" => 135, "install" => 155, _ => 121
+        };
+        if (ReferenceEquals(sideGroup,group))
+        {
+            foreach (var entry in sideEntries) entry.Select(current,S.Animations);
+            return;
+        }
+        sideGroup = group;
+        sideEntries.Clear();
+        side.Children.Clear();
+        foreach (var item in group.Pages)
+        {
+            if (item.Id == "browse")
+                side.Children.Add(new TextBlock { Text = T("社区资源","Community","社群資源"), Margin = new Thickness(13,20,5,4), Opacity = .6, FontSize = 12 });
+            var accent = new Border { Name = "RectCheck", Width = 5, Height = 0, CornerRadius = new CornerRadius(2), Background = Blue,
+                HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Center,
+                Margin = new Thickness(-1,0,0,0), Opacity = 0, IsHitTestVisible = false };
+            var icon = new Grid { Width = 20, Children = { SideIcon(item.Id) } };
+            var words = Text(item.Label,14);
+            words.TextWrapping = TextWrapping.NoWrap;
+            var label = Line(10,icon,words);
+            label.Margin = new Thickness(14,0,S.Compact ? 12 : item.Id is "language" or "updates" or "migration" ? 4 : group.Key == "settings" ? 28 : 35,0);
+            var content = new Grid { Children = { accent, label } };
+            var button = Bare("side",item.Label,content);
+            button.Click += async (_,_) =>
+            {
+                if (item.Id == current) { ReturnToCurrentPage(); return; }
+                await Navigate(item.Id);
+            };
+            var entry = new SideEntry(item.Id,button,accent);
+            entry.Attach(content,S.Animations);
+            entry.Select(current,false);
+            sideEntries.Add(entry);
+            if (item.Id is "settings" or "link-settings" or "appearance" or "system")
+                side.Children.Add(WithReset(button,item.Id));
+            else side.Children.Add(button);
+        }
+    }
+}

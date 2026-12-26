@@ -71,6 +71,9 @@ Friend NotInheritable Class LoliaWorker
     Private Shared Function EnsureClient(token As CancellationToken) As String
         InstallGate.Wait(token)
         Try
+#If DESKTOP_PORT Then
+            Return DesktopAdapter.InstallLolia.Invoke(token).GetAwaiter().GetResult()
+#Else
             Dim root = Path.Combine(Paths.Base, "JimmCL", "LoliaFRP", Version, "amd64")
             Dim executable = Path.Combine(root, "frpc.exe")
             If File.Exists(executable) Then
@@ -108,6 +111,7 @@ Friend NotInheritable Class LoliaWorker
                 End Using
             End Using
             Return executable
+#End If
         Finally
             InstallGate.Release()
         End Try
@@ -212,7 +216,11 @@ Friend NotInheritable Class LoliaWorker
             Using binary = File.OpenRead(executable), config = OpenTemplate(templatePath), job = CreateWorkerJob(),
                   worker As New Process With {.StartInfo = WorkerInfo(executable, templatePath, configJson), .EnableRaisingEvents = True},
                   events As New System.Collections.Concurrent.BlockingCollection(Of String)(16)
+#If DESKTOP_PORT Then
+                If Not HashMatches(binary, DesktopAdapter.LoliaDigest.Invoke()) Then Throw New InvalidDataException()
+#Else
                 If Not HashMatches(binary, ClientHash) Then Throw New InvalidDataException()
+#End If
                 Dim publish As Action(Of String) =
                     Sub(value)
                         If value Is Nothing Then Return
@@ -230,7 +238,7 @@ Friend NotInheritable Class LoliaWorker
                 If Not worker.Start() Then Throw New IOException()
                 Try
                     worker.StartInfo.EnvironmentVariables.Remove("JIMMCL_FRP_CFG")
-                    If Not AssignProcessToJobObject(job, worker.Handle) Then Throw New IOException()
+                    If job IsNot Nothing AndAlso Not AssignProcessToJobObject(job, worker.Handle) Then Throw New IOException()
                     worker.BeginOutputReadLine()
                     worker.BeginErrorReadLine()
                     Dim connection As New ConnectionState()
@@ -281,6 +289,9 @@ Friend NotInheritable Class LoliaWorker
     End Function
 
     Private Shared Function CreateWorkerJob() As SafeFileHandle
+#If DESKTOP_PORT Then
+        If Not OperatingSystem.IsWindows() Then Return Nothing
+#End If
         Dim job = CreateJobObject(IntPtr.Zero, Nothing)
         Const ExtendedLimitInformation = 9
         Const KillOnJobClose As UInteger = &H2000UI

@@ -1,0 +1,247 @@
+<!--
+    来源与修改：
+    - 模板结构迁入自 CE：PCL.Launcher/UI/Styles/Controls/ScrollBars.axaml
+      （MyScrollBar 的 Track + Thumb、透明翻页按钮、滑块 Margin=2 / CornerRadius=3、
+       轨道 CornerRadius=2 / #01eaf2fe；保留竖向 IsDirectionReversed）。
+    - 外观数值回归 WPF 原版：Application.xaml 的 MyThumb + Controls/MyScrollBar.vb
+      （轨道宽/高 8；静/悬/拖/隐透明度 0.5/0.9/1/0；颜色 ColorBrush4 #4890f5、
+       ColorBrush3 #1370f3、ColorBrush4、ColorBrush4；原动画 180/130/50/20ms）。
+    - 适配 Avalonia 12.2.1 原生 ScrollBar：不新增控件类型，直接以原生 ScrollBar 为目标，
+      同时处理 :vertical / :horizontal / :collapsed，保留原生 Track、PART_PageUpButton、
+      PART_PageDownButton、PART_Thumb，确保拖动、翻页、滚轮和触摸滚动继续由原生逻辑处理。
+    - 过渡仅在 Window.motion 下生效；JimmMotion/Window.motion 关闭时无动画。
+    - 启用自动隐藏避免常驻；:collapsed 仅透明收起，保留 8 宽高与命中区，
+      不改变可用内容宽度并保持拖动/翻页。
+    - 仅样式化 ScrollBar 及其模板内部；未定义全局 Thumb/Track/RepeatButton 隐式样式，
+      不触碰 Slider。
+    - 轨道保留原版近透明命中区域，滑块随主题切换。
+-->
+<Styles xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <Styles.Resources>
+        <!-- WPF: ColorBrushSemiTransparent -->
+        <SolidColorBrush x:Key="PclScrollBarTrackBrush"
+                         Color="#01eaf2fe" />
+        <!-- WPF: ColorBrush4（空闲/悬浮外/拖动） -->
+        <SolidColorBrush x:Key="PclScrollBarThumbBrush"
+                         Color="{DynamicResource ColorObject4}" />
+        <!-- WPF: ColorBrush3（悬浮） -->
+        <SolidColorBrush x:Key="PclScrollBarThumbHoverBrush"
+                         Color="{DynamicResource ColorObject3}" />
+
+        <!-- 来源：CE ScrollBars.axaml 的 MyScrollBarPageButton（透明翻页命中区） -->
+        <ControlTheme x:Key="PclScrollBarPageButton"
+                      TargetType="RepeatButton">
+            <Setter Property="Background"
+                    Value="Transparent" />
+            <Setter Property="Focusable"
+                    Value="False" />
+            <Setter Property="Template">
+                <ControlTemplate>
+                    <Border Background="{TemplateBinding Background}" />
+                </ControlTemplate>
+            </Setter>
+        </ControlTheme>
+
+        <!-- 来源：WPF MyThumb 的外层半透明底 + CE ScrollBars.axaml 的 MyScrollBarThumb -->
+        <ControlTheme x:Key="PclScrollBarThumb"
+                      TargetType="Thumb">
+            <Setter Property="Template">
+                <ControlTemplate>
+                    <Border Background="{StaticResource PclScrollBarTrackBrush}">
+                        <Border Background="{TemplateBinding Background}"
+                                CornerRadius="3"
+                                Margin="2" />
+                    </Border>
+                </ControlTemplate>
+            </Setter>
+        </ControlTheme>
+    </Styles.Resources>
+
+    <Style Selector="ScrollBar">
+        <Setter Property="AllowAutoHide"
+                Value="True" />
+        <Setter Property="Background"
+                Value="Transparent" />
+        <Setter Property="Foreground"
+                Value="{StaticResource PclScrollBarThumbBrush}" />
+        <!-- 视觉透明度由模板滑块控制，避免被 Fluent 自动隐藏覆盖 -->
+        <Setter Property="Opacity"
+                Value="1" />
+        <Setter Property="MinWidth"
+                Value="8" />
+        <Setter Property="MinHeight"
+                Value="8" />
+    </Style>
+    <!-- WPF：空闲透明度 0.5（180ms 平滑回淡），由滑块承载透明度过渡 -->
+    <Style Selector="ScrollBar /template/ Thumb#PART_Thumb">
+        <Setter Property="Opacity"
+                Value="0.5" />
+    </Style>
+
+    <Style Selector="ScrollBar:vertical">
+        <Setter Property="Width"
+                Value="8" />
+        <Setter Property="MinWidth"
+                Value="8" />
+        <Setter Property="Template">
+            <ControlTemplate>
+                <Border x:Name="ScrollBarRoot"
+                        Background="{StaticResource PclScrollBarTrackBrush}"
+                        CornerRadius="2">
+                    <Track Name="PART_Track"
+                           Minimum="{TemplateBinding Minimum}"
+                           Maximum="{TemplateBinding Maximum}"
+                           Value="{TemplateBinding Value, Mode=TwoWay}"
+                           ViewportSize="{TemplateBinding ViewportSize}"
+                           Orientation="{TemplateBinding Orientation}"
+                           IsDirectionReversed="True">
+                        <Track.DecreaseButton>
+                            <RepeatButton Name="PART_PageUpButton"
+                                          Theme="{StaticResource PclScrollBarPageButton}" />
+                        </Track.DecreaseButton>
+                        <Track.IncreaseButton>
+                            <RepeatButton Name="PART_PageDownButton"
+                                          Theme="{StaticResource PclScrollBarPageButton}" />
+                        </Track.IncreaseButton>
+                        <Track.Thumb>
+                            <Thumb Name="PART_Thumb"
+                                   Theme="{StaticResource PclScrollBarThumb}"
+                                   Background="{TemplateBinding Foreground}" />
+                        </Track.Thumb>
+                    </Track>
+                </Border>
+            </ControlTemplate>
+        </Setter>
+    </Style>
+
+    <Style Selector="ScrollBar:horizontal">
+        <Setter Property="Height"
+                Value="8" />
+        <Setter Property="MinHeight"
+                Value="8" />
+        <Setter Property="Template">
+            <ControlTemplate>
+                <Border x:Name="ScrollBarRoot"
+                        Background="{StaticResource PclScrollBarTrackBrush}"
+                        CornerRadius="2">
+                    <Track Name="PART_Track"
+                           Minimum="{TemplateBinding Minimum}"
+                           Maximum="{TemplateBinding Maximum}"
+                           Value="{TemplateBinding Value, Mode=TwoWay}"
+                           ViewportSize="{TemplateBinding ViewportSize}"
+                           Orientation="{TemplateBinding Orientation}">
+                        <Track.DecreaseButton>
+                            <RepeatButton Name="PART_PageUpButton"
+                                          Theme="{StaticResource PclScrollBarPageButton}" />
+                        </Track.DecreaseButton>
+                        <Track.IncreaseButton>
+                            <RepeatButton Name="PART_PageDownButton"
+                                          Theme="{StaticResource PclScrollBarPageButton}" />
+                        </Track.IncreaseButton>
+                        <Track.Thumb>
+                            <Thumb Name="PART_Thumb"
+                                   Theme="{StaticResource PclScrollBarThumb}"
+                                   Background="{TemplateBinding Foreground}" />
+                        </Track.Thumb>
+                    </Track>
+                </Border>
+            </ControlTemplate>
+        </Setter>
+    </Style>
+
+    <!-- :collapsed 透明收起，但保留 8px 占位与命中区，避免改变内容宽度 -->
+    <Style Selector="ScrollBar:collapsed /template/ Border#ScrollBarRoot">
+        <Setter Property="Opacity"
+                Value="0" />
+    </Style>
+    <Style Selector="ScrollBar:collapsed /template/ Thumb#PART_Thumb">
+        <Setter Property="Opacity"
+                Value="0" />
+    </Style>
+    <Style Selector="ScrollBar:collapsed:vertical">
+        <Setter Property="Width"
+                Value="8" />
+        <Setter Property="MinWidth"
+                Value="8" />
+        <Setter Property="MinHeight"
+                Value="8" />
+    </Style>
+    <Style Selector="ScrollBar:collapsed:horizontal">
+        <Setter Property="Height"
+                Value="8" />
+        <Setter Property="MinHeight"
+                Value="8" />
+        <Setter Property="MinWidth"
+                Value="8" />
+    </Style>
+
+    <!-- WPF：悬浮颜色 ColorBrush3、透明度 0.9 -->
+    <Style Selector="ScrollBar:pointerover">
+        <Setter Property="Foreground"
+                Value="{StaticResource PclScrollBarThumbHoverBrush}" />
+    </Style>
+    <Style Selector="ScrollBar:pointerover /template/ Thumb#PART_Thumb">
+        <Setter Property="Opacity"
+                Value="0.9" />
+    </Style>
+    <Style Selector="ScrollBar:pointerover /template/ Border#ScrollBarRoot">
+        <Setter Property="Opacity"
+                Value="1" />
+    </Style>
+
+    <!-- WPF：拖动/按住颜色 ColorBrush4、透明度 1 -->
+    <Style Selector="ScrollBar:pressed">
+        <Setter Property="Foreground"
+                Value="{StaticResource PclScrollBarThumbBrush}" />
+    </Style>
+    <Style Selector="ScrollBar:pressed /template/ Thumb#PART_Thumb">
+        <Setter Property="Opacity"
+                Value="1" />
+    </Style>
+    <Style Selector="ScrollBar:pressed /template/ Border#ScrollBarRoot">
+        <Setter Property="Opacity"
+                Value="1" />
+    </Style>
+    <Style Selector="ScrollBar:pointerover:pressed">
+        <Setter Property="Foreground"
+                Value="{StaticResource PclScrollBarThumbBrush}" />
+    </Style>
+    <Style Selector="ScrollBar:pointerover:pressed /template/ Thumb#PART_Thumb">
+        <Setter Property="Opacity"
+                Value="1" />
+    </Style>
+    <Style Selector="ScrollBar:pointerover:pressed /template/ Border#ScrollBarRoot">
+        <Setter Property="Opacity"
+                Value="1" />
+    </Style>
+    <!-- 拖动时拇指自身捕获指针的兜底状态；与 ScrollBar:pressed 结果一致 -->
+    <Style Selector="ScrollBar /template/ Thumb#PART_Thumb:pressed">
+        <Setter Property="Opacity"
+                Value="1" />
+        <Setter Property="Background"
+                Value="{StaticResource PclScrollBarThumbBrush}" />
+    </Style>
+
+    <!-- 仅在 Window.motion 开启时过渡；关闭 JimmMotion 后状态即时切换 -->
+    <Style Selector="Window.motion ScrollBar /template/ Thumb#PART_Thumb">
+        <Setter Property="Transitions">
+            <Transitions>
+                <DoubleTransition Property="Opacity"
+                                  Duration="0:0:0.18" />
+                <BrushTransition Property="Background"
+                                 Duration="0:0:0.13" />
+            </Transitions>
+        </Setter>
+    </Style>
+    <Style Selector="Window.motion ScrollBar /template/ Border#ScrollBarRoot">
+        <Setter Property="Transitions">
+            <Transitions>
+                <DoubleTransition Property="Opacity"
+                                  Duration="0:0:0.18" />
+                <BrushTransition Property="Background"
+                                 Duration="0:0:0.3" />
+            </Transitions>
+        </Setter>
+    </Style>
+</Styles>

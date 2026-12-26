@@ -1,0 +1,15 @@
+[Desktop Entry]
+Type=Application
+Name=JimmCL
+GenericName=Minecraft Java Launcher
+GenericName[zh_CN]=Minecraft Java 版启动器
+GenericName[zh_TW]=Minecraft Java 版啟動器
+Comment=Manage Minecraft Java Edition instances and resources
+Comment[zh_CN]=管理 Minecraft Java 版实例和资源
+Comment[zh_TW]=管理 Minecraft Java 版實例與資源
+Exec=JimmCL
+Icon=JimmCL
+Terminal=false
+Categories=Game;
+StartupNotify=true
+StartupWMClass=JimmCL
