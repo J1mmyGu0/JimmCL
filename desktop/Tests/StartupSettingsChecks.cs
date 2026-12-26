@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Text.Json;
 using Avalonia.Controls;
+using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Headless;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
@@ -52,6 +53,16 @@ internal static class StartupSettingsChecks
             string volume = Path.Combine(data, "volume");
             File.WriteAllText(volume, "offline");
             string root = Path.Combine(volume, ".minecraft");
+            using (var lifetime = new ClassicDesktopStyleApplicationLifetime { ShutdownMode = ShutdownMode.OnExplicitShutdown })
+            {
+                App.StartDesktop(lifetime, Path.Combine(volume, "Desktop"));
+                var problem = lifetime.MainWindow;
+                require(problem?.Content is TextBlock message && message.Text?.Contains("JimmCL/Desktop") == true,
+                    "data folder errors must be visible when opened without a terminal");
+                problem!.Show();
+                try { require(problem.IsVisible && File.ReadAllText(volume) == "offline", "startup replaced a conflicting file"); }
+                finally { problem.Close(); }
+            }
             File.WriteAllText(file, JsonSerializer.Serialize(new
             {
                 Root = root, Version = "keep", Language = "zh-CN", Animations = false, UpdateMode = 2

@@ -42,6 +42,9 @@ jobs:
             codesign --verify --verbose=2 "$target/JimmCL.app"
             python3 desktop/packaging/check-startup.py "$target/JimmCL.app/Contents/MacOS/JimmCL"
           done
+          for zip in "$RUNNER_TEMP"/packages/*-osx-arm64.zip; do
+            xcrun swift desktop/packaging/check-launchservices.swift "$zip App Check/JimmCL.app"
+          done
       - name: Check the Linux desktop launcher
         if: runner.os == 'Linux'
         run: |

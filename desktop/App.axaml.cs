@@ -1,4 +1,5 @@
 using Avalonia;
+using Avalonia.Controls;
 using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Markup.Xaml;
 using Avalonia.Threading;
@@ -44,12 +45,38 @@ public partial class App : Application
     {
         StartupTrace.Step("desktop");
         if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
-            StartDesktop(desktop,LocalState.DataFolder());
+            StartDesktop(desktop);
         base.OnFrameworkInitializationCompleted();
     }
 
-    internal static void StartDesktop(IClassicDesktopStyleApplicationLifetime desktop,string data)
+    internal static void StartDesktop(IClassicDesktopStyleApplicationLifetime desktop,string? data = null)
     {
+        StartupTrace.Step("data-folder");
+        try
+        {
+            data = data == null ? LocalState.DataFolder() : Directory.CreateDirectory(data).FullName;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // Do not switch to a temporary profile or overwrite a conflicting file.
+            StartupTrace.Failure(ex);
+            var message = new DesktopSettings().LauncherLanguage switch
+            {
+                "zh-CN" => "无法打开 JimmCL/Desktop 数据文件夹。请检查是否有同名文件、是否有写入权限以及磁盘空间是否充足，然后重新打开 JimmCL。",
+                "zh-TW" => "無法開啟 JimmCL/Desktop 資料夾。請檢查是否有同名檔案、寫入權限和可用磁碟空間，然後重新開啟 JimmCL。",
+                _ => "JimmCL could not open the JimmCL/Desktop data folder. Check for a file with the same name, write access and free disk space, then reopen JimmCL."
+            };
+            desktop.MainWindow = new Window
+            {
+                Title = "JimmCL", Width = 440, SizeToContent = SizeToContent.Height,
+                WindowStartupLocation = WindowStartupLocation.CenterScreen, CanResize = false,
+                Content = new TextBlock
+                {
+                    Text = message, TextWrapping = Avalonia.Media.TextWrapping.Wrap, Margin = new Thickness(24)
+                }
+            };
+            return;
+        }
         StartupTrace.Step("settings");
         var settings = LocalState.Load(data);
         StartupTrace.Step("splash");
