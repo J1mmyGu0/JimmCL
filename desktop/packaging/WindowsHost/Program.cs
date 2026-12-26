@@ -4,8 +4,8 @@ using System.Runtime.InteropServices;
 using System.Runtime.Loader;
 using System.Security.Cryptography;
 
-// The SDK's framework-dependent WinExe supplies the standard .NET install
-// dialog before Main. Only JimmCL and its private dependencies are archived.
+// The native apphost handles a missing .NET runtime before Main can run.
+// Only JimmCL and its private dependencies are archived.
 internal static class Program
 {
     [STAThread]

@@ -8,6 +8,7 @@
     <Title>JimmCL</Title>
     <Authors>叶满径;龙腾猫跃 (PCL)</Authors>
     <ApplicationIcon>../../../upstream/Plain Craft Launcher 2/Images/Branding/JimmCL.ico</ApplicationIcon>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
@@ -21,5 +22,17 @@
   </ItemGroup>
   <Target Name="CheckPayload" BeforeTargets="PrepareForPublish" Condition="!Exists('$(DesktopPayload)')">
     <Error Text="Use desktop/packaging/package.py --windows-single to package the desktop application." />
+  </Target>
+  <!-- Use the SDK's own host pack, PE resources, assembly binding and single-file
+       bundler. Cross-publishers without MSVC keep the standard .NET dialog. -->
+  <Target Name="BuildRuntimePrompt" BeforeTargets="_CreateAppHost" Condition="'$(JimmCLVcVars)' != ''">
+    <PropertyGroup>
+      <HostPack>$([System.IO.Path]::GetDirectoryName('$(AppHostSourcePath)'))</HostPack>
+      <PromptHost>$(IntermediateOutputPath)JimmCL.Native.exe</PromptHost>
+    </PropertyGroup>
+    <Exec Command="call &quot;$(JimmCLVcVars)&quot; $(JimmCLVcArch) &gt;nul &amp;&amp; cl /nologo /std:c++17 /EHsc /utf-8 /MT /O1 /W4 /guard:cf /I&quot;$(HostPack)&quot; /Fo&quot;$(IntermediateOutputPath)RuntimePrompt.obj&quot; /Fe&quot;$(PromptHost)&quot; RuntimePrompt.cpp &quot;$(HostPack)\libnethost.lib&quot; user32.lib shell32.lib comctl32.lib advapi32.lib /link /Brepro /CETCOMPAT /DYNAMICBASE /NXCOMPAT" />
+    <PropertyGroup>
+      <AppHostSourcePath>$(PromptHost)</AppHostSourcePath>
+    </PropertyGroup>
   </Target>
 </Project>

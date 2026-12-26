@@ -7,6 +7,9 @@
     python desktop/packaging/package.py --rid all --output ./desktop/bin/packages
 
 Windows and Linux have the apphost in the ZIP root. macOS has JimmCL.app.
+For a localized --windows-single runtime prompt, build on Windows with
+Visual Studio C++ tools for the target architecture and the Windows SDK.
+Other builders use the .NET SDK's standard runtime download prompt.
 Output is for local development. This command never publishes a release.
 """
 from __future__ import annotations
@@ -227,6 +230,25 @@ def package(rid: str, output: Path, version: str, label: str, framework_dependen
         print(output / name)
 
 
+def runtime_prompt_flags(rid: str) -> list[str]:
+    """Select the native Windows toolchain only on builders that have it."""
+    if os.name == "nt":
+        where = Path(os.environ["ProgramFiles(x86)"]) / "Microsoft Visual Studio/Installer/vswhere.exe"
+        arm = rid == "win-arm64"
+        component = "ARM64" if arm else "x86.x64"
+        if where.is_file():
+            install = subprocess.check_output([
+                str(where), "-latest", "-products", "*", "-requires",
+                "Microsoft.VisualStudio.Component.VC.Tools." + component,
+                "-property", "installationPath", "-utf8"
+            ], encoding="utf-8-sig").strip()
+            vcvars = Path(install) / "VC/Auxiliary/Build/vcvarsall.bat"
+            if install and vcvars.is_file():
+                return [f"-p:JimmCLVcVars={vcvars}", "-p:JimmCLVcArch=" + ("x64_arm64" if arm else "x64")]
+    print(f"{rid} MSVC tools unavailable. Using the standard .NET runtime download dialog.")
+    return []
+
+
 def windows_single(rid: str, output: Path, version: str) -> None:
     """One Windows GUI executable. Requires the matching .NET 10 Runtime."""
     with tempfile.TemporaryDirectory(prefix="jimmcl-", dir=output) as work:
@@ -241,8 +263,9 @@ def windows_single(rid: str, output: Path, version: str) -> None:
         # The SDK's normal framework-dependent apphost cannot read compressed
         # bundle entries. Compress only private application files, never .NET.
         runtime = json.loads((tree / "JimmCL.runtimeconfig.json").read_bytes())["runtimeOptions"]
-        if runtime.get("framework", {}).get("name") != "Microsoft.NETCore.App":
-            raise ValueError("Expected a framework-dependent desktop build")
+        framework = runtime.get("framework", {})
+        if framework.get("name") != "Microsoft.NETCore.App" or not framework.get("version", "").startswith("10.0."):
+            raise ValueError("Update the Windows runtime prompt for this framework before packaging")
         with ZipFile(payload, "w") as archive:
             for file in sorted(tree.rglob("*")):
                 if file.is_symlink():
@@ -257,11 +280,19 @@ def windows_single(rid: str, output: Path, version: str) -> None:
                 data = file.read_bytes()
                 entry.comment = hashlib.sha256(data).hexdigest().upper().encode("ascii")
                 archive.writestr(entry, data, compress_type=ZIP_DEFLATED, compresslevel=9)
+        prompt = runtime_prompt_flags(rid)
         subprocess.run(["dotnet", "publish", str(HERE / "WindowsHost/WindowsHost.csproj"),
-                        *flags, "--output", str(host), f"-p:Version={version}",
+                        *flags, *prompt, "--output", str(host), f"-p:Version={version}",
                         f"-p:DesktopPayload={payload}"], check=True)
+        built = host / "JimmCL.WindowsHost.exe"
+        if prompt:
+            # Fail if a new SDK silently skips our apphost target or the
+            # compiler produced a launcher for the wrong architecture.
+            url = f"https://aka.ms/dotnet/10.0/dotnet-runtime-{rid}.exe"
+            if url.encode("utf-16-le") not in built.read_bytes():
+                raise ValueError(f"Missing the {rid} runtime download link in the Windows host")
         target = output / "JimmCL.exe"
-        (host / "JimmCL.WindowsHost.exe").replace(target)
+        built.replace(target)
         print(target, target.stat().st_size, hashlib.sha256(target.read_bytes()).hexdigest())
 
 
