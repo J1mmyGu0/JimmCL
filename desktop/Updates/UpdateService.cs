@@ -24,6 +24,8 @@ public sealed class UpdateService(DesktopContext context)
     private event Action? StatusChanged;
 
     public string CurrentVersion => UpdateReleaseParser.CurrentVersion();
+    internal string DisplayVersion => CurrentVersion.EndsWith(".0", StringComparison.Ordinal)
+        ? CurrentVersion[..^2] : CurrentVersion;
 
     private string T(string zh, string en, string tw) => context.T(zh, en, tw);
 
@@ -96,7 +98,7 @@ public sealed class UpdateService(DesktopContext context)
         title.Margin = new Thickness(15, 10, 15, 0);
         var settings = Card(new Grid { Children = { title, options } });
 
-        var version = Label($"JimmCL {CurrentVersion} (PCL {Multiplayer.Engine.JimmBranding.UpstreamVersion})", 19, true);
+        var version = Label($"JimmCL {DisplayVersion}", 19, true);
         var status = Label(StatusText, 13);
         status.Opacity = .74;
         var details = new StackPanel { Spacing = 4, VerticalAlignment = VerticalAlignment.Center, Children = { version, status } };

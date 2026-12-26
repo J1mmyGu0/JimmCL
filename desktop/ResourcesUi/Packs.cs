@@ -6,7 +6,8 @@ using static JimmCL.Desktop.ResourcesUi.ResourceFiles;
 
 namespace JimmCL.Desktop.ResourcesUi;
 
-internal sealed record PackExport(string Name, string Version, string[] Folders, bool IncludeSettings, bool IncludeWorlds, bool Offline);
+internal sealed record PackExport(string Name, string Version, string[] Folders, bool IncludeSettings, bool IncludeWorlds,
+    bool Offline, IReadOnlySet<string>? Selection = null);
 
 internal sealed class Packs(DesktopContext context, Catalog catalog)
 {
@@ -17,7 +18,7 @@ internal sealed class Packs(DesktopContext context, Catalog catalog)
     private static readonly string[] PackFiles = ["options.txt", "optionsof.txt", "optionsshaders.txt", "servers.dat", "icon.png"];
     private const long MaxUnpacked = 12L * 1024 * 1024 * 1024;
 
-    private static string SafeName(string stem)
+    internal static string SafeName(string stem)
     {
         var cleaned = Regex.Replace(stem.Trim(), @"[^\p{L}\p{M}\p{N} ._+-]", "_").Trim(' ', '.');
         return Leaf((cleaned.Length == 0 ? "Minecraft" : cleaned[..Math.Min(80, cleaned.Length)]).TrimEnd(' ', '.'));
@@ -265,11 +266,15 @@ internal sealed class Packs(DesktopContext context, Catalog catalog)
 
     // Only the selected game resources are eligible. Even for local backups, keep
     // launcher account/configuration folders outside the export tree.
-    public async Task Export(string destination, PackExport options, CancellationToken ct)
+    public async Task Export(string destination, PackExport options, CancellationToken ct, string? filename = null)
     {
         var (game, loader, version) = Profile(context);
         string instance = context.Instance;
-        var name = SafeName(options.Name);
+        var name = options.Name.Trim();
+        if (filename != null && Path.GetExtension(filename).ToLowerInvariant() is not (".zip" or ".mrpack"))
+            throw new InvalidDataException(context.T("请保留文件扩展名", "Keep the file extension", "請保留檔案副檔名") + " .mrpack / .zip");
+        string path = Resolve(destination, filename == null ? UnusedName(destination, name, ".mrpack") : Leaf(filename));
+        if (File.Exists(path) || Directory.Exists(path)) throw new IOException(context.T("文件已存在", "File exists", "檔案已存在") + " · " + path);
         if (game.Length == 0 || string.IsNullOrWhiteSpace(options.Version))
             throw new InvalidOperationException(context.T("请先选择游戏实例并填写整合包版本", "Choose an instance and enter a pack version", "請先選擇遊戲實例並填寫整合包版本"));
         var dependencies = new Dictionary<string, string> { ["minecraft"] = Leaf(game) };
@@ -282,69 +287,69 @@ internal sealed class Packs(DesktopContext context, Catalog catalog)
             if (version.Length == 0) throw new InvalidDataException("Cannot identify installed loader version");
             dependencies[key] = version;
         }
-        var files = new List<(string Source, string Entry, string Hash)>();
-        foreach (var folder in ExportFolders.Intersect(options.Folders))
+        var transfer = context.Window.TaskProgress();
+        transfer.Report(context.T("正在检查导出内容", "Checking contents", "正在檢查匯出內容"));
+        var files = new List<(string Entry, string Hash, long Size)>();
+        var legacyFolders = ExportFolders.Intersect(options.Folders).ToHashSet();
+        bool Selected(PackItem item) => options.Selection?.Contains(item.Key) ?? (item.Section switch
         {
-            string directory = Resolve(instance, folder);
-            if (!Directory.Exists(directory)) continue;
-            foreach (var file in new DirectoryInfo(directory).EnumerateFiles())
-            {
-                if (file.Attributes.HasFlag(FileAttributes.ReparsePoint) || !IsMod(file.Name)) continue;
-                string hash = options.Offline ? "" : await Sha1(file.FullName, ct);
-                files.Add((file.FullName, $"{folder}/{Leaf(file.Name)}", hash));
-            }
-        }
-        if (options.IncludeSettings)
+            PackSection.Game or PackSection.OptiFine => options.IncludeSettings,
+            PackSection.Worlds => options.IncludeWorlds,
+            _ => item.Hosted && legacyFolders.Contains(item.Key.Split('/')[0])
+        });
+        // Re-enumerate at export time. Neither a preset nor stale UI state can supply
+        // arbitrary paths. Large worlds must not stall the window's animation clock.
+        var items = await Task.Run(async () =>
         {
-            foreach (string option in new[] { "options.txt", "optionsof.txt", "optionsshaders.txt" })
+            var selection = PackItem.Scan(instance).Where(Selected).ToArray();
+            long total = 0;
+            foreach (var item in selection)
             {
-                string pathToOption = Resolve(instance, option);
-                if (File.Exists(pathToOption)) files.Add((pathToOption, option, ""));
-            }
-        }
-        if (options.IncludeWorlds && Directory.Exists(Resolve(instance, "saves")))
-        {
-            var enumeration = new EnumerationOptions
-            {
-                RecurseSubdirectories = true, IgnoreInaccessible = false,
-                AttributesToSkip = FileAttributes.ReparsePoint, MaxRecursionDepth = 30
-            };
-            foreach (var world in new DirectoryInfo(Resolve(instance, "saves")).EnumerateDirectories())
-            {
-                if (world.Attributes.HasFlag(FileAttributes.ReparsePoint) || !File.Exists(Path.Combine(world.FullName, "level.dat"))) continue;
-                foreach (var file in world.EnumerateFiles("*", enumeration))
+                if (item.Section == PackSection.ShaderSettings && !selection.Any(p => p.Section == PackSection.Shaders && p.Key + ".txt" == item.Key))
+                    continue;
+                foreach (var entry in item.Paths(instance, ct))
                 {
                     ct.ThrowIfCancellationRequested();
-                    if (file.Name == "session.lock") continue;
-                    string relative = Path.GetRelativePath(instance, file.FullName).Replace('\\', '/');
-                    files.Add((Resolve(instance, relative), relative, ""));
+                    string source = Resolve(instance, entry);
+                    long size = new FileInfo(source).Length;
+                    if (files.Count >= 99999 || size > MaxUnpacked - total || entry.EndsWith(".txt", IgnoreCase) && size > 4194304)
+                        throw new InvalidDataException(context.T("导出内容过多。", "Pack is too large.", "匯出內容過多。"));
+                    total += size;
+                    string hash = !options.Offline && item.Hosted ? await Sha1(source, ct) : "";
+                    files.Add((entry, hash, size));
                 }
             }
-        }
+            return selection;
+        }, ct);
         var links = options.Offline ? new Dictionary<string, string>() :
             await catalog.HostedFiles(files.Where(x => x.Hash.Length != 0).Select(x => x.Hash), ct);
         var downloads = new List<object>();
-        var bundled = new List<(string Source, string Entry)>();
+        var bundled = new List<(string Entry, long Size)>();
         foreach (var file in files)
         {
             if (links.TryGetValue(file.Hash, out string? url))
             {
-                downloads.Add(new { path = file.Entry, hashes = new { sha1 = file.Hash },
-                    downloads = new[] { url }, fileSize = new FileInfo(file.Source).Length });
+                await using var source = File.OpenRead(Resolve(instance, file.Entry));
+                string sha512 = Convert.ToHexString(await System.Security.Cryptography.SHA512.HashDataAsync(source, ct)).ToLowerInvariant();
+                downloads.Add(new { path = file.Entry, hashes = new { sha1 = file.Hash, sha512 },
+                    downloads = new[] { url }, fileSize = file.Size });
             }
-            else bundled.Add((file.Source, "overrides/" + file.Entry));
+            else bundled.Add((file.Entry, file.Size));
         }
-        string path = Resolve(destination, UnusedName(destination, name, ".mrpack"));
         var message = context.T($"整合包内含 {bundled.Count} 个文件，另有 {downloads.Count} 项需下载。分享前请核对分发许可。",
             $"Bundle {bundled.Count} files and link {downloads.Count} downloads. Check redistribution rights before sharing.",
             $"整合包內含 {bundled.Count} 個檔案，另有 {downloads.Count} 項需下載。分享前請核對散佈許可。");
-        if (options.IncludeWorlds) message += "\n" + context.T("已选择世界存档，包含玩家数据。", "World saves include player data.", "已選擇世界存檔，包含玩家資料。");
+        if (items.Any(i => i.Section == PackSection.Worlds))
+            message += "\n" + context.T("已选择世界存档，可能包含玩家数据。", "World saves may include player data.", "已選擇世界存檔，可能包含玩家資料。");
         if (!await context.ConfirmAsync($"{message}\n{path}")) return;
         string tmp = TempIn(destination);
+        transfer.BeginBatch(bundled.Count);
+        transfer.Report(context.T("生成压缩包", "Creating archive", "建立壓縮檔") + " · " + name);
         try
         {
-            using (var archive = ZipFile.Open(tmp, ZipArchiveMode.Create))
+            await Task.Run(async () =>
             {
+                using var archive = ZipFile.Open(tmp, ZipArchiveMode.Create);
                 var index = archive.CreateEntry("modrinth.index.json");
                 await using (var stream = index.Open())
                     await JsonSerializer.SerializeAsync(stream, new
@@ -354,13 +359,24 @@ internal sealed class Packs(DesktopContext context, Catalog catalog)
                 foreach (var file in bundled)
                 {
                     ct.ThrowIfCancellationRequested();
-                    context.Status(file.Entry);
-                    var item = archive.CreateEntry(file.Entry, CompressionLevel.NoCompression);
-                    await using var input = File.OpenRead(file.Source);
+                    var item = archive.CreateEntry("overrides/" + file.Entry, CompressionLevel.NoCompression);
+                    await using var input = File.OpenRead(Resolve(instance, file.Entry));
+                    if (input.Length != file.Size) throw new IOException(context.T("文件已更改", "File changed", "檔案已變更") + " · " + file.Entry);
                     await using var output = item.Open();
-                    await input.CopyToAsync(output, ct);
+                    if (file.Entry is "options.txt" or "optionsof.txt" or "optionsshaders.txt" ||
+                        file.Entry.StartsWith("shaderpacks/", IgnoreCase) && file.Entry.EndsWith(".txt", IgnoreCase))
+                    {
+                        using var reader = new StreamReader(input);
+                        await using var writer = new StreamWriter(output);
+                        while (await reader.ReadLineAsync(ct) is { } line)
+                            if (!Regex.IsMatch(line, @"(?i)lastserver|password|token|account|sessionid|secret|credential|api[_-]?key|authorization|bearer "))
+                                await writer.WriteLineAsync(line.AsMemory(), ct);
+                    }
+                    else await input.CopyToAsync(output, ct);
+                    transfer.CompleteFile();
                 }
-            }
+            }, ct);
+            ct.ThrowIfCancellationRequested();
             File.Move(tmp, path);
             context.Status(path, HintKind.Green);
         }

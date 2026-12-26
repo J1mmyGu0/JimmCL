@@ -384,7 +384,7 @@ public sealed partial class MainWindow
             button.Classes.Set("current",selected);
             double height = indicator.Height, alpha = indicator.Opacity;
             var from = ink.Color;
-            var target = selected ? NavigationColor("ColorObject3",Color.Parse("#2B4BAD"))
+            var target = selected ? NavigationColor(button.Height >= 40 ? "ColorObject2" : "ColorObject3",Color.Parse("#2B4BAD"))
                                   : NavigationColor("ColorObject1",Color.Parse("#2F323B"));
             track.Run(button,animate,selected ? 300 : 120,ms =>
             {
@@ -392,7 +392,7 @@ public sealed partial class MainWindow
                 if (selected)
                 {
                     double progress = .4*TitleSoftOut.Ease(ms/200) + .6*TitleBack.Ease(ms/300);
-                    indicator.Height = height + (24-height)*progress;
+                    indicator.Height = height + ((button.Height >= 40 ? 28 : 24)-height)*progress;
                     indicator.Opacity = TitleMix(alpha,1,ms/30);
                 }
                 else

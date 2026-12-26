@@ -112,13 +112,26 @@ internal static class LocalState
     internal static void Write(string path, byte[] contents)
     {
         var temp = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
+        bool created = false;
         try
         {
-            File.WriteAllBytes(temp, contents);
+            using (var stream = new FileStream(temp, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+            {
+                created = true;
+                stream.Write(contents, 0, contents.Length);
+            }
             if (!OperatingSystem.IsWindows()) File.SetUnixFileMode(temp, UnixFileMode.UserRead | UnixFileMode.UserWrite);
             File.Move(temp, path, true);
+            created = false;
         }
-        finally { File.Delete(temp); }
+        finally
+        {
+            if (created)
+            {
+                try { File.Delete(temp); }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+            }
+        }
     }
 
     internal static void Save(string data, DesktopSettings settings)

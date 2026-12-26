@@ -1,5 +1,6 @@
 using System.Text.Json;
 using Avalonia;
+using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Interactivity;
@@ -68,7 +69,18 @@ public sealed partial class MainWindow
     }
 
     static Control VersionSplit(int width, StackPanel menu, Control content)
-        => new SplitPage(width,new ScrollViewer { Content = menu },content,scaleLeft:false);
+        => new SplitPage(width,new ScrollViewer
+        {
+            Name = "PanVersionLeft", Content = menu,
+            Margin = width >= 250 ? new Thickness(0,0,0,5) : default
+        },content,scaleLeft:false);
+
+    static int VersionLabelWidth(string value, int size)
+    {
+        var label = TrimLabel(value,size);
+        label.Measure(Size.Infinity);
+        return (int)Math.Ceiling(label.DesiredSize.Width);
+    }
 
     static TextBlock TrimLabel(string value, int size = 13) => new()
     {
@@ -79,7 +91,7 @@ public sealed partial class MainWindow
     static Control PairLabel(string title, string hint)
     {
         var line = TrimLabel(hint, 12);
-        line.Opacity = .67;
+        line.Opacity = .6;
         return new StackPanel { VerticalAlignment = VerticalAlignment.Center, Spacing = 2, Children = { TrimLabel(title, 14), line } };
     }
 
@@ -97,6 +109,7 @@ public sealed partial class MainWindow
     {
         var b = ActionButton(title, click);
         FlatButton(b);
+        AutomationProperties.SetName(b,title);
         b.Width = b.Height = 30;
         b.MinHeight = b.MinWidth = 0;
         b.Content = InstanceGlyph(path, selected ? InstanceAccent : Brushes.DimGray, 15);
@@ -104,30 +117,41 @@ public sealed partial class MainWindow
         return b;
     }
 
-    Button VersionNav(string name, Func<Task> activate, bool selected = false, string sub = "", Control? icon = null)
+    Button VersionNav(string name, Func<Task> activate, List<SideEntry>? entries = null,
+        string? key = null, string sub = "", Control? icon = null, int height = 36)
     {
-        var b = ActionButton(name, activate);
-        FlatButton(b);
-        b.Height = !string.IsNullOrEmpty(sub) ? 40 : 36;
-        var grid = new Grid { ColumnDefinitions = new("4,Auto,*") };
-        if (selected)
+        var accent = new Border
         {
-            b.Foreground = InstanceAccent;
-            b.Background = new SolidColorBrush(Color.FromArgb(18, 55, 113, 191));
-            grid.Children.Add(new Border { Background = InstanceAccent, Height = 24, CornerRadius = new CornerRadius(2) });
-        }
+            Name = "RectCheck", Width = 5, Height = 0, Opacity = 0, Background = InstanceAccent,
+            Margin = new Thickness(-1,0,0,0), CornerRadius = new CornerRadius(2), IsHitTestVisible = false,
+            HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Center
+        };
+        var inner = new Grid
+        {
+            ColumnDefinitions = new("Auto,*"), Margin = new Thickness(14,0,height == 36 ? 35 : icon == null ? 30 : 6,0)
+        };
         if (icon != null)
         {
-            icon.Margin = new Thickness(13,0,0,0);
-            Grid.SetColumn(icon, 1);
-            grid.Children.Add(icon);
+            inner.Children.Add(new Grid
+            {
+                Width = height == 40 ? 24 : 20, Margin = new Thickness(0,0,10,0), Children = { icon }
+            });
         }
         var text = string.IsNullOrEmpty(sub) ? TrimLabel(name,14) : PairLabel(name,sub);
-        text.Margin = new Thickness(11,0,6,0);
-        Grid.SetColumn(text,2);
-        grid.Children.Add(text);
-        b.Content = grid;
-        ToolTip.SetTip(b, string.IsNullOrEmpty(sub) ? name : name + "\n" + sub);
+        Grid.SetColumn(text,1);
+        inner.Children.Add(text);
+        var content = new Grid { Children = { accent, inner } };
+        var b = Bare("side",name,content);
+        b.Height = height;
+        var entry = new SideEntry(key ?? name,b,accent);
+        entry.Attach(content,S.Animations);
+        entries?.Add(entry);
+        b.Click += async (_,_) =>
+        {
+            try { await activate(); }
+            catch (Exception ex) { Report(ex.Message,HintKind.Red); }
+        };
+        if (sub.Length > 0) ToolTip.SetTip(b, name + "\n" + sub);
         return b;
     }
 
@@ -160,6 +184,26 @@ public sealed partial class MainWindow
         return Task.CompletedTask;
     }
 
+    void VersionTools(Grid row, Control tools)
+    {
+        // MyListItem.RefreshColor delays the button strip by 30% of the
+        // 120 ms hover, then hides it over 40% of the 180 ms leave.
+        var track = new TitleTrack();
+        tools.Opacity = 0;
+        void Refresh()
+        {
+            bool show = row.IsPointerOver || row.IsKeyboardFocusWithin;
+            double start = tools.Opacity;
+            track.Run(tools,S.Animations,show ? 120 : 72,ms =>
+                tools.Opacity = show ? TitleMix(start,1,(ms-36)/84) : TitleMix(start,0,ms/72));
+        }
+        row.PointerEntered += (_,_) => Refresh();
+        row.PointerExited += (_,_) => Refresh();
+        row.GotFocus += (_,_) => Refresh();
+        row.LostFocus += (_,_) => Refresh();
+        row.DetachedFromVisualTree += (_,_) => tools.Opacity = 0;
+    }
+
     Control VersionRow(VersionChoice entry, Action refresh)
     {
         var grid = new Grid { ColumnDefinitions = new("*,Auto"), Height = 46 };
@@ -169,12 +213,8 @@ public sealed partial class MainWindow
         choice.Content = label;
         ToolTip.SetTip(choice, entry.Title + "\n" + entry.Info);
         grid.Children.Add(choice);
-        var tools = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center, Opacity = 0 };
-        void Visibility() => tools.Opacity = grid.IsPointerOver || grid.IsKeyboardFocusWithin ? 1 : 0;
-        grid.PointerEntered += (_,_) => tools.Opacity = 1;
-        grid.PointerExited += (_,_) => Visibility();
-        grid.GotFocus += (_,_) => Visibility();
-        grid.LostFocus += (_,_) => Visibility();
+        var tools = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+        VersionTools(grid,tools);
         tools.Children.Add(VersionTool(entry.Favorite ? T("取消收藏","Unfavorite","取消收藏") : T("收藏","Favorite","收藏"),
             entry.Favorite ? Icons.LikeFill : Icons.LikeLine, () => { entry.Star(); refresh(); return Task.CompletedTask; },entry.Favorite));
         tools.Children.Add(VersionTool(T("版本设置","Version settings","版本設定"), Icons.Setup,entry.Settings));
@@ -279,11 +319,11 @@ public sealed partial class MainWindow
         });
     }
 
-    Control FolderEntry(string path, bool selected, Action switchFolder, Action refresh)
+    Control FolderEntry(string path, List<SideEntry> entries, Action switchFolder, Action refresh)
     {
         var info = VersionDisplay.Get(path);
         var name = string.IsNullOrWhiteSpace(info.Label) ? FolderName(path) : info.Label;
-        var entry = VersionNav(name, () => { switchFolder(); return Task.CompletedTask; },selected,path);
+        var entry = VersionNav(name, () => { switchFolder(); return Task.CompletedTask; },entries,path,path,height:40);
         var menu = new ContextMenu();
         void Option(string title, Func<Task> action)
         {
@@ -315,13 +355,11 @@ public sealed partial class MainWindow
             });
         entry.ContextMenu = menu;
         var options = VersionTool(T("文件夹设置","Folder options","資料夾設定"), Icons.Setup,() => { menu.Open(entry); return Task.CompletedTask; });
-        var grid = new Grid { ColumnDefinitions = new("*,Auto") };
+        var grid = new Grid();
         grid.Children.Add(entry);
-        Grid.SetColumn(options,1);
+        options.HorizontalAlignment = HorizontalAlignment.Right;
         grid.Children.Add(options);
-        options.Opacity = 0;
-        grid.PointerEntered += (_,_) => options.Opacity = 1;
-        grid.PointerExited += (_,_) => options.Opacity = 0;
+        VersionTools(grid,options);
         return grid;
     }
 
@@ -335,13 +373,52 @@ public sealed partial class MainWindow
 
     Control Instances()
     {
-        var menu = new StackPanel();
-        var body = new ContentControl { HorizontalContentAlignment = HorizontalAlignment.Stretch, VerticalContentAlignment = VerticalAlignment.Stretch };
-        var screen = VersionSplit(250,menu,body);
+        var menu = new StackPanel { Margin = new Thickness(0,0,0,10) };
+        var body = new InstancePane(this);
         string view = clients.Selected()?.Kind ?? "java";
         var preferences = clients.Preferences;
         bool hidden = false;
         int revision = 0;
+        string ViewKey() => view == "java" ? ctx.Root : view;
+        var entries = new List<SideEntry>();
+        void SelectView(string key)
+        {
+            if (ViewKey() == key && !hidden) return;
+            if (key is "lunar" or "horizon") view = key;
+            else
+            {
+                SelectGameFolder(key);
+                view = "java";
+            }
+            hidden = false;
+            foreach (var entry in entries) entry.Select(ViewKey(),S.Animations);
+            Render();
+        }
+        void BuildMenu()
+        {
+            entries.Clear();
+            menu.Children.Clear();
+            menu.Children.Add(FolderGroup(T("文件夹列表","Folders","資料夾清單")));
+            foreach (string path in S.Folders.ToArray())
+                menu.Children.Add(FolderEntry(path,entries,() => SelectView(path),() => { BuildMenu(); Render(); }));
+            if (clients.LunarClient.FindLauncher(preferences.LunarLauncherPath) != null || view == "lunar")
+                menu.Children.Add(VersionNav(T("Lunar 版本","Lunar versions","Lunar 版本"),
+                    () => { SelectView("lunar"); return Task.CompletedTask; },entries,"lunar",icon:VersionIcon("Lunar",22),height:40));
+            if (clients.Store.HasInstalledBuild() || view == "horizon")
+                menu.Children.Add(VersionNav(T("Horizon 版本","Horizon versions","Horizon 版本"),
+                    () => { SelectView("horizon"); return Task.CompletedTask; },entries,"horizon",
+                    "JimmCL/.horizionminecraft",VersionIcon("Horizon",23),40));
+            menu.Children.Add(FolderGroup(T("添加或导入","Add or import","新增或匯入")));
+            void ActionRow(string title, string glyph, Func<Task> click) =>
+                menu.Children.Add(VersionNav(title,click,icon:new PathIcon { Data = Geometry.Parse(glyph), Width = 18, Height = 18 },height:34));
+            ActionRow(T("新建 .minecraft 文件夹","New .minecraft folder","新增 .minecraft 資料夾"),Icons.Create,() => AddGameFolder(true));
+            ActionRow(T("添加已有文件夹","Add existing folder","新增現有資料夾"),Icons.Add,() => AddGameFolder(false));
+            ActionRow(T("导入整合包","Import modpack","匯入整合包"),Icons.Import,ImportGameArchive);
+            foreach (var entry in entries) entry.Select(ViewKey(),false);
+        }
+        BuildMenu();
+        var width = S.Folders.Select(path => VersionLabelWidth(path,12) + 44).DefaultIfEmpty(250).Max();
+        var screen = VersionSplit(Math.Clamp(width,250,300),menu,body);
         void HotKey(object? sender,KeyEventArgs e)
         {
             if (view != "java" || e.Key != Key.F11) return;
@@ -361,39 +438,31 @@ public sealed partial class MainWindow
             int currentRevision = ++revision;
             try
             {
-                var loading = new MyLoading
+                string pageKey = ViewKey() + (hidden ? "\0hidden" : "");
+                body.BeginLoad();
+                async Task<TList> Read<TList>(Func<TList> read)
                 {
-                    Text = T("正在获取版本列表","Loading versions","正在取得版本清單"),
-                    Foreground = Blue
-                };
-                var loadingCard = loading.CreateCard();
-                body.Content = loadingCard;
-                menu.Children.Clear();
-                menu.Children.Add(FolderGroup(T("文件夹列表","Folders","資料夾清單")));
-                foreach (string path in S.Folders.ToArray())
-                    menu.Children.Add(FolderEntry(path,view == "java" && path == ctx.Root,() =>
+                    // As in PageSelectRight's loader, don't flash a loading card
+                    // on a fast local scan. A superseded request never mounts.
+                    var pending = Task.Run(read);
+                    if (await Task.WhenAny(pending,Task.Delay(200)) != pending && revision == currentRevision)
                     {
-                        SelectGameFolder(path); view = "java"; hidden = false; Render();
-                    },Render));
-                if (clients.LunarClient.FindLauncher(preferences.LunarLauncherPath) != null || view == "lunar")
-                    menu.Children.Add(VersionNav(T("Lunar 版本","Lunar versions","Lunar 版本"),
-                        () => { view = "lunar"; Render(); return Task.CompletedTask; },view == "lunar", icon: VersionIcon("Lunar",22)));
-                if (clients.Store.HasInstalledBuild() || view == "horizon")
-                    menu.Children.Add(VersionNav(T("Horizon 版本","Horizon versions","Horizon 版本"),
-                        () => { view = "horizon"; Render(); return Task.CompletedTask; },view == "horizon","JimmCL/.horizionminecraft",VersionIcon("Horizon",23)));
-                menu.Children.Add(FolderGroup(T("添加或导入","Add or import","新增或匯入")));
-                void ActionRow(string title, string glyph, Func<Task> click) =>
-                    menu.Children.Add(VersionNav(title,click,icon:InstanceGlyph(glyph,Brushes.DimGray)));
-                ActionRow(T("新建 .minecraft 文件夹","New .minecraft folder","新增 .minecraft 資料夾"),Icons.Create,() => AddGameFolder(true));
-                ActionRow(T("添加已有文件夹","Add existing folder","新增現有資料夾"),Icons.Add,() => AddGameFolder(false));
-                ActionRow(T("导入整合包","Import modpack","匯入整合包"),Icons.Import,ImportGameArchive);
+                        var loading = new MyLoading
+                        {
+                            Text = T("正在获取版本列表","Loading versions","正在取得版本清單"), Foreground = Blue
+                        };
+                        await body.Switch("loading",loading.CreateCard());
+                    }
+                    return await pending;
+                }
+                Task Show(Control next) => body.Switch(pageKey,next,refresh:true);
                 var items = new List<VersionChoice>();
                 var favorites = T("收藏夹","Favorites","收藏夾");
                 string groupName;
                 if (view == "lunar")
                 {
                     groupName = T("Lunar 版本","Lunar versions","Lunar 版本");
-                    var profiles = await Task.Run(clients.LunarClient.ReadProfiles);
+                    var profiles = await Read(clients.LunarClient.ReadProfiles);
                     if (revision != currentRevision) return;
                     foreach (var lunar in profiles)
                     {
@@ -405,16 +474,16 @@ public sealed partial class MainWindow
                     }
                     if (items.Count == 0)
                     {
-                        body.Content = Scroll(Card(Text(groupName,17),Text(T("请先打开 Lunar Client 以初始化版本列表。",
+                        await Show(Scroll(Card(Text(groupName,17),Text(T("请先打开 Lunar Client 以初始化版本列表。",
                             "Open Lunar Client once to initialize its profile list.","請先開啟 Lunar Client 以初始化版本清單。")),
-                            ActionButton(T("打开 Lunar Client","Open Lunar Client","開啟 Lunar Client"), () => OpenLunar(null))));
+                            ActionButton(T("打开 Lunar Client","Open Lunar Client","開啟 Lunar Client"), () => OpenLunar(null)))));
                         return;
                     }
                 }
                 else if (view == "horizon")
                 {
                     groupName = T("Horizon 版本","Horizon versions","Horizon 版本");
-                    var builds = await Task.Run(clients.Store.GetInstalledBuilds);
+                    var builds = await Read(clients.Store.GetInstalledBuilds);
                     if (revision != currentRevision) return;
                     foreach (var build in builds)
                     {
@@ -429,14 +498,14 @@ public sealed partial class MainWindow
                     }
                     if (items.Count == 0)
                     {
-                        body.Content = Scroll(Card(Text(groupName,17),ActionButton(T("下载 Horizon","Download Horizon","下載 Horizon"), () => Navigate("horizon"))));
+                        await Show(Scroll(Card(Text(groupName,17),ActionButton(T("下载 Horizon","Download Horizon","下載 Horizon"), () => Navigate("horizon")))));
                         return;
                     }
                 }
                 else
                 {
                     string folder = ctx.Root;
-                    var metadata = await Task.Run(() => ReadInstalledVersions(folder));
+                    var metadata = await Read(() => ReadInstalledVersions(folder));
                     if (revision != currentRevision || folder != ctx.Root) return;
                     foreach (var entry in metadata)
                     {
@@ -458,7 +527,7 @@ public sealed partial class MainWindow
                     }
                     if (items.Count == 0)
                     {
-                        body.Content = hidden ? Scroll(Card(Text(T("没有隐藏的版本。按 F11 返回。","No hidden versions. Press F11 to return.","沒有隱藏的版本。按 F11 返回。")))) : EmptyVersions();
+                        await Show(hidden ? Scroll(Card(Text(T("没有隐藏的版本。按 F11 返回。","No hidden versions. Press F11 to return.","沒有隱藏的版本。按 F11 返回。")))) : EmptyVersions());
                         return;
                     }
                 }
@@ -486,12 +555,12 @@ public sealed partial class MainWindow
                     if (view == "java") title += " (" + group.Count() + ")";
                     panels.Add(VersionGroup(title,group.ToArray(),groups.Length > 1 && group.Key is "4" or "5" or "6",Render));
                 }
-                body.Content = Scroll(panels.ToArray());
+                await Show(Scroll(panels.ToArray()));
             }
             catch (Exception ex)
             {
                 if (revision == currentRevision)
-                    body.Content = Scroll(Card(Text(ex.Message),Click(T("重试","Retry","重試"),Render)));
+                    await body.Switch("error",Scroll(Card(Text(ex.Message),Click(T("重试","Retry","重試"),Render))),refresh:true);
             }
         }
         return screen;
@@ -533,8 +602,8 @@ public sealed partial class MainWindow
 
     Control InstanceOptions()
     {
-        var menu = new StackPanel { Margin = new Thickness(0,12) };
-        var host = new ContentControl { HorizontalContentAlignment = HorizontalAlignment.Stretch, VerticalContentAlignment = VerticalAlignment.Stretch };
+        var menu = new StackPanel { Margin = new Thickness(0,12,0,0) };
+        var host = new InstancePane(this);
         var prefs = clients.Preferences;
         var horizon = clients.Store.GetInstalledBuild(prefs.HorizonSelectedTag);
         var lunar = prefs.LunarSelectedProfileId is { } profileId ? clients.LunarClient.ReadProfiles().FirstOrDefault(p => p.Id == profileId) : null;
@@ -547,44 +616,54 @@ public sealed partial class MainWindow
         string change = T("修改","Modify","修改");
         string export = T("导出","Export","匯出");
         var active = overview;
-        void Render()
+        var entries = new List<SideEntry>();
+        int revision = 0;
+        host.DetachedFromVisualTree += (_,_) => revision++;
+        Control Build()
         {
-            menu.Children.Clear();
-            void Tab(string label, string path)
-            {
-                bool selected = active == label;
-                var tab = VersionNav(label, async () =>
-                {
-                    if (label != overview && label != settings && !await AcceptTerms(true)) return;
-                    if (label == mods) await ctx.LoadCatalogKeysAsync();
-                    active = label;
-                    Render();
-                },selected,icon:InstanceGlyph(path,selected ? InstanceAccent : Brushes.Black));
-                menu.Children.Add(tab);
-            }
-            Tab(overview,Icons.Overview);
-            if (java) { Tab(settings,Icons.Settings); Tab(change,Icons.Change); }
-            Tab(mods,Icons.Mods);
-            if (java) Tab(export,Icons.Export);
             if (active == mods)
-            {
-                host.Content = horizon != null ? clients.InstalledHorizonMods() : lunar != null ? clients.LunarMods(lunar) : resources.Manage();
-            }
-            else if (horizon != null) host.Content = HorizonOverview(horizon, updated =>
+                return horizon != null ? clients.InstalledHorizonMods() : lunar != null ? clients.LunarMods(lunar) : resources.Manage();
+            if (horizon != null) return HorizonOverview(horizon,updated =>
             {
                 horizon = updated;
                 ShowTitle(ClientPages.BuildTitle(updated.Name));
-                Render();
+                Refresh();
             });
-            else if (lunar != null) host.Content = LunarOverview(lunar);
-            else if (active == settings) host.Content = JavaSettings(id,Render);
-            else if (active == export) host.Content = ExportVersion(id);
-            else if (active == change) host.Content = InstallOptions(new GameVersion(ctx.Describe(id).Minecraft,"release"),
-                () => { active = overview; Render(); },id);
-            else host.Content = JavaOverview(id,Render);
+            if (lunar != null) return LunarOverview(lunar);
+            if (active == settings) return JavaSettings(id,Refresh);
+            if (active == export) return ExportVersion(id);
+            if (active == change) return InstanceModify(id);
+            return JavaOverview(id,Refresh);
         }
-        Render();
-        return VersionSplit(lunar == null ? 140 : 155,menu,host);
+        void Refresh() => _ = host.Switch(active,Build(),refresh:true);
+        void Tab(string label, string path)
+        {
+            var icon = new PathIcon { Data = Geometry.Parse(path), Width = 19, Height = 19 };
+            menu.Children.Add(VersionNav(label, async () =>
+            {
+                int request = ++revision;
+                if (active == label) return;
+                if (label != overview && label != settings && !await AcceptTerms(true)) return;
+                if (label == mods) await ctx.LoadCatalogKeysAsync();
+                if (request != revision || disposed || changingPage) return;
+                string previous = active;
+                active = label;
+                Control next;
+                try { next = Build(); }
+                catch { active = previous; throw; }
+                foreach (var entry in entries) entry.Select(active,S.Animations);
+                await host.Switch(active,next);
+            },entries,icon:icon));
+        }
+        Tab(overview,Icons.Overview);
+        if (java) { Tab(settings,Icons.Settings); Tab(change,Icons.Change); }
+        Tab(mods,Icons.Mods);
+        if (java) Tab(export,Icons.Export);
+        foreach (var entry in entries) entry.Select(active,false);
+        Refresh();
+        int width = java ? new[] { overview,settings,change,mods,export }.Max(label => VersionLabelWidth(label,14)) + 79 :
+            lunar == null ? 140 : 155;
+        return VersionSplit(width,menu,host);
     }
 
     static MyCard InstanceActions(string title, params Control[] lines)
@@ -926,32 +1005,5 @@ public sealed partial class MainWindow
                 InstanceButtons(reset)));
     }
 
-    Control ExportVersion(string id)
-    {
-        var name = Field(DisplayName(id,ctx.For(id)));
-        var version = Field("1.0.0");
-        var folders = new Dictionary<string,CheckBox>
-        {
-            ["mods"] = Check("Mod",true),
-            ["resourcepacks"] = Check(T("资源包","Resource packs","資源包"),true),
-            ["shaderpacks"] = Check(T("光影包","Shaders","光影包"),true),
-            ["datapacks"] = Check(T("数据包","Data packs","資料包"),true)
-        };
-        var settings = Check(T("游戏设置","Game settings","遊戲設定"),false);
-        var worlds = Check(T("所有世界存档（含玩家数据）","All worlds, including player data","所有世界存檔（含玩家資料）"),false);
-        var offline = Check(T("包含所有资源文件，便于离线安装","Bundle resources for offline installation","包含所有資源檔案，方便離線安裝"),false);
-        var export = ActionButton(T("导出整合包","Export modpack","匯出整合包"),() => Run(async ct =>
-        {
-            if (await ctx.ChooseFolderAsync() is not { } path) return;
-            var selected = folders.Where(x => x.Value.IsChecked == true).Select(x => x.Key).ToArray();
-            var options = new PackExport(name.Text ?? id,version.Text ?? "",selected,settings.IsChecked == true,
-                worlds.IsChecked == true,offline.IsChecked == true);
-            await new Packs(ctx,new Catalog(ctx)).Export(path,options,ct);
-        }));
-        return Scroll(InstanceActions(T("整合包信息","Modpack details","整合包資訊"),
-                VersionSetting(T("整合包名称","Name","整合包名稱"),name),
-                VersionSetting(T("整合包版本","Version","整合包版本"),version)),
-            InstanceActions(T("导出内容","Contents","匯出內容"),Row(folders.Values.Cast<Control>().ToArray()),settings,worlds,offline),
-            InstanceActions("Modrinth (.mrpack)",InstanceButtons(export)));
-    }
+    Control ExportVersion(string id) => BuildInstanceExport(id);
 }

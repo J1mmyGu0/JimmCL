@@ -104,8 +104,16 @@ internal static class LunarSqlite
         }
     }
 
-    public static List<LunarProfile> ReadProfiles(string? dbPath = null)
+    public static List<LunarProfile> ReadProfiles(string? dbPath = null, DesktopContext? context = null)
     {
+        string T(string zh, string en, string tw) => context?.T(zh, en, tw) ?? en;
+        IOException Failure(int code) => new((code & 0xff) switch
+        {
+            5 or 6 => T("Lunar 版本库正忙，请稍后重试。", "Lunar profiles are busy. Try again later.", "Lunar 版本庫忙碌中，請稍後重試。"),
+            3 or 8 or 10 or 14 or 23 => T("无法读取 Lunar 版本库，请检查访问权限。", "Cannot read Lunar profiles. Check access permissions.", "無法讀取 Lunar 版本庫，請檢查存取權限。"),
+            1 => T("Lunar 版本库缺少所需的表或字段。", "The Lunar profile database is missing required fields.", "Lunar 版本庫缺少必要的資料表或欄位。"),
+            _ => T("读取 Lunar 版本库失败。", "Could not read Lunar profiles.", "讀取 Lunar 版本庫失敗。") + $" (SQLite {code})"
+        });
         if (dbPath is null)
         {
             try
@@ -121,19 +129,19 @@ internal static class LunarSqlite
         if (!File.Exists(dbPath)) return new List<LunarProfile>();
         SqliteApi? native = EnsureApi();
         if (native is null)
-            throw new IOException("SQLite runtime is unavailable for reading Lunar profiles.");
+            throw new IOException(T("找不到 SQLite 运行库。","SQLite is unavailable.","找不到 SQLite 執行階段。"));
         var result = new List<LunarProfile>();
         IntPtr db = IntPtr.Zero;
         IntPtr statement = IntPtr.Zero;
         try
         {
-            if (native.OpenDb(dbPath, out db, 1, IntPtr.Zero) != 0)
-                throw new IOException("Could not read Lunar profiles.");
+            int opened = native.OpenDb(dbPath, out db, 1, IntPtr.Zero);
+            if (opened != 0) throw Failure(opened);
             native.Busy(db, 1500);
             const string query =
                 "SELECT id, name, game_version, lunar_module, mods_directory FROM profiles WHERE type = 'lunar' AND temporary_of IS NULL ORDER BY last_played_at DESC, name COLLATE NOCASE LIMIT 300";
-            if (native.Prepare(db, query, -1, out statement, IntPtr.Zero) != 0)
-                throw new IOException("Unsupported Lunar profile database.");
+            int prepared = native.Prepare(db, query, -1, out statement, IntPtr.Zero);
+            if (prepared != 0) throw Failure(prepared);
             int status = native.StepStatement(statement);
             while (status == 100)
             {
@@ -146,7 +154,7 @@ internal static class LunarSqlite
                 }
                 status = native.StepStatement(statement);
             }
-            if (status != 101) throw new IOException("Lunar profile database is busy.");
+            if (status != 101) throw Failure(status);
         }
         finally
         {

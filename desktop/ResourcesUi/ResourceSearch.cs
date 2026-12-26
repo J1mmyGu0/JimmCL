@@ -138,8 +138,12 @@ public sealed partial class ResourcePages
 
         var results = new StackPanel();
         var projects = D.Card(results, new Thickness(12));
-        var pager = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
-        var pagination = D.Card(pager, new Thickness(12, 4));
+        var pager = new StackPanel
+        {
+            Orientation = Orientation.Horizontal, Height = 23, Margin = new Thickness(10, 7)
+        };
+        var pagination = D.Card(pager, new Thickness(0));
+        pagination.Name = "CardPages";
         pagination.HorizontalAlignment = HorizontalAlignment.Center;
         projects.IsVisible = pagination.IsVisible = false;
         Query? previous = null;
@@ -218,19 +222,33 @@ public sealed partial class ResourcePages
                 }
                 if (found.Projects.Count == 0)
                     results.Children.Add(Label(T("未找到匹配的项目", "No matching projects", "沒有符合的專案"), 13));
-                void PageButton(string path, string text, bool enabled, int destination)
+                void PageButton(string path, string text, bool enabled, int destination, double size, Thickness margin)
                 {
-                    var button = D.Surface(D.Glyph(path, 12, 12), () => Search(destination, true));
-                    button.Width = button.Height = 28;
+                    var iconSize = size - 10;
+                    var glyph = D.Glyph(path, iconSize, iconSize);
+                    glyph.Stretch = Stretch.Uniform;
+                    glyph.Stroke = null;
+                    glyph.Fill = D.Ink;
+                    var button = D.Surface(glyph, () => Search(destination, true));
+                    button.Width = button.Height = size;
+                    button.Margin = margin;
+                    button.CornerRadius = new CornerRadius(1000);
                     button.IsEnabled = enabled;
-                    button.Opacity = enabled ? 1 : .25;
+                    button.Opacity = enabled ? 1 : .2;
                     ToolTip.SetTip(button, text);
                     pager.Children.Add(button);
                 }
-                PageButton("M1,1 V13 M12,1 L5,7 12,13", T("第一页", "First", "第一頁"), page > 0, 0);
-                PageButton("M9,1 L3,7 9,13", T("上一页", "Previous", "上一頁"), page > 0, page - 1);
-                pager.Children.Add(Label((page + 1).ToString(), 14, true));
-                PageButton("M3,1 L9,7 3,13", T("下一页", "Next", "下一頁"), found.HasMore, page + 1);
+                PageButton("M496.213333 329.856L315.306667 510.848l180.992 181.077333a42.666667 42.666667 0 1 1-60.330667 60.330667l-211.2-211.2a42.453333 42.453333 0 0 1-11.818667-22.613333l-0.597333-5.034667v-5.034667a42.496 42.496 0 0 1 12.373333-27.648l211.2-211.2a42.666667 42.666667 0 0 1 60.373334 60.330667z m298.666667 0l-180.949333 180.992 180.992 181.077333a42.666667 42.666667 0 1 1-60.330667 60.330667l-211.2-211.2a42.453333 42.453333 0 0 1-11.818667-22.613333l-0.597333-5.034667v-5.034667a42.496 42.496 0 0 1 12.373333-27.648l211.2-211.2a42.666667 42.666667 0 0 1 60.373334 60.330667z", T("第一页", "First", "第一頁"),
+                    page > 1, 0, 22, new Thickness(0, 0.5, 5, 0.5));
+                PageButton("M650.752 278.357333l-241.322667 241.365334 241.322667 241.365333a42.666667 42.666667 0 1 1-60.330667 60.330667l-271.530666-271.530667a42.453333 42.453333 0 0 1-11.818667-22.613333l-0.597333-5.034667v-5.034667a42.496 42.496 0 0 1 12.416-27.648l271.530666-271.530666a42.666667 42.666667 0 0 1 60.330667 60.330666z", T("上一页", "Previous", "上一頁"),
+                    page > 0, page - 1, 23, new Thickness(0, 0, 5, 0));
+                var pageNumber = Label((page + 1).ToString(), 15);
+                pageNumber.Margin = new Thickness(8, 0, 13, 0);
+                pageNumber.Foreground = Application.Current?.Resources["ColorBrush3"] as IBrush;
+                pager.Children.Add(pageNumber);
+                var rightEnabled = found.HasMore;
+                PageButton("M404.309333 278.357333l241.322667 241.365334-241.322667 241.365333a42.666667 42.666667 0 1 0 60.330667 60.330667l271.530667-271.530667a42.453333 42.453333 0 0 0 11.818666-22.613333l0.597334-5.034667v-5.034667a42.496 42.496 0 0 0-12.416-27.648L464.64 218.026667a42.666667 42.666667 0 0 0-60.330667 60.330666z", T("下一页", "Next", "下一頁"),
+                    rightEnabled, page + 1, 23, new Thickness(0, 0, 30, 0));
                 projects.IsVisible = true;
                 pagination.IsVisible = page > 0 || found.HasMore;
                 view.Offset = default;

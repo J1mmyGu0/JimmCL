@@ -134,7 +134,7 @@ public sealed partial class MainWindow
             return btn;
         }
         ScrollViewer? CurrentScroll() => page.GetVisualDescendants().OfType<ScrollViewer>()
-            .FirstOrDefault(x => x.IsEffectivelyVisible && x.Viewport.Height > 220 &&
+            .FirstOrDefault(x => x.Name != "PanVersionLeft" && x.IsEffectivelyVisible && x.Viewport.Height > 220 &&
                 x.Extent.Height > x.Viewport.Height && x.Bounds.Width > 240);
         var top = Extra(Glyph("BtnExtraBack",16),() =>
         {
@@ -156,9 +156,10 @@ public sealed partial class MainWindow
             {
                 if (child is ComboBoxItem or ComboBox { IsDropDownOpen:true } or TextBox { AcceptsReturn:true }) return;
                 if (child is not ScrollViewer scroller || scroller.Extent.Height <= scroller.Viewport.Height) continue;
-                if (scroller != CurrentScroll()) return;
+                bool left = scroller.Name == "PanVersionLeft";
+                if (!left && scroller != CurrentScroll()) return;
                 e.Handled = true;
-                ScrollTo(scroller,(movingScroll == scroller ? scrollTarget : scroller.Offset.Y) - e.Delta.Y*120);
+                ScrollTo(scroller,(movingScroll == scroller ? scrollTarget : scroller.Offset.Y) - e.Delta.Y*(left ? 84 : 120));
                 break;
             }
         }, RoutingStrategies.Tunnel);

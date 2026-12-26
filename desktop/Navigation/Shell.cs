@@ -169,7 +169,7 @@ public sealed partial class MainWindow
     static Border Divider() => new() { Width = 4, HorizontalAlignment = HorizontalAlignment.Left,
         IsHitTestVisible = false, Background = new LinearGradientBrush { EndPoint = new RelativePoint(1,.5,RelativeUnit.Relative),
             StartPoint = new RelativePoint(0,.5,RelativeUnit.Relative), GradientStops = [new(Color.FromArgb(10,0,0,0),0),new(Colors.Transparent,1)] } };
-    void ApplyPresentation()
+    void ApplyPalette()
     {
         // ModSecret.ThemeRefresh + MyColor.FromHSL2, evaluated for the two supported themes.
         string[] palette = S.Theme == 0
@@ -197,6 +197,11 @@ public sealed partial class MainWindow
             StartPoint = new RelativePoint(0,.5,RelativeUnit.Relative), EndPoint = new RelativePoint(1,.5,RelativeUnit.Relative),
             GradientStops = [new(edge,0),new(Color.Parse(S.Theme == 0 ? "#1277DD" : "#2A4AA8"),.5),new(edge,1)]
         };
+    }
+    void ApplyPresentation()
+    {
+        ApplyPalette();
+        var res = Application.Current!.Resources;
         try
         {
             CultureInfo.CurrentCulture = CultureInfo.DefaultThreadCurrentCulture =

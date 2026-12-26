@@ -148,6 +148,11 @@ internal static class DownloadStyle
         public readonly MyCard View;
         public readonly TextBlock Detail = Caption("", 13, true);
         private Control? headerIcon;
+        private Button? undo;
+        private Action? restore;
+        private Grid? compare;
+        private TextBlock? previous, proposed;
+        private readonly string? art;
         public bool Open => View.IsExpanded;
         public Control? ClearButton => View.ClearButton;
         public bool CanExpand { get => View.CanExpand; set => View.CanExpand = value; }
@@ -155,6 +160,7 @@ internal static class DownloadStyle
         public Fold(string title, Action<StackPanel> populate, string? icon = null, Action? clear = null, string? clearTip = null)
         {
             var body = Content();
+            art = icon;
             Control caption;
             if (icon == null) caption = Detail;
             else
@@ -172,6 +178,53 @@ internal static class DownloadStyle
                 icon == null ? null : 103);
         }
         public void Expand(bool expanded) => View.Expand(expanded);
+        // PageDownloadModify.ShowComparison keeps the original component visible
+        // even after removal, with a separate single-step restore action.
+        public void Compare(string? from, string? to, string none, string remove, string tooltip, Action? restoreOriginal)
+        {
+            if (from == to)
+            {
+                if (compare != null) compare.IsVisible = false;
+                if (undo != null) undo.IsVisible = false;
+                Detail.IsVisible = true;
+                return;
+            }
+            if (compare == null)
+            {
+                previous = Caption("", 13, true);
+                proposed = Caption("", 13);
+                var left = Icon(art!, 18);
+                var right = Icon(art!, 18);
+                var arrow = Glyph("M1,7 H15 M10,2 L15,7 10,12", 14, 10);
+                compare = Line("Auto,*,34,Auto,*", left, previous, arrow, right, proposed);
+                foreach (var item in new[] { left, right }) item.Margin = new Thickness(0, 0, 7, 0);
+                ((Grid)Detail.Parent!).Children.Add(compare);
+                Grid.SetColumn(compare, 1);
+                var icon = Glyph("M5,2 L1,6 5,10 M1,6 H9 A4,4 0 1 1 9,14 H4", 13, 12);
+                undo = Surface(icon, () => restore?.Invoke());
+                undo.Name = "BtnComponentRestore";
+                undo.Width = undo.Height = 30;
+                undo.CornerRadius = new CornerRadius(15);
+                undo.HorizontalAlignment = HorizontalAlignment.Right;
+                undo.VerticalAlignment = VerticalAlignment.Top;
+                ToolTip.SetTip(undo, tooltip);
+                View.Children.Add(undo);
+            }
+            restore = restoreOriginal;
+            bool canRestore = restoreOriginal != null;
+            previous!.Text = from ?? none;
+            proposed!.Text = to ?? remove;
+            previous.TextTrimming = proposed.TextTrimming = TextTrimming.CharacterEllipsis;
+            compare.Children[0].IsVisible = from != null;
+            compare.Children[3].IsVisible = to != null;
+            bool hasClear = ClearButton?.IsVisible == true;
+            compare.Margin = new Thickness(0, 0, (hasClear ? 30 : 0) + (canRestore ? 30 : 0) + 8, 0);
+            compare.IsVisible = true;
+            Detail.IsVisible = false;
+            if (headerIcon != null) headerIcon.IsVisible = false;
+            undo!.IsVisible = canRestore;
+            undo.Margin = new Thickness(0, 5, hasClear ? 62 : 32, 0);
+        }
         public void SetSelected(bool selected)
         {
             Detail.Foreground = selected ? Ink : Grey;

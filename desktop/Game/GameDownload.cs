@@ -15,7 +15,7 @@ public sealed partial class GameEngine
     })
     {
         Timeout = TimeSpan.FromMinutes(5),
-        DefaultRequestHeaders = { { "User-Agent", "JimmCL/1.0 (https://github.com/J1mmyGu0/JimmCL)" } }
+        DefaultRequestHeaders = { { "User-Agent", $"JimmCL/{Updates.UpdateReleaseParser.CurrentVersion()} (https://github.com/J1mmyGu0/JimmCL)" } }
     };
 
     private sealed record Artifact(string Path, string? Url = null, string? Sha1 = null, long Size = 0, string? Sha256 = null)

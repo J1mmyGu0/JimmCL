@@ -1,4 +1,3 @@
-using System.Reflection;
 using System.Runtime.InteropServices;
 using Avalonia;
 using Avalonia.Controls;
@@ -100,7 +99,7 @@ public sealed partial class MainWindow
         var logo = new Grid { ColumnDefinitions = new("50,15,*") };
         logo.Children.Add(AboutArt("Branding/JimmCL.png",true));
         var product = new TextBlock { Text = Branding.ProductName, FontSize = 22, FontWeight = FontWeight.SemiBold };
-        var version = Text($"{updates.CurrentVersion} (PCL {Branding.UpstreamVersion})");
+        var version = Text(updates.DisplayVersion);
         version.Name = "LabAboutVersion";
         version.Opacity = .72;
         Cell(logo,new StackPanel { Spacing = 2, VerticalAlignment = VerticalAlignment.Center, Children = { product,version } },0,2);
@@ -186,7 +185,7 @@ public sealed partial class MainWindow
 
     Control AboutPort()
     {
-        var edition = typeof(MainWindow).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion ?? updates.CurrentVersion;
+        var edition = updates.DisplayVersion;
         var runtime = new SelectableTextBlock
         {
             Text = "Jimm Craft Launcher · " + edition + "\n" + RuntimeInformation.OSDescription + " · " +

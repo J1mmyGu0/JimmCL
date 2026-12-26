@@ -279,7 +279,7 @@ internal sealed class LunarService
         }
     }
 
-    public List<LunarProfile> ReadProfiles() => LunarSqlite.ReadProfiles();
+    public List<LunarProfile> ReadProfiles() => LunarSqlite.ReadProfiles(context: context);
 
     public string? ModsFolderFor(LunarProfile? profile)
     {

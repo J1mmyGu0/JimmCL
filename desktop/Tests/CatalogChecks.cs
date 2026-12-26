@@ -35,11 +35,13 @@ internal static class CatalogChecks
                 "https://example.invalid/file", 1048576, "", ["1.20.1"], plugin ? ["paper"] : [],
                 "2026-01-01T00:00:00Z", "release", []);
             var queries = new List<Query>();
+            var pageNumbers = new List<int>();
             var requests = new List<Project>();
             TaskCompletionSource<HitPage> results = null!;
             TaskCompletionSource<List<ResourceFile>> versions = null!;
             var pages = new ResourcePages(ctx, (query, page, ct) =>
             {
+                pageNumbers.Add(page);
                 queries.Add(query);
                 results = new(TaskCreationOptions.RunContinuationsAsynchronously);
                 return results.Task.WaitAsync(ct);
@@ -71,12 +73,38 @@ internal static class CatalogChecks
                 Wait(() => queries.Count == 3 && loader.Running, "explicit search");
                 require(queries.Last().Text == "Clear", "catalog trimmed search");
             }
-            results.SetResult(new(plugin ? [project] : [project, project with { Id = "other", Name = "Clear Water" }], false, []));
+            results.SetResult(new(plugin ? [project] : [project, project with { Id = "other", Name = "Clear Water" }], !plugin, []));
             Wait(() => Has(name) && !loader.IsEffectivelyVisible, "search results");
             Settle();
             var row = Row(name);
             require(row.Bounds.Height >= 64 && (plugin || Has("Clear Water")), "catalog project rows");
-            if (!plugin) capture("catalog-search");
+            if (!plugin)
+            {
+                capture("catalog-search");
+                var pager = Shown<MyCard>().Single(c => c.Name == "CardPages");
+                Button[] Controls() => pager.GetVisualDescendants().OfType<Button>().Where(b => b.IsVisible).ToArray();
+                require(Math.Abs(pager.Bounds.Height - 37) < 1 && Controls().Length == 3 &&
+                    Controls().Select(b => b.IsEnabled).SequenceEqual([false, false, true]), "first page controls");
+                var scroll = pager.GetVisualAncestors().OfType<ScrollViewer>().First();
+                scroll.Offset = new Vector(0, scroll.Extent.Height);
+                Settle();
+                capture("resource-pager");
+                void ChangePage(int button, int expected, bool more)
+                {
+                    click(Controls()[button]);
+                    Wait(() => pageNumbers[^1] == expected && loader.Running, "pager requested page " + expected);
+                    results.SetResult(new([project], more, []));
+                    Wait(() => Has(name) && !loader.IsEffectivelyVisible, "pager results");
+                    Settle();
+                    require(queries[^1] == queries[2] && scroll.Offset.Y < 1, "pager retained query and reset scroll");
+                }
+                ChangePage(2, 1, true);
+                require(!Controls()[0].IsEnabled && Controls()[1].IsEnabled, "page two arrows");
+                ChangePage(2, 2, false);
+                require(Controls()[0].IsEnabled && !Controls()[2].IsEnabled, "last page arrows");
+                ChangePage(0, 0, true);
+                row = Row(name);
+            }
             click(row);
             Wait(() => requests.Count == 1 && !view.IsAttachedToVisualTree(), "project details");
             Settle();
@@ -109,7 +137,7 @@ internal static class CatalogChecks
             w.Back();
             Wait(() => view.IsAttachedToVisualTree() && Has(name), "catalog list restored");
             Settle();
-            require(queries.Count == (plugin ? 1 : 3) && !Shown<MyLoading>().Any(), "catalog back preserved results");
+            require(queries.Count == (plugin ? 1 : 6) && !Shown<MyLoading>().Any(), "catalog back preserved results");
         }
 
         void CheckServerChoice(Button fileRow)

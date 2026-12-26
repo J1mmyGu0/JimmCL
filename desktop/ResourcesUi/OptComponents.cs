@@ -31,7 +31,7 @@ internal static class OptComponents
     private static readonly HttpClient Http = new(new HttpClientHandler { UseCookies = false })
     {
         MaxResponseContentBufferSize = 32 * 1024 * 1024, Timeout = TimeSpan.FromSeconds(60),
-        DefaultRequestHeaders = { { "User-Agent", "JimmCL/1.3 (+https://github.com/J1mmyGu0/JimmCL)" } }
+        DefaultRequestHeaders = { { "User-Agent", $"JimmCL/{Updates.UpdateReleaseParser.CurrentVersion()} (+https://github.com/J1mmyGu0/JimmCL)" } }
     };
 
     public static async Task<List<OptBuild>> OptList(string game, CancellationToken token)

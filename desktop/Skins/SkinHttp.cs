@@ -11,7 +11,7 @@ internal static class SkinHttp
     public static async Task<byte[]> SendAsync(DesktopContext context, HttpRequestMessage request,
         CancellationToken ct, int maxBytes = DefaultMaxBytes)
     {
-        request.Headers.UserAgent.ParseAdd("JimmCL/1.0");
+        request.Headers.UserAgent.ParseAdd($"JimmCL/{Updates.UpdateReleaseParser.CurrentVersion()}");
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
         timeout.CancelAfter(TimeSpan.FromSeconds(25));
         using HttpResponseMessage response = await context.Http

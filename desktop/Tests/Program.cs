@@ -29,6 +29,7 @@ internal static class LayoutTests
             "fresh game window defaults should match WPF 854x480");
         Inspect(1.0,false);
         Inspect(1.5,true);
+        InstanceEditChecks.Run(Require);
         DeviceCodeChecks.Run(Require);
         TransferChecks.Run(Require);
         var transfer = new JimmCL.Desktop.Game.TaskTransfer(_ => { });
@@ -844,6 +845,10 @@ internal static class LayoutTests
             Click(ButtonNamed("取消"));
             WaitFor(()=>!Has("资源条款"),"dismiss");
             Require(!File.Exists(Path.Combine(root.FullName,"resources-consent.v1")) && Has("启动游戏"),"cancel changed destination");
+            InstanceMotionChecks.Run(w,scale,motion,Capture,Pump,Click,Require);
+            ExportChecks.Run(w,scale,motion,Capture,Pump,Click,Require);
+            VersionFlowChecks.Run(w,scale,motion,Capture,Pump,Click,Require);
+            AppearanceChecks.Run(w,scale,motion,Capture,Pump,Click,Require);
             using var bitmap = w.CaptureRenderedFrame();
             Require(bitmap?.PixelSize.Width >= 830*scale,"headless render");
         }

@@ -344,10 +344,48 @@ public sealed partial class MainWindow
         return host;
     }
 
-    private Control InstallOptions(GameVersion game, Action back, string? sourceId = null)
+    Control InstanceModify(string id)
     {
+        var host = new Grid { Name = "PanModify" };
+        var busy = new MyLoading { Text = T("正在获取版本信息", "Reading version", "正在取得版本資訊") };
+        var loadingCard = busy.CreateCard();
+        host.Children.Add(loadingCard);
+        int revision = 0;
+        async Task Load()
+        {
+            int ticket = ++revision;
+            busy.Running = true;
+            try
+            {
+                string root = ctx.Root, folder = ctx.Instance;
+                var snapshot = await Task.Run(() => new InstanceEdit(root, id, folder));
+                if (ticket != revision || disposed || ctx.Root != root || ctx.Version != id) return;
+                var options = InstallOptions(new GameVersion(ctx.Describe(id).Minecraft, "release"),
+                    () => OpenPage("instance"), snapshot);
+                busy.Running = false;
+                host.Children.Clear();
+                host.Children.Add(options);
+                Navigation.PageMotion.Enter(options, false);
+            }
+            catch (Exception ex)
+            {
+                if (ticket != revision || disposed) return;
+                busy.Running = false;
+                host.Children.Clear();
+                host.Children.Add(MyLoading.Inline(ex.Message, () => _ = Load()));
+            }
+        }
+        host.Loaded += (_, _) => { if (host.Children.Contains(loadingCard)) _ = Load(); };
+        host.DetachedFromVisualTree += (_, _) => { revision++; busy.Running = false; };
+        return host;
+    }
+
+    private Control InstallOptions(GameVersion game, Action back, InstanceEdit? edit = null)
+    {
+        string? sourceId = edit?.Id;
         string mc = game.Id;
         int drop = D.VersionDrop(mc, game.ReleaseTime);
+        bool editing = sourceId != null;
         var sheet = D.Sheet();
         sheet.Spacing = 0;
         sheet.Margin = new Thickness(25,25,25,70);
@@ -359,9 +397,9 @@ public sealed partial class MainWindow
         string? selectedLoader = null, selectedBuild = null;
         ResourceFile? api = null;
         string defaultName = mc;
-        bool nameEdited = sourceId != null, updatingName = false, submitting = false;
+        bool nameEdited = editing, updatingName = false, submitting = false;
         bool left = false;
-        var name = new TextBox { Text = sourceId == null ? mc : sourceId + "-custom", FontSize = 15, MaxLength = 70,
+        var name = new TextBox { Text = editing ? sourceId! : mc, FontSize = 15, MaxLength = 70,
             Height = 30, MinHeight = 30, VerticalAlignment = VerticalAlignment.Center };
         void Leave()
         {
@@ -378,22 +416,90 @@ public sealed partial class MainWindow
         goBack.Width = goBack.Height = 26;
         goBack.Opacity = .6;
         goBack.HorizontalAlignment = HorizontalAlignment.Left;
+        goBack.IsVisible = !editing;
         ToolTip.SetTip(goBack, T("返回", "Back", "返回"));
         var logo = D.Icon(BlockFor(game));
         logo.HorizontalAlignment = HorizontalAlignment.Left;
-        var top = D.Line("39,41,*", goBack, logo, name);
-        top.Height = 62;
-        var nameCard = D.Card(top, new Thickness(13, 0, 16, 0));
+        TextBlock? originalNameLabel = null;
+        Button? restoreOriginalName = null;
+        string? initialLoader = null, initialBuild = null;
+        ResourceFile? initialApi = null;
+        OptBuild? initialOpt = null;
+        LiteBuild? initialLite = null;
+        ResourceFile? initialBridge = null;
+        bool initialReady = false;
+        void SyncOriginalName()
+        {
+            if (sourceId == null || originalNameLabel == null || restoreOriginalName == null) return;
+            bool changed = !string.Equals(name.Text, sourceId, StringComparison.Ordinal);
+            originalNameLabel.IsVisible = changed;
+            restoreOriginalName.IsVisible = changed;
+            name.Margin = new Thickness(56, 16, changed ? 40 : 16, 0);
+        }
+        void RestoreOriginalName()
+        {
+            if (sourceId == null) return;
+            updatingName = true;
+            name.Text = sourceId;
+            updatingName = false;
+            nameEdited = !string.Equals(sourceId, defaultName, StringComparison.Ordinal);
+            SyncOriginalName();
+        }
+        Control top;
+        if (editing)
+        {
+            // WPF PageDownloadModify.LoadInstanceFinished edit-mode title card.
+            logo.VerticalAlignment = VerticalAlignment.Top;
+            logo.Margin = new Thickness(15, 15, 0, 0);
+            name.VerticalAlignment = VerticalAlignment.Top;
+            name.Margin = new Thickness(56, 16, 16, 0);
+            originalNameLabel = new TextBlock
+            {
+                Text = T("原名\u200A:\u200A\u200A\u200A", "Original name\u200A:\u200A\u200A\u200A",
+                    "原名\u200A:\u200A\u200A\u200A") + sourceId,
+                Height = 21, Margin = new Thickness(56, 47, 42, 11), Padding = new Thickness(0, 4, 0, 0),
+                VerticalAlignment = VerticalAlignment.Top, FontSize = 12.5,
+                Foreground = Brush.Parse("#8C8C8C"), TextTrimming = TextTrimming.CharacterEllipsis,
+                IsVisible = false
+            };
+            var restoreIcon = new Avalonia.Controls.Shapes.Path
+            {
+                Data = Geometry.Parse("M9.83,3.17 A1.18,1.18 0 0 1 9.83,4.83 L6.85,7.82 H14.5 A6.68,6.68 0 0 1 14.5,21.18 H11 A1.18,1.18 0 0 1 11,18.82 H14.5 A4.32,4.32 0 0 0 14.5,10.18 H6.85 L9.83,13.17 A1.18,1.18 0 0 1 8.17,14.83 L3.17,9.83 A1.18,1.18 0 0 1 3.17,8.17 L8.17,3.17 A1.18,1.18 0 0 1 9.83,3.17 Z"),
+                Width = 20, Height = 20, Stretch = Stretch.Uniform, Fill = Brush.Parse("#A0000000"),
+                HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
+                RenderTransformOrigin = RelativePoint.Center,
+                RenderTransform = new ScaleTransform(0.55, 0.55)
+            };
+            restoreOriginalName = D.Surface(restoreIcon, RestoreOriginalName);
+            restoreOriginalName.Name = "BtnOriginalNameRestore";
+            restoreOriginalName.Width = restoreOriginalName.Height = 30;
+            restoreOriginalName.MinWidth = restoreOriginalName.MinHeight = 0;
+            restoreOriginalName.Padding = new Thickness(0);
+            restoreOriginalName.HorizontalAlignment = HorizontalAlignment.Right;
+            restoreOriginalName.VerticalAlignment = VerticalAlignment.Top;
+            restoreOriginalName.Margin = new Thickness(0, 16, 6, 0);
+            restoreOriginalName.IsVisible = false;
+            ToolTip.SetTip(restoreOriginalName, T("撤销更改", "Undo changes", "復原變更"));
+            var editTop = new Grid { MinHeight = 62 };
+            editTop.Children.Add(logo);
+            editTop.Children.Add(name);
+            editTop.Children.Add(originalNameLabel);
+            editTop.Children.Add(restoreOriginalName);
+            top = editTop;
+        }
+        else
+        {
+            var line = D.Line("39,41,*", goBack, logo, name);
+            line.Height = 62;
+            top = line;
+        }
+        var nameCard = D.Card(top, editing ? new Thickness(0) : new Thickness(13, 0, 16, 0));
         nameCard.Margin = new Thickness(0,0,0,15);
         sheet.Children.Add(nameCard);
         var nameHintText = D.HintText();
         var nameHint = D.Hint(nameHintText);
         nameHint.IsVisible = false;
         sheet.Children.Add(nameHint);
-        if (sourceId != null)
-            sheet.Children.Add(D.Card(Text(T("将新建一个实例，原实例及其 Mod、存档保持不变。",
-                "A new instance will be created. Existing mods and saves remain in the original instance.",
-                "將建立新實例，原實例及其 Mod、存檔保持不變。"), 13)));
         var hintFabricApi = D.Hint(D.HintText(T("如果不安装 Fabric API，大多数 Mod 都会无法使用！",
             "Most Fabric mods require Fabric API.", "如果不安裝 Fabric API，大多數 Mod 都會無法使用！")));
         var hintOptiFabric = D.Hint(D.HintText(T("必须安装 OptiFabric 才能正常使用 OptiFine！",
@@ -438,7 +544,7 @@ public sealed partial class MainWindow
             {
                 ResourceFiles.Leaf(requested);
                 string target = ResourceFiles.Resolve(ctx.Root, "versions/" + requested);
-                if (Directory.Exists(target))
+                if (requested != sourceId && (Directory.Exists(target) || File.Exists(target)))
                     return T("实例名称已存在", "Instance name already in use", "實例名稱已存在");
             }
             catch (Exception ex) when (ex is InvalidDataException or IOException or UnauthorizedAccessException or ArgumentException)
@@ -447,12 +553,22 @@ public sealed partial class MainWindow
             }
             return null;
         }
+        bool HasChanges()
+        {
+            if (!editing) return true;
+            if (!initialReady) return false;
+            return !string.Equals(name.Text?.Trim(), sourceId, StringComparison.Ordinal) ||
+                selectedLoader != initialLoader || selectedBuild != initialBuild ||
+                api?.Version != initialApi?.Version ||
+                components?.Opt != initialOpt || components?.Lite != initialLite ||
+                components?.Bridge != initialBridge;
+        }
         void RefreshName()
         {
             string? error = NameError();
             nameHintText.Text = error ?? "";
             nameHint.IsVisible = error != null;
-            if (download != null) download.IsEnabled = error == null && !submitting;
+            if (download != null) download.IsEnabled = error == null && !submitting && HasChanges();
         }
         string? LoaderError(string kind)
         {
@@ -533,18 +649,28 @@ public sealed partial class MainWindow
                 string? error = LoaderError(loader);
                 card.Detail.Text = selected ?? error ?? idle;
                 card.SetSelected(selected != null);
+                if (editing && initialReady)
+                {
+                    string? old = initialLoader == loader ? initialBuild : null;
+                    card.Compare(old, selected, T("无","None","無"), T("移除","Remove","移除"),
+                        T("撤销更改","Undo changes","復原變更"), old == null ? null : () => Pick(loader, old));
+                }
                 card.CanExpand = error == null;
                 if (error != null) card.Expand(false);
             }
             bool apiVisible = selectedLoader == "Fabric";
-            addApi.View.IsVisible = apiVisible;
+            addApi.View.IsVisible = apiVisible || initialApi != null;
             string? apiCardError = apiVisible
                 ? (apiBusy ? fetching : apiReady && apiBuilds.Count == 0 ? empty : null)
                 : null;
             addApi.Detail.Text = api?.Version ?? apiCardError ?? idle;
             addApi.SetSelected(api != null);
-            addApi.CanExpand = apiCardError == null;
-            if (apiCardError != null) addApi.Expand(false);
+            if (editing && initialReady)
+                addApi.Compare(initialApi?.Version, api?.Version, T("无","None","無"), T("移除","Remove","移除"),
+                    T("撤销更改","Undo changes","復原變更"),
+                    apiVisible && initialApi != null ? () => PickApi(initialApi) : null);
+            addApi.CanExpand = apiVisible && (apiCardError == null || editing && apiBusy);
+            if (!addApi.CanExpand) addApi.Expand(false);
             hintFabricApi.IsVisible = selectedLoader == "Fabric" && api == null;
             bool optiFabricMissing = selectedLoader == "Fabric" && components.Opt != null && components.Bridge == null;
             bool oldOptiFabric = D.IsOptiFabricOldRange(drop);
@@ -630,7 +756,7 @@ public sealed partial class MainWindow
                 {
                     D.RenderAll(apiRows, apiBuilds,
                         f => D.Item("Blocks/Fabric", f.Version, f.Published.Split('T')[0], () => PickApi(f)));
-                    if (selectedLoader == "Fabric" && api == null) api = apiBuilds[0];
+                    if (!editing && selectedLoader == "Fabric" && api == null) api = apiBuilds[0];
                 }
             }
             catch (OperationCanceledException) { }
@@ -656,13 +782,14 @@ public sealed partial class MainWindow
             {
                 if (loader == "Fabric")
                 {
-                    if (api == null && apiBuilds.Count > 0) api = apiBuilds[0];
+                    if (editing && initialReady && initialLoader == "Fabric") api = initialApi;
+                    if (!editing && api == null && apiBuilds.Count > 0) api = apiBuilds[0];
                 }
                 else api = null;
             }
             if (loaders.TryGetValue(loader, out var card)) card.Expand(false);
             Update();
-            if (loader == "Fabric" && !apiReady && !apiBusy) _ = LoadApi();
+            if (loader == "Fabric" && !editing && !apiReady && !apiBusy) _ = LoadApi();
         }
         void ClearLoader(string kind)
         {
@@ -727,6 +854,7 @@ public sealed partial class MainWindow
         }
         addApi = new D.Fold("Fabric API", body =>
         {
+            if (editing && !apiReady && !apiBusy) _ = LoadApi();
             apiRows.Margin = new Thickness(0);
             body.Children.Add(apiRows);
         }, "Blocks/Fabric", () => PickApi(null), T("取消安装", "Clear selection", "取消安裝"));
@@ -744,8 +872,9 @@ public sealed partial class MainWindow
         foreach (var item in sheet.Children)
             if (item != nameCard && item != nameHint)
                 item.Margin = new Thickness(0,item is MyCard ? 12 : 10,0,0);
-        string downloadLabel = T("开始下载", "Start download", "開始下載");
-        download = InstallTransition.DownloadButton(downloadLabel);
+        string downloadLabel = sourceId == null ? T("开始下载", "Start download", "開始下載")
+            : T("开始修改","Start modification","開始修改");
+        download = InstallTransition.DownloadButton(downloadLabel, sourceId == null ? null : Clients.InstanceIcons.Change);
         download.Click += async (_, _) => await Submit();
         host.Children.Add(download);
         async Task Submit()
@@ -779,13 +908,88 @@ public sealed partial class MainWindow
                     var engine = new GameEngine(root);
                     string id = mc;
                     string parentId = loader == null ? mc : $"{mc}-{loader.ToLowerInvariant()}-{build}";
-                    if (((layered || sourceId != null) && requested == parentId) ||
-                        ((layered || sourceId != null || requested != defaultName) && Directory.Exists(ResourceFiles.Resolve(root, "versions/" + requested))))
+                    if (!editing && ((layered && requested == parentId) ||
+                        ((layered || requested != defaultName) && Directory.Exists(ResourceFiles.Resolve(root, "versions/" + requested)))))
                         throw new IOException(T("实例名称已存在", "Instance name already in use", "實例名稱已存在") + " · " + requested);
                     if (opt != null && !await ctx.ConfirmAsync(T(
                         "OptiFine 将从 BMCLAPI 下载。该来源没有提供发布者校验值，仅检查文件大小和 JAR 结构。是否继续？",
                         "Download OptiFine from BMCLAPI? No publisher digest is available. Only size and JAR structure can be checked.",
                         "OptiFine 將從 BMCLAPI 下載。此來源沒有提供發佈者驗證值，僅檢查檔案大小和 JAR 結構。是否繼續？") + "\n" + opt.File)) return;
+                    if (edit != null)
+                    {
+                        bool loaderChanged = loader != initialLoader || build != initialBuild;
+                        bool apiChanged = addon?.Version != initialApi?.Version;
+                        void CheckTarget()
+                        {
+                            if (runningGames != 0 || ctx.Version != edit.Id || root != ctx.Root || root != edit.Root)
+                                throw new InvalidOperationException(T("请关闭游戏并重新选择要修改的版本。",
+                                    "Close the game and select this version again.", "請關閉遊戲並重新選取要修改的版本。"));
+                        }
+                        CheckTarget();
+                        if ((loaderChanged || layered) && (mc == edit.Id || string.Equals(mc, requested, StringComparison.OrdinalIgnoreCase)))
+                            throw new InvalidOperationException(T("请先单独修改版本名。", "Rename this base version first.", "請先單獨修改版本名稱。"));
+                        if (loaderChanged || layered || requested != edit.Id)
+                        {
+                            try { await Task.Run(edit.CheckDependents, token); }
+                            catch (InvalidOperationException error)
+                            {
+                                throw new InvalidOperationException(T("以下版本依赖当前版本，无法修改：",
+                                    "Another version depends on this one: ", "以下版本依賴目前版本，無法修改：") + error.Message);
+                            }
+                        }
+                        if (!await ctx.ConfirmAsync(T("修改版本可能影响已有的 Mod 和存档，请先备份。是否继续？",
+                            "Changing this version may affect mods and saves. Make a backup first. Continue?",
+                            "修改版本可能影響已有的 Mod 和存檔，請先備份。是否繼續？"))) return;
+                        CheckTarget();
+                        host.IsEnabled = false;
+                        string stage = ResourceFiles.TempIn(ResourceFiles.DirectoryFor(root, "versions"));
+                        Directory.CreateDirectory(stage);
+                        try
+                        {
+                            var metadata = edit.Metadata();
+                            if (loaderChanged && loader != null && build != null)
+                                metadata = await engine.BuildLoaderProfileAsync(mc, loader, build, requested, TaskProgress(), token);
+                            else if (loaderChanged)
+                            {
+                                await engine.InstallAsync(mc, TaskProgress(), token);
+                                metadata = new JsonObject { ["inheritsFrom"] = mc, ["type"] = game.Type };
+                            }
+                            if (layered)
+                                await OptComponents.Apply(root, stage, metadata, lite, opt, loader != null || lite != null, token);
+                            foreach (var file in new[] { apiChanged ? addon : null, bridge }.OfType<ResourceFile>())
+                                await ResourceFiles.Download(ctx.Http, file, ResourceFiles.DirectoryFor(stage, "mods"), Kind.Mod, token, TaskProgress());
+                            token.ThrowIfCancellationRequested();
+                            CheckTarget();
+                            try { edit.Commit(requested, metadata, stage, apiChanged && initialApi != null, token); }
+                            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                            {
+                                throw new IOException(T("版本文件已变更或无法写入，请检查权限并刷新后重试。",
+                                    "Version files changed or could not be written. Check access and refresh before retrying.",
+                                    "版本檔案已變更或無法寫入，請檢查權限並重新整理後重試。"), ex);
+                            }
+                            string destination = edit.Destination(requested);
+                            var settings = ctx.For(edit.Id);
+                            if (edit.Id != requested)
+                            {
+                                S.Instances.Remove(edit.Folder);
+                                S.Instances[destination] = settings;
+                                S.Version = requested;
+                                settings.Name = "";
+                            }
+                            if (loaderChanged && settings.Isolate == null) settings.Isolate = edit.Mods == Path.Combine(edit.Folder, "mods");
+                            ctx.Save();
+                            if (edit.Id != requested) VersionDisplay.Move(edit.Folder, destination);
+                            cached.Clear();
+                            Report(T("修改完成", "Version modified", "修改完成") + " · " + requested, HintKind.Green);
+                            if (host.IsLoaded) Leave();
+                        }
+                        finally
+                        {
+                            host.IsEnabled = true;
+                            if (Directory.Exists(stage)) Directory.Delete(stage, true);
+                        }
+                        return;
+                    }
                     // WPF McInstallStart returns to the version list as soon as the
                     // install is queued; it must not hold the options page until the
                     // download finishes. Signal after the real install task starts.
@@ -836,7 +1040,7 @@ public sealed partial class MainWindow
                     }
                     if (ctx.Root == root)
                     {
-                        if (addon != null || layered || sourceId != null)
+                        if (addon != null || layered)
                         {
                             ctx.For(id).Isolate = true;
                             ctx.Save();
@@ -864,6 +1068,7 @@ public sealed partial class MainWindow
         name.TextChanged += (_, _) =>
         {
             if (!updatingName) nameEdited = true;
+            SyncOriginalName();
             RefreshName();
         };
         name.KeyDown += async (_, e) =>
@@ -872,14 +1077,37 @@ public sealed partial class MainWindow
             e.Handled = true;
             await Submit();
         };
+        if (editing)
+            host.DetachedFromVisualTree += (_, _) =>
+            {
+                if (left) return;
+                left = true;
+                lifetime.Cancel();
+                lifetime.Dispose();
+            };
         if (sourceId != null && sourceId == ctx.Version)
         {
             var configured = ResourceFiles.Profile(ctx);
             var loader = loaders.Keys.FirstOrDefault(k => k.Equals(configured.Loader, StringComparison.OrdinalIgnoreCase));
+            if (loader == "Fabric") api = edit?.FabricApi;
             if (loader != null && configured.LoaderVersion.Length > 0) Pick(loader, configured.LoaderVersion);
             else Update();
         }
         else Update();
+        if (editing)
+        {
+            initialLoader = selectedLoader;
+            initialBuild = selectedBuild;
+            initialApi = api;
+            initialOpt = components?.Opt;
+            initialLite = components?.Lite;
+            initialBridge = components?.Bridge;
+            initialReady = true;
+            Update();
+            nameEdited = !string.Equals(sourceId, defaultName, StringComparison.Ordinal);
+            SyncOriginalName();
+            RefreshName();
+        }
         return host;
     }
 }

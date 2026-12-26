@@ -1,7 +1,10 @@
 using System.Diagnostics;
 using System.IO.Compression;
 using System.Text.Json;
+using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Headless;
+using Avalonia.Input;
 using Avalonia.VisualTree;
 using JimmCL.Desktop;
 using JimmCL.Desktop.Clients;
@@ -50,7 +53,8 @@ internal static class ResourceChecks
                 page.GetVisualDescendants().OfType<T>().Where(c => c.IsEffectivelyVisible);
             bool Has(string value) => Visible<TextBlock>().Any(t => t.Text == value);
             Button Button(string text) => Visible<Button>().Single(b => b.Content as string == text);
-            int Selected() => Visible<CheckBox>().Count(c => c.IsChecked == true);
+            int Selected() => Visible<CheckBox>().Count(c => c.IsChecked == true) +
+                Visible<LocalModRow>().Count(c => c.Selected);
             void Wait(Func<bool> ready, string message)
             {
                 var clock = Stopwatch.StartNew();
@@ -67,8 +71,39 @@ internal static class ResourceChecks
             {
                 var unit = lunar ? "个 Mod" : "个文件";
                 var prefix = lunar ? "lunar-mods" : "mods";
-                require(Visible<CheckBox>().Count() == 2 && Selected() == 0, "expected two unselected mod rows");
-                require(Has("Amber") && Has("Birch") && Has("已启用") && Has("已禁用"), "mod metadata or enabled state missing");
+                int RowCount() => lunar ? Visible<CheckBox>().Count() : Visible<LocalModRow>().Count();
+                require(RowCount() == 2 && Selected() == 0, "expected two unselected mod rows");
+                require(Has("Amber") && Has("Birch"), "mod metadata missing");
+                if (lunar) require(Has("已启用") && Has("已禁用"), "Lunar state missing");
+                else
+                {
+                    require(!Has("已启用") && !Has("已禁用") && !Visible<CheckBox>().Any(), "non-WPF row controls");
+                    require(Visible<LocalModRow>().All(row => Math.Abs(row.Bounds.Height - 44) < .6) &&
+                        Visible<Image>().Count(image => image.Name == "ImgState" && image.Source != null) == 1,
+                        "WPF row height or disabled icon");
+                    require(Has("  |  1.0.0") && Has("a: Local Amber test") && Has("b: Local Birch test"),
+                        "WPF title, version and filename/description layout");
+                    require(Visible<TextBox>().Single(t => t.Name == "SearchBox").Bounds.Height is >= 39.5 and <= 40.5,
+                        "WPF search card height");
+                    capture("mods-list");
+                    var entries = Visible<LocalModRow>().ToArray();
+                    Point Aim(Control row) => row.TranslatePoint(new Point(63, 20), w)!.Value;
+                    var start = Aim(entries[0]);
+                    var end = Aim(entries[1]);
+                    w.MouseMove(start);
+                    pump(190);
+                    require(entries[0].GetVisualDescendants().OfType<StackPanel>()
+                        .Single(p => p.Name == "ButtonStack") is { Opacity: > .95, Children.Count: 4 },
+                        "hover should reveal exactly four actions");
+                    capture("mods-hover");
+                    w.MouseDown(start, MouseButton.Left);
+                    w.MouseMove(end, RawInputModifiers.LeftMouseButton);
+                    w.MouseUp(end, MouseButton.Left);
+                    pump(400);
+                    require(Selected() == 2 && Visible<Border>().Count(b => b.Name == "RectCheck" &&
+                        Math.Abs(b.Height - 32) < .1) == 2, $"swipe selection or animated check strips ({Selected()})");
+                    Press(Button("取消选择"));
+                }
                 require(!Has("取消选择"), "bulk actions visible before selecting a mod");
                 if (lunar) Press(Visible<CheckBox>().First());
                 else Press(Visible<TextBlock>().First(t => t.Text == "Amber").GetVisualAncestors().OfType<Button>().First());
@@ -88,15 +123,16 @@ internal static class ResourceChecks
                 Press(Button("全部 (2)"));
                 var search = Visible<TextBox>().Single(t => t.PlaceholderText?.StartsWith("搜索 Mod") == true);
                 search.Text = "nothing-matches";
-                Wait(() => !Visible<CheckBox>().Any(), "search retained unmatched rows");
-                require(Has(lunar ? "没有匹配当前筛选条件的 Mod。" : "这里没有匹配的 Mod"), "missing empty search message");
+                Wait(() => RowCount() == 0, "search retained unmatched rows");
+                require(Has(lunar ? "没有匹配当前筛选条件的 Mod。" : "搜索结果 (0)"), "empty search filter");
                 search.Text = "Amber";
                 Wait(() => Has("Amber") && !Has("Birch"), "searching by embedded mod name");
                 Press(Button("全选"));
                 require(Selected() == 1 && !Button("启用").IsEnabled, "select-all included a hidden mod");
                 Press(Button("取消选择"));
-                search.Text = "";
-                Wait(() => Visible<CheckBox>().Count() == 2, "clearing search did not restore both rows");
+                if (lunar) search.Text = "";
+                else Press(Visible<Button>().Single(b => b.Name == "BtnClear"));
+                Wait(() => RowCount() == 2, "clearing search did not restore both rows");
             }
             w.ShowDetail("Mod 管理", page);
             Wait(() => page.IsAttachedToVisualTree() && Has("尚未安装 Mod"), "empty folder");
@@ -124,9 +160,19 @@ internal static class ResourceChecks
                 "bulk disable did not rename the selected fixture");
             Press(Button("全选"));
             Press(Button("启用"));
-            Wait(() => Has("已启用") && !Has("已禁用") && !Has("取消选择"), "enable completion");
+            Wait(() => Has("全部 (2)") && !Has("禁用 (2)") && !Has("取消选择") &&
+                !Visible<Image>().Any(image => image.Name == "ImgState"), "enable completion");
             require(File.Exists(Path.Combine(folder, "a.jar")) && File.Exists(Path.Combine(folder, "b.jar")),
                 "bulk enable did not restore both fixture files");
+            require(pages.FileFailure("a.jar", new UnauthorizedAccessException("English system error"))
+                is { } error && error.Contains("访问被拒绝") && !error.Contains("English"), "permission error localization");
+            // A destination collision must never replace the file or mark the failed move as successful.
+            File.Copy(Path.Combine(folder, "a.jar"), Path.Combine(folder, "a.jar.disabled"));
+            Press(Button("全选"));
+            Press(Button("禁用"));
+            Wait(() => Has("全部 (3)") && Has("启用 (1)") && Has("禁用 (2)"), "mixed failure should restore disk state");
+            require(File.Exists(Path.Combine(folder, "a.jar")) && File.Exists(Path.Combine(folder, "a.jar.disabled")) &&
+                !Has("取消选择"), "collision lost a mod or left stale selection");
 
             // Supplying a profile bypasses discovery of the user's Lunar installation.
             var profile = new LunarProfile(Guid.NewGuid(), "Local fixture", "1.21.1", "fabric", Path.Combine(root.FullName, "lunar"));

@@ -63,6 +63,21 @@ public sealed partial class GameEngine
             return id;
         }
 
+        var profile = await BuildLoaderProfileAsync(mcId, loader, loaderVersion, id, progress, ct).ConfigureAwait(false);
+        await WriteProfileAsync(Metadata(id), profile, ct).ConfigureAwait(false);
+        return id;
+    }
+
+    // A modification stages the profile for the existing id instead of installing a second instance.
+    internal async Task<JsonObject> BuildLoaderProfileAsync(string mcId, string loader, string loaderVersion,
+        string id, IProgress<string> progress, CancellationToken ct)
+    {
+        string kind = loader.ToLowerInvariant();
+        FileName(mcId);
+        FileName(loaderVersion);
+        FileName(id);
+        if (kind is not ("fabric" or "quilt" or "forge" or "neoforge"))
+            throw new ArgumentException($"Unknown loader: {loader}");
         var vanilla = await PrepareAsync(mcId, true, progress, ct).ConfigureAwait(false);
         string java = await SelectJavaAsync(vanilla.Major, vanilla.Component, progress, ct).ConfigureAwait(false);
         progress.Report($"{loader} · {loaderVersion}");
@@ -82,8 +97,7 @@ public sealed partial class GameEngine
         profile["inheritsFrom"] = mcId;
         await FetchAllAsync(SelectLibraries([profile]).Select(l => l.File), true, loader, progress, ct)
             .ConfigureAwait(false);
-        await WriteProfileAsync(Metadata(id), profile, ct).ConfigureAwait(false);
-        return id;
+        return profile;
     }
 
     private string LibraryPath(string name) => RelativeFile(Libraries, MavenPath(name));

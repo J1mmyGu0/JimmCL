@@ -32,10 +32,14 @@ public sealed partial class MainWindow
         body.Margin = new Thickness(25,0,25,22);
         return MyCard.Collapsible(title,body);
     }
+    bool refreshingSetup;
     void ReloadSetup()
     {
+        if (refreshingSetup) return;
+        refreshingSetup = true;
         Dispatcher.UIThread.Post(() =>
         {
+            refreshingSetup = false;
             if (disposed) return;
             ApplyPresentation();
             updates.RefreshReportedStatus();
@@ -509,12 +513,25 @@ public sealed partial class MainWindow
         void Theme(int col, int id, string label)
         {
             var radio = SetupRadio(label, S.Theme == id, "SetupTheme");
+            radio.Classes.Add("themeChoice");
+            radio.Name = "RadioLauncherTheme" + id;
             radio.Click += (_,_) =>
             {
                 if (radio.IsChecked != true || S.Theme == id) return;
                 S.Theme = id;
                 ctx.Save();
-                ReloadSetup();
+                // Keep the live controls and scroll offset. Rebuilding font pickers during
+                // selection can dispatch another selection change while still in Click.
+                Dispatcher.UIThread.Post(() =>
+                {
+                    if (disposed || S.Theme != id) return;
+                    ApplyPalette();
+                    cached.Clear();
+                    titleGroups = null;
+                    ShowTitle(innerTitle);
+                    sideGroup = null;
+                    if (sidebar.IsVisible && Where(current) >= 0) BuildSide(groups[Where(current)]);
+                });
             };
             Cell(themes,radio,0,col);
         }
@@ -528,7 +545,13 @@ public sealed partial class MainWindow
         {
             var editor = SetupCombo([T("默认","Default","預設"), .. names],
                 Array.FindIndex(names, font => string.Equals(font,saved,StringComparison.OrdinalIgnoreCase)) + 1,
-                i => { save(i == 0 ? "" : names[i-1]); ReloadSetup(); });
+                i =>
+                {
+                    string value = i == 0 ? "" : names[i-1];
+                    if (value == saved) return;
+                    save(value);
+                    ReloadSetup();
+                });
             editor.Name = name;
             editor.MinWidth = 240;
             return editor;
@@ -536,8 +559,7 @@ public sealed partial class MainWindow
         var fontControls = new StackPanel { Children =
         {
             PresentationRow(T("全局字体","Global font","全域字型"),FontChoice("UiGlobalFont",S.Font,v => S.Font = v)),
-            PresentationRow(T("MOTD 字体","MOTD font","MOTD 字型"),FontChoice("UiMotdFont",S.MotdFont,v => S.MotdFont = v)),
-            new UtilityPages(ctx).MotdPreview()
+            PresentationRow(T("MOTD 字体","MOTD font","MOTD 字型"),FontChoice("UiMotdFont",S.MotdFont,v => S.MotdFont = v))
         }};
         var fontCard = SetupCard(T("字体","Fonts","字型"),fontControls,new Thickness(25,40,25,18));
 
