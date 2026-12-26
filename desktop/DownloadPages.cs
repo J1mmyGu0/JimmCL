@@ -1,6 +1,7 @@
 using System.Text.Json.Nodes;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.Templates;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Animation;
@@ -101,13 +102,17 @@ public sealed partial class MainWindow
             Uri.EscapeDataString(title.Replace("_experimental-snapshot-", "-exp")));
     }
 
-    private Control Install()
+    private Control Install() => DownloadVersionPage(ct => Game.CatalogAsync(ct));
+
+    internal Control DownloadVersionPage(Func<CancellationToken,Task<IReadOnlyList<GameVersion>>> catalog,
+        Action<GameVersion>? pickVersion = null)
     {
         // Adapted from PCL-CE Views/Pages/Download/DownloadVersionList.cs::Build/CreateItem
         // and WPF PageDownloadInstall.ShowMinecraftVersionList / ModDownloadLib.McDownloadListItem.
         // Local changes: no search/refresh header or paging button; latest card stays collapsible
-        // and expanded, category cards default collapsed with lazy near-bottom batches; no
+        // and expanded, category cards default collapsed and use CE virtualized rows; no
         // installed/UVMC tags, category counts or LogoScale 0.9.
+        const double rowHeight = 42;
         var host = new Grid();
         var sheet = D.Sheet();
         // WPF PageDownloadInstall.xaml: PanInner Margin="25,10,25,25".
@@ -137,21 +142,14 @@ public sealed partial class MainWindow
         string[] names = [T("正式版", "Releases", "正式版"), T("预览版", "Snapshots", "預覽版"),
             T("远古版", "Old versions", "遠古版"), T("愚人节版", "April Fools", "愚人節版")];
         IReadOnlyList<GameVersion> manifest = [];
-        var pending = new List<Action>();
         bool loading = false;
         bool detailOpen = false;
-        const int BatchSize = 50;
         var ink = Brush.Parse("#2F323B");
         var hover = Brush.Parse("#142F56BE");
-        void Pump()
-        {
-            if (main.Bounds.Height <= 0) return;
-            for (int i = 0; i < pending.Count; i++) pending[i]();
-        }
-        main.ScrollChanged += (_, _) => Pump();
         var stages = new InstallTransition(host);
         void SelectGame(GameVersion game)
         {
+            if (pickVersion != null) { pickVersion(game); return; }
             if (detailOpen) return;
             detailOpen = true;
             Control? detail = null;
@@ -175,14 +173,15 @@ public sealed partial class MainWindow
             string titleText = v.Id == "20w14infinite" ? "20w14∞" : v.Id;
             // WPF MyListItem / CE MyListItem: height 42, icon column 38, title starts at 44,
             // 25x25 hover buttons with right padding 4 -> 80 (5 + 3 * 25), rounded 6 hover back.
-            var row = new Grid { Height = 42, Background = Brushes.Transparent };
+            var row = new Grid { Height = rowHeight, Background = Brushes.Transparent };
             var back = new Border
             {
-                CornerRadius = new CornerRadius(6), Background = hover,
+                CornerRadius = new CornerRadius(6), Background = hover, BorderThickness = new Thickness(0.7),
+                BorderBrush = Brush.Parse("#332F56BE"),
                 Opacity = 0, IsHitTestVisible = false
             };
             row.Children.Add(back);
-            var inner = new Grid { ColumnDefinitions = new("2,38,*,4"), Height = 42 };
+            var inner = new Grid { ColumnDefinitions = new("2,38,*,4"), Height = rowHeight };
             var icon = D.Icon(BlockFor(v), 32);
             icon.HorizontalAlignment = HorizontalAlignment.Center;
             Grid.SetColumn(icon, 1);
@@ -205,26 +204,7 @@ public sealed partial class MainWindow
             item.Background = Brushes.Transparent;
             item.Foreground = ink;
             item.VerticalContentAlignment = VerticalAlignment.Stretch;
-            ToolTip.SetTip(item, info.Length == 0 ? titleText : titleText + "\n" + info);
             row.Children.Add(item);
-            var menu = new StackPanel
-            {
-                Orientation = Orientation.Horizontal, Opacity = 0, IsHitTestVisible = false,
-                HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Center,
-                Margin = new Thickness(0, 0, 5, 0)
-            };
-            var tools = new List<Button>();
-            void Add(string tip, string path, Action action)
-            {
-                var button = D.Surface(D.Glyph(path, 15, 15), action);
-                button.Width = button.Height = 25;
-                button.HorizontalAlignment = HorizontalAlignment.Center;
-                button.VerticalAlignment = VerticalAlignment.Center;
-                button.IsTabStop = false;
-                ToolTip.SetTip(button, tip);
-                tools.Add(button);
-                menu.Children.Add(button);
-            }
             void Save(bool server) => _ = Run(async ct =>
             {
                 if (await ctx.ChooseFolderAsync() is not { } folder) return;
@@ -233,23 +213,50 @@ public sealed partial class MainWindow
                 var path = await GameEngine.SaveVersionAsync(folder, v.Id, server, missing, ct);
                 Report(T("下载完成", "Download complete", "下載完成") + " · " + path, HintKind.Green);
             });
-            Add(T("另存为", "Save to folder", "另存新檔"), "M8,0 V11 M3,6 8,11 13,6 M1,11 V15 H15 V11", () => Save(false));
-            Add(T("更新日志", "Changelog", "更新記錄"), "M8,1 A7,7 0 1 0 8.01,1 M8,4 V5 M8,8 V12", () => VersionNotes(v));
-            Add(T("下载服务端", "Download server", "下載伺服器"), "M1,1 H15 V6 H1 Z M1,10 H15 V15 H1 Z M4,3 V4 M4,12 V13", () => Save(true));
-            row.Children.Add(menu);
-            if (S.Animations)
+            StackPanel? menu = null;
+            StackPanel BuildMenu()
             {
-                back.Transitions = [new DoubleTransition { Property = OpacityProperty,Duration = TimeSpan.FromMilliseconds(100) }];
-                menu.Transitions = [new DoubleTransition { Property = OpacityProperty,Duration = TimeSpan.FromMilliseconds(120) }];
+                var builtMenu = new StackPanel
+                {
+                    Orientation = Orientation.Horizontal, Opacity = 0, IsHitTestVisible = false,
+                    HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Center,
+                    Margin = new Thickness(0, 0, 5, 0)
+                };
+                void Add(string tip, string path, Action action)
+                {
+                    var glyph = D.Glyph(path, 14, 14);
+                    glyph.Stroke = Blue;
+                    glyph.StrokeThickness = 1.35;
+                    var button = D.Surface(glyph, action);
+                    button.Width = button.Height = 25;
+                    button.HorizontalAlignment = HorizontalAlignment.Center;
+                    button.VerticalAlignment = VerticalAlignment.Center;
+                    button.IsTabStop = false;
+                    ToolTip.SetTip(button, tip);
+                    builtMenu.Children.Add(button);
+                }
+                Add(T("另存为", "Save to folder", "另存新檔"), "M2,1 H11 L15,5 V14 Q15,15 14,15 H2 Q1,15 1,14 V2 Q1,1 2,1 Z M4,1 V5 H11 V3 M4,15 V10 H12 V15 M4,7 H10", () => Save(false));
+                Add(T("更新日志", "Changelog", "更新記錄"), "M8,1 A7,7 0 1 0 8.01,1 M8,4 V5 M8,8 V12", () => VersionNotes(v));
+                Add(T("下载服务端", "Download server", "下載伺服器"), "M2,1 H14 Q15,1 15,2 V14 Q15,15 14,15 H2 Q1,15 1,14 V2 Q1,1 2,1 Z M1,8 H15 M4,4 H4.2 M7,4 H12 M4,11 H4.2 M7,11 H12", () => Save(true));
+                if (S.Animations)
+                    builtMenu.Transitions = [new DoubleTransition { Property = OpacityProperty, Duration = TimeSpan.FromMilliseconds(120) }];
+                row.Children.Add(builtMenu);
+                return builtMenu;
             }
+            if (S.Animations)
+                back.Transitions = [new DoubleTransition { Property = OpacityProperty,Duration = TimeSpan.FromMilliseconds(100) }];
             void SyncHover()
             {
                 bool show = row.IsPointerOver || row.IsKeyboardFocusWithin;
+                if (show) menu ??= BuildMenu();
                 back.Opacity = show ? 1 : 0;
-                menu.Opacity = show ? 1 : 0;
-                menu.IsHitTestVisible = show;
+                if (menu != null)
+                {
+                    menu.Opacity = show ? 1 : 0;
+                    menu.IsHitTestVisible = show;
+                    foreach (var tool in menu.Children.OfType<Button>()) tool.IsTabStop = show;
+                }
                 inner.ColumnDefinitions[3].Width = new GridLength(show ? 80 : 4);
-                foreach (var tool in tools) tool.IsTabStop = show;
             }
             row.PointerEntered += (_, _) => SyncHover();
             row.PointerExited += (_, _) => SyncHover();
@@ -262,7 +269,6 @@ public sealed partial class MainWindow
         {
             latestBody.Children.Clear();
             categories.Children.Clear();
-            pending.Clear();
             var groups = manifest.OrderByDescending(v => v.ReleaseTime).ToLookup(Classify);
             var release = groups[ReleaseGroup.Release].FirstOrDefault();
             var snapshot = groups[ReleaseGroup.Snapshot].FirstOrDefault();
@@ -279,26 +285,18 @@ public sealed partial class MainWindow
                 var list = groups[group].ToList();
                 if (list.Count == 0) continue;
                 var body = new StackPanel { Margin = new Thickness(20, 0, 18, 18) };
-                MyCard? card = null;
-                int next = 0;
-                void AppendBatch()
-                {
-                    int end = Math.Min(list.Count, next + BatchSize);
-                    for (; next < end; next++) body.Children.Add(VersionRow(list[next]));
-                }
                 var fold = MyCard.Collapsible(names[(int)group], body, null, () =>
                 {
-                    AppendBatch();
-                    if (next >= list.Count) return;
-                    pending.Add(() =>
+                    // The page owns scrolling. Keep its extent independent of the
+                    // realized viewport while MyCard interpolates its height.
+                    body.Children.Add(new ItemsControl
                     {
-                        if (card?.IsExpanded != true || body.Bounds.Height <= 0 || next >= list.Count) return;
-                        if (body.TranslatePoint(new Point(0, body.Bounds.Height), main) is not { } bottom) return;
-                        if (bottom.Y > main.Bounds.Height + 300 || bottom.Y + body.Bounds.Height < -300) return;
-                        AppendBatch();
+                        Name = "DownloadRows", Height = list.Count * rowHeight, UseLayoutRounding = false,
+                        ItemsSource = list,
+                        ItemTemplate = new FuncDataTemplate<GameVersion>((v, _) => v is null ? null : VersionRow(v)),
+                        ItemsPanel = new FuncTemplate<Panel?>(static () => new VirtualizingStackPanel())
                     });
                 });
-                card = fold;
                 fold.Margin = new Thickness(0, 0, 0, 15);
                 categories.Children.Add(fold);
             }
@@ -308,7 +306,6 @@ public sealed partial class MainWindow
             if (loading) return;
             loading = true;
             categories.Children.Clear();
-            pending.Clear();
             latestBody.Children.Clear();
             loader.IsError = false;
             loader.Text = T("正在加载", "Loading", "正在載入");
@@ -318,7 +315,7 @@ public sealed partial class MainWindow
             main.IsVisible = false;
             try
             {
-                manifest = await Game.CatalogAsync(closing.Token);
+                manifest = await catalog(closing.Token);
                 loader.Running = false;
                 stateCard.IsVisible = false;
                 main.IsVisible = true;
@@ -344,6 +341,8 @@ public sealed partial class MainWindow
         return host;
     }
 
+    private sealed record ModifyChoice(string? Name, string? Loader, string? Build, string? Api);
+
     Control InstanceModify(string id)
     {
         var host = new Grid { Name = "PanModify" };
@@ -360,8 +359,49 @@ public sealed partial class MainWindow
                 string root = ctx.Root, folder = ctx.Instance;
                 var snapshot = await Task.Run(() => new InstanceEdit(root, id, folder));
                 if (ticket != revision || disposed || ctx.Root != root || ctx.Version != id) return;
-                var options = InstallOptions(new GameVersion(ctx.Describe(id).Minecraft, "release"),
-                    () => OpenPage("instance"), snapshot);
+                var original = new GameVersion(ctx.Describe(id).Minecraft, snapshot.Metadata()["type"]?.ToString() ?? "release");
+                var currentGame = original;
+                var stages = new InstallTransition(host);
+                Control? picker = null;
+                Control options = null!;
+                ModifyChoice? pending = null;
+                void Select(GameVersion next)
+                {
+                    if (ticket != revision || disposed || ctx.Root != root || ctx.Version != id) return;
+                    if (currentGame.Id != next.Id)
+                    {
+                        var previous = options;
+                        currentGame = next;
+                        options = CreateEditor();
+                        host.Children.Remove(previous);
+                        host.Children.Add(options);
+                    }
+                    if (picker?.IsVisible == true) stages.Switch(picker, options, back: false);
+                    pending = null;
+                }
+                void Choose(ModifyChoice choice, bool restore)
+                {
+                    pending = choice;
+                    if (restore) { Select(original); return; }
+                    if (picker == null)
+                    {
+                        var requests = CancellationTokenSource.CreateLinkedTokenSource(closing.Token);
+                        var catalogToken = requests.Token;
+                        void StopCatalog(object? sender, VisualTreeAttachmentEventArgs args)
+                        {
+                            host.DetachedFromVisualTree -= StopCatalog;
+                            requests.Cancel();
+                            requests.Dispose();
+                        }
+                        host.DetachedFromVisualTree += StopCatalog;
+                        picker = DownloadVersionPage(_ => Game.CatalogAsync(catalogToken), Select);
+                        host.Children.Add(picker);
+                    }
+                    stages.Switch(options, picker, back: true, keepOutgoing: true);
+                }
+                Control CreateEditor() => InstallOptions(currentGame, () => OpenPage("instance"),
+                    snapshot, original, Choose, pending);
+                options = CreateEditor();
                 busy.Running = false;
                 host.Children.Clear();
                 host.Children.Add(options);
@@ -380,12 +420,15 @@ public sealed partial class MainWindow
         return host;
     }
 
-    private Control InstallOptions(GameVersion game, Action back, InstanceEdit? edit = null)
+    private Control InstallOptions(GameVersion game, Action back, InstanceEdit? edit = null,
+        GameVersion? originalGame = null, Action<ModifyChoice, bool>? chooseGame = null, ModifyChoice? previous = null)
     {
         string? sourceId = edit?.Id;
         string mc = game.Id;
         int drop = D.VersionDrop(mc, game.ReleaseTime);
         bool editing = sourceId != null;
+        bool changedGame = originalGame != null && originalGame.Id != mc;
+        bool matchingLoader = false;
         var sheet = D.Sheet();
         sheet.Spacing = 0;
         sheet.Margin = new Thickness(25,25,25,70);
@@ -557,7 +600,7 @@ public sealed partial class MainWindow
         {
             if (!editing) return true;
             if (!initialReady) return false;
-            return !string.Equals(name.Text?.Trim(), sourceId, StringComparison.Ordinal) ||
+            return changedGame || !string.Equals(name.Text?.Trim(), sourceId, StringComparison.Ordinal) ||
                 selectedLoader != initialLoader || selectedBuild != initialBuild ||
                 api?.Version != initialApi?.Version ||
                 components?.Opt != initialOpt || components?.Lite != initialLite ||
@@ -568,7 +611,7 @@ public sealed partial class MainWindow
             string? error = NameError();
             nameHintText.Text = error ?? "";
             nameHint.IsVisible = error != null;
-            if (download != null) download.IsEnabled = error == null && !submitting && HasChanges();
+            if (download != null) download.IsEnabled = error == null && !submitting && !matchingLoader && HasChanges();
         }
         string? LoaderError(string kind)
         {
@@ -630,6 +673,10 @@ public sealed partial class MainWindow
             else if (selectedLoader == "Forge") next += "-Forge_" + selectedBuild;
             else if (selectedLoader == "NeoForge") next += "-NeoForge_" + BeforeBuild(selectedBuild);
             next += components.Suffix;
+            // The edited profile must not inherit from itself. With no
+            // loader, retain its original name instead of claiming the
+            // directory of the newly selected vanilla parent.
+            if (changedGame && next == mc) next = sourceId!;
             defaultName = next;
             if (!nameEdited && name.Text != next)
             {
@@ -653,7 +700,7 @@ public sealed partial class MainWindow
                 {
                     string? old = initialLoader == loader ? initialBuild : null;
                     card.Compare(old, selected, T("无","None","無"), T("移除","Remove","移除"),
-                        T("撤销更改","Undo changes","復原變更"), old == null ? null : () => Pick(loader, old));
+                        T("撤销更改","Undo changes","復原變更"), old == null || changedGame ? null : () => Pick(loader, old));
                 }
                 card.CanExpand = error == null;
                 if (error != null) card.Expand(false);
@@ -668,7 +715,7 @@ public sealed partial class MainWindow
             if (editing && initialReady)
                 addApi.Compare(initialApi?.Version, api?.Version, T("无","None","無"), T("移除","Remove","移除"),
                     T("撤销更改","Undo changes","復原變更"),
-                    apiVisible && initialApi != null ? () => PickApi(initialApi) : null);
+                    apiVisible && !changedGame && initialApi != null ? () => PickApi(initialApi) : null);
             addApi.CanExpand = apiVisible && (apiCardError == null || editing && apiBusy);
             if (!addApi.CanExpand) addApi.Expand(false);
             hintFabricApi.IsVisible = selectedLoader == "Fabric" && api == null;
@@ -782,7 +829,7 @@ public sealed partial class MainWindow
             {
                 if (loader == "Fabric")
                 {
-                    if (editing && initialReady && initialLoader == "Fabric") api = initialApi;
+                    if (editing && initialReady && !changedGame && initialLoader == "Fabric") api = initialApi;
                     if (!editing && api == null && apiBuilds.Count > 0) api = apiBuilds[0];
                 }
                 else api = null;
@@ -813,7 +860,8 @@ public sealed partial class MainWindow
                 body.Children.Add(MyLoading.Inline(fetching));
                 try
                 {
-                    var items = (await Game.LoadersAsync(mc, kind, ct)).ToList();
+                    var items = loaderItems.TryGetValue(kind, out var prior)
+                        ? prior : (await Game.LoadersAsync(mc, kind, ct)).ToList();
                     ct.ThrowIfCancellationRequested();
                     loaderItems[kind] = items;
                     loaderLoaded.Add(kind);
@@ -848,7 +896,7 @@ public sealed partial class MainWindow
                 finally { loaderBusy.Remove(kind); }
             }
             var card = new D.Fold(kind, body => _ = Load(body), icon, () => ClearLoader(kind),
-                T("取消安装", "Clear selection", "取消安裝"));
+                T("取消安装", "Clear selection", "取消安裝"), editing);
             loaders.Add(kind, card);
             sheet.Children.Add(card.View);
         }
@@ -857,8 +905,24 @@ public sealed partial class MainWindow
             if (editing && !apiReady && !apiBusy) _ = LoadApi();
             apiRows.Margin = new Thickness(0);
             body.Children.Add(apiRows);
-        }, "Blocks/Fabric", () => PickApi(null), T("取消安装", "Clear selection", "取消安裝"));
-        components = new LoaderCards(ctx, mc, Update, ct, drop);
+        }, "Blocks/Fabric", () => PickApi(null), T("取消安装", "Clear selection", "取消安裝"), editing);
+        components = new LoaderCards(ctx, mc, Update, ct, drop, editing);
+        if (chooseGame != null && originalGame != null)
+        {
+            var minecraft = new D.Fold("Minecraft", _ => { }, BlockFor(game), editing:true);
+            minecraft.Detail.Text = mc;
+            minecraft.SetSelected(true);
+            void Choose(bool restore) => chooseGame(new ModifyChoice(nameEdited ? name.Text : null,
+                selectedLoader, selectedBuild, api?.Version), restore);
+            minecraft.View.ExpansionChanged += expanded =>
+            {
+                if (!expanded) return;
+                minecraft.Expand(false);
+                Choose(false);
+            };
+            minecraft.Compare(originalGame.Id, mc, "", "", T("撤销更改","Undo changes","復原變更"), () => Choose(true));
+            sheet.Children.Add(minecraft.View);
+        }
         if (Version.TryParse(mc, out _)) AddLoader("Forge", "Blocks/Anvil");
         if (game.ReleaseTime == default ? Version.TryParse(mc, out var parsed) && parsed >= new Version(1, 20, 1)
             : game.ReleaseTime.UtcDateTime >= new DateTime(2023, 7, 11))
@@ -917,8 +981,8 @@ public sealed partial class MainWindow
                         "OptiFine 將從 BMCLAPI 下載。此來源沒有提供發佈者驗證值，僅檢查檔案大小和 JAR 結構。是否繼續？") + "\n" + opt.File)) return;
                     if (edit != null)
                     {
-                        bool loaderChanged = loader != initialLoader || build != initialBuild;
-                        bool apiChanged = addon?.Version != initialApi?.Version;
+                        bool loaderChanged = changedGame || loader != initialLoader || build != initialBuild;
+                        bool apiChanged = addon?.Version != initialApi?.Version || changedGame && initialApi != null;
                         void CheckTarget()
                         {
                             if (runningGames != 0 || ctx.Version != edit.Id || root != ctx.Root || root != edit.Root)
@@ -1089,24 +1153,75 @@ public sealed partial class MainWindow
         {
             var configured = ResourceFiles.Profile(ctx);
             var loader = loaders.Keys.FirstOrDefault(k => k.Equals(configured.Loader, StringComparison.OrdinalIgnoreCase));
-            if (loader == "Fabric") api = edit?.FabricApi;
-            if (loader != null && configured.LoaderVersion.Length > 0) Pick(loader, configured.LoaderVersion);
+            if (changedGame)
+            {
+                initialLoader = configured.Loader switch
+                {
+                    "fabric" => "Fabric", "forge" => "Forge", "neoforge" => "NeoForge", _ => null
+                };
+                initialBuild = initialLoader == null ? null : configured.LoaderVersion;
+                if (initialLoader == "Fabric") initialApi = edit?.FabricApi;
+            }
+            else if (loader == "Fabric") api = edit?.FabricApi;
+            if (!changedGame && loader != null && configured.LoaderVersion.Length > 0) Pick(loader, configured.LoaderVersion);
             else Update();
         }
         else Update();
         if (editing)
         {
-            initialLoader = selectedLoader;
-            initialBuild = selectedBuild;
-            initialApi = api;
+            if (!changedGame)
+            {
+                initialLoader = selectedLoader;
+                initialBuild = selectedBuild;
+                initialApi = api;
+            }
             initialOpt = components?.Opt;
             initialLite = components?.Lite;
             initialBridge = components?.Bridge;
             initialReady = true;
             Update();
             nameEdited = !string.Equals(sourceId, defaultName, StringComparison.Ordinal);
+            if (previous != null)
+            {
+                nameEdited = previous.Name != null;
+                name.Text = previous.Name ?? defaultName;
+            }
             SyncOriginalName();
             RefreshName();
+            if (changedGame && previous?.Loader is { } oldLoader && loaders.ContainsKey(oldLoader))
+                _ = MatchPrevious(oldLoader);
+        }
+        async Task MatchPrevious(string kind)
+        {
+            matchingLoader = true;
+            RefreshName();
+            try
+            {
+                var versions = await Game.LoadersAsync(mc, kind, ct);
+                ct.ThrowIfCancellationRequested();
+                loaderItems[kind] = versions.ToList();
+                loaderLoaded.Add(kind);
+                Update();
+                if (selectedLoader != null || LoaderError(kind) != null) return;
+                // PageDownloadModify.ReloadSelected prefers the same build,
+                // then the first compatible version for the new Minecraft.
+                var chosen = versions.FirstOrDefault(v => v == previous?.Build) ?? versions.FirstOrDefault();
+                if (chosen == null) return;
+                Pick(kind, chosen);
+                if (kind == "Fabric" && previous?.Api is { } wanted)
+                {
+                    await LoadApi();
+                    if (!ct.IsCancellationRequested && api == null && selectedLoader == "Fabric" && apiReady)
+                        PickApi(apiBuilds.FirstOrDefault(f => f.Version == wanted) ?? apiBuilds.FirstOrDefault());
+                }
+            }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested) { }
+            catch (Exception ex) { if (!ct.IsCancellationRequested) Report(ex.Message, HintKind.Red); }
+            finally
+            {
+                matchingLoader = false;
+                if (!ct.IsCancellationRequested) RefreshName();
+            }
         }
         return host;
     }

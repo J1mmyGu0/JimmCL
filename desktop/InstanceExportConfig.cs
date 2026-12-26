@@ -11,9 +11,10 @@ namespace JimmCL.Desktop;
 public sealed partial class MainWindow
 {
     // Read the WPF text format, but resolve rules only against enumerated pack items.
-    // Do not apply additional files, launcher files, Java runtimes or output paths.
+    // Never accept external paths or extra files supplied by a preset.
     private Func<HashSet<string>> ExportConfig(StackPanel advanced, MyCard card, StackPanel tree,
-        TextBox name, TextBox version, CheckBox offline, List<PackItem> items, Func<HashSet<string>> selected)
+        TextBox name, TextBox version, CheckBox offline, List<PackItem> items, Func<HashSet<string>> selected,
+        CheckBox launcher, CheckBox custom, CheckBox modrinth)
     {
         HashSet<string>? preset = null;
         HashSet<string> Selection() => preset ?? selected();
@@ -51,6 +52,9 @@ public sealed partial class MainWindow
             name.Text = data.Name;
             version.Text = data.Version;
             offline.IsChecked = data.Offline;
+            launcher.IsChecked = launcher.IsEnabled && data.Launcher;
+            custom.IsChecked = data.Custom;
+            modrinth.IsChecked = !data.Offline && data.Modrinth;
             preset = data.Selected;
             tree.IsVisible = false;
             badge.IsVisible = true;
@@ -64,7 +68,9 @@ public sealed partial class MainWindow
             });
             if (picked?.TryGetLocalPath() is not { } path) return;
             if (!path.EndsWith(".txt", StringComparison.OrdinalIgnoreCase)) throw new InvalidDataException(".txt");
-            var data = new ExportPreset(name.Text ?? "", version.Text ?? "", offline.IsChecked == true, Selection());
+            var data = new ExportPreset(name.Text ?? "", version.Text ?? "", offline.IsChecked == true, Selection(),
+                launcher.IsChecked == true, custom.IsChecked == true, modrinth.IsChecked == true,
+                items.Any(i => i.Section == PackSection.Java && Selection().Contains(i.Key)));
             await using var file = new FileStream(path, FileMode.CreateNew, FileAccess.Write);
             await using var writer = new StreamWriter(file);
             await writer.WriteAsync(data.Write());
@@ -87,15 +93,16 @@ public sealed partial class MainWindow
     }
 }
 
-internal sealed record ExportPreset(string Name, string Version, bool Offline, HashSet<string> Selected)
+internal sealed record ExportPreset(string Name, string Version, bool Offline, HashSet<string> Selected,
+    bool Launcher = false, bool Custom = false, bool Modrinth = false, bool Java = false)
 {
     private const string Separator = "==============================================================";
     internal string Write()
     {
         static string Escape(string key) => string.Concat(key.Select(c => c is '*' or '?' or '#' or '[' ? $"[{c}]" : c.ToString()));
         return string.Join("\r\n", [
-            $"Name:{Name}", $"Version:{Version}", "IncludeJava:False", "IncludeLauncher:False", "IncludeLauncherCustom:False",
-            $"DontCheckHostedAssets:{Offline}", "ModrinthUploadMode:False", "PackPath:", Separator,
+            $"Name:{Name}", $"Version:{Version}", $"IncludeJava:{Java}", $"IncludeLauncher:{Launcher}", $"IncludeLauncherCustom:{Custom}",
+            $"DontCheckHostedAssets:{Offline}", $"ModrinthUploadMode:{Modrinth}", "PackPath:", Separator,
             .. Selected.Order(StringComparer.Ordinal).Select(Escape), Separator, ""
         ]);
     }
@@ -124,6 +131,11 @@ internal sealed record ExportPreset(string Name, string Version, bool Offline, H
                 else result.Add(item.Key);
             }
         }
-        return new(Get("Name"), Get("Version"), bool.TryParse(Get("DontCheckHostedAssets"), out bool offline) && offline, result);
+        bool Enabled(string key) => bool.TryParse(Get(key), out bool value) && value;
+        foreach (var java in items.Where(i => i.Section == PackSection.Java))
+            if (Enabled("IncludeJava")) result.Add(java.Key);
+            else result.Remove(java.Key);
+        return new(Get("Name"), Get("Version"), Enabled("DontCheckHostedAssets"), result,
+            Enabled("IncludeLauncher"), Enabled("IncludeLauncherCustom"), Enabled("ModrinthUploadMode"), Enabled("IncludeJava"));
     }
 }

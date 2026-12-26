@@ -21,7 +21,6 @@ internal sealed class HelpItem
     public bool BuiltIn { get; init; }
     public bool ShowInSearch { get; set; } = true;
     public bool IsReference { get; init; }
-    public string SearchBlob => $"{Title}\n{Description}\n{Keywords}\n{string.Join("\n", Types)}";
 }
 
 internal sealed class HelpCatalog
@@ -52,6 +51,10 @@ internal sealed class HelpCatalog
     {
         Language = language;
     }
+
+    // Home fragments use the safe visual renderer without loading local
+    // help files, user references or link rewrites.
+    public static HelpCatalog ForHome(string language) => new(ResolveLanguage(language));
 
     public static HelpCatalog Load(DesktopContext context)
     {
@@ -284,8 +287,12 @@ internal sealed class HelpCatalog
     public HelpItem? FindByPath(string target)
     {
         if (string.IsNullOrWhiteSpace(target)) return null;
-        string normalized = target.Trim().Replace('\\', '/').TrimStart('/');
-        if (normalized.Contains("..", StringComparison.Ordinal)) return null;
+        string normalized = target.Trim().Replace('\\', '/');
+        if (normalized.StartsWith('/') || normalized.Contains(':') || normalized.Contains('\0') ||
+            normalized.Split('/').Any(part => part is "" or "." or "..")) return null;
+        string extension = Path.GetExtension(normalized);
+        if (extension.Length > 0 && !extension.Equals(".json",StringComparison.OrdinalIgnoreCase) &&
+            !extension.Equals(".xaml",StringComparison.OrdinalIgnoreCase)) return null;
         foreach (var item in Items)
         {
             if (string.Equals(item.RelativePath.Replace('\\', '/'), normalized, StringComparison.OrdinalIgnoreCase))

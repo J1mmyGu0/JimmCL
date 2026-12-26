@@ -164,7 +164,7 @@ public sealed partial class ResourcePages
             {
                 try { context.RevealFile(ResourceFiles.Resolve(folder, item.Name)); }
                 catch (Exception ex) { context.Status(FileFailure(item.Name, ex), HintKind.Red); }
-            }, action => Change([item], action));
+            }, action => Change([item], action), context.Settings.ModNameStyle == 1);
             row.AttachedToVisualTree += (_, _) => rows[item] = row;
             row.DetachedFromVisualTree += (_, _) =>
             {
@@ -487,7 +487,7 @@ public sealed partial class ResourcePages
             button.Click += (_, _) => Change(all.Where(x => x.Selected), action);
             bulk.Add(action, button);
         }
-        Bulk(T("更新", "Update", "更新"), ModAction.Update);
+        if (!context.Window.Hidden("mod-update")) Bulk(T("更新", "Update", "更新"), ModAction.Update);
         Bulk(T("启用", "Enable", "啟用"), ModAction.Enable);
         Bulk(T("禁用", "Disable", "停用"), ModAction.Disable);
         Bulk(T("删除", "Delete", "刪除"), ModAction.Remove);
@@ -584,7 +584,7 @@ public sealed partial class ResourcePages
         void KeyDown(object? sender, KeyEventArgs e)
         {
             if (!view.IsEffectivelyVisible || !view.IsEffectivelyEnabled || work.Activity.IsVisible) return;
-            if (e.Key == Key.F5) work.Run(RefreshWithUpdates);
+            if (e.Key == Key.F5 && !context.Window.Hidden("mod-update")) work.Run(RefreshWithUpdates);
             else if (e.Key == Key.A && (e.KeyModifiers & (KeyModifiers.Control | KeyModifiers.Meta)) != 0 &&
                 !(search.IsFocused && !string.IsNullOrEmpty(search.Text))) SelectVisible(true);
             else return;

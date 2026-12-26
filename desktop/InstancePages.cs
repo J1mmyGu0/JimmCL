@@ -1,7 +1,7 @@
-using System.Text.Json;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Controls.Templates;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Layout;
@@ -17,6 +17,7 @@ namespace JimmCL.Desktop;
 public sealed partial class MainWindow
 {
     InstancePresentation? display;
+    readonly GameEngine.InstalledVersions installedVersions = new();
     InstancePresentation VersionDisplay => display ??= new(ctx);
     IBrush InstanceAccent => Application.Current?.Resources["JimmBlue"] as IBrush ?? UiKit.Accent;
 
@@ -175,12 +176,13 @@ public sealed partial class MainWindow
     }
 
     sealed record VersionChoice(string Title, string Info, string Image, string Category, bool Favorite,
-        Action Activate, Func<Task> Settings, Action Star, Action? Folder = null, Func<Task>? Delete = null, string Loader = "");
+        Action Activate, Func<Task> Settings, Action Star, Action? Folder = null, Func<Task>? Delete = null,
+        string Loader = "", bool Invalid = false);
 
     Task OpenVersionDetails()
     {
         var title = clients.Selected()?.Name ?? DisplayName(ctx.Version,ctx.For(ctx.Version));
-        ShowDetail(title,InstanceOptions());
+        ShowDetail(InstanceTitle(title),InstanceOptions());
         return Task.CompletedTask;
     }
 
@@ -204,9 +206,10 @@ public sealed partial class MainWindow
         row.DetachedFromVisualTree += (_,_) => tools.Opacity = 0;
     }
 
+    const double VersionRowHeight = 46;
     Control VersionRow(VersionChoice entry, Action refresh)
     {
-        var grid = new Grid { ColumnDefinitions = new("*,Auto"), Height = 46 };
+        var grid = new Grid { ColumnDefinitions = new("*,Auto"), Height = VersionRowHeight };
         var label = VersionStrip(entry.Title,entry.Info,entry.Image);
         var choice = Click(entry.Title, entry.Activate);
         FlatButton(choice);
@@ -217,11 +220,27 @@ public sealed partial class MainWindow
         VersionTools(grid,tools);
         tools.Children.Add(VersionTool(entry.Favorite ? T("取消收藏","Unfavorite","取消收藏") : T("收藏","Favorite","收藏"),
             entry.Favorite ? Icons.LikeFill : Icons.LikeLine, () => { entry.Star(); refresh(); return Task.CompletedTask; },entry.Favorite));
-        tools.Children.Add(VersionTool(T("版本设置","Version settings","版本設定"), Icons.Setup,entry.Settings));
+        var remove = entry.Delete == null ? null :
+            VersionTool(T("删除版本","Delete version","刪除版本"), Icons.Delete,entry.Delete);
+        if (entry.Folder != null && remove != null) tools.Children.Add(remove);
+        var setup = entry.Invalid ? null : VersionTool(T("版本设置","Version settings","版本設定"), Icons.Setup,entry.Settings);
+        if (setup != null) tools.Children.Add(setup);
         if (entry.Folder != null)
-            tools.Children.Add(VersionTool(T("版本文件夹","Version folder","版本資料夾"),
-                "M0 3 H9 L12 6 H24 V8 H6 L1 21 H0 Z M7 10 H27 L23 22 H2 Z", () => { entry.Folder(); return Task.CompletedTask; }));
-        if (entry.Delete != null) tools.Children.Add(VersionTool(T("删除版本","Delete version","刪除版本"), Icons.Delete,entry.Delete));
+        {
+            var folder = VersionTool(T("版本文件夹","Version folder","版本資料夾"),
+                "M0 3 H9 L12 6 H24 V8 H6 L1 21 H0 Z M7 10 H27 L23 22 H2 Z", () => { entry.Folder(); return Task.CompletedTask; });
+            tools.Children.Add(folder);
+            // PageSelectRight.McInstanceListContent: right-click a valid Java row for
+            // settings, or inspect its files if its metadata failed validation.
+            choice.PointerReleased += (_,e) =>
+            {
+                if (e.InitialPressMouseButton != MouseButton.Right) return;
+                var target = setup ?? folder;
+                if (target.IsEffectivelyEnabled) target.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                e.Handled = true;
+            };
+        }
+        else if (remove != null) tools.Children.Add(remove);
         Grid.SetColumn(tools,1);
         grid.Children.Add(tools);
         return grid;
@@ -241,7 +260,16 @@ public sealed partial class MainWindow
     {
         var section = new DownloadStyle.Fold(title, list =>
         {
-            foreach (var choice in choices) list.Children.Add(VersionRow(choice,refresh));
+            // Use the same PCL-CE VirtualizedRows pattern as the mod list. The
+            // outer page owns scrolling, and each group keeps its full height.
+            list.Children.Add(new ItemsControl
+            {
+                Name = "VersionRows", Height = choices.Length * VersionRowHeight,
+                ItemsPanel = new FuncTemplate<Panel?>(static () => new VirtualizingStackPanel()),
+                ItemTemplate = new FuncDataTemplate<VersionChoice>((entry, _) =>
+                    entry == null ? null : VersionRow(entry,refresh)),
+                ItemsSource = choices
+            });
         });
         section.Expand(!collapsed);
         return section.View;
@@ -379,6 +407,7 @@ public sealed partial class MainWindow
         var preferences = clients.Preferences;
         bool hidden = false;
         int revision = 0;
+        CancellationTokenSource? activeScan = null;
         string ViewKey() => view == "java" ? ctx.Root : view;
         var entries = new List<SideEntry>();
         void SelectView(string key)
@@ -400,7 +429,7 @@ public sealed partial class MainWindow
             menu.Children.Clear();
             menu.Children.Add(FolderGroup(T("文件夹列表","Folders","資料夾清單")));
             foreach (string path in S.Folders.ToArray())
-                menu.Children.Add(FolderEntry(path,entries,() => SelectView(path),() => { BuildMenu(); Render(); }));
+                menu.Children.Add(FolderEntry(path,entries,() => SelectView(path),() => { BuildMenu(); LoadList(true); }));
             if (clients.LunarClient.FindLauncher(preferences.LunarLauncherPath) != null || view == "lunar")
                 menu.Children.Add(VersionNav(T("Lunar 版本","Lunar versions","Lunar 版本"),
                     () => { SelectView("lunar"); return Task.CompletedTask; },entries,"lunar",icon:VersionIcon("Lunar",22),height:40));
@@ -421,6 +450,14 @@ public sealed partial class MainWindow
         var screen = VersionSplit(Math.Clamp(width,250,300),menu,body);
         void HotKey(object? sender,KeyEventArgs e)
         {
+            if (!screen.IsEffectivelyEnabled || changingPage || OverlayHost.Children.Count != 1) return;
+            if (e.Key == Key.F5)
+            {
+                e.Handled = true;
+                BuildMenu();
+                LoadList(true);
+                return;
+            }
             if (view != "java" || e.Key != Key.F11) return;
             e.Handled = true;
             hidden = !hidden;
@@ -431,11 +468,21 @@ public sealed partial class MainWindow
             AddHandler(KeyDownEvent,HotKey,RoutingStrategies.Tunnel);
             Render();
         };
-        screen.DetachedFromVisualTree += (_,_) => { RemoveHandler(KeyDownEvent,HotKey); revision++; };
+        screen.DetachedFromVisualTree += (_,_) =>
+        {
+            RemoveHandler(KeyDownEvent,HotKey);
+            revision++;
+            activeScan?.Cancel();
+        };
 
-        async void Render()
+        void Render() => LoadList(false);
+        async void LoadList(bool force)
         {
             int currentRevision = ++revision;
+            activeScan?.Cancel();
+            using var stop = new CancellationTokenSource();
+            activeScan = stop;
+            var token = stop.Token;
             try
             {
                 string pageKey = ViewKey() + (hidden ? "\0hidden" : "");
@@ -444,7 +491,7 @@ public sealed partial class MainWindow
                 {
                     // As in PageSelectRight's loader, don't flash a loading card
                     // on a fast local scan. A superseded request never mounts.
-                    var pending = Task.Run(read);
+                    var pending = Task.Run(read,token);
                     if (await Task.WhenAny(pending,Task.Delay(200)) != pending && revision == currentRevision)
                     {
                         var loading = new MyLoading
@@ -505,7 +552,7 @@ public sealed partial class MainWindow
                 else
                 {
                     string folder = ctx.Root;
-                    var metadata = await Read(() => ReadInstalledVersions(folder));
+                    var metadata = await Read(() => installedVersions.Scan(folder,force,token));
                     if (revision != currentRevision || folder != ctx.Root) return;
                     foreach (var entry in metadata)
                     {
@@ -513,17 +560,20 @@ public sealed partial class MainWindow
                         var path = Path.Combine(folder,"versions",id);
                         var custom = VersionDisplay.Get(path);
                         var settings = ctx.For(id);
-                        int category = custom.Category is >= 1 and <= 5 ? custom.Category : entry.Category;
+                        var (image, description, category) = VersionSummary(entry);
+                        if (custom.Category == 1 || (!entry.Invalid && custom.Category is >= 2 and <= 5))
+                            category = custom.Category;
                         if ((category == 1) != hidden) continue;
-                        string description = string.IsNullOrWhiteSpace(custom.Description) ? entry.Info : custom.Description;
-                        string image = string.IsNullOrWhiteSpace(custom.Icon) ? entry.Image : custom.Icon;
+                        if (!string.IsNullOrWhiteSpace(custom.Description)) description = custom.Description;
+                        if (!string.IsNullOrWhiteSpace(custom.Icon)) image = custom.Icon;
                         items.Add(new(DisplayName(id,settings),description,image,category.ToString(),settings.Favorite,
-                            () => Activate(id),() =>
+                            () => { if (entry.Invalid) ctx.Open(path); else Activate(id); },() =>
                             {
                                 clients.SelectJava(); ctx.SelectVersion(id); cached.Clear();
                                 return OpenVersionDetails();
                             },
-                            () => { settings.Favorite = !settings.Favorite; ctx.Save(); },() => ctx.Open(path),Loader:entry.Loader));
+                            () => { settings.Favorite = !settings.Favorite; ctx.Save(); },() => ctx.Open(path),
+                            () => ArchiveVersion(path,id,fromList:true),entry.Loader,entry.Invalid));
                     }
                     if (items.Count == 0)
                     {
@@ -562,45 +612,32 @@ public sealed partial class MainWindow
                 if (revision == currentRevision)
                     await body.Switch("error",Scroll(Card(Text(ex.Message),Click(T("重试","Retry","重試"),Render))),refresh:true);
             }
+            finally
+            {
+                if (activeScan == stop) activeScan = null;
+            }
         }
         return screen;
     }
 
-    sealed record LocalVersion(string Id,string Image,string Info,int Category,string Loader);
-    static List<LocalVersion> ReadInstalledVersions(string folder)
+    (string Image, string Info, int Category) VersionSummary(GameEngine.InstalledVersion entry)
     {
-        var game = new GameEngine(folder);
-        var result = new List<LocalVersion>();
-        foreach (var id in game.Installed())
+        if (entry.Error != null) return ("RedstoneBlock",entry.Error,6);
+        if (!entry.HasMainClass) return ("RedstoneBlock",T("版本 JSON 中没有 mainClass 项！",
+            "The version JSON has no mainClass.", "版本 JSON 中沒有 mainClass 項！"),6);
+        string info = "Minecraft " + entry.Minecraft;
+        if (entry.Loader.Length > 0) return (DefaultIcon(entry.Loader),info + " · " + entry.Loader,2);
+        if (entry.Type is "snapshot" or "special" or "old_beta" or "old_alpha")
         {
-            var (mc,loader) = game.Describe(id);
-            string image = DefaultIcon(loader);
-            string info = "Minecraft " + mc + (loader.Length == 0 ? "" : " · " + loader);
-            int category = loader.Length == 0 ? 3 : 2;
-            try
-            {
-                using var stream = File.OpenRead(Path.Combine(folder,"versions",id,id+".json"));
-                using var json = JsonDocument.Parse(stream,new() { AllowTrailingCommas = true, CommentHandling = JsonCommentHandling.Skip });
-                var type = json.RootElement.TryGetProperty("type",out var t) ? t.GetString() : "release";
-                if (loader.Length == 0 && type is "snapshot" or "special" or "old_beta" or "old_alpha")
-                {
-                    var version = new GameVersion(mc,type);
-                    image = BlockFor(version).Split('/').Last();
-                    category = Classify(version) switch { ReleaseGroup.April => 5, ReleaseGroup.Ancient => 4, _ => 3 };
-                }
-            }
-            catch (Exception ex) when (ex is IOException or JsonException or UnauthorizedAccessException or InvalidOperationException)
-            {
-                image = "RedstoneBlock";
-                info = ex.Message;
-                category = 6;
-            }
-            result.Add(new(id,image,info,category,loader));
+            var version = new GameVersion(entry.Minecraft,entry.Type);
+            int category = Classify(version) switch { ReleaseGroup.April => 5, ReleaseGroup.Ancient => 4, _ => 3 };
+            return (BlockFor(version).Split('/').Last(),info,category);
         }
-        return result;
+        return (DefaultIcon(""),info,3);
     }
 
-    Control InstanceOptions()
+    Control InstanceOptions() => InstanceOptions(false);
+    Control InstanceOptions(bool setup)
     {
         var menu = new StackPanel { Margin = new Thickness(0,12,0,0) };
         var host = new InstancePane(this);
@@ -615,7 +652,7 @@ public sealed partial class MainWindow
         string mods = T("Mod 管理","Mods","Mod 管理");
         string change = T("修改","Modify","修改");
         string export = T("导出","Export","匯出");
-        var active = overview;
+        var active = setup && java ? settings : overview;
         var entries = new List<SideEntry>();
         int revision = 0;
         host.DetachedFromVisualTree += (_,_) => revision++;
@@ -635,7 +672,7 @@ public sealed partial class MainWindow
             if (horizon != null) return overviewPage ??= HorizonOverview(horizon,updated =>
             {
                 horizon = updated;
-                ShowTitle(ClientPages.BuildTitle(updated.Name));
+                ShowTitle(InstanceTitle(ClientPages.BuildTitle(updated.Name)));
             });
             if (lunar != null) return LunarOverview(lunar);
             if (active == settings) return settingsPage ??= JavaSettings(id,ResetSettings);
@@ -668,7 +705,7 @@ public sealed partial class MainWindow
             },entries,icon:icon));
         }
         Tab(overview,Icons.Overview);
-        if (java) { Tab(settings,Icons.Settings); Tab(change,Icons.Change); }
+        if (java) { Tab(settings,Icons.Settings); if (!Hidden("modify")) Tab(change,Icons.Change); }
         Tab(mods,Icons.Mods);
         if (java) Tab(export,Icons.Export);
         foreach (var entry in entries) entry.Select(active,false);
@@ -875,7 +912,7 @@ public sealed partial class MainWindow
             if (await AskInstanceText(renameText,DisplayName(id,profile)) is not { } name) return;
             profile.Name = name == id ? "" : name;
             ctx.Save();
-            ShowTitle(DisplayName(id,profile));
+            ShowTitle(InstanceTitle(DisplayName(id,profile)));
             header.Child = Strip();
         });
         var describe = ActionButton(descriptionText,async () =>
@@ -902,20 +939,22 @@ public sealed partial class MainWindow
                 })),RemoveVersionButton(() => ArchiveVersion(path,id)))));
     }
 
-    async Task ArchiveVersion(string path, string id)
+    async Task ArchiveVersion(string path, string id, bool fromList = false)
     {
+        string selected = ctx.Version;
+        if ((!fromList && id != selected) || path != Path.Combine(ctx.Root,"versions",id)) return;
         if (runningGames != 0 || operation != null) throw new InvalidOperationException(T("请先关闭游戏并等待任务完成。","Close the game and finish active tasks first.","請先關閉遊戲並等候工作完成。"));
         var archive = Path.Combine(ctx.Root,".jimmcl-removed",id + "-" + DateTime.UtcNow.Ticks);
         if (!await ctx.ConfirmAsync(T("从版本列表移除此版本？版本目录和其中的存档将移到以下位置，依赖此版本的其他实例可能需要补全文件。",
             "Remove this version? Its directory and saves will be moved here. Other versions that depend on it may need repair.",
             "從版本清單移除此版本？版本目錄與其中的存檔將移到下列位置，依賴此版本的其他實例可能需要補全檔案。") + "\n" + archive)) return;
-        if (runningGames != 0 || operation != null || id != ctx.Version || path != Path.Combine(ctx.Root,"versions",id)) return;
+        if (runningGames != 0 || operation != null || selected != ctx.Version || path != Path.Combine(ctx.Root,"versions",id)) return;
         var destination = Directory.CreateDirectory(Path.GetDirectoryName(archive)!);
         if (((destination.Attributes | File.GetAttributes(path) | File.GetAttributes(Path.GetDirectoryName(path)!)) & FileAttributes.ReparsePoint) != 0)
             throw new IOException(T("无法移动链接目录。","Cannot move linked folders.","無法移動連結目錄。"));
         Directory.Move(path,archive);
         if (S.Instances.Remove(path,out var old)) S.Instances[archive] = old;
-        S.Version = Game.Installed().FirstOrDefault() ?? "";
+        if (selected == id) S.Version = Game.Installed().FirstOrDefault() ?? "";
         ctx.Save();
         VersionDisplay.Move(path,archive);
         cached.Clear();

@@ -192,8 +192,7 @@ public sealed class UtilityPages
         if (string.IsNullOrWhiteSpace(raw) || raw is "." or "..")
             return string.Empty;
 
-        var stem = Path.GetFileNameWithoutExtension(raw);
-        if (ReservedDeviceNames.Contains(stem))
+        if (IsReservedFileName(raw))
             raw = "_" + raw;
 
         return raw;
@@ -227,22 +226,27 @@ public sealed class UtilityPages
             return T("文件名包含无效字符或路径分隔符。", "File name contains invalid characters or path separators.", "檔案名稱包含無效字元或路徑分隔符號。");
         }
 
-        var stem = Path.GetFileNameWithoutExtension(trimmedName);
-        if (ReservedDeviceNames.Contains(stem))
+        if (IsReservedFileName(trimmedName))
             return T("文件名使用了系统保留名称。", "File name uses a reserved device name.", "檔案名稱使用了系統保留名稱。");
 
         if (string.IsNullOrWhiteSpace(folder))
             return T("请选择保存文件夹。", "Please choose a destination folder.", "請選擇儲存資料夾。");
 
+        var trimmedFolder = folder.Trim();
+        if (!Path.IsPathFullyQualified(trimmedFolder))
+            return T("请选择完整的保存文件夹路径。", "Please choose a fully qualified destination folder.", "請選擇完整的儲存資料夾路徑。");
+
         string fullFolder;
         try
         {
-            fullFolder = Path.GetFullPath(folder.Trim());
+            fullFolder = Path.GetFullPath(trimmedFolder);
         }
         catch (Exception ex) when (ex is ArgumentException or NotSupportedException or PathTooLongException)
         {
             return T("保存文件夹路径无效。", "Destination folder path is invalid.", "儲存資料夾路徑無效。");
         }
+        if (File.Exists(fullFolder))
+            return T("保存路径不是文件夹。", "Destination path is not a folder.", "儲存路徑不是資料夾。");
 
         var target = Path.Combine(fullFolder, trimmedName);
         if (File.Exists(target) || Directory.Exists(target))
@@ -694,7 +698,7 @@ public sealed class UtilityPages
         };
     }
 
-    private static (long BeforeManagedBytes, long AfterManagedBytes, long BeforeWorkingSet, long AfterWorkingSet) OptimizeManagedMemory()
+    internal static (long BeforeManagedBytes, long AfterManagedBytes, long BeforeWorkingSet, long AfterWorkingSet) OptimizeManagedMemory()
     {
         using var process = Process.GetCurrentProcess();
         long beforeManaged = GC.GetTotalMemory(false);
@@ -1110,6 +1114,12 @@ public sealed class UtilityPages
         if (string.IsNullOrWhiteSpace(input))
             return string.Empty;
         return input.Trim().Replace(" ", string.Empty).Replace("-", string.Empty).ToLowerInvariant();
+    }
+
+    private static bool IsReservedFileName(string name)
+    {
+        var stem = name.Split('.')[0].TrimEnd(' ');
+        return ReservedDeviceNames.Contains(stem);
     }
 
     private static string FormatBytes(long bytes)

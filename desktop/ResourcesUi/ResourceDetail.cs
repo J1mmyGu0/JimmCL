@@ -65,6 +65,7 @@ public sealed partial class ResourcePages
         string more = T("显示更多", "Show more", "顯示更多");
         var dependencies = new Dictionary<string, Project>(StringComparer.Ordinal);
         string? lastFolder = null;
+        int nameFormat = context.Language.StartsWith("zh", StringComparison.Ordinal) ? context.Settings.DownloadNameFormat : 4;
 
         async Task Save(ResourceFile file, CancellationToken token)
         {
@@ -84,10 +85,11 @@ public sealed partial class ResourcePages
             var provider = context.Window.StorageProvider;
             var original = ResourceFiles.Leaf(file.Name);
             string extension = Path.GetExtension(original);
+            string suggested = DownloadName(project, file, nameFormat);
             var location = folder == null || !Directory.Exists(folder) ? null : await provider.TryGetFolderFromPathAsync(folder);
             var targetFile = await provider.SaveFilePickerAsync(new FilePickerSaveOptions
             {
-                Title = T("另存为", "Save as", "另存新檔"), SuggestedFileName = original,
+                Title = T("另存为", "Save as", "另存新檔"), SuggestedFileName = suggested,
                 SuggestedStartLocation = location, DefaultExtension = extension.TrimStart('.')
             });
             if (targetFile?.TryGetLocalPath() is not { } path) return;
@@ -159,7 +161,7 @@ public sealed partial class ResourcePages
                     await PluginClick(file, token);
                     return;
                 }
-                if (direct) await context.Window.Run(job => Install(project, file, job));
+                if (direct) await context.Window.Run(job => Install(project, file with { Name = DownloadName(project, file, nameFormat) }, job));
                 else await Save(file, token);
             });
             var row = D.Item(icon, duplicate || file.Version.Length == 0 ? file.Name : file.Version, meta, Primary);
@@ -280,7 +282,9 @@ public sealed partial class ResourcePages
                 foreach (var (key, versions) in groups.OrderByDescending(pair =>
                     Version.TryParse(pair.Key.Name, out var v) ? v : new Version()).ThenBy(pair => pair.Key.Loader))
                 {
-                    if (pinned.Length > 0 && key.Name == query.Game && versions.SequenceEqual(pinned)) continue;
+                    bool targetLoader = !split || query.Loader.Length > 0 &&
+                        key.Loader.Equals(query.Loader, StringComparison.OrdinalIgnoreCase);
+                    if (pinned.Length > 0 && key.Name == query.Game && targetLoader && versions.SequenceEqual(pinned)) continue;
                     Add($"{key.Loader} {key.Name}".Trim(), versions, releases.Children.Count == 0 && groups.Count <= 2);
                 }
                 if (releases.Children.Count == 0)
@@ -337,6 +341,33 @@ public sealed partial class ResourcePages
         view.Loaded += (_, _) => { if (!ready) Load(); };
         view.DetachedFromVisualTree += (_, _) => work.Cancel();
         context.ShowDetail(project.Name, view);
+    }
+
+    private static string DownloadName(Project project, ResourceFile file, int format)
+    {
+        string original = ResourceFiles.Leaf(file.Name);
+        string name = original;
+        if (project.Kind != Kind.Plugin && project.WikiId > 0 && !string.IsNullOrWhiteSpace(project.Name))
+        {
+            string chinese = project.Name;
+            int cut = chinese.IndexOf(" (", StringComparison.Ordinal);
+            if (cut >= 0) chinese = chinese[..cut];
+            cut = chinese.IndexOf(" - ", StringComparison.Ordinal);
+            if (cut >= 0) chinese = chinese[..cut];
+            chinese = chinese.Replace("\\", "＼").Replace("/", "／").Replace("|", "｜")
+                .Replace(":", "：").Replace("<", "＜").Replace(">", "＞").Replace("*", "＊")
+                .Replace("?", "？").Replace("\"", "").Replace("： ", "：");
+            name = format switch
+            {
+                0 => $"【{chinese}】{original}",
+                1 => $"[{chinese}] {original}",
+                2 => $"{chinese}-{original}",
+                3 => $"{Path.GetFileNameWithoutExtension(original)}-{chinese}{Path.GetExtension(original)}",
+                _ => original
+            };
+        }
+        if (project.Kind == Kind.Mod) name = name.Replace('~', '-');
+        return name.Length > 240 || name.Any(char.IsControl) ? original : ResourceFiles.Leaf(name);
     }
 
     private static bool SupportsPluginServer(ResourceFile file, JimmServerStore.Profile? server)

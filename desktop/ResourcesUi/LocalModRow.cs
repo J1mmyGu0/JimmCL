@@ -53,7 +53,7 @@ internal sealed class LocalModRow : Grid
     private IBrush Ink(string key) => this.TryFindResource(key, out var value) && value is IBrush brush ? brush : D.Ink;
 
     internal LocalModRow(LocalMod item, Func<string, string, string, string> t, Action toggle,
-        Action details, Action location, Action<ModAction> change)
+        Action details, Action location, Action<ModAction> change, bool fileFirst = false)
     {
         this.item = item;
         Height = RowHeight;
@@ -73,7 +73,7 @@ internal sealed class LocalModRow : Grid
             badge.Margin = new(0, 0, -5, -3);
             Add(badge, 1, 1, 2);
         }
-        title = D.Caption(item.Title, 14);
+        title = D.Caption(fileFirst ? Path.GetFileNameWithoutExtension(item.ActiveName) : item.Title, 14);
         title.Name = "LabTitle";
         title.TextTrimming = TextTrimming.CharacterEllipsis;
         title.VerticalAlignment = VerticalAlignment.Bottom;
@@ -89,7 +89,7 @@ internal sealed class LocalModRow : Grid
         heading.Children.Add(title);
         heading.Children.Add(sub);
         Add(heading, 3, 1);
-        var file = Path.GetFileNameWithoutExtension(item.ActiveName);
+        var file = fileFirst ? item.Title : Path.GetFileNameWithoutExtension(item.ActiveName);
         if (!string.IsNullOrWhiteSpace(item.Description))
             file += ": " + item.Description.ReplaceLineEndings("");
         var info = D.Caption(file, 12, true);

@@ -246,6 +246,85 @@
                 </ControlTemplate>
             </Setter>
         </ControlTheme>
+    <ControlTheme x:Key="JimmSliderTheme" TargetType="Slider">
+        <Setter Property="MinHeight" Value="16" />
+        <Setter Property="Height" Value="16" />
+        <Setter Property="Padding" Value="0" />
+        <Setter Property="Background" Value="Transparent" />
+        <Setter Property="Foreground" Value="#7791D7" />
+        <Setter Property="BorderBrush" Value="#4D7791D7" />
+        <Setter Property="Focusable" Value="True" />
+        <Setter Property="FocusAdorner" Value="{x:Null}" />
+        <Setter Property="UseLayoutRounding" Value="False" />
+        <Setter Property="Template">
+            <ControlTemplate>
+                <Grid Background="{TemplateBinding Background}"
+                      ClipToBounds="False">
+                    <Border Name="PART_TrackBackground"
+                            Height="2"
+                            VerticalAlignment="Center"
+                            CornerRadius="1"
+                            Background="{TemplateBinding BorderBrush}"
+                            IsHitTestVisible="False" />
+                    <Border Name="PART_Filled" Height="2" HorizontalAlignment="Left"
+                            VerticalAlignment="Center" CornerRadius="1"
+                            Background="{TemplateBinding Foreground}" IsHitTestVisible="False" />
+                    <Track Name="PART_Track" ClipToBounds="False" Orientation="Horizontal" Height="16" VerticalAlignment="Center" MinHeight="0"
+                           Minimum="{TemplateBinding Minimum}"
+                           Maximum="{TemplateBinding Maximum}"
+                           Value="{TemplateBinding Value, Mode=TwoWay}"
+                           IsDirectionReversed="{TemplateBinding IsDirectionReversed}">
+                        <Track.DecreaseButton>
+                            <RepeatButton Name="PART_DecreaseButton"
+                                          Background="Transparent"
+                                          BorderThickness="0"
+                                          Padding="0"
+                                          MinWidth="0"
+                                          MinHeight="0"
+                                          Focusable="False">
+                                <RepeatButton.Template>
+                                    <ControlTemplate>
+                                        <Border Background="{TemplateBinding Background}" />
+                                    </ControlTemplate>
+                                </RepeatButton.Template>
+                            </RepeatButton>
+                        </Track.DecreaseButton>
+                        <Track.IncreaseButton>
+                            <RepeatButton Name="PART_IncreaseButton"
+                                          Background="Transparent"
+                                          BorderThickness="0"
+                                          Padding="0"
+                                          MinWidth="0"
+                                          MinHeight="0"
+                                          Focusable="False">
+                                <RepeatButton.Template>
+                                    <ControlTemplate>
+                                        <Border Background="{TemplateBinding Background}" />
+                                    </ControlTemplate>
+                                </RepeatButton.Template>
+                            </RepeatButton>
+                        </Track.IncreaseButton>
+                        <Track.Thumb>
+                        <Thumb Name="PART_Thumb" MinWidth="0" MinHeight="0" Margin="0" Padding="0"
+                               Width="10"
+                               Height="10"
+                               VerticalAlignment="Center"
+                               Background="{TemplateBinding Foreground}"
+                               BorderBrush="{TemplateBinding Foreground}">
+                            <Thumb.Template>
+                                <ControlTemplate>
+                                    <Ellipse Fill="{TemplateBinding Background}"
+                                             Stroke="{TemplateBinding BorderBrush}"
+                                             StrokeThickness="1.2" />
+                                </ControlTemplate>
+                            </Thumb.Template>
+                        </Thumb>
+                        </Track.Thumb>
+                    </Track>
+                </Grid>
+            </ControlTemplate>
+        </Setter>
+    </ControlTheme>
     </Styles.Resources>
 
     <!-- ============================== CheckBox ============================== -->
@@ -555,5 +634,24 @@
     <Style Selector="RadioButton.themeChoice:checked /template/ Border#Dot">
         <Setter Property="Opacity" Value="1"/>
         <Setter Property="RenderTransform" Value="scale(1)"/>
+    </Style>
+
+    <!-- ============================== Slider ============================== -->
+    <!-- WPF MySlider.xaml：MinHeight 16、LineFore 2px、LineBack 0.3 透明、
+         ShapeDot 10px；MySlider.xaml.vb：空闲 #7791D7、禁用 #CCCCCC。
+         原生 Slider 保留 PART_Track/Thumb，拖动与方向键不由样式接管。 -->
+    <Style Selector="Slider">
+        <Setter Property="Theme" Value="{StaticResource JimmSliderTheme}"/>
+    </Style>
+
+    <!-- WPF 悬停/拖动：进度与滑块转强调色（动态 JimmBlue），余量底轨保持浅蓝。 -->
+    <Style Selector="Slider:pointerover">
+        <Setter Property="Foreground" Value="{DynamicResource JimmBlue}" />
+    </Style>
+
+    <!-- WPF 禁用：滑块与已用轨道 Gray5 (#CCCCCC)，余量底轨同色半透明。 -->
+    <Style Selector="Slider:disabled, Slider:disabled:pointerover">
+        <Setter Property="Foreground" Value="#CCCCCC" />
+        <Setter Property="BorderBrush" Value="#4DCCCCCC" />
     </Style>
 </Styles>

@@ -83,6 +83,34 @@ public sealed partial class MainWindow
     }
 
     int runningGames;
+    // ModLaunch.vb, resolution_width / resolution_height. PanForm excludes
+    // the launcher's outer shadow. Minecraft consumes pixels, not Avalonia DIP.
+    internal static GameOptions LaunchOptions(DesktopSettings settings, InstanceSettings instance,
+        string? javaPath, bool isolate, Size launcher, double scale)
+    {
+        // Before WindowMode was saved, a 960x540 instance meant "inherit".
+        int mode = instance.WindowMode ?? (instance.FullScreen ? 1 :
+            instance.Width != 960 || instance.Height != 540 ? 2 : 0);
+        (int width, int height) = mode == 2 ? (instance.Width, instance.Height) :
+            mode != 0 ? (854, 480) : settings.WindowMode switch
+            {
+                2 => (settings.LaunchWidth, settings.LaunchHeight),
+                3 when launcher.Width > 0 && launcher.Height > 29.5 && scale > 0 =>
+                    ((int)Math.Round(launcher.Width * scale), (int)Math.Round((launcher.Height - 29.5) * scale)),
+                _ => (854, 480)
+            };
+        return new GameOptions(string.IsNullOrWhiteSpace(instance.JavaPath) ? javaPath : instance.JavaPath,
+            instance.MemoryMb > 0 ? instance.MemoryMb : settings.MemoryMb, isolate,
+            string.IsNullOrEmpty(instance.Jvm) ? settings.Jvm : instance.Jvm,
+            string.IsNullOrEmpty(instance.Arguments) ? settings.Arguments : instance.Arguments)
+        {
+            Width = Math.Max(100,width), Height = Math.Max(100,height),
+            GameTitle = settings.GameTitle, GameInfo = settings.GameInfo, GamePriority = settings.GamePriority,
+            AutoMemory = instance.MemoryMb <= 0 && settings.AutoMemory, OptimizeMemory = settings.OptimizeMemory,
+            FullScreen = mode == 1 || (mode == 0 && settings.WindowMode == 1)
+        };
+    }
+
     async Task Launch(CancellationToken token) => await Launch(token, new LaunchRun());
     async Task Launch(CancellationToken token, LaunchRun run)
     {
@@ -96,15 +124,8 @@ public sealed partial class MainWindow
             var uri = new Uri("minecraft://" + server);
             address = uri.Host; port = uri.Port > 0 ? uri.Port : 25565;
         }
-        int mode = instance.WindowMode ?? (instance.FullScreen ? 1 : instance.Width != 960 || instance.Height != 540 ? 2 : 0);
-        var options = new GameOptions(string.IsNullOrWhiteSpace(instance.JavaPath) ? ctx.JavaPath : instance.JavaPath,
-            instance.MemoryMb > 0 ? instance.MemoryMb : S.MemoryMb,
-            ctx.UsesIsolation(id), string.IsNullOrEmpty(instance.Jvm) ? S.Jvm : instance.Jvm,
-            string.IsNullOrEmpty(instance.Arguments) ? S.Arguments : instance.Arguments)
+        var options = LaunchOptions(S, instance, ctx.JavaPath, ctx.UsesIsolation(id), frame.Bounds.Size, RenderScaling) with
         {
-            Width = mode == 2 ? instance.Width : S.WindowMode == 2 ? S.LaunchWidth : 960,
-            Height = mode == 2 ? instance.Height : S.WindowMode == 2 ? S.LaunchHeight : 540,
-            FullScreen = mode == 1 || (mode == 0 && S.WindowMode == 1),
             Server = address, ServerPort = port, OfflineSkinPath = ctx.Account.Type == "legacy" ? ctx.OfflineSkinPath : null
         };
         Report(T("正在准备游戏…","Preparing Minecraft…","正在準備遊戲…"));

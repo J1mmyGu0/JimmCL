@@ -47,7 +47,7 @@ public sealed partial class MainWindow : Window
     bool disposed;
     DesktopSettings S => ctx.Settings;
     string T(string zh,string en,string tw) => ctx.T(zh,en,tw);
-    sealed record Group(string Label, List<Section> Pages);
+    sealed record Group(string Label, List<Section> Pages) { public string Key { get; set; } = ""; }
     sealed record Section(string Id, string Label, Func<Control> Page, bool Cache = false);
 
     public MainWindow() : this(null) { }
@@ -60,6 +60,7 @@ public sealed partial class MainWindow : Window
         var icon = Path.Combine(AppContext.BaseDirectory,"JimmCL.ico");
         if (File.Exists(icon)) Icon = new WindowIcon(icon);
         ctx = new(this, dataDirectory, initial);
+        ApplyDownloadSettings();
         resources = new(ctx); skins = new(ctx); clients = new(ctx); maintenance = new(ctx);
         network = new(ctx); updates = new(ctx); playlist = new(ctx);
         InitializeShell();
@@ -71,6 +72,7 @@ public sealed partial class MainWindow : Window
                 if (!await AcceptTerms(false)) { Close(); return; }
                 accepted = true;
                 await Navigate("home");
+                _ = NotifyGameUpdates(closing.Token);
                 await updates.CheckOnStartupAsync(closing.Token);
             }
             catch (OperationCanceledException) { }

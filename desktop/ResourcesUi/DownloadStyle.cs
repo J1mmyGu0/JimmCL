@@ -155,10 +155,22 @@ internal static class DownloadStyle
         private readonly string? art;
         public bool Open => View.IsExpanded;
         public Control? ClearButton => View.ClearButton;
-        public bool CanExpand { get => View.CanExpand; set => View.CanExpand = value; }
-
-        public Fold(string title, Action<StackPanel> populate, string? icon = null, Action? clear = null, string? clearTip = null)
+        public bool CanExpand
         {
+            get => View.CanExpand;
+            set
+            {
+                View.CanExpand = value;
+                if (!value && editing && headerIcon?.IsVisible != true)
+                    Detail.Foreground = Brush.Parse("#A8A8A8");
+            }
+        }
+        private readonly bool editing;
+
+        public Fold(string title, Action<StackPanel> populate, string? icon = null, Action? clear = null,
+            string? clearTip = null, bool editing = false)
+        {
+            this.editing = editing;
             var body = Content();
             art = icon;
             Control caption;
@@ -175,7 +187,12 @@ internal static class DownloadStyle
                 caption = header;
             }
             View = MyCard.Collapsible(title, body, caption, () => populate(body), clear, clearTip,
-                icon == null ? null : 103);
+                icon == null ? null : 103, swapLogoRight: editing);
+            if (editing && View.ClearButton is { } button)
+            {
+                button.Background = Brushes.Transparent;
+                if (button.Content is Control glyph) glyph.Opacity = .75;
+            }
         }
         public void Expand(bool expanded) => View.Expand(expanded);
         // PageDownloadModify.ShowComparison keeps the original component visible

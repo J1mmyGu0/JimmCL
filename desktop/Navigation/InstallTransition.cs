@@ -7,50 +7,122 @@ using Avalonia.Animation;
 namespace JimmCL.Desktop;
 
 // Shared by the original game and Horizon, as in PageDownloadInstall.
-internal sealed class InstallTransition(Grid host)
+internal sealed class InstallTransition
 {
+    private readonly Grid host;
     private int stageGeneration;
-    internal void Reset() => ++stageGeneration;
+    private Control? activeOutgoing;
+    private Control? activeIncoming;
+    private Action? settleActive;
+    private Action? cancelActive;
+
+    internal InstallTransition(Grid host)
+    {
+        this.host = host;
+        host.DetachedFromVisualTree += (_,_) =>
+        {
+            // A cached install page can reattach before the next frame.
+            settleActive?.Invoke();
+            ++stageGeneration;
+        };
+    }
+
+    internal void Reset()
+    {
+        ++stageGeneration;
+        var cancel = cancelActive;
+        settleActive = cancelActive = null;
+        activeOutgoing = activeIncoming = null;
+        cancel?.Invoke();
+    }
 
     // CE PageDownloadInstall stage transition with the original JimmCL
     // SelectPageSwitch distances, 10/100 ms offsets and 70/90/160 ms tracks.
-    internal void Switch(Control outgoing,Control incoming,bool back)
+    internal void Switch(Control outgoing,Control incoming,bool back,bool keepOutgoing = false)
     {
+        if (outgoing == incoming || (outgoing == activeOutgoing && incoming == activeIncoming)) return;
         int generation = ++stageGeneration;
         int direction = back ? -1 : 1;
-        var from = new TranslateTransform();
-        var to = new TranslateTransform(50 * direction,0);
-        incoming.IsVisible = true;
+        // A different selection while going back reuses only the list. Capture
+        // its current frame before removing the previous detail.
+        bool reuseOut = outgoing == activeOutgoing || outgoing == activeIncoming;
+        bool reuseIn = incoming == activeIncoming || incoming == activeOutgoing;
+        double outOpacity = reuseOut ? outgoing.Opacity : 1;
+        double outX = reuseOut && outgoing.RenderTransform is TranslateTransform previousOut ? previousOut.X : 0;
+        double inOpacity = reuseIn ? incoming.Opacity : 0;
+        double inX = reuseIn && incoming.RenderTransform is TranslateTransform previousIn ? previousIn.X : 50 * direction;
+        if (!reuseOut || !reuseIn)
+        {
+            if (activeIncoming != null &&
+                (ReferenceEquals(activeIncoming, outgoing) || ReferenceEquals(activeIncoming, incoming)))
+                settleActive?.Invoke();
+            else
+                cancelActive?.Invoke();
+        }
+        settleActive = cancelActive = null;
+        activeOutgoing = activeIncoming = null;
+        var from = new TranslateTransform(outX,0);
+        var to = new TranslateTransform(inX,0);
+        incoming.IsVisible = outgoing.IsVisible = true;
         incoming.IsHitTestVisible = outgoing.IsHitTestVisible = false;
         incoming.RenderTransform = to;
         outgoing.RenderTransform = from;
-        incoming.Opacity = 0;
+        incoming.Opacity = inOpacity;
+        outgoing.Opacity = outOpacity;
         var clock = TopLevel.GetTopLevel(host);
-        long start = System.Diagnostics.Stopwatch.GetTimestamp();
+        long previous = System.Diagnostics.Stopwatch.GetTimestamp();
+        double elapsed = 0;
         var ease = new Motion.FluentEaseOut(Motion.EasePower.ExtraStrong);
-        if (clock != null && Application.Current?.Resources["JimmMotion"] is not false) clock.RequestAnimationFrame(Frame);
-        else Finish();
 
         void Frame(TimeSpan stamp)
         {
             if (generation != stageGeneration) return;
-            double elapsed = System.Diagnostics.Stopwatch.GetElapsedTime(start).TotalMilliseconds;
+            long now = System.Diagnostics.Stopwatch.GetTimestamp();
+            // Don't lose the whole switch to a slow first layout pass.
+            elapsed += Math.Min(40,System.Diagnostics.Stopwatch.GetElapsedTime(previous,now).TotalMilliseconds);
+            previous = now;
             if (elapsed >= 260 || TopLevel.GetTopLevel(host) != clock) { Finish(); return; }
-            outgoing.Opacity = 1 - Math.Clamp((elapsed - 10)/70,0,1);
-            from.X = -direction * 50 * Math.Clamp((elapsed - 10)/90,0,1);
-            if (elapsed >= 100) outgoing.IsVisible = false;
-            incoming.Opacity = Math.Clamp((elapsed - 100)/70,0,1);
-            to.X = direction * 50 * (1-ease.Ease((elapsed-100)/160));
+            outgoing.Opacity = outOpacity * (1 - Math.Clamp((elapsed - 10)/70,0,1));
+            from.X = outX + (-direction * 50 - outX) * Math.Clamp((elapsed - 10)/90,0,1);
+            if (!back && elapsed >= 100) outgoing.IsVisible = false;
+            incoming.Opacity = inOpacity + (1 - inOpacity) * Math.Clamp((elapsed - 100)/70,0,1);
+            to.X = inX * (1-ease.Ease((elapsed-100)/160));
             clock!.RequestAnimationFrame(Frame);
         }
         void Finish()
         {
             outgoing.IsVisible = false;
-            if (back) host.Children.Remove(outgoing);
+            if (back && !keepOutgoing) host.Children.Remove(outgoing);
             outgoing.RenderTransform = incoming.RenderTransform = null;
             outgoing.Opacity = incoming.Opacity = 1;
+            incoming.IsVisible = true;
             incoming.IsHitTestVisible = true;
+            if (generation == stageGeneration)
+            {
+                activeOutgoing = activeIncoming = null;
+                settleActive = cancelActive = null;
+            }
         }
+        void Cancel()
+        {
+            var keep = back ? incoming : outgoing;
+            var drop = back ? outgoing : incoming;
+            drop.IsVisible = false;
+            drop.IsHitTestVisible = false;
+            drop.Opacity = 1;
+            drop.RenderTransform = null;
+            if (host.Children.Contains(drop)) host.Children.Remove(drop);
+            keep.IsVisible = true;
+            keep.IsHitTestVisible = true;
+            keep.Opacity = 1;
+            keep.RenderTransform = null;
+        }
+        activeOutgoing = outgoing;
+        activeIncoming = incoming;
+        settleActive = Finish;
+        cancelActive = Cancel;
+        if (clock != null && Application.Current?.Resources["JimmMotion"] is not false) clock.RequestAnimationFrame(Frame);
+        else Finish();
     }
 
     internal static Button DownloadButton(string downloadLabel, string? iconData = null)

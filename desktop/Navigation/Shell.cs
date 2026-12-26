@@ -43,6 +43,18 @@ public sealed partial class MainWindow
     readonly Border leftShadow = Divider();
     readonly TitleTrack leftResize = new();
 
+    // The tab strip and sidebar backing each occupy a full-width grid cell.
+    // Keep their animated children's real widths (including hit targets)
+    // without remeasuring the rest of the shell on every frame.
+    sealed class WidthLane : Decorator
+    {
+        protected override Size MeasureOverride(Size availableSize)
+        {
+            var desired = base.MeasureOverride(availableSize);
+            return double.IsFinite(availableSize.Width) ? desired.WithWidth(availableSize.Width) : desired;
+        }
+    }
+
     // FormMain keeps RectLeftBackground and RectLeftShadow outside both
     // transition hosts. A page with its own left pane participates just like
     // the shared navigation list, without fading the background with it.
@@ -94,10 +106,14 @@ public sealed partial class MainWindow
                 ResizeLeft(e.NewSize.Width,true);
         };
         var middle = new Grid { ColumnDefinitions = new("Auto,*") };
-        var backing = new StackPanel
+        var backing = new WidthLane
         {
-            Orientation = Orientation.Horizontal, IsHitTestVisible = false,
-            Children = { leftFill, leftShadow }
+            IsHitTestVisible = false,
+            Child = new StackPanel
+            {
+                Orientation = Orientation.Horizontal,
+                Children = { leftFill, leftShadow }
+            }
         };
         Grid.SetColumnSpan(backing,2);
         middle.Children.Add(backing);
@@ -138,6 +154,13 @@ public sealed partial class MainWindow
         KeyDown += (_,e) =>
         {
             if (OverlayHost.Children.Count > 1) return;
+            if (!e.Handled && e.Key == Key.F12 && accepted)
+            {
+                revealHidden = !revealHidden;
+                e.Handled = true;
+                ReloadSetup();
+                return;
+            }
             if (!e.Handled && (e.Key == Key.Escape || e.Key == Key.BrowserBack || (e.Key == Key.Left && e.KeyModifiers.HasFlag(KeyModifiers.Alt))) && innerTitle.Length != 0)
             { Back(); e.Handled = true; }
         };
@@ -261,7 +284,14 @@ public sealed partial class MainWindow
                 new("tools",T("百宝箱","Toolbox","百寶箱"),new UtilityPages(ctx).Tools,true),
                 new("migration",T("数据迁移","Migration","資料移轉"),maintenance.Migration)])
         ];
-        groups[2].Pages.RemoveAll(i => i.Id == "rooms" ? S.HideRooms : S.HideServers);
+        foreach (var group in groups) group.Key = group.Pages[0].Id;
+        if (!revealHidden)
+        {
+            groups[2].Pages.RemoveAll(i => i.Id == "rooms" ? S.HideRooms : S.HideServers);
+            groups[3].Pages.RemoveAll(i => Hidden(i.Id));
+            groups[4].Pages.RemoveAll(i => Hidden(i.Id));
+        }
+        ApplyTitleLogo(S.LogoMode,S.LogoText,S.LogoImage);
         groups.RemoveAll(g => g.Pages.Count == 0);
         ShowTitle("");
         refreshExtraLabels?.Invoke();
@@ -438,7 +468,7 @@ public sealed partial class MainWindow
                 return;
             }
             var index = Where(id);
-            if (index == 1 && !await AcceptTerms(true)) return;
+            if (groups[index].Key == "install" && !await AcceptTerms(true)) return;
             if (id is "browse" or "pack" or "datapack" or "resourcepack" or "shader" or "world" or "plugin") await ctx.LoadCatalogKeysAsync();
             if (disposed) return;
             var group = groups[index];
@@ -463,7 +493,7 @@ public sealed partial class MainWindow
                 sidebar.IsVisible = index != 0;
                 if (sidebar.IsVisible) BuildSide(group);
                 var title = index != 0 || id == "home" ? "" : section.Label;
-                if (id == "instance") title = clients.Selected()?.Name ?? (S.Version.Length != 0 ? DisplayName(ctx.Version,ctx.For(ctx.Version)) : title);
+                if (id == "instance") title = InstanceTitle(clients.Selected()?.Name ?? (S.Version.Length != 0 ? DisplayName(ctx.Version,ctx.For(ctx.Version)) : ""));
                 ShowTitle(title);
             });
         }

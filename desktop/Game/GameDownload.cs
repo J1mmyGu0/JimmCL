@@ -11,7 +11,7 @@ public sealed partial class GameEngine
     {
         AutomaticDecompression = DecompressionMethods.All,
         PooledConnectionLifetime = TimeSpan.FromMinutes(5),
-        MaxConnectionsPerServer = 12
+        MaxConnectionsPerServer = DownloadLimits.MaxThreads
     })
     {
         Timeout = TimeSpan.FromMinutes(5),
@@ -23,6 +23,24 @@ public sealed partial class GameEngine
         public static Artifact From(JsonNode? node, string path, string? fallback = null) =>
             new(path, node?["url"]?.ToString() ?? fallback,
                 node?["sha1"]?.ToString(), node?["size"]?.GetValue<long>() ?? 0);
+    }
+
+    // Only route known public artifacts with an independently supplied digest.
+    // Leave signed URLs, third-party servers and private repositories untouched.
+    internal static Uri DownloadAddress(Uri origin, int mode, int attempt, bool hasDigest)
+    {
+        if (!hasDigest || origin.Scheme != Uri.UriSchemeHttps || !origin.IsDefaultPort ||
+            origin.UserInfo.Length != 0 || origin.Query.Length != 0 || origin.Fragment.Length != 0 ||
+            attempt != (mode == 0 ? 0 : mode == 1 ? 1 : 2)) return origin;
+        string? prefix = origin.Host switch
+        {
+            "resources.download.minecraft.net" => "/assets",
+            "libraries.minecraft.net" => "/maven",
+            "piston-data.mojang.com" or "piston-meta.mojang.com" or
+                "launcher.mojang.com" or "launchermeta.mojang.com" => "",
+            _ => null
+        };
+        return prefix == null ? origin : new Uri("https://bmclapi2.bangbang93.com" + prefix + origin.AbsolutePath);
     }
 
     private static async Task<JsonNode> JsonFromAsync(string url, CancellationToken ct)
@@ -58,6 +76,7 @@ public sealed partial class GameEngine
     private static async Task FetchAsync(Artifact file, bool verify, CancellationToken ct, LaunchRun? run = null,
         TaskTransfer? transfer = null)
     {
+        using var slot = await Downloads.EnterAsync(ct).ConfigureAwait(false);
         ct.ThrowIfCancellationRequested();
         if (await MatchesAsync(file, file.Path, verify, ct).ConfigureAwait(false)) return;
         if (string.IsNullOrWhiteSpace(file.Url))
@@ -68,23 +87,26 @@ public sealed partial class GameEngine
         string temporary = file.Path + "." + Guid.NewGuid().ToString("N") + ".part";
         try
         {
+            int mode = fileSource;
+            bool hasDigest = file.Sha1?.Length == 40 || file.Sha256?.Length == 64;
+            bool adaptive = mode == 1 && DownloadAddress(uri, mode, 1, hasDigest) != uri;
             for (int attempt = 0; ; attempt++)
             {
                 try
                 {
                     using var deadline = CancellationTokenSource.CreateLinkedTokenSource(ct);
-                    deadline.CancelAfter(TimeSpan.FromMinutes(10));
-                    using var response = await Web.GetAsync(uri, HttpCompletionOption.ResponseHeadersRead, deadline.Token)
+                    var address = DownloadAddress(uri, mode, attempt, hasDigest);
+                    deadline.CancelAfter(adaptive && attempt == 0 ? TimeSpan.FromSeconds(8) : DownloadLimits.NetworkTimeout);
+                    using var response = await Web.GetAsync(address, HttpCompletionOption.ResponseHeadersRead, deadline.Token)
                         .ConfigureAwait(false);
+                    deadline.CancelAfter(DownloadLimits.NetworkTimeout);
                     response.EnsureSuccessStatusCode();
                     await using (var output = new FileStream(temporary, FileMode.Create, FileAccess.Write,
                         FileShare.None, 81920, FileOptions.Asynchronous))
                     {
-                        if (run is null && transfer is null)
-                            await response.Content.CopyToAsync(output, deadline.Token).ConfigureAwait(false);
-                        else
-                            await CopyDownloadAsync(response.Content, output, run, transfer, deadline.Token, file.Size)
-                                .ConfigureAwait(false);
+                        // Standalone files must also respond to a limit enabled mid-transfer.
+                        await CopyDownloadAsync(response.Content, output, run, transfer, deadline, file.Size)
+                            .ConfigureAwait(false);
                     }
                     if (!await MatchesAsync(file, temporary, true, ct).ConfigureAwait(false))
                         throw new InvalidDataException($"Download verification failed: {Path.GetFileName(file.Path)}");
@@ -103,8 +125,9 @@ public sealed partial class GameEngine
     }
 
     private static async Task CopyDownloadAsync(HttpContent content, Stream output, LaunchRun? run,
-        TaskTransfer? transfer, CancellationToken token, long expectedSize)
+        TaskTransfer? transfer, CancellationTokenSource deadline, long expectedSize)
     {
+        var token = deadline.Token;
         await using var input = await content.ReadAsStreamAsync(token).ConfigureAwait(false);
         // Retry byte counts start at zero even though all received payloads
         // contribute to the measured transfer rate.
@@ -115,7 +138,7 @@ public sealed partial class GameEngine
         try
         {
             int bytes;
-            while ((bytes = await input.ReadAsync(buffer.AsMemory(), token).ConfigureAwait(false)) > 0)
+            while ((bytes = await Downloads.ReadAsync(input, buffer.AsMemory(), deadline).ConfigureAwait(false)) > 0)
             {
                 run?.RecordDownload(bytes);
                 transfer?.RecordDownload(bytes);
@@ -136,7 +159,9 @@ public sealed partial class GameEngine
         int done = 0;
         counts?.Invoke(0, files.Length);
         progress.Report($"{label} · 0/{files.Length}");
-        await Parallel.ForEachAsync(files, new ParallelOptions { MaxDegreeOfParallelism = 10, CancellationToken = ct },
+        // The shared gate in FetchAsync sets the live limit across all batches.
+        // Leave enough pending work for a raised limit to take effect immediately.
+        await Parallel.ForEachAsync(files, new ParallelOptions { MaxDegreeOfParallelism = DownloadLimits.MaxThreads, CancellationToken = ct },
             async (file, token) =>
             {
                 await FetchAsync(file, verify, token, run, transfer).ConfigureAwait(false);

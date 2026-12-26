@@ -183,6 +183,7 @@ public sealed partial class MainWindow
             Content = label, IsChecked = isChecked, GroupName = group,
             MinHeight = 0, Height = 22, VerticalAlignment = VerticalAlignment.Center
         };
+        radio.Classes.Add("themeChoice");
         if (!string.IsNullOrEmpty(tip)) ToolTip.SetTip(radio, tip);
         return radio;
     }
@@ -304,12 +305,15 @@ public sealed partial class MainWindow
         }
         void ShowCustomSize() => width.IsVisible = times.IsVisible = height.IsVisible = S.WindowMode == 2;
         var size = SetupCombo([T("全屏", "Full screen", "全螢幕"), T("默认", "Default", "預設"),
+            T("与启动器尺寸一致", "Match launcher window", "與啟動器尺寸一致"),
             T("自定义尺寸", "Custom size", "自訂尺寸")],
-            S.WindowMode switch { 1 => 0, 2 => 2, _ => 1 }, i =>
+            S.WindowMode switch { 1 => 0, 3 => 2, 2 => 3, _ => 1 }, i =>
             {
-                S.WindowMode = i switch { 0 => 1, 2 => 2, _ => 0 };
+                // Preserve the stored value 2 for existing custom sizes.
+                S.WindowMode = i switch { 0 => 1, 2 => 3, 3 => 2, _ => 0 };
                 ShowCustomSize();
             });
+        size.Name = "ComboArgumentWindowType";
         ShowCustomSize();
         var resolution = new Grid { ColumnDefinitions = new("*,Auto,Auto,Auto") };
         Cell(resolution,size,0,0);
@@ -317,9 +321,42 @@ public sealed partial class MainWindow
         Cell(resolution,times,0,2);
         Cell(resolution,height,0,3);
 
+        var title = Field(S.GameTitle, T("默认","Default","預設"));
+        title.Name = "TextArgumentTitle";
+        title.MaxLength = 100;
+        title.IsEnabled = OperatingSystem.IsWindows();
+        ToolTip.SetTip(title, T("自定义游戏窗口的标题，若留空则不进行更改。支持 {name}、{version}、{user}、{date}、{time}。",
+            "Customize the Windows game title, or leave blank. Supports {name}, {version}, {user}, {date}, {time}.",
+            "自訂遊戲視窗標題，留空則不修改。支援 {name}、{version}、{user}、{date}、{time}。"));
+        title.LostFocus += (_,_) => { S.GameTitle = title.Text ?? ""; ctx.Save(); };
+        var info = Field(S.GameInfo);
+        info.Name = "TextArgumentInfo";
+        ToolTip.SetTip(info, T("该信息会显示在游戏主界面的左下角，与 F3 调试页面的左上角。Minecraft 26.1 起不再支持。",
+            "Shown in the main menu and the F3 debug screen before Minecraft 26.1.",
+            "該資訊會顯示在遊戲主畫面的左下角與 F3 除錯頁面的左上角。Minecraft 26.1 起不再支援。"));
+        info.LostFocus += (_,_) =>
+        {
+            if (info.Text?.IndexOfAny(['"', '“', '”']) >= 0)
+            {
+                info.Text = S.GameInfo;
+                Report(T("自定义信息不能包含引号。","Quotation marks are not allowed.","自訂資訊不能包含引號。"),HintKind.Red);
+                return;
+            }
+            S.GameInfo = info.Text ?? "";
+            ctx.Save();
+        };
+        var priority = SetupCombo([
+            T("高（优先保证游戏运行，游戏性能更佳，但可能造成其他程序卡顿）","High (favor the game over other apps)","高（優先保證遊戲執行，遊戲效能更佳，但可能造成其他程式卡頓）"),
+            T("中（平衡）","Normal (balanced)","中（平衡）"),
+            T("低（优先保证其他程序运行，但可能让游戏卡顿，适合挂机时使用）","Low (favor other apps while idle)","低（優先保證其他程式執行，但可能讓遊戲卡頓，適合掛機時使用）")
+        ], S.GamePriority, i => S.GamePriority = i);
+        priority.Name = "ComboArgumentPriority";
         var launchGrid = SetupRows(
             (T("默认版本隔离", "Version isolation", "預設版本隔離"),isolation),
+            (T("游戏窗口标题","Game window title","遊戲視窗標題"),title),
+            (T("自定义信息","Custom info","自訂資訊"),info),
             (T("启动器可见性","Launcher visibility","啟動器可見性"),visibilityBox),
+            (T("进程优先级","Process priority","處理程序優先權"),priority),
             (T("窗口大小","Window size","視窗大小"),resolution));
         var optionsCard = SetupCard(T("启动选项", "Launch options", "啟動選項"), launchGrid, new Thickness(25, 40, 25, 25));
         var skinButtons = SetupButtons(
@@ -327,19 +364,45 @@ public sealed partial class MainWindow
             Click(T("重置皮肤", "Reset skin", "重設皮膚"), () => { ctx.OfflineSkinPath = ""; cached.Remove("home"); }));
         skinButtons.Margin = new Thickness(25, 0, 25, 20);
         var skinCard = MyCard.Collapsible(T("离线皮肤", "Offline skin", "離線皮膚"),skinButtons);
-        return SetupScroll(25, optionsCard, SetupMemory(), skinCard, SetupAdvanced());
+        var change = InstallTransition.DownloadButton(T("版本独立设置","Version settings","版本獨立設定"),
+            "M73 584L920 584 608 896C579 925 579 972 608 1001 637 1030 683 1030 712 1001L1149 565C1164 550 1170 531 1170 511 1170 492 1164 472 1149 457L712 21C683-7 637-7 608 21 579 50 579 97 608 126L920 438 73 438C33 438 0 471 0 511 0 551 33 584 73 584Z");
+        change.Name = "BtnSwitch";
+        change.AttachedToVisualTree += (_,_) => change.IsVisible = ctx.Version.Length > 0 && clients.Selected() == null;
+        change.Click += (_,_) =>
+        {
+            if (ctx.Version.Length > 0 && clients.Selected() == null)
+                ShowDetail(InstanceTitle(DisplayName(ctx.Version,ctx.For(ctx.Version))),InstanceOptions(true));
+        };
+        var page = SetupScroll(25, optionsCard, SetupMemory(), skinCard, SetupAdvanced(), change);
+        change.Margin = new Thickness(0,5,0,15);
+        return page;
     }
 
     MyCard SetupMemory()
     {
         var slider = new Slider
         {
+            Name = "SliderRamCustom", IsEnabled = !S.AutoMemory,
             Minimum = 2, Maximum = Math.Max(49, SetupRamTick(S.MemoryMb)), Value = SetupRamTick(S.MemoryMb),
             TickFrequency = 1, IsSnapToTickEnabled = true, VerticalAlignment = VerticalAlignment.Center, Height = 22
         };
-        var choice = new Grid { ColumnDefinitions = new("130,*") };
-        Cell(choice, SetupLabel(T("自定义", "Custom", "自訂")), 0, 0);
-        Cell(choice, slider, 0, 1);
+        BindSliderProgress(slider);
+        var auto = SetupRadio(T("自动配置","Automatic","自動設定"), S.AutoMemory,"LaunchRamType",
+            T("根据安装的 Mod 量与电脑剩余内存，动态调整为游戏分配的内存","Adjust memory based on mods and available RAM.","根據已安裝的 Mod 數量與可用記憶體動態調整。"));
+        var custom = SetupRadio(T("自定义","Custom","自訂"), !S.AutoMemory,"LaunchRamType");
+        auto.Name = "RadioRamType0";
+        custom.Name = "RadioRamType1";
+        var optimize = new CheckBox { Name = "CheckArgumentRam", IsChecked = S.OptimizeMemory,
+            Content = T("启动游戏前进行内存优化","Optimize memory before launch","啟動遊戲前進行記憶體最佳化"), MinHeight = 0, Height = 22 };
+        ToolTip.SetTip(optimize,T("启动前回收启动器的托管内存，可能延长启动耗时。","Collect unused launcher memory before starting. This may delay launch.","啟動前回收啟動器的受控記憶體，可能延長啟動耗時。"));
+        optimize.Click += (_,_) => { S.OptimizeMemory = optimize.IsChecked == true; ctx.Save(); };
+        var choice = new Grid { ColumnDefinitions = new("130,*"), RowDefinitions = new("20,9,20,9,22"), Margin = new Thickness(0,0,0,3) };
+        auto.Height = custom.Height = 20;
+        Cell(choice,auto,0,0);
+        Cell(choice,custom,2,0);
+        Cell(choice,slider,2,1);
+        Grid.SetColumnSpan(optimize,2);
+        Cell(choice,optimize,4,0);
         var usedColumn = new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) };
         var gameColumn = new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) };
         var emptyColumn = new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) };
@@ -374,12 +437,12 @@ public sealed partial class MainWindow
                 GradientStops =
                 [
                     new GradientStop(Color.Parse("#2B4BAD"), 0),
-                    new GradientStop(Color.Parse("#7C9BE8"), 0.5)
+                    new GradientStop(Color.Parse("#243C8A"), 0.5)
                 ]
             }
         }, 1, 0);
         Cell(ramBar, new Border { Background = Blue, Opacity = 0.5 }, 1, 1);
-        Cell(ramBar, new Border { Background = Ink("#C5CAD6"), Opacity = 0.7 }, 1, 2);
+        Cell(ramBar, new Border { Background = Ink("#D6DFF7"), Opacity = 0.7 }, 1, 2);
         var usedValue = new TextBlock { FontSize = 16, VerticalAlignment = VerticalAlignment.Center };
         var totalValue = new TextBlock { FontSize = 16, VerticalAlignment = VerticalAlignment.Center };
         var usedLine = new StackPanel
@@ -391,13 +454,21 @@ public sealed partial class MainWindow
         Cell(values, usedLine, 0, 0);
         Cell(values, gameValue, 0, 1);
 
+        string loader = "";
+        int mods = 0;
         void UpdateRamBar()
         {
-            var memory = GC.GetGCMemoryInfo();
-            double totalGb = Math.Max(0, memory.TotalAvailableMemoryBytes / 1073741824d);
-            double usedGb = Math.Clamp(memory.MemoryLoadBytes / 1073741824d, 0, totalGb);
-            double availableGb = totalGb - usedGb;
-            double gameGb = Math.Max(0, S.MemoryMb / 1024d);
+            var (totalGb, availableGb) = LaunchMemory.Read();
+            double usedGb = Math.Clamp(totalGb - availableGb, 0, totalGb);
+            double gameGb = (S.AutoMemory ? LaunchMemory.AutomaticMb(availableGb,loader,mods) : S.MemoryMb) / 1024d;
+            double ratio = Math.Clamp(usedGb / Math.Max(.1,totalGb), .05, .95);
+            foreach (var labels in new[] { captions, values })
+            {
+                labels.ColumnDefinitions[0].MinWidth = 142;
+                labels.ColumnDefinitions[1].MinWidth = 94;
+                labels.ColumnDefinitions[0].Width = new GridLength(ratio, GridUnitType.Star);
+                labels.ColumnDefinitions[1].Width = new GridLength(1-ratio, GridUnitType.Star);
+            }
             double gameActual = Math.Min(gameGb, availableGb);
             double emptyGb = Math.Max(0, totalGb - usedGb - gameGb);
             usedColumn.Width = new GridLength(Math.Max(0.01, usedGb), GridUnitType.Star);
@@ -409,6 +480,15 @@ public sealed partial class MainWindow
             gameValue.Text = Gb(gameGb) + " GB" +
                 (usedGb > 0 && Math.Abs(gameGb - gameActual) > 0.005 ? " (" + T("可用", "Available", "可用") + " " + Gb(gameActual) + " GB)" : "");
         }
+        void Choose(bool automatic)
+        {
+            S.AutoMemory = automatic;
+            slider.IsEnabled = !automatic;
+            ctx.Save();
+            UpdateRamBar();
+        }
+        auto.Click += (_,_) => Choose(true);
+        custom.Click += (_,_) => Choose(false);
         slider.ValueChanged += (_, _) =>
         {
             if (!slider.IsEnabled) return;
@@ -421,7 +501,13 @@ public sealed partial class MainWindow
         UpdateRamBar();
         var timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
         timer.Tick += (_,_) => UpdateRamBar();
-        ramBar.AttachedToVisualTree += (_,_) => timer.Start();
+        ramBar.AttachedToVisualTree += (_,_) =>
+        {
+            loader = ctx.Version.Length == 0 ? "" : ctx.Loader;
+            mods = loader is "" or "OptiFine" ? 0 : LaunchMemory.ModCount(ctx.Instance);
+            UpdateRamBar();
+            timer.Start();
+        };
         ramBar.DetachedFromVisualTree += (_,_) => timer.Stop();
         return SetupCard(T("内存分配", "Memory allocation", "記憶體分配"), new StackPanel { Children = { choice, ramBar } });
     }
@@ -484,9 +570,17 @@ public sealed partial class MainWindow
         return MyCard.Collapsible(T("高级选项","Advanced options","進階選項"), pane);
     }
 
-    static string[] SetupFontNames() => FontManager.Current.SystemFonts.Select(f => f.Name)
+    // Font enumeration can be expensive on systems with many typefaces.
+    // The desktop rebuilds this page on every theme change.
+    static readonly Dictionary<string,string[]> setupFonts = new();
+    static string[] SetupFontNames()
+    {
+        string locale = CultureInfo.CurrentCulture.Name;
+        if (setupFonts.TryGetValue(locale,out var names)) return names;
+        return setupFonts[locale] = FontManager.Current.SystemFonts.Select(f => f.Name)
         .Where(name => !string.IsNullOrWhiteSpace(name))
-        .Distinct(StringComparer.OrdinalIgnoreCase).OrderBy(name => name, StringComparer.CurrentCulture).ToArray();
+            .Distinct(StringComparer.OrdinalIgnoreCase).OrderBy(name => name, StringComparer.CurrentCulture).ToArray();
+    }
 
     Control Appearance()
     {
@@ -513,7 +607,6 @@ public sealed partial class MainWindow
         void Theme(int col, int id, string label)
         {
             var radio = SetupRadio(label, S.Theme == id, "SetupTheme");
-            radio.Classes.Add("themeChoice");
             radio.Name = "RadioLauncherTheme" + id;
             radio.Click += (_,_) =>
             {
@@ -582,24 +675,97 @@ public sealed partial class MainWindow
         clear.IsVisible = S.Background.Length != 0;
         var image = SetupCard(T("背景图片","Background image","背景圖片"),SetupButtons(choose,clear),new Thickness(25,40,25,20));
         var music = SetupCard(T("背景音乐","Background music","背景音樂"),
-            SetupButtons(Click(T("管理本地音乐","Local music","管理本機音樂"),
+            SetupButtons(Click(T("打开文件夹","Open folder","開啟資料夾"),() => ctx.Open(playlist.MusicDirectory)),
+                ActionButton(T("刷新背景音乐","Refresh music","重新整理背景音樂"),playlist.RefreshDirectory),
+                Click(T("管理本地音乐","Local music","管理本機音樂"),
                 () => ShowDetail(T("背景音乐","Background music","背景音樂"),playlist.Panel()))),new Thickness(25,42,25,20));
-        var rooms = Check(T("联机","Multiplayer","連線"),S.HideRooms);
-        var servers = Check(T("服务器","Servers","伺服器"),S.HideServers);
-        foreach (var item in new[] { rooms, servers })
+        return SetupScroll(25,general,fontCard,image,music,LogoSettings(),HomeSettings(),FeatureHidingCard());
+    }
+
+    // Draw the active track up to the thumb centre. The track buttons
+    // remain transparent hit targets even when the slider is disabled.
+    static void BindSliderProgress(Slider slider)
+    {
+        Border? fill = null;
+        void Refresh()
         {
-            item.MinHeight = 0;
-            item.Height = 22;
-            item.Click += (_,_) =>
-            {
-                S.HideRooms = rooms.IsChecked == true;
-                S.HideServers = servers.IsChecked == true;
-                ctx.Save();
-                ReloadSetup();
-            };
+            if (fill == null) return;
+            double fraction = (slider.Value - slider.Minimum) / Math.Max(1,slider.Maximum - slider.Minimum);
+            fill.Width = 5 + Math.Max(0,slider.Bounds.Width-10) * Math.Clamp(fraction,0,1);
         }
-        var hidden = SetupCard(T("功能隐藏", "Hide features", "功能隱藏"),Row(rooms,servers));
-        return SetupScroll(25,general,fontCard,image,music,hidden);
+        slider.TemplateApplied += (_,e) => { fill = e.NameScope.Find("PART_Filled") as Border; Refresh(); };
+        slider.SizeChanged += (_,_) => Refresh();
+        slider.ValueChanged += (_,_) => Refresh();
+    }
+
+    void ApplyDownloadSettings()
+    {
+        GameEngine.ConfigureLimits(S.DownloadThreads, S.DownloadSpeed);
+        GameEngine.ConfigureSources(S.DownloadSource, S.VersionSource);
+    }
+
+    Control DownloadSettings()
+    {
+        string automatic = T("优先使用官方源，在加载缓慢时换用镜像源","Prefer official, switch to a mirror if slow","優先使用官方源，在載入緩慢時換用鏡像源");
+        string official = T("尽量使用官方源","Prefer official sources","儘量使用官方源");
+        var files = SetupCombo([T("尽量使用镜像源","Prefer mirrors","儘量使用鏡像源"),automatic,official],
+            S.DownloadSource, i => { S.DownloadSource = i; ApplyDownloadSettings(); });
+        var versions = SetupCombo([T("尽量使用镜像源（可能缺少刚刚更新的版本）",
+            "Prefer mirrors (recent versions may be missing)","儘量使用鏡像源（可能缺少剛剛更新的版本）"),automatic,official],
+            S.VersionSource, i => { S.VersionSource = i; ApplyDownloadSettings(); cached.Remove("install"); });
+        files.Name = "ComboDownloadSource";
+        versions.Name = "ComboDownloadVersion";
+
+        int revision = 0;
+        bool pending = false;
+        void SavePending()
+        {
+            if (!pending) return;
+            pending = false;
+            try { ctx.Save(); }
+            catch (Exception ex) { Report(ex.Message, HintKind.Red); }
+        }
+        async Task SaveWhenIdle(int edit)
+        {
+            await Task.Delay(180).ConfigureAwait(false);
+            Dispatcher.UIThread.Post(() => { if (edit == revision && !disposed) SavePending(); });
+        }
+        Control Limit(string name,int min,int max,int value,Action<int> set,Func<int,string> display)
+        {
+            var slider = new Slider { Name = name, Minimum = min, Maximum = max, Value = value, Height = 22,
+                TickFrequency = 1, IsSnapToTickEnabled = true, SmallChange = 1, VerticalAlignment = VerticalAlignment.Center };
+            BindSliderProgress(slider);
+            ToolTip.SetTip(slider,display(value));
+            slider.ValueChanged += (_,_) =>
+            {
+                int tick = (int)Math.Round(slider.Value);
+                set(tick);
+                ToolTip.SetTip(slider,display(tick));
+                ApplyDownloadSettings();
+                pending = true;
+                _ = SaveWhenIdle(++revision);
+            };
+            slider.DetachedFromVisualTree += (_,_) => SavePending();
+            return slider;
+        }
+        var threads = Limit("SliderDownloadThread",0,255,S.DownloadThreads-1,
+            i => S.DownloadThreads = i+1, i => (i+1).ToString(CultureInfo.CurrentCulture));
+        var speed = Limit("SliderDownloadSpeed",0,42,S.DownloadSpeed,i => S.DownloadSpeed = i,
+            i => i == 42 ? T("无限制","Unlimited","無限制") : $"{GameEngine.SpeedLimitBytes(i) / 1048576d:0.#} M/s");
+        var fields = SetupRows(
+            (T("文件下载源","File source","檔案下載源"), files),
+            (T("版本列表源","Version list source","版本清單源"), versions),
+            (T("最大线程数","Max threads","最大執行緒數"), threads),
+            (T("速度限制","Speed limit","速度限制"), speed));
+        fields.RowDefinitions = new("28,7,28,7,27,0,27,0,Auto");
+        if (ctx.Language != "en-US") fields.ColumnDefinitions[0].Width = new GridLength(105);
+        Cell(fields,SetupLabel(T("目标文件夹","Destination","目標資料夾")),8,0);
+        var help = Text(T("请在 启动 → 版本选择 → 文件夹列表 中更改下载目标文件夹。\n在某个文件夹或游戏版本上右键，即可选择打开对应文件夹。",
+            "Change the destination under Play → Select version → Folders. Right-click a folder or game version to open it.",
+            "請在 啟動 → 版本選擇 → 資料夾清單 中更改下載目標資料夾。\n在資料夾或版本上按右鍵即可開啟。"));
+        help.Opacity = .5;
+        Cell(fields,help,8,1);
+        return SetupCard(T("下载","Download","下載"),fields,new Thickness(25,37,25,20));
     }
 
     Control SystemSettings()
@@ -613,6 +779,6 @@ public sealed partial class MainWindow
             S.Animations ? 0 : 1, i => { S.Animations = i == 0; ReloadSetup(); });
         var pane = SetupRows((T("动画速度", "Animation speed", "動畫速度"), animations));
         pane.Margin = new Thickness(25,0,25,15);
-        return SetupScroll(25, launcher, MyCard.Collapsible(T("调试选项","Debug options","偵錯選項"),pane));
+        return SetupScroll(25, DownloadSettings(), CommunitySettings(), NotificationSettings(), launcher, MyCard.Collapsible(T("调试选项","Debug options","偵錯選項"),pane));
     }
 }

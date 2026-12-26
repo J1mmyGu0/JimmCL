@@ -70,6 +70,15 @@ public sealed partial class GameEngine
             string logPath = Path.Combine(logs, $"JimmCL-{DateTime.Now:yyyyMMdd-HHmmss-fff}.log");
 
             Begin(LaunchStepId.Arguments);
+            if (options.OptimizeMemory)
+                await Task.Run(Utility.UtilityPages.OptimizeManagedMemory, ct).ConfigureAwait(false);
+            var (minecraft, loader) = Describe(id);
+            if (options.AutoMemory)
+            {
+                int mods = loader is "" or "OptiFine" ? 0 : LaunchMemory.ModCount(folder);
+                options = options with { MemoryMb = LaunchMemory.AutomaticMb(LaunchMemory.Read().Available,loader,mods) };
+            }
+            options = options with { GameInfo = LaunchText(options.GameInfo, id, minecraft, account.Name, DateTime.Now) };
             var args = BuildArguments(game, id, folder, natives, account, options);
             args.InsertRange(0, authentication);
             // A single long Windows command line can exceed CreateProcess' limit with modded classpaths.
@@ -109,12 +118,21 @@ public sealed partial class GameEngine
             progress.Report($"{id} · Java {game.Major}");
             ct.ThrowIfCancellationRequested();
             process = Process.Start(start) ?? throw new InvalidOperationException("Java did not start.");
+            if (options.GamePriority is 0 or 2)
+            {
+                try { process.PriorityClass = Priority(options.GamePriority); }
+                catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or NotSupportedException or InvalidOperationException)
+                {
+                    progress.Report("Java · " + ex.Message);
+                }
+            }
             _ = FollowGameAsync(process, logPath, natives, account.AccessToken);
             run.Complete(LaunchStepId.StartProcess);
 
             Begin(LaunchStepId.WaitWindow);
             await WaitForGameWindowAsync(process, ct).ConfigureAwait(false);
             windowSeen = true;
+            _ = WatchTitle(process, options.GameTitle, id, minecraft, account.Name);
             run.Complete(LaunchStepId.WaitWindow);
 
             Begin(LaunchStepId.End);
@@ -184,7 +202,7 @@ public sealed partial class GameEngine
             ["library_directory"] = Libraries, ["libraries_directory"] = Libraries,
             ["primary_jar"] = game.Client, ["launcher_name"] = "JimmCL",
             ["launcher_version"] = typeof(GameEngine).Assembly.GetName().Version?.ToString() ?? "1.0.0",
-            ["version_name"] = id, ["version_type"] = Last(game.Chain, "type")?.ToString() ?? "release",
+            ["version_name"] = id, ["version_type"] = options.GameInfo,
             ["game_directory"] = folder, ["assets_root"] = Assets, ["assets_index_name"] = game.AssetId,
             ["game_assets"] = Path.Combine(Assets, "virtual", game.AssetId),
             ["auth_player_name"] = account.Name, ["auth_uuid"] = account.Uuid.Replace("-", ""),
@@ -213,6 +231,9 @@ public sealed partial class GameEngine
             jvm.AddRange(ReadArguments(profile["arguments"]?["jvm"], options));
             args.AddRange(ReadArguments(profile["arguments"]?["game"], options));
         }
+        if (options.GameInfo.Length == 0)
+            for (int i = args.Count - 2; i >= 0; i--)
+                if (args[i] == "--versionType" && args[i + 1] == "${version_type}") args.RemoveRange(i,2);
         if (!jvm.Any(x => x.StartsWith("-Djava.library.path="))) jvm.Add("-Djava.library.path=" + natives);
         if (OperatingSystem.IsMacOS() && !jvm.Contains("-XstartOnFirstThread")) jvm.Add("-XstartOnFirstThread");
         if (!jvm.Any(x => x is "-cp" or "-classpath" or "--class-path"))

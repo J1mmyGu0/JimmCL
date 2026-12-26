@@ -125,14 +125,18 @@ public sealed partial class MainWindow
     {
         if (launchingHome != null) return launchingHome;
         var external = clients.Selected();
-        var ids = Game.Installed().ToArray();
-        if (external == null && !ids.Contains(S.Version) && (S.Version.Length != 0 || ids.Length > 0))
-            ctx.SelectVersion(ids.FirstOrDefault() ?? "");
+        // Returning home normally needs only one existence check. Do not scan
+        // and sort every Java installation when the current client is valid.
+        if (external == null && !Game.IsInstalled(S.Version))
+        {
+            string fallback = Game.Installed().FirstOrDefault() ?? "";
+            if (fallback != S.Version) ctx.SelectVersion(fallback);
+        }
         bool available = external != null || S.Version.Length > 0;
         string caption = external?.Name ?? (available ? DisplayName(S.Version,ctx.For(S.Version)) :
             T("未找到可用的游戏版本","No game version found","未找到可用的遊戲版本"));
         var left = new Border { Name = "PanLaunchLeft" };
-        var view = new SplitPage(300,left,null,scaleLeft:true);
+        var view = new SplitPage(300,left,CustomHome(),scaleLeft:true);
         var panel = new Grid { Name = "PanInput", RowDefinitions = new("49,*,54,10,35,20"), Margin = new Thickness(20,0) };
         left.Child = panel;
         var (ms, setMs) = LoginTab("RadioLoginType5",T("正版","Microsoft","正版"),16);
@@ -266,6 +270,7 @@ public sealed partial class MainWindow
             configure.HorizontalAlignment = HorizontalAlignment.Stretch;
             Cell(buttons,configure,0,2);
         }
+        buttons.IsVisible = !Hidden("version");
         Cell(panel,buttons,4);
         player.KeyDown += (_,e) =>
         {
@@ -868,13 +873,37 @@ public sealed partial class MainWindow
         face.VerticalAlignment = VerticalAlignment.Top;
         Cell(data,face,0);
         var user = Text(name);
-        user.FontSize = 17;
+        user.FontSize = microsoft ? 17 : 14;
         user.FontWeight = FontWeight.Normal;
         user.TextWrapping = TextWrapping.NoWrap;
         user.TextTrimming = TextTrimming.CharacterEllipsis;
         user.HorizontalAlignment = HorizontalAlignment.Center;
         user.Margin = new Thickness(8,0);
-        Cell(data,user,1);
+        TextBlock? email = null;
+        if (!microsoft && !Hidden("mail") && ctx.Account is { AuthServer: not null, ServiceUsername.Length: > 0 })
+        {
+            // PageLoginAuthSkin: the provider login sits below the character name.
+            // Look up only the active session and drop text when leaving the page.
+            email = Text("",12);
+            email.Name = "TextEmail";
+            email.Margin = new Thickness(8,4,8,0);
+            email.HorizontalAlignment = HorizontalAlignment.Center;
+            email.TextWrapping = TextWrapping.NoWrap;
+            email.TextTrimming = TextTrimming.CharacterEllipsis;
+            email.Foreground = Ink("#8C8C8C");
+            email.AttachedToVisualTree += (_,_) =>
+            {
+                var currentAccount = ctx.Account;
+                email.Text = currentAccount.AuthServer != null && currentAccount.Name == name && !Hidden("mail")
+                    ? currentAccount.ServiceUsername : null;
+                email.IsVisible = !string.IsNullOrWhiteSpace(email.Text);
+            };
+            email.DetachedFromVisualTree += (_,_) => email.Text = null;
+            data.RowDefinitions[1].Height = GridLength.Auto;
+            data.RowDefinitions[1].MinHeight = 30;
+            Cell(data,new StackPanel { VerticalAlignment = VerticalAlignment.Center, Children = { user,email } },1);
+        }
+        else Cell(data,user,1);
         Button IconAction(string key,string label,Func<Task> action)
         {
             var button = ActionButton(label,action);
@@ -1011,6 +1040,7 @@ public sealed partial class MainWindow
         });
         var exitButton = IconAction("BtnExit",T("切换账号","Switch account","切換帳號"),async () =>
         {
+            if (email != null) email.Text = null;
             await ctx.Accounts.SignOut();
             S.PreferMicrosoft = true; ctx.Save(); ShowHome();
         });

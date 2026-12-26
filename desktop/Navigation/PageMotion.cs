@@ -5,6 +5,7 @@ using System.Runtime.CompilerServices;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
+using Avalonia.Controls.Templates;
 using Avalonia.Media;
 using Avalonia.VisualTree;
 using Avalonia.Threading;
@@ -113,8 +114,10 @@ internal static class PageMotion
                     batch.Items.Add(new Item(controls[i],enter ? delay : ExitDelay(i,controls.Count,sidebar)));
                     delay += sidebar ? Math.Max(15-i,7)*2 : 25;
                 }
+                // Only the viewer's own bars belong to this motion. A visual
+                // tree walk scans every list row and may pick a nested viewer.
                 if (!sidebar && root is ScrollViewer viewer &&
-                    viewer.GetVisualDescendants().OfType<ScrollBar>().FirstOrDefault(b => b.IsVisible) is { } bar)
+                    viewer.GetTemplateDescendants().OfType<ScrollBar>().FirstOrDefault(b => b.IsVisible) is { } bar)
                     batch.Items.Add(new Item(bar,0,scrollbar:true));
             }
             if (batch.Items.Count == 0) return;
@@ -249,6 +252,7 @@ internal static class PageMotion
         readonly bool enter;
         public readonly List<Item> Items = [];
         readonly List<Item> pending = [];
+        readonly Action<TimeSpan> nextFrame;
         bool pendingReady;
         long previous = Stopwatch.GetTimestamp();
         double elapsed;
@@ -261,6 +265,7 @@ internal static class PageMotion
             this.sidebar = sidebar;
             this.enter = enter;
             Entering = enter;
+            nextFrame = Frame;
         }
         public void Frame(TimeSpan stamp)
         {
@@ -276,9 +281,13 @@ internal static class PageMotion
             }
             int alive = 0;
             for (int i = 0; i < pending.Count; i++)
-                if (pending[i].Update(elapsed,sidebar,enter)) pending[alive++] = pending[i];
+            {
+                if (!pending[i].Update(elapsed,sidebar,enter)) continue;
+                if (alive != i) pending[alive] = pending[i];
+                alive++;
+            }
             if (alive < pending.Count) pending.RemoveRange(alive,pending.Count-alive);
-            if (alive > 0) clock.RequestAnimationFrame(Frame);
+            if (alive > 0) clock.RequestAnimationFrame(nextFrame);
             else if (enter) Reset(root);
             // Leave the exiting page transparent until the host actually swaps.
         }

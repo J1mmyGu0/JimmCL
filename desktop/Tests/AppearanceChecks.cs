@@ -74,6 +74,23 @@ internal static class AppearanceChecks
             if (i < 2) capture(id == 0 ? "appearance-original" : "appearance-star");
         }
         require(ctx.Settings.Theme == original, "the theme fixture must restore the initial choice");
+        viewer.ScrollToEnd();
+        Settle();
+        capture("appearance-options");
+        var mask = Visible<CheckBox>().Single(b => b.Name == "Hide-modify");
+        click(mask);
+        Settle();
+        require(w.Hidden("modify") && LocalState.Load(ctx.Data).HiddenPages.Contains("modify"),"hide modify setting");
+        click(mask);
+        Settle();
+        require(!w.Hidden("modify"),"restore modify setting");
+        var none = Visible<RadioButton>().Single(b => b.Name == "RadioLogoType0");
+        none.BringIntoView(); Settle();
+        click(none); pump(60);
+        require(ctx.Settings.LogoMode == 0 && !Visible<Grid>().Any(g => g.Name == "PanTitleBrand"), "hide title logo");
+        click(Visible<RadioButton>().Single(b => b.Name == "RadioLogoType1")); pump(60);
+        require(ctx.Settings.LogoMode == 1 && Visible<Grid>().Any(g => g.Name == "PanTitleBrand"), "restore title logo");
+        viewer.ScrollToHome(); Settle();
         CheckWriteFailure(w,ctx.Data,motion,capture,pump,require);
         CheckStartupLogoBackup(w,ctx.Data,require);
 

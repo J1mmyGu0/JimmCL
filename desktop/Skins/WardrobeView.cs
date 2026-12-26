@@ -1112,6 +1112,16 @@ internal sealed class WardrobeView
         }
     }
 
+    private async Task<byte[]?> TryDetailImageAsync(int id, bool avatar, CancellationToken ct)
+    {
+        try
+        {
+            return await _littleSkin.ImageBytesAsync(id, avatar, ct).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) { throw; }
+        catch { return null; }
+    }
+
     private async Task OpenRemoteDetailAsync(LittleSkinEntry entry, bool present = true)
     {
         _detailCts?.Cancel();
@@ -1137,33 +1147,14 @@ internal sealed class WardrobeView
         {
             LittleSkinEntry details = await _littleSkin.DetailsAsync(entry, ct);
             ct.ThrowIfCancellationRequested();
-            byte[]? previewBytes = null;
-            byte[]? avatarBytes = null;
-            try
-            {
-                previewBytes = await _littleSkin.ImageBytesAsync(details.Id, false, ct);
-            }
-            catch (OperationCanceledException)
-            {
-                throw;
-            }
-            catch
-            {
-            }
-            try
-            {
-                avatarBytes = await _littleSkin.ImageBytesAsync(details.AuthorId, true, ct);
-            }
-            catch (OperationCanceledException)
-            {
-                throw;
-            }
-            catch
-            {
-            }
+            // Both requests share LittleSkinClient's image limit and the page
+            // lifetime. Decode one at a time to bound peak PNG working memory.
+            var images = await Task.WhenAll(
+                TryDetailImageAsync(details.Id, false, ct),
+                TryDetailImageAsync(details.AuthorId, true, ct));
             ct.ThrowIfCancellationRequested();
-            SkinTexture? preview = await DecodeAsync(previewBytes, ct);
-            SkinTexture? avatar = await DecodeAsync(avatarBytes, ct);
+            SkinTexture? preview = await DecodeAsync(images[0], ct);
+            SkinTexture? avatar = await DecodeAsync(images[1], ct);
             OnUi(() =>
             {
                 if (!ct.IsCancellationRequested)

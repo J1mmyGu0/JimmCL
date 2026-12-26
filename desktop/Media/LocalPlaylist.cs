@@ -20,7 +20,7 @@ public sealed class LocalPlaylist : IDisposable
         public int Volume { get; set; } = 40;
         public bool Shuffle { get; set; }
         public int Repeat { get; set; } = 1; // 0 stop at end, 1 repeat list, 2 repeat track
-        public bool PauseInGame { get; set; } = true;
+        public bool PauseInGame { get; set; }
     }
 
     private readonly DesktopContext context;
@@ -76,6 +76,20 @@ public sealed class LocalPlaylist : IDisposable
     internal bool IsPlaying => audio != null && !paused;
     internal void TogglePlayback() => Run(Toggle);
     internal void NextTrack() => Run(() => Step(1));
+
+    internal string MusicDirectory => Directory.CreateDirectory(Path.Combine(context.Data,"Musics")).FullName;
+    internal async Task RefreshDirectory()
+    {
+        var directory = MusicDirectory;
+        string[] files = await Task.Run(() => Directory.EnumerateFiles(directory)
+            .Where(IsSupportedPath).OrderBy(path => path,PathComparer).ToArray());
+        if (disposed) return;
+        var known = new HashSet<string>(state.Files,PathComparer);
+        state.Files.AddRange(files.Where(known.Add));
+        Reorder();
+        RefreshList();
+        Save();
+    }
 
     public Control Panel()
     {
@@ -275,7 +289,7 @@ public sealed class LocalPlaylist : IDisposable
     private void Toggle()
     {
         resumeAfterGame = false;
-        if (audio == null || tracks.SelectedIndex >= 0 && tracks.SelectedIndex != state.Selected)
+        if (audio == null)
         {
             if (tracks.SelectedIndex >= 0) state.Selected = tracks.SelectedIndex;
             Reorder();

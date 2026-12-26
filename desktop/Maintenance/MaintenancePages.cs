@@ -1,8 +1,10 @@
 using System.Diagnostics;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Animation;
+using JimmCL.Desktop.ResourcesUi;
+using D = JimmCL.Desktop.ResourcesUi.DownloadStyle;
 using Avalonia.Controls.Primitives;
-using Avalonia.Input.Platform;
 using Avalonia.Layout;
 using Avalonia.Media;
 
@@ -91,22 +93,6 @@ public sealed partial class MaintenancePages(DesktopContext context)
             }
         };
         group.Add(button);
-        return button;
-    }
-
-    private Button SimpleButton(string title, Action action)
-    {
-        var button = new Button
-        {
-            Content = title,
-            Margin = new Thickness(0, 0, 10, 8),
-            MinHeight = 35
-        };
-        button.Click += (_, _) =>
-        {
-            try { action(); }
-            catch (Exception ex) { context.Status(ex.Message); }
-        };
         return button;
     }
 
@@ -267,23 +253,44 @@ public sealed partial class MaintenancePages(DesktopContext context)
     {
         HelpCatalog catalog = null!;
 
-        var listPanel = new StackPanel();
-        var detailPanel = new StackPanel();
+        var listPanel = new StackPanel { Name = "PanList" };
         var contentStack = new StackPanel();
         var scroll = Page(contentStack);
 
-        var search = Input(T("搜索帮助", "Search help", "搜尋說明"));
-        search.HorizontalAlignment = HorizontalAlignment.Stretch;
-        search.Margin = new Thickness(0, 0, 0, 15);
-
+        var search = new TextBox
+        {
+            Name = "SearchBox", PlaceholderText = T("搜索帮助", "Search help", "搜尋說明"),
+            MaxLength = 50, Height = 40, FontSize = 13.5, Padding = new Thickness(32,0,40,0),
+            Background = Brushes.Transparent, BorderThickness = default,
+            VerticalContentAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Stretch
+        };
+        var glass = new PathIcon
+        {
+            Data = Geometry.Parse(ModGlyphs.Search), Width = 14, Height = 14, IsHitTestVisible = false,
+            Margin = new Thickness(14,0,0,0), HorizontalAlignment = HorizontalAlignment.Left
+        };
+        var clear = D.Surface(new PathIcon { Data = Geometry.Parse(ModGlyphs.Clear), Width = 12, Height = 12 },
+            () => { search.Clear(); search.Focus(); });
+        clear.Name = "BtnClear";
+        clear.Width = clear.Height = 24;
+        clear.CornerRadius = new CornerRadius(12);
+        clear.HorizontalAlignment = HorizontalAlignment.Right;
+        clear.HorizontalContentAlignment = HorizontalAlignment.Center;
+        clear.Margin = new Thickness(0,0,10,0);
+        clear.IsHitTestVisible = clear.IsTabStop = false;
+        clear.Opacity = 0;
+        if (context.Settings.Animations) clear.Transitions = [new DoubleTransition
+            { Property = Visual.OpacityProperty, Duration = TimeSpan.FromMilliseconds(90) }];
+        var box = D.Card(new Grid { Children = { search, glass, clear } },default(Thickness));
+        box.Margin = new Thickness(0,0,0,15);
         var searchTitle = Label(" ", 14, true);
-        var searchBody = new StackPanel { Margin = new Thickness(0, 8, 0, 0) };
-        var searchContent = new StackPanel();
-        searchContent.Children.Add(searchTitle);
-        searchContent.Children.Add(searchBody);
-        var searchCard = CardShell(searchContent);
-        searchCard.IsVisible = false;
-
+        var searchBody = new StackPanel { Name = "PanSearchList", Margin = new Thickness(20,0,18,18) };
+        searchTitle.Margin = new Thickness(15,0);
+        searchTitle.Height = searchTitle.LineHeight = 40;
+        var searchCard = D.Card(new StackPanel { Children = { searchTitle,searchBody } },default(Thickness));
+        searchCard.Name = "PanSearch";
+        searchCard.Margin = new Thickness(0,0,0,15);
+        var results = new StackPanel { IsVisible = false, Children = { searchCard } };
         var notice = Label("", 13);
         notice.Opacity = 0.8;
         notice.Margin = new Thickness(0, 0, 0, 15);
@@ -316,44 +323,57 @@ public sealed partial class MaintenancePages(DesktopContext context)
 
         Button EntryButton(HelpItem entry)
         {
-            var text = new StackPanel { Spacing = 1 };
-            text.Children.Add(new TextBlock
+            var button = HelpRenderer.EntryButton(entry,catalog,context,OpenDetail,Report);
+            string block = !entry.IsEvent ? "Grass" : entry.EventType == "弹出窗口" ? "GrassPath" : "CommandBlock";
+            var logo = D.Icon("Blocks/" + block, 32);
+            logo.HorizontalAlignment = HorizontalAlignment.Center;
+            logo.VerticalAlignment = VerticalAlignment.Center;
+            var title = new TextBlock
             {
-                Text = entry.Title,
-                FontSize = 13,
-                FontWeight = FontWeight.SemiBold,
-                TextWrapping = TextWrapping.NoWrap,
-                TextTrimming = TextTrimming.CharacterEllipsis
-            });
-            if (!string.IsNullOrWhiteSpace(entry.Description))
-            {
-                text.Children.Add(new TextBlock
-                {
-                    Text = entry.Description,
-                    FontSize = 13,
-                    Opacity = 0.72,
-                    TextWrapping = TextWrapping.NoWrap,
-                    TextTrimming = TextTrimming.CharacterEllipsis
-                });
-            }
-            var button = new Button
-            {
-                Content = text,
-                Background = Brushes.Transparent,
-                BorderThickness = new Thickness(0),
-                Padding = new Thickness(6, 4),
-                Margin = new Thickness(0, 2, 0, 0),
-                MinHeight = 42,
-                HorizontalAlignment = HorizontalAlignment.Stretch,
-                HorizontalContentAlignment = HorizontalAlignment.Stretch
+                Text = entry.Title, FontSize = 14, FontWeight = FontWeight.Normal,
+                TextTrimming = TextTrimming.CharacterEllipsis, TextWrapping = TextWrapping.NoWrap
             };
-            button.Click += (_, _) => Activate(entry);
+            var info = new TextBlock
+            {
+                Text = entry.Description, FontSize = 12, FontWeight = FontWeight.Normal,
+                Opacity = 0.65, IsVisible = !string.IsNullOrWhiteSpace(entry.Description),
+                TextTrimming = TextTrimming.CharacterEllipsis, TextWrapping = TextWrapping.NoWrap
+            };
+            var labels = new StackPanel
+            {
+                VerticalAlignment = VerticalAlignment.Center,
+                Margin = new Thickness(4,0,0,0),
+                Children = { title, info }
+            };
+            var row = new Grid
+            {
+                ColumnDefinitions = new ColumnDefinitions("38,*"),
+                Margin = new Thickness(2,0,8,0),
+                Children = { logo, labels }
+            };
+            Grid.SetColumn(labels,1);
+            button.Content = row;
+            button.Height = 42;
+            button.Padding = default;
+            button.BorderThickness = default;
+            button.HorizontalContentAlignment = HorizontalAlignment.Stretch;
+            var normal = Brushes.Transparent;
+            var hover = new SolidColorBrush(Color.FromArgb(24,128,128,128));
+            button.Background = normal;
+            button.PointerEntered += (_,_) => button.Background = hover;
+            button.PointerExited += (_,_) => button.Background = normal;
             return button;
         }
 
+        void OpenDetail(HelpItem entry)
+        {
+            var detail = Page(HelpRenderer.Render(entry,catalog,context,OpenDetail,Report));
+            detail.Name = "PanHelpDetail";
+            context.Window.ShowDetail(entry.Title,detail);
+        }
         MyCard BuildCategoryCard(string name, List<HelpItem> items)
         {
-            var body = new StackPanel { Margin = new Thickness(15,0,15,15) };
+            var body = new StackPanel { Margin = new Thickness(20,0,18,15) };
             var card = MyCard.Collapsible(name,body,populate: () =>
             {
                 foreach (var item in items) body.Children.Add(EntryButton(item));
@@ -368,175 +388,60 @@ public sealed partial class MaintenancePages(DesktopContext context)
             return card;
         }
 
-        void ApplySearch()
+        bool searching = false;
+        int fade = 0;
+        void ShowResults(bool show, bool immediate = false)
         {
-            if (catalog is null) return;
-            string query = search.Text?.Trim() ?? "";
-            if (query.Length == 0)
+            if (show == searching && !immediate) return;
+            searching = show;
+            int ticket = ++fade;
+            var incoming = show ? results : listPanel;
+            var outgoing = show ? listPanel : results;
+            if (immediate || !context.Settings.Animations || TopLevel.GetTopLevel(scroll) is not { } clock)
             {
-                searchCard.IsVisible = false;
-                listPanel.IsVisible = search.IsVisible;
+                incoming.IsVisible = true;
+                outgoing.IsVisible = false;
+                incoming.Opacity = outgoing.Opacity = 1;
                 return;
             }
-            listPanel.IsVisible = false;
-            searchCard.IsVisible = search.IsVisible;
-            string[] terms = query.Split(new[] { ' ', '\t', '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries);
-            var filtered = catalog.Items.Where(item =>
-                item.ShowInSearch &&
-                terms.All(term => item.SearchBlob.Contains(term, StringComparison.OrdinalIgnoreCase))).ToList();
-            searchBody.Children.Clear();
-            if (filtered.Count == 0)
+            // PageOtherHelp.SearchRun: fade out for 100 ms, wait 30 ms, then
+            // fade in over 150 ms. A reversal continues from the visible frame.
+            long start = Stopwatch.GetTimestamp();
+            double from = outgoing.Opacity, to = incoming.IsVisible ? incoming.Opacity : 0;
+            double wait = outgoing.IsVisible ? 100 : 0;
+            void Frame(TimeSpan _)
             {
-                searchTitle.Text = T("无搜索结果", "No results", "沒有搜尋結果");
-                searchBody.IsVisible = false;
-                return;
-            }
-            searchTitle.Text = T("搜索结果", "Search results", "搜尋結果");
-            searchBody.IsVisible = true;
-            foreach (var entry in filtered) searchBody.Children.Add(EntryButton(entry));
-        }
-
-        void ShowList()
-        {
-            detailPanel.IsVisible = false;
-            detailPanel.Children.Clear();
-            search.IsVisible = true;
-            notice.IsVisible = !string.IsNullOrWhiteSpace(notice.Text);
-            ApplySearch();
-            scroll.Offset = new Vector(0, 0);
-        }
-
-        void OpenDetail(HelpItem entry)
-        {
-            detailPanel.Children.Clear();
-            search.IsVisible = false;
-            notice.IsVisible = false;
-            searchCard.IsVisible = false;
-            listPanel.IsVisible = false;
-            detailPanel.IsVisible = true;
-            var back = SimpleButton(T("返回帮助列表", "Back to help", "返回說明列表"), ShowList);
-            back.Margin = new Thickness(0, 0, 0, 15);
-            detailPanel.Children.Add(back);
-            if (entry.IsEvent)
-            {
-                var eventBody = new StackPanel { Spacing = 8 };
-                eventBody.Children.Add(Label(entry.Title, 14, true));
-                if (!string.IsNullOrWhiteSpace(entry.Description))
-                    eventBody.Children.Add(Label(entry.Description, 13));
-                eventBody.Children.Add(Label(T("这是一个快捷操作条目。点击下方按钮执行安全操作。",
-                    "This is a shortcut entry. Use the button below to perform its safe action.",
-                    "這是一個快捷操作項目。點擊下方按鈕執行安全操作。"), 13));
-                if (entry.EventType == "打开网页" && !string.IsNullOrWhiteSpace(entry.EventData))
-                {
-                    var urlButton = new Button
-                    {
-                        Content = T("打开链接", "Open link", "開啟連結"),
-                        MinHeight = 35,
-                        HorizontalAlignment = HorizontalAlignment.Left
-                    };
-                    string url = entry.EventData;
-                    urlButton.Click += (_, _) => OpenWeb(url);
-                    eventBody.Children.Add(urlButton);
-                }
+                if (ticket != fade) return;
+                double elapsed = Stopwatch.GetElapsedTime(start).TotalMilliseconds;
+                if (elapsed < wait) outgoing.Opacity = from * (1 - elapsed / wait);
                 else
                 {
-                    eventBody.Children.Add(Label(UnavailableActionText(), 13));
+                    outgoing.IsVisible = false;
+                    incoming.IsVisible = true;
+                    double progress = Math.Clamp((elapsed - wait - 30) / 150,0,1);
+                    incoming.Opacity = to + (1 - to) * progress;
+                    if (progress == 1) return;
                 }
-                detailPanel.Children.Add(CardShell(eventBody));
+                clock.RequestAnimationFrame(Frame);
             }
-            else
-            {
-                detailPanel.Children.Add(HelpRenderer.Render(entry, catalog, context, OpenDetail, Report));
-            }
-            scroll.Offset = new Vector(0, 0);
+            Frame(default);
         }
 
-        void OpenWeb(string raw)
+        void ApplySearch()
         {
-            if (string.IsNullOrWhiteSpace(raw)) return;
-            string url = raw.Trim().Replace('\\', '/');
-            if (catalog.TryGetReference(url, out var reference))
-            {
-                OpenDetail(reference);
-                return;
-            }
-            string resolved = catalog.ResolveUrl(url);
-            if (!Uri.TryCreate(resolved, UriKind.Absolute, out var uri) ||
-                (uri.Scheme != Uri.UriSchemeHttp && uri.Scheme != Uri.UriSchemeHttps) ||
-                string.IsNullOrWhiteSpace(uri.Host))
-            {
-                Report(T("帮助中的链接无效。", "The help link is invalid.", "說明中的連結無效。"));
-                return;
-            }
-            try
-            {
-                Process.Start(new ProcessStartInfo(uri.AbsoluteUri) { UseShellExecute = true });
-            }
-            catch (Exception)
-            {
-                Report(T("无法打开网页。", "Could not open the website.", "無法開啟網頁。"));
-            }
+            string query = search.Text?.Trim() ?? "";
+            bool hasText = query.Length > 0;
+            clear.IsHitTestVisible = clear.IsTabStop = hasText;
+            clear.Opacity = hasText ? 1 : 0;
+            if (catalog is null) return;
+            ShowResults(hasText);
+            if (!hasText) return;
+            searchBody.Children.Clear();
+            foreach (var entry in HelpSearch.Find(catalog.Items,query)) searchBody.Children.Add(EntryButton(entry));
+            searchBody.IsVisible = searchBody.Children.Count > 0;
+            searchTitle.Text = searchBody.IsVisible ? T("搜索结果","Search results","搜尋結果") :
+                T("无搜索结果","No results","沒有搜尋結果");
         }
-
-        void OpenHelpTarget(string target, int depth)
-        {
-            if (depth > 4) return;
-            target = target.Trim();
-            if (target.Length == 0) return;
-            if (catalog.TryGetReference(target, out var reference))
-            {
-                OpenDetail(reference);
-                return;
-            }
-            if (catalog.FindByPath(target) is { } found)
-            {
-                if (found.IsEvent) Activate(found, depth + 1);
-                else OpenDetail(found);
-                return;
-            }
-            Report(T("未找到帮助条目。", "The help entry was not found.", "找不到說明項目。"));
-        }
-
-        void Activate(HelpItem entry, int depth = 0)
-        {
-            if (!entry.IsEvent)
-            {
-                OpenDetail(entry);
-                return;
-            }
-            switch (entry.EventType)
-            {
-                case "打开网页":
-                    OpenWeb(entry.EventData);
-                    break;
-                case "打开帮助":
-                    OpenHelpTarget(entry.EventData.Split('|', 2)[0], depth);
-                    break;
-                case "复制文本":
-                    _ = CopyTextAsync(entry.EventData, scroll);
-                    break;
-                default:
-                    Report(UnavailableActionText());
-                    break;
-            }
-        }
-
-        async Task CopyTextAsync(string text, Control anchor)
-        {
-            try
-            {
-                if (TopLevel.GetTopLevel(anchor)?.Clipboard is { } clipboard)
-                {
-                    await clipboard.SetTextAsync(text);
-                    Report(T("已复制文本。", "Text copied.", "已複製文字。"));
-                }
-            }
-            catch (Exception)
-            {
-                Report(T("无法复制文本。", "Could not copy text.", "無法複製文字。"));
-            }
-        }
-
         void BuildContent()
         {
             if (!catalog.BundledArchiveAvailable)
@@ -658,12 +563,10 @@ public sealed partial class MaintenancePages(DesktopContext context)
             Sync();
         }
 
-        contentStack.Children.Add(search);
+        contentStack.Children.Add(box);
         contentStack.Children.Add(notice);
-        contentStack.Children.Add(searchCard);
+        contentStack.Children.Add(results);
         contentStack.Children.Add(listPanel);
-        contentStack.Children.Add(detailPanel);
-        detailPanel.IsVisible = false;
         search.TextChanged += (_, _) => ApplySearch();
         loaderCard.PointerPressed += (_, _) =>
         {
@@ -674,11 +577,13 @@ public sealed partial class MaintenancePages(DesktopContext context)
             attached = true;
             Sync();
         };
-        scroll.DetachedFromVisualTree += (_, _) => attached = false;
+        scroll.DetachedFromVisualTree += (_, _) =>
+        {
+            attached = false;
+            ShowResults(searching,immediate:true);
+        };
         StartLoad();
         return host;
     }
 
-    private string UnavailableActionText() => T("此操作在桌面版帮助中不可用。",
-        "This action is unavailable in desktop help.", "此操作在桌面版說明中不可用。");
 }

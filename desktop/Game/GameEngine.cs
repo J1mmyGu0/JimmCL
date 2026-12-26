@@ -7,6 +7,7 @@ namespace JimmCL.Desktop.Game;
 public sealed record GameAccount(string Name, string Uuid, string AccessToken, string Type = "msa")
 {
     public string? AuthServer { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore] internal string? ServiceUsername { get; init; }
     public string Xuid { get; init; } = "";
     public string ClientId { get; init; } = "";
     public override string ToString() => Name;
@@ -18,6 +19,11 @@ public sealed record GameOptions(string? JavaPath, int MemoryMb, bool Isolate, s
     public int Width { get; init; }
     public int Height { get; init; }
     public bool FullScreen { get; init; }
+    public string GameTitle { get; init; } = "";
+    public string GameInfo { get; init; } = "JimmCL";
+    public int GamePriority { get; init; } = 1;
+    public bool AutoMemory { get; init; }
+    public bool OptimizeMemory { get; init; }
     public string? Server { get; init; }
     public int ServerPort { get; init; } = 25565;
 }
@@ -38,7 +44,15 @@ public sealed partial class GameEngine(string root)
         "https://bmclapi2.bangbang93.com/mc/game/version_manifest.json"
     ];
     private static readonly SemaphoreSlim ManifestGate = new(1, 1);
-    private static JsonObject? cachedManifest;
+    private static readonly JsonObject?[] cachedManifests = new JsonObject?[3];
+    private static volatile int versionSource = 1, fileSource = 1;
+
+    internal static void ConfigureSources(int files, int versions)
+    {
+        fileSource = files is >= 0 and <= 2 ? files : 1;
+        versionSource = versions is >= 0 and <= 2 ? versions : 1;
+    }
+
     private readonly string home = Path.GetFullPath(root);
     private string Versions => Path.Combine(home, "versions");
     private string Libraries => Path.Combine(home, "libraries");
@@ -55,55 +69,86 @@ public sealed partial class GameEngine(string root)
         CommentHandling = JsonCommentHandling.Skip
     };
 
-    public IEnumerable<string> Installed()
+    internal bool IsInstalled(string id)
     {
-        if (!Directory.Exists(Versions)) return [];
-        return Directory.EnumerateDirectories(Versions)
-            .Where(dir => File.Exists(Path.Combine(dir, Path.GetFileName(dir) + ".json")))
-            .OrderByDescending(Directory.GetLastWriteTimeUtc)
-            .Select(dir => Path.GetFileName(dir)!);
+        try { return !string.IsNullOrEmpty(id) && File.Exists(Metadata(id)); }
+        catch (InvalidDataException) { return false; }
     }
 
-    // Inspect local parents only. Pack instances inherit their loader, which in turn inherits vanilla.
-    public (string Minecraft, string Loader) Describe(string id)
+    private IEnumerable<(DirectoryInfo Folder, FileInfo File)> InstalledFiles(CancellationToken ct = default)
     {
-        string game = id;
-        string loader = "";
-        var seen = new HashSet<string>();
+        var versions = new DirectoryInfo(Versions);
+        if (!versions.Exists) return [];
+        return versions.EnumerateDirectories()
+            .Select(dir =>
+            {
+                ct.ThrowIfCancellationRequested();
+                return (Folder: dir, File: new FileInfo(Path.Combine(dir.FullName, dir.Name + ".json")));
+            })
+            .Where(entry => entry.File.Exists)
+            .OrderByDescending(entry => entry.Folder.LastWriteTimeUtc);
+    }
+
+    public IEnumerable<string> Installed() => InstalledFiles().Select(entry => entry.Folder.Name);
+
+    private sealed record LocalProfile(string Minecraft, string Loader, string Parent, string Type,
+        bool HasMainClass, string? Error = null);
+
+    private static LocalProfile ReadLocalProfile(string id, string path)
+    {
         try
         {
-            while (!string.IsNullOrWhiteSpace(id) && seen.Count < 32 && seen.Add(id))
+            using var file = File.OpenRead(path);
+            var profile = JsonNode.Parse(file, documentOptions: ReadOptions)?.AsObject()
+                ?? throw new InvalidDataException("Empty Minecraft metadata.");
+            string game = profile["clientVersion"]?.ToString() ?? profile["id"]?.ToString() ?? id;
+            string loader = "";
+            if (profile["libraries"] is JsonArray libraries)
             {
-                game = id;
-                string path = Metadata(id);
-                if (!File.Exists(path)) break;
-                var profile = JsonNode.Parse(File.ReadAllText(path), documentOptions: ReadOptions)?.AsObject();
-                if (profile is null) break;
-                game = profile["clientVersion"]?.ToString() ?? profile["id"]?.ToString() ?? id;
-                if (loader.Length == 0 && profile["libraries"] is JsonArray libraries)
+                var names = libraries.OfType<JsonObject>().Select(x => x["name"]?.ToString() ?? "").ToArray();
+                bool Has(string name) => names.Any(value => value.StartsWith(name + ":", StringComparison.Ordinal));
+                loader = Has("net.neoforged:neoforge") || Has("net.neoforged:forge") ? "NeoForge" :
+                    Has("net.minecraftforge:forge") || Has("net.minecraftforge:fmlloader") ? "Forge" :
+                    Has("org.quiltmc:quilt-loader") ? "Quilt" :
+                    Has("net.fabricmc:fabric-loader") ? "Fabric" :
+                    Has("com.mumfrey:liteloader") ? "LiteLoader" :
+                    Has("optifine:OptiFine") ? "OptiFine" : "";
+                // PCL also writes merged profiles without an inheritsFrom property.
+                if (loader == "Forge" && profile["clientVersion"] is null)
                 {
-                    var names = libraries.OfType<JsonObject>().Select(x => x["name"]?.ToString() ?? "").ToArray();
-                    bool Has(string name) => names.Any(value => value.StartsWith(name + ":", StringComparison.Ordinal));
-                    loader = Has("net.neoforged:neoforge") || Has("net.neoforged:forge") ? "NeoForge" :
-                        Has("net.minecraftforge:forge") || Has("net.minecraftforge:fmlloader") ? "Forge" :
-                        Has("org.quiltmc:quilt-loader") ? "Quilt" :
-                        Has("net.fabricmc:fabric-loader") ? "Fabric" :
-                        Has("com.mumfrey:liteloader") ? "LiteLoader" :
-                        Has("optifine:OptiFine") ? "OptiFine" : "";
-                    // PCL also writes merged profiles without an inheritsFrom property.
-                    if (loader == "Forge" && profile["clientVersion"] is null)
-                    {
-                        string? coordinate = names.FirstOrDefault(x => x.StartsWith("net.minecraftforge:forge:"));
-                        if (coordinate is not null) game = coordinate.Split(':')[2].Split('-')[0];
-                    }
+                    string? coordinate = names.FirstOrDefault(x => x.StartsWith("net.minecraftforge:forge:", StringComparison.Ordinal));
+                    if (coordinate is not null) game = coordinate.Split(':')[2].Split('-')[0];
                 }
-                id = profile["inheritsFrom"]?.ToString() ?? "";
             }
+            return new(game, loader, profile["inheritsFrom"]?.ToString() ?? "", profile["type"]?.GetValue<string>() ?? "release",
+                !string.IsNullOrWhiteSpace(profile["mainClass"]?.GetValue<string>()));
         }
         catch (Exception error) when (error is JsonException or IOException or InvalidDataException or
                                       UnauthorizedAccessException or InvalidOperationException or ArgumentException)
         {
-            // A partial installation can still be shown in the instance list for repair.
+            return new(id, "", "", "", false, error.Message);
+        }
+    }
+
+    // Inspect local parents only. Pack instances inherit their loader, which in turn inherits vanilla.
+    public (string Minecraft, string Loader) Describe(string id) =>
+        Describe(id, key => IsInstalled(key) ? ReadLocalProfile(key, Metadata(key)) : null, out _);
+
+    private static (string Minecraft, string Loader) Describe(string id, Func<string,LocalProfile?> lookup,
+        out bool hasMainClass)
+    {
+        string game = id, loader = "";
+        hasMainClass = false;
+        var seen = new HashSet<string>();
+        while (!string.IsNullOrWhiteSpace(id) && seen.Count < 32 && seen.Add(id))
+        {
+            game = id;
+            var profile = lookup(id);
+            if (profile == null) break;
+            hasMainClass |= profile.HasMainClass;
+            game = profile.Minecraft;
+            if (loader.Length == 0) loader = profile.Loader;
+            id = profile.Parent;
         }
         return (game, loader);
     }
@@ -143,27 +188,28 @@ public sealed partial class GameEngine(string root)
         finally { File.Delete(temp); }
     }
 
-    // WPF MlSourceLoader tries Mojang first and falls back to BMCLAPI. Cache the
+    // Keep independent Mojang/BMCLAPI preferences. Cache each policy’s
     // successful manifest so FetchVersionAsync reuses the same source URLs.
     private static async Task<JsonObject> LoadManifestAsync(CancellationToken ct)
     {
-        if (cachedManifest is { } ready) return ready;
+        int source = versionSource;
+        if (Volatile.Read(ref cachedManifests[source]) is { } ready) return ready;
         await ManifestGate.WaitAsync(ct).ConfigureAwait(false);
         try
         {
-            if (cachedManifest is { } cached) return cached;
+            if (Volatile.Read(ref cachedManifests[source]) is { } cached) return cached;
             Exception? last = null;
-            foreach (string url in ManifestUrls)
+            foreach (string url in source == 0 ? ManifestUrls.Reverse() : ManifestUrls)
             {
                 using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
-                timeout.CancelAfter(TimeSpan.FromSeconds(8));
+                timeout.CancelAfter(TimeSpan.FromSeconds(source == 1 ? 8 : 20));
                 try
                 {
                     var manifest = (await JsonFromAsync(url, timeout.Token).ConfigureAwait(false)).AsObject();
                     var versions = manifest["versions"] as JsonArray;
                     if (versions is null || versions.Count == 0)
                         throw new InvalidDataException("Empty Minecraft version manifest.");
-                    cachedManifest = manifest;
+                    Volatile.Write(ref cachedManifests[source], manifest);
                     return manifest;
                 }
                 catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }

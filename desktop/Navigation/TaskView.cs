@@ -23,6 +23,8 @@ public sealed partial class MainWindow
     private StackPanel? taskCards;
     private MyCard? taskNetworkCard;
     private Func<(int Rooms, int Servers, int Tunnels)>? refreshNetworkCard;
+    private (int Rooms, int Servers, int Tunnels)? taskNetworkSummary;
+    private Action? refreshOnlineTasks;
     private TaskCounter? progressCounter, speedCounter, fileCounter;
     private MyCard? taskDownloadCard;
     private TextBlock? taskCardProgress, taskCardStatus;
@@ -82,6 +84,7 @@ public sealed partial class MainWindow
         }
         if (!open)
         {
+            refreshOnlineTasks?.Invoke();
             if (taskManagerView != null && !changingPage) ClearTaskManager();
             return;
         }
@@ -159,17 +162,20 @@ public sealed partial class MainWindow
         var empty = Text(T("当前没有正在运行的联机任务", "No active multiplayer tasks", "目前沒有執行中的連線工作"));
         var body = new StackPanel { Margin = new Thickness(25), Children = { card, empty } };
         var view = new SplitPage(200, summary, new ScrollViewer { Content = body }, scaleLeft: true);
-        var timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(300) };
+        (int Rooms, int Servers, int Tunnels)? lastCounts = null;
         void Update()
         {
+            if (!owner.HasTasks && lastCounts is { } last && last == (0, 0, 0)) return;
             var counts = refresh();
+            if (lastCounts is { } shown && shown == counts) return;
+            lastCounts = counts;
             card.IsVisible = counts != default;
             empty.IsVisible = !card.IsVisible;
             ShowNetworkCounts(rooms, servers, tunnels, counts);
         }
-        timer.Tick += (_, _) => Update();
-        view.AttachedToVisualTree += (_, _) => { Update(); timer.Start(); };
-        view.DetachedFromVisualTree += (_, _) => timer.Stop();
+        Action refreshView = Update;
+        view.AttachedToVisualTree += (_, _) => { refreshOnlineTasks = refreshView; Update(); };
+        view.DetachedFromVisualTree += (_, _) => { if (refreshOnlineTasks == refreshView) refreshOnlineTasks = null; };
         return view;
     }
 
@@ -192,6 +198,7 @@ public sealed partial class MainWindow
             taskCards.Children.Remove(taskNetworkCard);
             taskNetworkCard = null;
             refreshNetworkCard = null;
+            taskNetworkSummary = null;
         }
 
         if (operation != null && !quietOperation)
@@ -204,6 +211,7 @@ public sealed partial class MainWindow
                 taskCardOperation = operation;
                 taskLastSpeed = 0;
             }
+            taskNetworkSummary = null;
             UpdateDownloadCard(operation);
         }
         else
@@ -213,7 +221,9 @@ public sealed partial class MainWindow
             taskCardOperation = null;
             taskCardProgress = taskCardStatus = null;
             taskCardCancel = null;
-            if (links == default) return;
+            if (links == default) { taskNetworkSummary = null; return; }
+            if (taskNetworkSummary is { } shown && shown == links) return;
+            taskNetworkSummary = links;
             ShowNetworkCounts(progressCounter!, speedCounter!, fileCounter!, links);
         }
     }
@@ -333,6 +343,7 @@ public sealed partial class MainWindow
         taskCards = null;
         taskNetworkCard = taskDownloadCard = null;
         refreshNetworkCard = null;
+        taskNetworkSummary = null;
         progressCounter = speedCounter = fileCounter = null;
         taskCardProgress = taskCardStatus = null;
         taskCardCancel = null;

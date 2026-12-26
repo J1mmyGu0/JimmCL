@@ -100,7 +100,8 @@ internal sealed class Accounts(DesktopContext context)
                 "Select a character at your account provider.", "請在外部登入服務中選擇角色。"));
             context.Settings.PreferMicrosoft = null;
             session = new GameAccount(profile["name"]!.GetValue<string>(),profile["id"]!.GetValue<string>(),
-                json!["accessToken"]!.GetValue<string>(), "mojang") { AuthServer = server.AbsoluteUri, ClientId = "" };
+                json!["accessToken"]!.GetValue<string>(), "mojang")
+                { AuthServer = server.AbsoluteUri, ClientId = "", ServiceUsername = username };
             context.Save();
         }
         finally { gate.Release(); }

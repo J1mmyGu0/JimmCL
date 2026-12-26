@@ -126,6 +126,10 @@ public sealed partial class MainWindow
         {
             if (e.Property == IsVisibleProperty && !layer.IsVisible) SetPrefix(false,false);
         };
+        logo.PropertyChanged += (_,e) =>
+        {
+            if (e.Property == IsVisibleProperty && !logo.IsVisible) SetPrefix(false,false);
+        };
         return logo;
     }
 
@@ -186,6 +190,7 @@ public sealed partial class MainWindow
     readonly List<HeaderTab> tabs = [];
     HeaderTab? expandedTab;
     int tabLeaveGeneration;
+
     Control TabStrip()
     {
         tabLeaveGeneration++;
@@ -198,7 +203,7 @@ public sealed partial class MainWindow
         foreach (var group in groups)
         {
             string id = group.Pages[0].Id;
-            var (index,size) = id switch
+            var (index,size) = group.Key switch
             {
                 "home" => (0,14.4), "install" => (1,14.4), "rooms" or "servers" => (2,16.8),
                 "settings" => (3,17.6), _ => (4,14.9)
@@ -211,6 +216,7 @@ public sealed partial class MainWindow
             text.RenderTransform = offset;
             var symbol = new Grid { Width = 32, Children = { Glyph("BtnTitleSelect" + index,size) } };
             var tab = Bare("chrome",group.Label,Line(0,symbol,text));
+            tab.IsVisible = !Hidden("top-" + group.Key);
             tab.Width = 32;
             tab.Margin = new Thickness(5,0);
             tab.UseLayoutRounding = false;
@@ -243,12 +249,19 @@ public sealed partial class MainWindow
             tabs.Add(entry);
             strip.Children.Add(tab);
         }
-        return strip;
+        return new WidthLane { Child = strip, UseLayoutRounding = false };
     }
 
     List<Group>? titleGroups;
     Grid outerBar = null!, innerBar = null!;
     TextBlock innerCaption = null!;
+    Control? titleBrand;
+    TextBlock? titleLogoText;
+    Image? titleLogoImage;
+    Bitmap? titleLogoBitmap;
+    string titleLogoTextValue = "", titleLogoImageValue = "", titleLogoImagePath = "";
+    int titleLogoMode = 1;
+    bool titleLogoClosed;
     readonly TitleTrack titleSwap = new(), captionSwap = new();
     void BuildTitleLayers()
     {
@@ -256,7 +269,23 @@ public sealed partial class MainWindow
         var bar = new Grid { Background = Brushes.Transparent, ClipToBounds = true };
         if (S.Theme == 42) bar.Children.Add(new TitleSnow(S.Animations));
         outerBar = new Grid { RenderTransform = new TranslateTransform() };
-        outerBar.Children.Add(Brand(outerBar));
+        titleBrand = Brand(outerBar);
+        titleLogoText = new TextBlock
+        {
+            IsVisible = false, MaxWidth = 205, HorizontalAlignment = HorizontalAlignment.Left,
+            VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(18,0,0,0),
+            Foreground = Brushes.White, FontSize = 17, TextTrimming = TextTrimming.CharacterEllipsis,
+            TextWrapping = TextWrapping.NoWrap, IsHitTestVisible = false
+        };
+        titleLogoImage = new Image
+        {
+            IsVisible = false, MaxWidth = 205, HorizontalAlignment = HorizontalAlignment.Left,
+            VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(7),
+            IsHitTestVisible = false
+        };
+        outerBar.Children.Add(titleBrand);
+        outerBar.Children.Add(titleLogoText);
+        outerBar.Children.Add(titleLogoImage);
         outerBar.Children.Add(TabStrip());
         innerCaption = Text("",15);
         innerCaption.TextTrimming = TextTrimming.CharacterEllipsis;
@@ -276,6 +305,57 @@ public sealed partial class MainWindow
         controls.Margin = new Thickness(0,0,12,0);
         bar.Children.Add(controls);
         header.Child = bar;
+        if (!titleLogoClosed)
+        {
+            titleLogoClosed = true;
+            Closed += (_,_) =>
+            {
+                if (titleLogoImage is not null) titleLogoImage.Source = null;
+                titleLogoBitmap?.Dispose();
+                titleLogoBitmap = null;
+            };
+        }
+        RefreshTitleLogo();
+    }
+    void ApplyTitleLogo(int mode,string text,string image)
+    {
+        if (mode is < 0 or > 3) mode = 1;
+        text ??= "";
+        image ??= "";
+        if (titleLogoMode == mode && string.Equals(titleLogoTextValue,text,StringComparison.Ordinal) &&
+            string.Equals(titleLogoImageValue,image,StringComparison.Ordinal)) return;
+        titleLogoMode = mode;
+        titleLogoTextValue = text;
+        titleLogoImageValue = image;
+        RefreshTitleLogo();
+    }
+    void RefreshTitleLogo()
+    {
+        if (titleBrand is null || titleLogoText is null || titleLogoImage is null) return;
+        bool brand = titleLogoMode == 1, label = titleLogoMode == 2, picture = titleLogoMode == 3;
+        if (titleBrand.IsVisible != brand) titleBrand.IsVisible = brand;
+        if (titleLogoText.IsVisible != label) titleLogoText.IsVisible = label;
+        if (titleLogoImage.IsVisible != picture) titleLogoImage.IsVisible = picture;
+        if (!string.Equals(titleLogoText.Text,titleLogoTextValue,StringComparison.Ordinal))
+            titleLogoText.Text = titleLogoTextValue;
+        if (!picture) return;
+        if (!string.Equals(titleLogoImagePath,titleLogoImageValue,StringComparison.Ordinal))
+        {
+            titleLogoImagePath = titleLogoImageValue;
+            Bitmap? next = null;
+            if (titleLogoImageValue.Length != 0 && File.Exists(titleLogoImageValue))
+            {
+                try { next = new Bitmap(titleLogoImageValue); }
+                catch { next = null; }
+            }
+            var old = titleLogoBitmap;
+            titleLogoBitmap = next;
+            if (!ReferenceEquals(titleLogoImage.Source,next)) titleLogoImage.Source = next;
+            old?.Dispose();
+            return;
+        }
+        if (!ReferenceEquals(titleLogoImage.Source,titleLogoBitmap))
+            titleLogoImage.Source = titleLogoBitmap;
     }
     void SwitchTitleLayers(bool inner,bool animate)
     {
@@ -323,11 +403,11 @@ public sealed partial class MainWindow
         }
         innerTitle = title;
         if (rebuild || switching) SwitchTitleLayers(inner,!rebuild && S.Animations);
-        SelectTab(Where(current));
+        SelectTab(Where(current),!rebuild);
     }
-    void SelectTab(int selected)
+    void SelectTab(int selected,bool animate = true)
     {
-        for (int i = 0; i < tabs.Count; i++) tabs[i].Select(i == selected,S.Animations);
+        for (int i = 0; i < tabs.Count; i++) tabs[i].Select(i == selected,animate && S.Animations);
     }
 
     Control SideIcon(string id)
@@ -437,9 +517,9 @@ public sealed partial class MainWindow
     {
         side.Margin = new Thickness(0,12,0,0);
         sidebar.Width = double.NaN;
-        sidebar.MinWidth = group.Pages[0].Id switch
+        sidebar.MinWidth = group.Key switch
         {
-            "settings" => 152, _ when S.Compact => 102, "help" => 135, "install" => 155, _ => 121
+            "settings" => 121, _ when S.Compact => 102, "help" => 135, "install" => 155, _ => 121
         };
         if (ReferenceEquals(sideGroup,group))
         {
@@ -460,7 +540,7 @@ public sealed partial class MainWindow
             var words = Text(item.Label,14);
             words.TextWrapping = TextWrapping.NoWrap;
             var label = Line(10,icon,words);
-            label.Margin = new Thickness(14,0,S.Compact ? 12 : item.Id is "language" or "updates" or "migration" ? 4 : 35,0);
+            label.Margin = new Thickness(14,0,S.Compact ? 12 : item.Id is "language" or "updates" or "migration" ? 4 : group.Key == "settings" ? 28 : 35,0);
             var content = new Grid { Children = { accent, label } };
             var button = Bare("side",item.Label,content);
             button.Click += async (_,_) =>
@@ -472,7 +552,9 @@ public sealed partial class MainWindow
             entry.Attach(content,S.Animations);
             entry.Select(current,false);
             sideEntries.Add(entry);
-            side.Children.Add(button);
+            if (item.Id is "settings" or "link-settings" or "appearance" or "system")
+                side.Children.Add(WithReset(button,item.Id));
+            else side.Children.Add(button);
         }
     }
 }

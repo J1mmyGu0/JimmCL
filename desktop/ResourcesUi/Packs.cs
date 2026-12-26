@@ -7,7 +7,7 @@ using static JimmCL.Desktop.ResourcesUi.ResourceFiles;
 namespace JimmCL.Desktop.ResourcesUi;
 
 internal sealed record PackExport(string Name, string Version, string[] Folders, bool IncludeSettings, bool IncludeWorlds,
-    bool Offline, IReadOnlySet<string>? Selection = null);
+    bool Offline, IReadOnlySet<string>? Selection = null, bool IncludeLauncher = false, bool IncludeCustom = false);
 
 internal sealed class Packs(DesktopContext context, Catalog catalog)
 {
@@ -270,7 +270,12 @@ internal sealed class Packs(DesktopContext context, Catalog catalog)
     {
         var (game, loader, version) = Profile(context);
         string instance = context.Instance;
+        string javaPath = context.UsesIsolation(context.Version) ? context.For(context.Version).JavaPath : "";
         var name = options.Name.Trim();
+        if (options.IncludeLauncher && (filename == null || !filename.EndsWith(".zip", IgnoreCase) || !ExportLauncher.Available))
+            throw new InvalidOperationException(context.T("打包启动器需要使用 JimmCL Windows 单文件版并保存为 .zip。可取消勾选启动器后继续。",
+                "Bundling requires the single-file JimmCL Windows build and .zip. Uncheck the launcher to continue.",
+                "打包啟動器需要使用 JimmCL Windows 單檔版並儲存為 .zip。可取消勾選啟動器後繼續。"));
         if (filename != null && Path.GetExtension(filename).ToLowerInvariant() is not (".zip" or ".mrpack"))
             throw new InvalidDataException(context.T("请保留文件扩展名", "Keep the file extension", "請保留檔案副檔名") + " .mrpack / .zip");
         string path = Resolve(destination, filename == null ? UnusedName(destination, name, ".mrpack") : Leaf(filename));
@@ -301,7 +306,7 @@ internal sealed class Packs(DesktopContext context, Catalog catalog)
         // arbitrary paths. Large worlds must not stall the window's animation clock.
         var items = await Task.Run(async () =>
         {
-            var selection = PackItem.Scan(instance).Where(Selected).ToArray();
+            var selection = PackItem.Scan(instance, javaPath).Where(Selected).ToArray();
             long total = 0;
             foreach (var item in selection)
             {
@@ -312,6 +317,7 @@ internal sealed class Packs(DesktopContext context, Catalog catalog)
                     ct.ThrowIfCancellationRequested();
                     string source = Resolve(instance, entry);
                     long size = new FileInfo(source).Length;
+                    if (!await ExportLauncher.SafeContent(source, item.Section, size, ct)) continue;
                     if (files.Count >= 99999 || size > MaxUnpacked - total || entry.EndsWith(".txt", IgnoreCase) && size > 4194304)
                         throw new InvalidDataException(context.T("导出内容过多。", "Pack is too large.", "匯出內容過多。"));
                     total += size;
@@ -341,6 +347,8 @@ internal sealed class Packs(DesktopContext context, Catalog catalog)
             $"整合包內含 {bundled.Count} 個檔案，另有 {downloads.Count} 項需下載。分享前請核對散佈許可。");
         if (items.Any(i => i.Section == PackSection.Worlds))
             message += "\n" + context.T("已选择世界存档，可能包含玩家数据。", "World saves may include player data.", "已選擇世界存檔，可能包含玩家資料。");
+        if (options.IncludeCustom || items.Any(i => i.Section is PackSection.Screenshots or PackSection.Personal or PackSection.Servers or PackSection.Maps))
+            message += "\n" + context.T("已选择个人内容，请在分享前检查隐私。","Review personal content before sharing.","已選擇個人內容，請於分享前檢查隱私。");
         if (!await context.ConfirmAsync($"{message}\n{path}")) return;
         string tmp = TempIn(destination);
         transfer.BeginBatch(bundled.Count);
@@ -363,13 +371,15 @@ internal sealed class Packs(DesktopContext context, Catalog catalog)
                     await using var input = File.OpenRead(Resolve(instance, file.Entry));
                     if (input.Length != file.Size) throw new IOException(context.T("文件已更改", "File changed", "檔案已變更") + " · " + file.Entry);
                     await using var output = item.Open();
-                    if (file.Entry is "options.txt" or "optionsof.txt" or "optionsshaders.txt" ||
+                    if (file.Entry is "options.txt" or "optionsof.txt" or "optionsshaders.txt" or "command_history.txt" ||
+                        file.Entry.StartsWith("configureddefaults/", IgnoreCase) ||
                         file.Entry.StartsWith("shaderpacks/", IgnoreCase) && file.Entry.EndsWith(".txt", IgnoreCase))
                     {
                         using var reader = new StreamReader(input);
                         await using var writer = new StreamWriter(output);
                         while (await reader.ReadLineAsync(ct) is { } line)
-                            if (!Regex.IsMatch(line, @"(?i)lastserver|password|token|account|sessionid|secret|credential|api[_-]?key|authorization|bearer "))
+                            if (!ExportLauncher.PrivateText(line) && (file.Entry != "command_history.txt" ||
+                                Regex.IsMatch(line, @"^/(?:minecraft:)?(?:gamemode|difficulty|weather|time|gamerule|seed|help|spawnpoint|setworldspawn|tp)(?: [\w ~.^-]+)?$", RegexOptions.IgnoreCase)))
                                 await writer.WriteLineAsync(line.AsMemory(), ct);
                     }
                     else await input.CopyToAsync(output, ct);
@@ -377,7 +387,20 @@ internal sealed class Packs(DesktopContext context, Catalog catalog)
                 }
             }, ct);
             ct.ThrowIfCancellationRequested();
-            File.Move(tmp, path);
+            if (options.IncludeLauncher)
+            {
+                string outer = TempIn(destination);
+                try
+                {
+                    await using var host = ExportLauncher.OpenCurrent();
+                    await using var pack = File.OpenRead(tmp);
+                    await ExportLauncher.Wrap(outer, host, pack, context, options.IncludeCustom, ct);
+                    ct.ThrowIfCancellationRequested();
+                    File.Move(outer, path);
+                }
+                finally { File.Delete(outer); }
+            }
+            else File.Move(tmp, path);
             context.Status(path, HintKind.Green);
         }
         finally { File.Delete(tmp); }

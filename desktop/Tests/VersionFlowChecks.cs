@@ -1,12 +1,15 @@
 using System.Diagnostics;
 using System.IO.Compression;
 using System.Reflection;
+using System.Text.Json.Nodes;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Headless;
+using Avalonia.Media;
 using Avalonia.VisualTree;
 using JimmCL.Desktop;
+using JimmCL.Desktop.Game;
 using JimmCL.Desktop.ResourcesUi;
 
 internal static class VersionFlowChecks
@@ -86,8 +89,8 @@ internal static class VersionFlowChecks
             capture("version-mods");
 
             Switch("导出", () => Visible<Button>(right).Any(b => Label(b) == "开始导出"));
-            require(Visible<CheckBox>(right).Any(c => AutomationProperties.GetName(c) == "Mod" && c.IsChecked == true),
-                "export did not find the mod in the same isolated instance");
+            require(!Visible<CheckBox>(right).Any(c => AutomationProperties.GetName(c) == "Mod"),
+                "vanilla export must not offer a loader-only section");
             capture("version-export");
 
             Switch("修改", () => Visible<Button>(right).Any(b => Label(b) == "开始修改"));
@@ -113,17 +116,58 @@ internal static class VersionFlowChecks
                 !Directory.Exists(Path.Combine(ctx.Root, "versions", "本地测试版本")), "editing changed local files");
             capture("version-modify-restored");
 
+            // The version picker reuses the download page. Supply every source
+            // policy with a synthetic manifest and never submit a modification.
+            var manifests = (JsonObject?[])typeof(GameEngine).GetField("cachedManifests",
+                BindingFlags.Static | BindingFlags.NonPublic)!.GetValue(null)!;
+            var saved = manifests.ToArray();
+            try
+            {
+                Array.Fill(manifests, JsonNode.Parse("""
+                    {"versions":[{"id":"1.21.1","type":"release","releaseTime":"2024-08-08T00:00:00Z"},
+                                 {"id":"1.20.1","type":"release","releaseTime":"2023-06-12T00:00:00Z"}]}
+                    """)!.AsObject());
+                Button Minecraft() => Visible<Button>(right).Single(b => Label(b) == "Minecraft");
+                require(Visible<Image>(Minecraft()).Any() && Visible<TextBlock>(Minecraft()).Any(t => t.Text == id),
+                    "missing Minecraft icon or selected version");
+                edit.Text = "保留名称";
+                Settle();
+                click(Minecraft());
+                Wait(() => Has("最新版本") && Has("1.21.1"), "open Minecraft version list");
+                Settle();
+                capture("version-modify-picker");
+                click(Visible<TextBlock>(right).First(t => t.Text == "1.21.1").GetVisualAncestors().OfType<Button>().First());
+                Wait(() => Visible<TextBox>(right).Any(t => t.Text == "保留名称") &&
+                    Visible<Button>(right).Any(b => Label(b) == "开始修改" && b.IsEnabled), "new Minecraft selection");
+                Settle();
+                var mcCard = Minecraft().GetVisualAncestors().OfType<MyCard>().First();
+                require(Visible<TextBlock>(mcCard).Any(t => t.Text == "1.21.1"), "new game not compared");
+                capture("version-modify-selected");
+                click(Visible<Button>(mcCard).Single(b => b.Name == "BtnComponentRestore"));
+                Wait(() => !mcCard.IsAttachedToVisualTree() && Restore() != null, "restore original Minecraft");
+                Settle();
+                click(Restore()!);
+                Wait(() => Visible<Button>(right).Any(b => Label(b) == "开始修改" && !b.IsEnabled),
+                    "restoring the original name and version did not clear the changes");
+                require(File.ReadAllText(descriptor) == metadata, "version preview wrote instance files");
+            }
+            finally { saved.CopyTo(manifests, 0); }
+
             Switch("概览", () => Has("高级管理"));
-            File.WriteAllText(descriptor, """{"id":"1.20.1","type":"release","libraries":[{"name":"net.fabricmc:fabric-loader:0.20.1"}]}""");
+            File.WriteAllText(descriptor, """{"id":"1.20.1","type":"release","inheritsFrom":"26.3","libraries":[{"name":"net.fabricmc:fabric-loader:0.20.1"}]}""");
             using (var jar = ZipFile.Open(Path.Combine(root, "mods", "fabric-api-0.170.1.jar"), ZipArchiveMode.Create))
             using (var file = new StreamWriter(jar.CreateEntry("fabric.mod.json").Open()))
                 file.Write("""{"id":"fabric-api","name":"Fabric API","version":"0.170.1"}""");
             Switch("修改", () => Has("0.20.1") && Has("0.170.1"));
             apply = Visible<Button>(right).Single(b => Label(b) == "开始修改");
             require(!apply.IsEnabled, "existing local Fabric profile should be unchanged");
+            require(Visible<TextBlock>(right).Count(t => t.Text == "与 Fabric 不兼容" &&
+                t.Foreground is ISolidColorBrush { Color.R: 168 }) == 3, "blocked component colors");
             capture("version-fabric");
             var fabric = Visible<Button>(right).Single(b => Label(b) == "Fabric")
                 .GetVisualAncestors().OfType<MyCard>().First();
+            require(Visible<PathIcon>(fabric).Any(p => p.RenderTransform is RotateTransform { Angle: 270 }) &&
+                fabric.ClearButton?.Background is ISolidColorBrush { Color.A: 0 }, "loader arrow or clear background");
             click(fabric.ClearButton!);
             Wait(() => apply.IsEnabled && Has("移除"), "loader removal comparison");
             Settle();
@@ -131,6 +175,9 @@ internal static class VersionFlowChecks
             click(Visible<Button>(fabric).Single(b => b.Name == "BtnComponentRestore"));
             Wait(() => Has("0.20.1") && Has("0.170.1") && !apply.IsEnabled, "restore loader and local API");
             Settle();
+            Switch("导出", () => Visible<Button>(right).Any(b => Label(b) == "开始导出"));
+            require(Visible<CheckBox>(right).Any(c => AutomationProperties.GetName(c) == "Mod" && c.IsChecked == true),
+                "Fabric export did not find the mod in the same isolated instance");
         }
         finally
         {

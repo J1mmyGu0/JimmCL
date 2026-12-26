@@ -8,6 +8,21 @@ namespace JimmCL.Desktop.Multiplayer;
 public sealed partial class MultiplayerPages
 {
     private LoliaAccount? account;
+    private bool savedSession, signingOut;
+    private int sessionRevision;
+    internal sealed record LoliaStorage(Func<Task<bool>> Exists, Func<Task<string?>> Read, Func<Task> Forget);
+    private LoliaStorage? storage;
+    internal LoliaStorage Sessions
+    {
+        get => storage ??= new(
+            // Windows uses a DPAPI blob. The list does not need to decrypt it.
+            async () => OperatingSystem.IsWindows()
+                ? File.Exists(Path.Combine(context.Data, "vault-" + LoliaAccount.VaultKey + ".bin"))
+                : !string.IsNullOrEmpty(await context.Vault.ReadAsync(LoliaAccount.VaultKey)),
+            () => context.Vault.ReadAsync(LoliaAccount.VaultKey),
+            () => context.Vault.DeleteAsync(LoliaAccount.VaultKey));
+        set => storage = value;
+    }
     private CancellationTokenSource? signingIn;
     private CancellationTokenSource? tunnelStop;
     private Task? tunnelTask;
@@ -18,20 +33,85 @@ public sealed partial class MultiplayerPages
     private string tunnelAddress = "";
     private string tunnelMessage = "";
 
+    private void RefreshLogout(Button button) => RefreshLogout(button, account != null, savedSession, signingOut);
+
+    internal static void RefreshLogout(Button button, bool loggedIn, bool savedSession, bool signingOut)
+    {
+        button.IsVisible = loggedIn || savedSession;
+        button.IsEnabled = !signingOut;
+    }
+
+    // Like SavedSession.Exists in PageLinkServers, the list checks local storage only.
+    // A delayed platform lookup must not resurrect a session after logout.
+    internal async Task CheckLoliaSessionAsync()
+    {
+        if (disposed || signingOut || signingIn != null || account != null) return;
+        int revision = ++sessionRevision;
+        try
+        {
+            bool found = await Sessions.Exists();
+            if (disposed || revision != sessionRevision) return;
+            savedSession = found;
+            updateServer?.Invoke();
+        }
+        catch (Exception ex) { if (revision == sessionRevision) Status(ex.Message); }
+    }
+
+    private async Task ForgetSessionAsync()
+    {
+        try
+        {
+            await Sessions.Forget();
+            savedSession = false;
+        }
+        catch (Exception)
+        {
+            savedSession = true;
+            Status(T("无法删除本机的 Lolia 登录信息，请再次点击退出登录。",
+                "Could not remove the saved Lolia session. Please sign out again.",
+                "無法刪除本機的 Lolia 登入資訊，請再次點擊登出。"));
+        }
+    }
+
     private async Task LogoutAsync()
     {
-        if (signingIn != null) return;
-        tunnelStop?.Cancel();
-        account = null;
-        await context.Vault.DeleteAsync(LoliaAccount.VaultKey);
+        if (signingOut || (account == null && !savedSession)) return;
+        signingOut = true;
         updateServer?.Invoke();
+        try
+        {
+            if (tunnelStop != null && !await context.ConfirmAsync(T(
+                "退出账号会停止当前账号的所有 Lolia 映射，游戏服务器将继续运行。",
+                "Signing out will stop all Lolia tunnels. Your game servers will keep running.",
+                "登出會停止目前帳號的所有 Lolia 映射，遊戲伺服器將繼續執行。"))) return;
+            sessionRevision++;
+            signingIn?.Cancel();
+            account = null;
+            deviceCode = deviceNotice = "";
+            deviceCopy = null;
+            var stopping = tunnelTask;
+            tunnelStop?.Cancel();
+            updateServer?.Invoke();
+            await ForgetSessionAsync();
+            if (stopping != null) await stopping;
+        }
+        finally
+        {
+            signingOut = false;
+            updateServer?.Invoke();
+        }
     }
 
     private async Task SignInAsync(bool restore, Control? owner = null)
     {
-        if (signingIn != null || account != null) return;
+        if (signingOut || signingIn != null || account != null) return;
+        sessionRevision++;
         using var login = CancellationTokenSource.CreateLinkedTokenSource(closing.Token);
         signingIn = login;
+        deviceNotice = restore
+            ? T("正在恢复 Lolia 登录……","Restoring Lolia session…","正在恢復 Lolia 登入……")
+            : T("正在请求设备码……","Requesting a device code…","正在請求裝置碼……");
+        updateServer?.Invoke();
         void Detached(object? sender, VisualTreeAttachmentEventArgs e)
         {
             if (signingIn == login && account == null) login.Cancel();
@@ -41,10 +121,14 @@ public sealed partial class MultiplayerPages
         {
             if (restore)
             {
-                string? saved = await context.Vault.ReadAsync(LoliaAccount.VaultKey);
+                string? saved = await Sessions.Read().WaitAsync(login.Token);
                 login.Token.ThrowIfCancellationRequested();
-                if (saved == null) return;
-                account = await LoliaAccount.RestoreAsync(saved, login.Token);
+                savedSession = !string.IsNullOrWhiteSpace(saved);
+                if (!savedSession) return;
+                updateServer?.Invoke();
+                var restored = await LoliaAccount.RestoreAsync(saved, login.Token);
+                login.Token.ThrowIfCancellationRequested();
+                account = restored;
                 return;
             }
             var progress = new Progress<string>(code =>
@@ -75,12 +159,17 @@ public sealed partial class MultiplayerPages
             var authorized = await LoliaAccount.LoginAsync(progress, login.Token);
             login.Token.ThrowIfCancellationRequested();
             account = authorized;
-            if (!await context.Vault.SaveAsync(LoliaAccount.VaultKey, authorized.ForVault()))
+            bool savedLogin = await context.Vault.SaveAsync(LoliaAccount.VaultKey, authorized.ForVault());
+            login.Token.ThrowIfCancellationRequested();
+            savedSession = savedLogin;
+            if (!savedLogin)
                 Status(T("登录仅在本次运行期间有效", "Signed in for this session only", "登入僅在本次執行期間有效"));
         }
         catch (UnauthorizedAccessException)
         {
-            await context.Vault.DeleteAsync(LoliaAccount.VaultKey);
+            if (login.IsCancellationRequested) return;
+            await ForgetSessionAsync();
+            if (savedSession) return;
             Status(T("Lolia 授权已过期，请重新登录", "Your Lolia login expired. Sign in again.", "Lolia 授權已過期，請重新登入"));
         }
         finally
@@ -111,13 +200,15 @@ public sealed partial class MultiplayerPages
         var verify = Link(ButtonFor(T("打开授权页", "Authorize", "開啟授權頁"),
             () => deviceCopy?.OpenAsync() ?? Task.CompletedTask));
         var codeLine = Line("78,*,Auto,Auto", 10, Text(T("设备码", "Code", "裝置碼")), device, copyCode, verify);
-        var auth = Sized(ButtonFor(T("登录 Lolia", "Sign in to Lolia", "登入 Lolia"), () => SignInAsync(false, device)), 124, Blue);
-        var cancel = Sized(ActionButton(T("取消登录", "Cancel sign-in", "取消登入"), () => signingIn?.Cancel()), 124);
+        var auth = Sized(ButtonFor(T("登录 Lolia", "Sign in to Lolia", "登入 Lolia"), () => SignInAsync(savedSession, device)), 124, Blue);
+        var cancel = Sized(ActionButton(T("取消", "Cancel", "取消"), () => signingIn?.Cancel()), 124);
         var picker = Select([]);
         List<LoliaAccount.Tunnel> tunnels = [];
         LoliaAccount? loadedFor = null;
         bool loading = false;
         var logout = Link(ButtonFor(T("退出登录", "Sign out", "登出"), LogoutAsync), 18);
+        logout.Name = "BtnLoliaLogout";
+        auth.Name = "BtnLoliaAccount";
         var manage = Link(ActionButton(T("管理隧道", "Manage tunnels", "管理隧道"), () => Open("https://dash.lolia.link/dash/tunnel")), 18);
         async Task Reload()
         {
@@ -141,11 +232,11 @@ public sealed partial class MultiplayerPages
         var controls = Line("80,*,Auto", 8, Text(T("TCP 隧道", "TCP tunnel", "TCP 隧道")), picker, refresh);
         var connect = Sized(ButtonFor(T("启动映射", "Start forwarding", "啟動映射"), async () =>
         {
-            if (account == null || loadedFor != account || picker.SelectedIndex < 0 || tunnelStop != null) return;
+            if (signingOut || account == null || loadedFor != account || picker.SelectedIndex < 0 || tunnelStop != null) return;
             var selected = tunnels[picker.SelectedIndex];
             if (!await context.ConfirmAsync(T("将服务器公开至 Lolia 隧道？建议开启白名单。",
                 "Expose this server through Lolia? A whitelist is recommended.", "將伺服器公開至 Lolia 隧道？建議開啟白名單。"))) return;
-            if (!store.IsReady(server) || account == null || loadedFor != account || tunnelStop != null) return;
+            if (signingOut || !store.IsReady(server) || account == null || loadedFor != account || tunnelStop != null) return;
             tunnelTask = RunTunnelAsync(server, account, selected);
         }), 124, Blue);
         var disconnect = Sized(ActionButton(T("停止映射", "Stop forwarding", "停止映射"), () => tunnelStop?.Cancel()), 124, Red);
@@ -173,9 +264,11 @@ public sealed partial class MultiplayerPages
                 if (account != null) _ = Reload();
             }
             bool active = activeTunnelId == server.Id;
-            auth.IsVisible = account == null && signingIn == null;
-            cancel.IsVisible = signingIn != null;
-            logout.IsVisible = controls.IsVisible = account != null;
+            auth.IsVisible = account == null && signingIn == null && !signingOut;
+            auth.Content = savedSession ? T("重试登录","Retry sign-in","重試登入") : T("登录 Lolia","Sign in to Lolia","登入 Lolia");
+            cancel.IsVisible = signingIn != null && !signingOut;
+            RefreshLogout(logout);
+            controls.IsVisible = account != null;
             codeLine.IsVisible = deviceCode.Length > 0;
             if (device.Text != deviceCode) device.Text = deviceCode;
             string visibleAddress = active ? tunnelAddress : "";
@@ -183,9 +276,9 @@ public sealed partial class MultiplayerPages
             address.IsVisible = copy.IsVisible = active && tunnelAddress.Length > 0;
             picker.IsEnabled = refresh.IsEnabled = !active && !loading;
             connect.IsVisible = account != null && !active;
-            connect.IsEnabled = store.IsReady(server) && picker.SelectedIndex >= 0 && tunnelStop == null && !loading;
+            connect.IsEnabled = !signingOut && store.IsReady(server) && picker.SelectedIndex >= 0 && tunnelStop == null && !loading;
             disconnect.IsVisible = active;
-            label.Text = account == null ? T("尚未登录", "Not signed in", "尚未登入") :
+            label.Text = account == null ? T("未登录 Lolia", "Not signed in to Lolia", "未登入 Lolia") :
                 T("当前账号", "Account", "目前帳號") + " · " + account.UserName;
             notice.Text = active ? tunnelMessage : deviceNotice.Length > 0 ? deviceNotice :
                 !store.IsReady(server) && account != null ? T("服务器启动完成后即可开启映射。", "Start the server before forwarding.", "伺服器啟動完成後即可開啟映射。") :

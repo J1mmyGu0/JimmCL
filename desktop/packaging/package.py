@@ -2,6 +2,7 @@
 
     python desktop/packaging/package.py
     python desktop/packaging/package.py --rid osx-arm64 --rid linux-x64
+    python desktop/packaging/package.py --windows-single
     python desktop/packaging/package.py --rid all --output ./desktop/bin/packages
 
 Windows and Linux have the apphost in the ZIP root. macOS has JimmCL.app.
@@ -185,8 +186,47 @@ def package(rid: str, output: Path, version: str, label: str) -> None:
         print(output / name)
 
 
+def windows_single(rid: str, output: Path, version: str) -> None:
+    """One Windows GUI executable. Requires the matching .NET 10 Runtime."""
+    with tempfile.TemporaryDirectory(prefix="jimmcl-", dir=output) as work:
+        temp = Path(work)
+        tree, host, payload = temp / "app", temp / "host", temp / "desktop.zip"
+        flags = ["-c", "Release", "-r", rid, "--self-contained", "false",
+                 "--artifacts-path", str(temp / "obj"), "-p:PublishTrimmed=false",
+                 "-p:DebugType=None", "-p:DebugSymbols=false"]
+        subprocess.run(["dotnet", "publish", str(PROJECT), *flags, "--output", str(tree),
+                        "-p:PublishSingleFile=false", "-p:UseAppHost=false"], check=True)
+        include_pcl_help(tree)
+        # The SDK's normal framework-dependent apphost cannot read compressed
+        # bundle entries. Compress only private application files, never .NET.
+        runtime = json.loads((tree / "JimmCL.runtimeconfig.json").read_bytes())["runtimeOptions"]
+        if runtime.get("framework", {}).get("name") != "Microsoft.NETCore.App":
+            raise ValueError("Expected a framework-dependent desktop build")
+        with ZipFile(payload, "w") as archive:
+            for file in sorted(tree.rglob("*")):
+                if file.is_symlink():
+                    raise ValueError("Unexpected symbolic link")
+                if not file.is_file() or file.suffix.lower() == ".pdb":
+                    continue
+                if file.name.lower() in {"desktop.json", "accounts.json", "setup.ini", "coreclr.dll",
+                                         "hostfxr.dll", "system.private.corelib.dll"} or file.suffix.lower() in {
+                        ".exe", ".tmp", ".log", ".part"}:
+                    raise ValueError(f"Unexpected file in desktop publish tree: {file.name}")
+                entry = ZipInfo(file.relative_to(tree).as_posix())
+                data = file.read_bytes()
+                entry.comment = hashlib.sha256(data).hexdigest().upper().encode("ascii")
+                archive.writestr(entry, data, compress_type=ZIP_DEFLATED, compresslevel=9)
+        subprocess.run(["dotnet", "publish", str(HERE / "WindowsHost/WindowsHost.csproj"),
+                        *flags, "--output", str(host), f"-p:Version={version}",
+                        f"-p:DesktopPayload={payload}"], check=True)
+        target = output / "JimmCL.exe"
+        (host / "JimmCL.WindowsHost.exe").replace(target)
+        print(target, target.stat().st_size, hashlib.sha256(target.read_bytes()).hexdigest())
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="Package local JimmCL desktop build(s)")
+    parser.add_argument("--windows-single", action="store_true", help="Windows EXE requiring .NET 10 Runtime")
     parser.add_argument("--rid", action="append", choices=["native", "all", *RIDS])
     parser.add_argument("--output", type=Path, default=PROJECT.parent / "bin" / "packages")
     args = parser.parse_args()
@@ -197,6 +237,12 @@ def main() -> None:
     label = project.findtext("PropertyGroup/InformationalVersion", version)
     if not re.fullmatch(r"\d+\.\d+\.\d+", version) or not re.fullmatch(r"[\w.+-]+", label):
         parser.error("Invalid desktop project version")
+    if args.windows_single:
+        targets = args.rid or ["win-x64"]
+        if len(targets) != 1 or targets[0] not in {"win-x64", "win-arm64"}:
+            parser.error("--windows-single requires a single Windows RID")
+        windows_single(targets[0], output, version)
+        return
     requested = args.rid or ["native"]
     targets = RIDS if "all" in requested else [host_rid() if r == "native" else r for r in requested]
     for target in dict.fromkeys(targets):

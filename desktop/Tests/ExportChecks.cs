@@ -37,6 +37,19 @@ internal static class ExportChecks
             ctx.For(id).Isolate = true;
             Input(id + ".json", """{"id":"demo","inheritsFrom":"1.20.1","libraries":[{"name":"net.fabricmc:fabric-loader:0.15.4"}]}""");
             Input("options.txt", "music:0.5\nlastServer:private\naccessToken:private\n");
+            Input("command_history.txt", "/time set day\n/login private\n/register private\n");
+            Input("config/fabric.toml", "enabled=true");
+            Input("config/private.json", "{\"accessToken\":\"private\"}");
+            Input("config/microsoft_accounts.json");
+            Input("config/jei/world/items.json");
+            Input("XaeroWaypoints/demo/waypoints.txt");
+            Input("screenshots/shot.png");
+            Input("servers.dat");
+            Input("java25/jdk-25.0.5/bin/java.exe");
+            Input("java25/jdk-25.0.5/lib/modules");
+            Input("java25/jdk-25.0.5/release", "JAVA_VERSION=\"25.0.5\"");
+            Input("java25/jdk-25.0.5/accounts.json");
+            ctx.For(id).JavaPath = Path.Combine(root, "java25", "jdk-25.0.5", "bin", "java.exe");
             Input("mods/enabled.jar");
             Input("mods/disabled.jar.disabled");
             Input("mods/unrelated.txt");
@@ -59,7 +72,7 @@ internal static class ExportChecks
             {
                 suggested = suggestion;
                 return Task.FromResult<string?>(output);
-            });
+            }, canBundleLauncher: true);
             view.Width = 670;
             view.HorizontalAlignment = HorizontalAlignment.Right;
             var mounted = w.SwitchPage(view, false, () => { });
@@ -84,23 +97,47 @@ internal static class ExportChecks
             require(string.IsNullOrEmpty(name.Text) && name.PlaceholderText == id && version.PlaceholderText == "1.0.0",
                 "WPF export placeholders");
             capture("export-default");
+            require(!Check("游戏本体个人信息") && Check("Mod 设置") && !Check("已绘制的地图") && !Check("截图") &&
+                !Check("多人游戏服务器列表") && Check("版本文件夹中的 Java") && Check("JimmCL 启动器程序") && Check("JimmCL 个性化内容") &&
+                !Visible("打包资源文件，以避免在导入时下载"), "WPF defaults and collapsed advanced options");
+            scroll.ScrollToEnd();
+            pump(motion ? 450 : 80);
+            capture("export-bottom");
+            scroll.ScrollToHome();
+            pump(45);
+            void Toggle(string label)
+            {
+                var box = Named<CheckBox>(label);
+                var point = box.TranslatePoint(default, scroll)!.Value;
+                scroll.Offset = new Vector(0, Math.Max(0, scroll.Offset.Y + point.Y - 120));
+                pump(40);
+                click(box);
+                pump(35);
+            }
             name.Focus();
             pump(30);
             require(name.Text == id && name.CaretIndex == id.Length, "fill name on focus");
             name.Text = "Demo pack";
-            click(Named<CheckBox>("已禁用的 Mod"));
-            click(Named<CheckBox>("Skip.zip"));
-            click(Named<CheckBox>("资源包"));
+            Toggle("游戏本体个人信息");
+            Toggle("已禁用的 Mod");
+            Toggle("已绘制的地图");
+            Toggle("Skip.zip");
+            Toggle("资源包");
             require(!Visible("Keep.zip"), "parent hides pack rows");
-            click(Named<CheckBox>("资源包"));
+            Toggle("资源包");
             require(Check("Keep.zip") && !Check("Skip.zip"), "preserve child selections");
-            click(Named<CheckBox>("Other.zip"));
-            click(Named<CheckBox>("单人游戏存档"));
+            Toggle("Other.zip");
+            Toggle("截图");
+            Toggle("单人游戏存档");
             pump(30);
             require(Check("One") && Check("Two") && !Visible("Incomplete"), "show valid saves only");
             scroll.ScrollToEnd();
             pump(30);
-            click(Named<CheckBox>("Two"));
+            Toggle("Two");
+            Toggle("JimmCL 启动器程序");
+            require(!Visible("JimmCL 个性化内容"), "launcher controls personalization");
+            scroll.ScrollToEnd();
+            pump(40);
             click(Named<Button>("高级选项"));
             pump(motion ? 550 : 30);
             scroll.ScrollToEnd();
@@ -109,7 +146,7 @@ internal static class ExportChecks
             pump(40);
             scroll.ScrollToEnd();
             pump(motion ? 275 : 30);
-            require(Check("打包资源文件，以避免在导入时下载") && !Check("Two"), "offline selected before packing");
+            require(Check("打包资源文件，以避免在导入时下载") && !Check("Two") && !Named<CheckBox>("仅从 Modrinth 下载资源文件").IsEnabled, "offline selected before packing");
             var bottom = start.TranslatePoint(new Point(0, start.Bounds.Height), view)!.Value;
             require(Math.Abs(bottom.Y - view.Bounds.Height + 20) < 1 && Math.Abs(start.Bounds.Height - 42) < 1,
                 "export action anchored to viewport");
@@ -117,7 +154,7 @@ internal static class ExportChecks
             click(start);
             Wait(() => w.GetVisualDescendants().OfType<Button>().Any(b => b.IsEffectivelyVisible && b.Content as string == "确定"),
                 "export confirmation");
-            require(suggested == "Demo pack.mrpack", "suggested name without implicit version");
+            require(suggested == "Demo pack.zip", "offline suggests ZIP first, still accepts .mrpack");
             click(Prompt("取消"));
             Wait(() => start.IsEnabled, "export cancelled");
             require(!File.Exists(output), "cancel wrote no file");
@@ -129,6 +166,8 @@ internal static class ExportChecks
             using var archive = ZipFile.OpenRead(output);
             var entries = archive.Entries.Select(item => item.FullName).ToHashSet(StringComparer.Ordinal);
             require(entries.SetEquals(["modrinth.index.json", "overrides/options.txt", "overrides/mods/enabled.jar", "overrides/mods/disabled.jar.disabled",
+                "overrides/command_history.txt", "overrides/config/fabric.toml", "overrides/XaeroWaypoints/demo/waypoints.txt", "overrides/screenshots/shot.png",
+                "overrides/java25/jdk-25.0.5/bin/java.exe","overrides/java25/jdk-25.0.5/lib/modules","overrides/java25/jdk-25.0.5/release",
                 "overrides/resourcepacks/Keep.zip", "overrides/shaderpacks/Cloud.zip", "overrides/shaderpacks/Cloud.zip.txt",
                 "overrides/saves/One/level.dat", "overrides/saves/One/region/r.0.0.mca"]), "export respected all file selections");
             using var index = JsonDocument.Parse(archive.GetEntry("modrinth.index.json")!.Open());
@@ -139,7 +178,24 @@ internal static class ExportChecks
                 manifest.GetProperty("files").GetArrayLength() == 0, "offline Modrinth manifest");
             using var options = new StreamReader(archive.GetEntry("overrides/options.txt")!.Open());
             require(options.ReadToEnd().Trim() == "music:0.5", "removed private option fields");
+            using var history = new StreamReader(archive.GetEntry("overrides/command_history.txt")!.Open());
+            require(history.ReadToEnd().Trim() == "/time set day", "sensitive history omitted");
+            require(!ExportLauncher.Available, "test host cannot be mistaken for a launcher");
+            string bundle = Path.Combine(root, "bundle.zip");
+            using var fakeHost = new MemoryStream("test-host"u8.ToArray());
+            using var fakePack = new MemoryStream("test-pack"u8.ToArray());
+            var wrapping = ExportLauncher.Wrap(bundle, fakeHost, fakePack, ctx, true, default);
+            Wait(() => wrapping.IsCompleted, "launcher zip");
+            wrapping.GetAwaiter().GetResult();
+            using (var zip = ZipFile.OpenRead(bundle))
+                require(zip.GetEntry("JimmCL.exe")?.Length == 9 && zip.GetEntry("modpack.mrpack")?.Length == 9 &&
+                    zip.GetEntry("JimmCL/Setup.ini") != null && !zip.Entries.Any(e => e.FullName.Contains("account")),
+                    "WPF launcher wrapper with no adjacent files");
             var items = PackItem.Scan(root);
+            require(!items.Any(i => i.Section == PackSection.Java) &&
+                PackItem.Scan(root, ctx.For(id).JavaPath).Single(i => i.Section == PackSection.Java).JavaVersion == "25.0.5" &&
+                PackItem.JavaHome(root, Path.Combine(ctx.Data, "bin", "java.exe")) == null,
+                "Java is the configured instance runtime only");
             var preset = new ExportPreset("Name", "2", true, ["mods/disabled.jar.disabled", "shaderpacks/Other.zip"]);
             var imported = ExportPreset.Read(preset.Write(), items);
             require(imported.Offline && imported.Name == "Name" && imported.Version == "2" && imported.Selected.SetEquals(preset.Selected),

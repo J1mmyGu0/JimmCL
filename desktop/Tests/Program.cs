@@ -11,6 +11,7 @@ using Avalonia.Media.Imaging;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using JimmCL.Desktop;
+using JimmCL.Desktop.Game;
 
 internal static class LayoutTests
 {
@@ -28,6 +29,18 @@ internal static class LayoutTests
         var defaults = new DesktopSettings();
         Require(defaults.LaunchWidth == 854 && defaults.LaunchHeight == 480,
             "fresh game window defaults should match WPF 854x480");
+        LaunchSettingChecks.Run(Require);
+        DownloadLimitChecks.Run(Require);
+        var original = new Uri("https://libraries.minecraft.net/test/file.jar");
+        Require(GameEngine.DownloadAddress(original,0,0,true).AbsoluteUri == "https://bmclapi2.bangbang93.com/maven/test/file.jar" &&
+            GameEngine.DownloadAddress(original,0,1,true) == original &&
+            GameEngine.DownloadAddress(original,1,0,true) == original &&
+            GameEngine.DownloadAddress(original,1,1,true) != original &&
+            GameEngine.DownloadAddress(original,2,1,true) == original &&
+            GameEngine.DownloadAddress(original,0,0,false) == original,"file source preference and verification");
+        foreach (var url in new[] {"https://custom.invalid/test","https://libraries.minecraft.net/test?signature=example",
+            "https://libraries.minecraft.net:8080/test", "https://libraries.minecraft.net.example.org/test"})
+            Require(GameEngine.DownloadAddress(new Uri(url),0,0,true).AbsoluteUri == url,"private or signed source changed");
         CheckStartup();
         Inspect(1.0,false);
         Inspect(1.5,true);
@@ -382,6 +395,18 @@ internal static class LayoutTests
                     $"card bounced at the join {from}->{to}");
             }
             var title = Label("离线皮肤");
+            var viewer = title.GetVisualAncestors().OfType<ScrollViewer>().First();
+            viewer.ScrollToEnd();
+            Pump(80);
+            var slider = Visible<Slider>().Single(x => x.Name == "SliderRamCustom");
+            var grip = slider.GetVisualDescendants().OfType<Avalonia.Controls.Primitives.Thumb>().Single();
+            var knob = grip.TranslatePoint(default,slider)!.Value;
+            Require(knob.Y >= -.5 && knob.Y+grip.Bounds.Height <= slider.Bounds.Height+.5 &&
+                Math.Abs(grip.Bounds.Height-10)<.8 && Math.Abs(knob.Y+(grip.Bounds.Height-slider.Bounds.Height)/2)<1,
+                "memory thumb must be centred and fully visible");
+            Pump(240);
+            Capture("launch-memory");
+
             var card = title.GetVisualAncestors().OfType<MyCard>().First();
             Require(Math.Abs(card.Bounds.Height - 40)<.9 && !card.IsExpanded,"folded height");
             void Change(bool expand)
@@ -432,6 +457,8 @@ internal static class LayoutTests
                 Console.WriteLine($"Fold growth {scale}x, distinct heights={growthHeights.Count}, final={card.Bounds.Height}");
             }
             Change(false);
+            viewer.ScrollToHome();
+            Pump(60);
         }
 
         void CheckLanguageMenu()
@@ -831,7 +858,7 @@ internal static class LayoutTests
             int backs = 0;
             var options = (Control)factory.Invoke(w, new object?[]
             {
-                new JimmCL.Desktop.Game.GameVersion("1.12.2", "release"), (Action)(() => backs++), null
+                new JimmCL.Desktop.Game.GameVersion("1.12.2", "release"), (Action)(() => backs++), null, null, null, null
             })!;
             var opened = w.SwitchPage(options, false, () => { });
             WaitFor(() => opened.IsCompleted, "install step two mounted");
@@ -901,6 +928,7 @@ internal static class LayoutTests
             CheckHints();
             CheckScroll();
             CardMotionChecks.Run(w,scale,motion,Capture,Pump,Click,Require);
+            RenderChecks.Run(w,scale,motion,Capture,Pump,Click,Require);
             CheckLoadingAnimation();
             LaunchChecks.Run(w,scale,motion,Capture,Pump,Click,Require);
             CheckHover();
@@ -916,6 +944,7 @@ internal static class LayoutTests
                 WaitFor(()=>Has("Demo") && !Visible<ComboBox>().Where(c=>c.Name == "ComboName").Any(),"profile switch");
                 Pump(motion ? 220 : 16);
             }
+            VersionScanChecks.Run(w,scale,motion,Capture,Pump,Click,Require);
             CheckPickerMenu();
             Click(ButtonNamed("版本设置"));
             WaitPage("概览");
@@ -923,6 +952,48 @@ internal static class LayoutTests
             WaitPage("启动游戏");
             CheckPageTransition();
             CheckFold();
+            var windowMode = Visible<ComboBox>().Single(x => x.Name == "ComboArgumentWindowType");
+            foreach (var (index,value) in new[] { (2,3),(3,2),(1,0) })
+            {
+                windowMode.SelectedIndex = index;
+                Require(LocalState.Load(root.FullName).WindowMode == value,"launch size preference");
+            }
+            Click(ButtonNamed("其他"));
+            WaitPage("速度限制");
+            var files = Visible<ComboBox>().Single(x => x.Name == "ComboDownloadSource");
+            var versions = Visible<ComboBox>().Single(x => x.Name == "ComboDownloadVersion");
+            var threads = Visible<Slider>().Single(x => x.Name == "SliderDownloadThread");
+            var speed = Visible<Slider>().Single(x => x.Name == "SliderDownloadSpeed");
+            Require(files.SelectedIndex == 1 && versions.SelectedIndex == 1 && threads.Value == 63 && speed.Value == 42,
+                "WPF source, thread and speed defaults");
+            Capture("download-settings");
+            void CheckThumb(Slider slider)
+            {
+                var thumb = slider.GetVisualDescendants().OfType<Avalonia.Controls.Primitives.Thumb>().Single();
+                var pos = thumb.TranslatePoint(default,slider)!.Value;
+                var bounds = thumb.Bounds;
+                Require(Math.Abs(bounds.Width-10) < 0.8 && Math.Abs(bounds.Height-10) < 0.8 &&
+                    pos.Y >= 0 && pos.Y + bounds.Height <= slider.Bounds.Height + .5 &&
+                    pos.X >= -.5 && pos.X + bounds.Width <= slider.Bounds.Width + .5 &&
+                    Math.Abs(pos.Y + bounds.Height/2 - slider.Bounds.Height/2) < 1,
+                    $"slider thumb clipped or misaligned {slider.Name} {bounds} {pos} in {slider.Bounds}");
+            }
+            CheckThumb(threads); CheckThumb(speed);
+            var grip = threads.GetVisualDescendants().OfType<Avalonia.Controls.Primitives.Thumb>().Single();
+            var where = Center(grip);
+            w.MouseMove(where); w.MouseDown(where,MouseButton.Left);
+            w.MouseMove(where + new Point(100,0)); Tick();
+            w.MouseUp(where + new Point(100,0),MouseButton.Left); Pump(45);
+            Require(threads.Value > 63,"download slider did not drag");
+            CheckThumb(threads);
+            speed.Value = 0;
+            Pump(45);
+            CheckThumb(speed);
+            files.SelectedIndex = 2; versions.SelectedIndex = 0; threads.Value = 7; speed.Value = 14;
+            WaitFor(() => LocalState.Load(root.FullName).DownloadSpeed == 14, "debounced download settings");
+            Require(LocalState.Load(root.FullName) is { DownloadThreads:8, DownloadSpeed:14, DownloadSource:2, VersionSource:0 },
+                "download settings did not persist");
+            files.SelectedIndex = 1; versions.SelectedIndex = 1; threads.Value = 63; speed.Value = 42;
             CheckLanguageMenu();
             CheckMorePage();
             Click(ButtonNamed("启动"));
@@ -940,6 +1011,10 @@ internal static class LayoutTests
             WaitFor(()=>!Has("资源条款"),"dismiss");
             Require(!File.Exists(Path.Combine(root.FullName,"resources-consent.v1")) && Has("启动游戏"),"cancel changed destination");
             InstanceMotionChecks.Run(w,scale,motion,Capture,Pump,Click,Require);
+            NavigationRegressionChecks.Run(w,scale,motion,Capture,Pump,Click,Require);
+            DownloadListChecks.Run(w,scale,motion,Capture,Pump,Click,Require);
+            HomeChecks.Run(w,scale,motion,Capture,Pump,Click,Require);
+            HelpChecks.Run(w,scale,motion,Capture,Pump,Click,Require);
             ExportChecks.Run(w,scale,motion,Capture,Pump,Click,Require);
             VersionFlowChecks.Run(w,scale,motion,Capture,Pump,Click,Require);
             AppearanceChecks.Run(w,scale,motion,Capture,Pump,Click,Require);

@@ -40,7 +40,7 @@ internal sealed class LoaderCards
     private string Incompatible(string name) =>
         T($"与 {name} 不兼容", $"Incompatible with {name}", $"與 {name} 不相容");
 
-    public LoaderCards(DesktopContext context, string mc, Action refresh, CancellationToken ct, int drop = 0)
+    public LoaderCards(DesktopContext context, string mc, Action refresh, CancellationToken ct, int drop = 0, bool editing = false)
     {
         app = context;
         game = mc;
@@ -48,12 +48,12 @@ internal sealed class LoaderCards
         token = ct;
         changed = refresh;
         optCard = new D.Fold("OptiFine", rows => { optRows = rows; _ = LoadOpt(); }, "Blocks/GrassPath",
-            ClearOptiFine, ClearTip);
+            ClearOptiFine, ClearTip, editing);
         fabricCard = new D.Fold("OptiFabric", rows => { fabricRows = rows; ShowBridgeBody(); }, "Blocks/OptiFabric",
-            ClearOptiFabric, ClearTip);
+            ClearOptiFabric, ClearTip, editing);
         if (Version.TryParse(game, out var v) && v >= new Version(1, 7) && v < new Version(1, 13))
             liteCard = new D.Fold("LiteLoader", rows => { liteRows = rows; _ = LoadLite(); }, "Blocks/Egg",
-                ClearLite, ClearTip);
+                ClearLite, ClearTip, editing);
     }
 
     internal void AddTo(StackPanel sheet)
@@ -106,7 +106,7 @@ internal sealed class LoaderCards
         if (selected is not (null or "Forge")) Lite = null;
         if (Opt == null || loader != "Fabric") Bridge = null;
 
-        bool autoLoadBridge = false;
+        bool startBridge = false;
         bool bridgeUsable = loader == "Fabric" && Opt != null && !D.IsOptiFabricOldRange(gameDrop);
         if (bridgeUsable && Bridge == null && !autoBridge)
         {
@@ -121,7 +121,7 @@ internal sealed class LoaderCards
             }
             else if (!fetchingBridge && bridgeError == null)
             {
-                autoLoadBridge = true;
+                startBridge = true;
             }
         }
 
@@ -143,14 +143,14 @@ internal sealed class LoaderCards
         }
 
         fabricCard.View.IsVisible = Opt != null && loader == "Fabric";
-        string? bridgeCardError = OptiFabricError();
+        string? bridgeCardError = startBridge ? Loading : OptiFabricError();
         fabricCard.Detail.Text = Bridge?.Version ?? bridgeCardError ?? Idle;
         fabricCard.SetSelected(Bridge != null);
         fabricCard.CanExpand = bridgeCardError == null;
         if (bridgeCardError != null) fabricCard.Expand(false);
 
         if (different && optRows != null && !fetchingOpt) _ = LoadOpt();
-        if (autoLoadBridge) _ = LoadBridge();
+        if (startBridge) _ = LoadBridge();
     }
 
     private bool StandaloneOptiFineNote() =>

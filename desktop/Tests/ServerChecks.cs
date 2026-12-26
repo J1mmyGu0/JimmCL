@@ -16,9 +16,52 @@ internal static class ServerChecks
         // port, fetch a version, write an EULA, download a JAR or start Java.
         var pages = (MultiplayerPages)typeof(MainWindow).GetField("network",
             BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(w)!;
+        // No platform keychain calls, even on macOS / Linux where storage is
+        // outside the test profile. The fake contains no token to restore.
+        var probe = new Button();
+        MultiplayerPages.RefreshLogout(probe,true,false,false);
+        require(probe.IsVisible && probe.IsEnabled,"session-only account can sign out");
+        MultiplayerPages.RefreshLogout(probe,true,true,true);
+        require(probe.IsVisible && !probe.IsEnabled,"active logout is locked");
+        bool saved = false, fail = false;
+        int deletes = 0, reads = 0;
+        var restore = new TaskCompletionSource<string?>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var forgotten = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource<bool>? lookup = null;
+        pages.Sessions = new(() => lookup?.Task ?? Task.FromResult(saved),
+            () => { reads++; return restore.Task; }, async () =>
+            {
+                deletes++;
+                await forgotten.Task;
+                if (fail) throw new IOException("offline test");
+                saved = false;
+            });
         w.OpenPage("servers");
         Wait(() => Has("我的服务器"),"list");
         pump(motion ? 460 : 16);
+        require(ButtonFor("退出 Lolia") == null && reads == 0,"signed-out server list");
+        saved = true;
+        _ = pages.CheckLoliaSessionAsync();
+        Wait(() => ButtonFor("退出 Lolia") is { IsEnabled:true, Width:140, Height:35 },"saved session");
+        pump(40);
+        capture("server-saved-session");
+        require(reads == 0,"server list tried to restore the account");
+        lookup = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        var delayedLookup = pages.CheckLoliaSessionAsync();
+        var logout = ButtonFor("退出 Lolia")!;
+        click(logout);
+        require(deletes == 1 && !logout.IsEnabled,"logout must prevent duplicate clicks");
+        forgotten.SetResult();
+        Wait(() => !logout.IsVisible,"logout completed");
+        lookup.SetResult(true);
+        Wait(() => delayedLookup.IsCompletedSuccessfully,"delayed session lookup");
+        require(!logout.IsVisible && !saved,"late lookup resurrected cleared session");
+        lookup = null;
+        saved = fail = true;
+        _ = pages.CheckLoliaSessionAsync();
+        logout.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Wait(() => logout.IsEnabled && logout.IsVisible && deletes == 2,"failed logout remains retryable");
+        fail = false;
         foreach (var scenario in new[] { "direct", "covered", "cancel" })
         {
             using var finish = new ManualResetEventSlim();
@@ -28,6 +71,7 @@ internal static class ServerChecks
                 (item,_,report,token) =>
                 {
                     item.Id = Guid.NewGuid().ToString("N");
+                    item.UseLolia = scenario == "direct";
                     delayed = report;
                     report("100%");
                     if (!finish.Wait(8000,token)) throw new TimeoutException();
@@ -73,7 +117,23 @@ internal static class ServerChecks
                 pump(motion ? 530 : 16);
                 require(!editor.IsAttachedToVisualTree() && starts == 1 && ButtonFor("保存设置") != null,
                     "server completion did not replace the form exactly once");
-                capture("server-management");
+                capture(scenario == "direct" ? "server-lolia-restore" : "server-management");
+                if (scenario == "direct")
+                {
+                    Wait(() => reads == 1 && ButtonFor("退出登录") != null && ButtonFor("取消") != null,
+                        "logout and cancel visible while restoring");
+                    ButtonFor("取消")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                    Wait(() => ButtonFor("重试登录") != null && ButtonFor("退出登录") != null,
+                        "cancel did not preserve the stored session");
+                    ButtonFor("重试登录")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                    Wait(() => reads == 2 && ButtonFor("取消") != null,"saved session retry");
+                    ButtonFor("退出登录")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                    Wait(() => ButtonFor("退出登录") == null && ButtonFor("登录 Lolia") != null,
+                        "detail sign-out");
+                    restore.SetResult(null);
+                    pump(40);
+                    require(!saved && deletes == 3 && ButtonFor("退出登录") == null,"detail logout during restore");
+                }
             }
             click(ButtonFor("返回")!);
             Wait(() => Has("我的服务器") && !editor.IsAttachedToVisualTree(),"back to list");

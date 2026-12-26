@@ -19,7 +19,7 @@ public sealed class InstanceSettings
     public int? WindowMode { get; set; }
     public bool FullScreen { get; set; }
 }
-public sealed class DesktopSettings
+public sealed partial class DesktopSettings
 {
     public string Root { get; set; } = "";
     public string Version { get; set; } = "";
@@ -47,6 +47,10 @@ public sealed class DesktopSettings
     public string Jvm { get; set; } = "";
     public string Arguments { get; set; } = "";
     public int WindowMode { get; set; }
+    public int DownloadThreads { get; set; } = 64;
+    public int DownloadSpeed { get; set; } = 42;
+    public int DownloadSource { get; set; } = 1;
+    public int VersionSource { get; set; } = 1;
     // WPF Settings.vb:107-108 defaults a fresh game window to 854x480.
     public int LaunchWidth { get; set; } = 854;
     public int LaunchHeight { get; set; } = 480;
@@ -73,6 +77,14 @@ public sealed class DesktopSettings
     public void Normalize(string data)
     {
         Theme = Theme == 0 ? 0 : 42;
+        DownloadThreads = Math.Clamp(DownloadThreads, 1, 256);
+        DownloadSpeed = Math.Clamp(DownloadSpeed, 0, 42);
+        if (DownloadSource is < 0 or > 2) DownloadSource = 1;
+        if (VersionSource is < 0 or > 2) VersionSource = 1;
+        if (WindowMode is < 0 or > 3) WindowMode = 0;
+        if (GamePriority is < 0 or > 2) GamePriority = 1;
+        GameTitle ??= "";
+        GameInfo ??= "JimmCL";
         if (UpdateSource is < 0 or > 2) UpdateSource = 0;
         if (UpdateMode is < 0 or > 2) UpdateMode = 0;
         if (!Path.IsPathFullyQualified(Root)) Root = Path.Combine(data, ".minecraft");
@@ -100,10 +112,12 @@ internal static class LocalState
     internal static DesktopSettings Load(string data)
     {
         var path = Path.Combine(data, "desktop.json");
-        DesktopSettings settings = new();
+        // Earlier desktop builds only supported a manual heap. Missing AutoMemory
+        // on an existing profile must keep that value, even when it was 4096.
+        DesktopSettings settings = new() { AutoMemory = true };
         if (File.Exists(path))
         {
-            try { settings = JsonSerializer.Deserialize<DesktopSettings>(File.ReadAllBytes(path), Options) ?? new(); }
+            try { settings = JsonSerializer.Deserialize<DesktopSettings>(File.ReadAllBytes(path), Options) ?? settings; }
             catch (JsonException) { File.Move(path, path + "." + DateTime.UtcNow.Ticks + ".invalid"); }
         }
         settings.Normalize(data);

@@ -4,6 +4,8 @@ using System.Xml;
 using System.Xml.Linq;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Automation;
+using D = JimmCL.Desktop.ResourcesUi.DownloadStyle;
 using Avalonia.Input.Platform;
 using Avalonia.Layout;
 using Avalonia.Media;
@@ -57,7 +59,7 @@ internal sealed class HelpRenderer
             using (var reader = XmlReader.Create(text, settings))
                 document = XDocument.Load(reader, LoadOptions.None);
             var renderer = new HelpRenderer(item, catalog, context, navigate, status);
-            var panel = new StackPanel { Spacing = 10 };
+            var panel = new StackPanel { Name = "PanCustom" };
             if (document.Root is not null) renderer.AddChildren(panel, document.Root, 0);
             if (panel.Children.Count == 0)
                 panel.Children.Add(EmptyLabel(context.T("此帮助页面没有可显示的内容。",
@@ -119,14 +121,15 @@ internal sealed class HelpRenderer
         return tag switch
         {
             "MyCard" => BuildCard(element, depth),
-            "MyHint" => BuildHint(element, depth),
-            "MyButton" or "MyTextButton" or "MyExtraTextButton" or "MyIconTextButton" => BuildButton(element, depth),
+            "MyListItem" => BuildListItem(element),
+            "MyHint" => BuildHint(element),
+            "MyButton" or "MyTextButton" or "MyExtraTextButton" or "MyIconTextButton" => BuildButton(element),
             "StackPanel" or "Grid" or "DockPanel" or "Canvas" or "Panel" => BuildStack(element, depth),
             "WrapPanel" => BuildWrap(element, depth),
             "TextBlock" => BuildTextBlock(element),
             "Run" or "Span" or "Bold" or "Italic" => BuildTextBlock(element, inline: true),
             "LineBreak" => new Border { Height = 6 },
-            "MyImage" or "Image" => BuildImagePlaceholder(element),
+            "MyImage" or "Image" => BuildImage(element),
             "MyTextBox" or "MyComboBox" or "MyCheckBox" or "MyRadioBox" or "MySlider" => BuildStaticField(element),
             "Root" => BuildStack(element, depth),
             _ => BuildGenericContainer(element, depth)
@@ -167,71 +170,55 @@ internal sealed class HelpRenderer
         return panel.Children.Count == 0 ? null : panel;
     }
 
-    private Control? BuildCard(XElement element, int depth)
+    private Control BuildCard(XElement element, int depth)
     {
-        var content = new StackPanel { Spacing = 8 };
         string title = catalog.LocalizeText(element.Attribute("Title")?.Value, item.BuiltIn);
-        if (!string.IsNullOrWhiteSpace(title))
-            content.Children.Add(new TextBlock
-            {
-                Text = title,
-                FontSize = 16,
-                FontWeight = FontWeight.SemiBold,
-                TextWrapping = TextWrapping.Wrap
-            });
-        var body = new StackPanel { Spacing = 4 };
-        AddChildren(body, element, depth);
-        if (body.Children.Count > 0) content.Children.Add(body);
-        if (content.Children.Count == 0) return null;
-        var border = new Border
+        var body = new StackPanel();
+        void Populate()
         {
-            Child = content,
-            Padding = new Thickness(14, 12),
-            CornerRadius = new CornerRadius(9),
-            BorderThickness = new Thickness(1),
-            BorderBrush = new SolidColorBrush(Color.FromArgb(55, 85, 137, 189)),
-            Background = new SolidColorBrush(Color.FromArgb(16, 85, 137, 189)),
-            Margin = MarginOf(element, "Margin", new Thickness(0, 0, 0, 10))
-        };
-        ApplyLayout(border, element, keepMargin: true);
-        return border;
+            AddChildren(body,element,depth);
+            // WPF draws the header over the first 40 pixels of its content.
+            // Avalonia stacks it above, so consume the original top inset once.
+            if (title.Length > 0 && body.Children.FirstOrDefault() is { } child && child.Margin.Top >= 40)
+                child.Margin = new Thickness(child.Margin.Left,child.Margin.Top - 40,child.Margin.Right,child.Margin.Bottom);
+        }
+        MyCard card;
+        if (bool.TryParse(element.Attribute("CanSwap")?.Value,out bool folds) && folds)
+        {
+            card = MyCard.Collapsible(title,body,populate:Populate);
+            string? collapsed = element.Attribute("IsSwapped")?.Value;
+            card.Expand(!(bool.TryParse(collapsed,out bool closed) && closed) && collapsed != "{variable:TutorialCardSwap:True}");
+        }
+        else
+        {
+            Populate();
+            if (title.Length > 0)
+                body.Children.Insert(0, new TextBlock
+                {
+                    Text = title, FontSize = 13, FontWeight = FontWeight.Bold, Height = 40, LineHeight = 40,
+                    Margin = new Thickness(15,0), TextTrimming = TextTrimming.CharacterEllipsis
+                });
+            card = D.Card(body,default(Thickness));
+        }
+        card.Margin = MarginOf(element,"Margin",new Thickness(0,0,0,15));
+        ApplyLayout(card,element,keepMargin:true);
+        return card;
     }
 
-    private Control? BuildHint(XElement element, int depth)
+    private Control? BuildHint(XElement element)
     {
-        string text = catalog.LocalizeText(element.Attribute("Text")?.Value, item.BuiltIn);
-        if (string.IsNullOrWhiteSpace(text))
+        string text = catalog.LocalizeText(element.Attribute("Text")?.Value ?? InlineText(element,0),item.BuiltIn);
+        if (string.IsNullOrWhiteSpace(text)) return null;
+        var label = D.HintText(text);
+        var hint = D.Hint(label,element.Attribute("Theme")?.Value == "Yellow");
+        if (element.Attribute("Theme")?.Value == "Blue" ||
+            string.Equals(element.Attribute("IsWarn")?.Value,"False",StringComparison.OrdinalIgnoreCase))
         {
-            var collected = new StackPanel { Spacing = 4 };
-            AddChildren(collected, element, depth);
-            if (collected.Children.Count == 0) return null;
-            var border = new Border
-            {
-                Child = collected,
-                Padding = new Thickness(12, 10),
-                CornerRadius = new CornerRadius(7),
-                BorderThickness = new Thickness(1),
-                BorderBrush = new SolidColorBrush(Color.FromArgb(90, 85, 137, 189)),
-                Background = new SolidColorBrush(Color.FromArgb(28, 85, 137, 189)),
-                Margin = MarginOf(element, "Margin", new Thickness(0, 0, 0, 10))
-            };
-            ApplyLayout(border, element, keepMargin: true);
-            return border;
+            hint.Background = Brush.Parse("#D9ECFF");
+            hint.BorderBrush = Brush.Parse("#1172D4");
+            label.Foreground = Brush.Parse("#0F64B8");
         }
-        bool warn = !string.Equals(element.Attribute("IsWarn")?.Value, "False", StringComparison.OrdinalIgnoreCase);
-        Color tint = warn ? Color.FromArgb(55, 235, 168, 52) : Color.FromArgb(55, 85, 137, 189);
-        Color borderColor = warn ? Color.FromArgb(150, 210, 140, 35) : Color.FromArgb(150, 85, 137, 189);
-        var hint = new Border
-        {
-            Child = new TextBlock { Text = text, TextWrapping = TextWrapping.Wrap },
-            Padding = new Thickness(12, 10),
-            CornerRadius = new CornerRadius(7),
-            BorderThickness = new Thickness(1),
-            BorderBrush = new SolidColorBrush(borderColor),
-            Background = new SolidColorBrush(tint),
-            Margin = MarginOf(element, "Margin", new Thickness(0, 0, 0, 10))
-        };
-        ApplyLayout(hint, element, keepMargin: true);
+        ApplyLayout(hint,element);
         return hint;
     }
 
@@ -282,45 +269,89 @@ internal sealed class HelpRenderer
         return builder.ToString();
     }
 
-    private Control? BuildButton(XElement element, int depth)
+    // ModMain.HelpEntry.SetToListItem uses 42px rows and three default block icons.
+    internal static Button EntryButton(HelpItem entry, HelpCatalog catalog, DesktopContext context,
+        Action<HelpItem> navigate, Action<string> status)
+    {
+        var renderer = new HelpRenderer(entry,catalog,context,navigate,status);
+        return renderer.Row(entry,entry.Title,entry.Description);
+    }
+
+    private Button Row(HelpItem entry,string title,string description)
+    {
+        string block = !entry.IsEvent ? "Grass" : entry.EventType == "弹出窗口" ? "GrassPath" : "CommandBlock";
+        var labels = new StackPanel { Spacing = 1, VerticalAlignment = VerticalAlignment.Center };
+        labels.Children.Add(D.Caption(title,14));
+        if (description.Length > 0) labels.Children.Add(D.Caption(description,12,true));
+        var content = D.Line("42,*",D.Icon("Blocks/" + block,32),labels);
+        content.Margin = new Thickness(3,0,8,0);
+        var button = new Button
+        {
+            Content = content, Height = 42, Padding = default, BorderThickness = default,
+            HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Stretch,
+            Classes = { "flat","surface" }
+        };
+        AutomationProperties.SetName(button,title);
+        Wire(button,entry);
+        return button;
+    }
+
+    private Control? BuildListItem(XElement element)
+    {
+        var action = Event(element);
+        string title = catalog.LocalizeText(element.Attribute("Title")?.Value,item.BuiltIn);
+        string info = catalog.LocalizeText(element.Attribute("Info")?.Value,item.BuiltIn);
+        if (action.EventType == "打开帮助" && catalog.FindByPath(action.EventData.Split('|',2)[0]) is { } target)
+        {
+            action = target;
+            if (title.Length == 0) title = target.Title;
+            if (info.Length == 0) info = target.Description;
+        }
+        if (title.Length == 0) return null;
+        var button = Row(action,title,info);
+        ApplyLayout(button,element);
+        return button;
+    }
+
+    private HelpItem Event(XElement element) => new()
+    {
+        IsEvent = true, BuiltIn = item.BuiltIn,
+        EventType = element.Attribute("EventType")?.Value.Trim() ?? "",
+        EventData = element.Attribute("EventData")?.Value ?? ""
+    };
+
+    private Control? BuildButton(XElement element)
     {
         string? text = element.Attribute("Text")?.Value ?? element.Attribute("Content")?.Value;
         if (string.IsNullOrWhiteSpace(text)) text = InlineText(element, 0);
         if (string.IsNullOrWhiteSpace(text)) return null;
-        text = catalog.LocalizeText(text.Trim(), item.BuiltIn);
-        string eventType = element.Attribute("EventType")?.Value?.Trim() ?? "";
-        string eventData = element.Attribute("EventData")?.Value ?? "";
-        bool safe = eventType is "打开网页" or "打开帮助" or "复制文本";
         var button = new Button
         {
-            Content = text,
+            Content = catalog.LocalizeText(text.Trim(),item.BuiltIn),
             MinHeight = 32,
-            Margin = MarginOf(element, "Margin", new Thickness(0, 0, 6, 6)),
-            IsEnabled = safe,
+            Margin = MarginOf(element,"Margin",new Thickness(0,0,6,6)),
             HorizontalAlignment = HorizontalAlignment.Left
         };
-        if (safe)
-        {
-            button.Click += (_, _) =>
-            {
-                try
-                {
-                    ExecuteEvent(eventType, eventData, button);
-                }
-                catch (Exception)
-                {
-                    status(context.T("无法执行此帮助操作。", "Could not perform this help action.",
-                        "無法執行此說明操作。"));
-                }
-            };
-        }
-        else if (eventType.Length > 0)
-        {
-            ToolTip.SetTip(button, context.T("此操作在桌面版帮助中不可用。",
-                "This action is unavailable in desktop help.", "此操作在桌面版說明中不可用。"));
-        }
-        ApplyLayout(button, element, keepMargin: true);
+        if (element.Name.LocalName == "MyTextButton") button.Classes.Add("link");
+        Wire(button,Event(element));
+        ApplyLayout(button,element,keepMargin:true);
         return button;
+    }
+
+    private void Wire(Button button, HelpItem entry)
+    {
+        if (entry.IsEvent && entry.EventType is not ("打开网页" or "打开帮助" or "复制文本" or "弹出窗口"))
+        {
+            button.IsEnabled = false;
+            ToolTip.SetTip(button,context.T("此操作在桌面版帮助中不可用。",
+                "This action is unavailable in desktop help.", "此操作在桌面版說明中不可用。"));
+            return;
+        }
+        button.Click += (_,_) =>
+        {
+            try { Activate(entry,button); }
+            catch (Exception) { status(context.T("无法执行此帮助操作。","Could not perform this help action.","無法執行此說明操作。")); }
+        };
     }
 
     private Control? BuildStaticField(XElement element)
@@ -342,8 +373,21 @@ internal sealed class HelpRenderer
         return field;
     }
 
-    private Control? BuildImagePlaceholder(XElement element)
+    private Control? BuildImage(XElement element)
     {
+        const string blocks = "pack://application:,,,/images/Blocks/";
+        if (element.Attribute("Source")?.Value is { } source && source.StartsWith(blocks,StringComparison.OrdinalIgnoreCase)
+            && source.EndsWith(".png",StringComparison.OrdinalIgnoreCase) && source.Length > blocks.Length + 4)
+        {
+            string block = source[blocks.Length..^4];
+            if (block == "Cobblestone") block = "CobbleStone"; // Help.zip and Images differ on case-sensitive hosts.
+            if (block.Length <= 64 && block.All(c => char.IsAsciiLetterOrDigit(c) || c is '_' or '-'))
+            {
+                var image = D.Icon("Blocks/" + block,32);
+                ApplyLayout(image,element);
+                if (image.Source != null) return image;
+            }
+        }
         string value = element.Attribute("ToolTip")?.Value ?? element.Attribute("Alt")?.Value ??
                        element.Attribute("Logo")?.Value ?? "";
         if (string.IsNullOrWhiteSpace(value)) return null;
@@ -368,18 +412,33 @@ internal sealed class HelpRenderer
         return label;
     }
 
-    private void ExecuteEvent(string type, string data, Control anchor)
+    private void Activate(HelpItem entry, Control anchor, int depth = 0)
     {
-        switch (type)
+        if (!entry.IsEvent) { navigate(entry); return; }
+        string data = entry.EventData;
+        switch (entry.EventType)
         {
             case "打开网页":
                 OpenWeb(data);
                 break;
             case "打开帮助":
-                OpenHelpTarget(data.Split('|', 2)[0]);
+                string target = data.Split('|',2)[0].Trim();
+                if (catalog.TryGetReference(target,out var reference)) navigate(reference);
+                else if (depth < 4 && catalog.FindByPath(target) is { } next) Activate(next,anchor,depth + 1);
+                else status(context.T("未找到帮助条目。","The help entry was not found.","找不到說明項目。"));
                 break;
             case "复制文本":
-                _ = CopyTextAsync(data, anchor);
+                _ = CopyTextAsync(data,anchor);
+                break;
+            case "弹出窗口":
+                var parts = data.Split('|',2);
+                _ = context.Window.PromptAsync(catalog.LocalizeText(parts[^1],entry.BuiltIn),
+                    catalog.LocalizeText(parts.Length == 2 ? parts[0] : entry.Title,entry.BuiltIn),
+                    context.T("确定","OK","確定"),[],singleButton:true);
+                break;
+            default:
+                status(context.T("此操作在桌面版帮助中不可用。","This action is unavailable in desktop help.",
+                    "此操作在桌面版說明中不可用。"));
                 break;
         }
     }
@@ -409,34 +468,6 @@ internal sealed class HelpRenderer
         {
             status(context.T("无法打开网页。", "Could not open the website.", "無法開啟網頁。"));
         }
-    }
-
-    private void OpenHelpTarget(string target)
-    {
-        target = target.Trim();
-        if (target.Length == 0) return;
-        if (catalog.TryGetReference(target, out var reference))
-        {
-            navigate(reference);
-            return;
-        }
-        if (catalog.FindByPath(target) is { } found)
-        {
-            if (found.IsEvent)
-            {
-                if (found.EventType is "打开网页" or "打开帮助" or "复制文本")
-                {
-                    if (found.EventType == "打开网页") OpenWeb(found.EventData);
-                    else if (found.EventType == "打开帮助") OpenHelpTarget(found.EventData.Split('|', 2)[0]);
-                }
-                else
-                    status(context.T("此操作在桌面版帮助中不可用。",
-                        "This action is unavailable in desktop help.", "此操作在桌面版說明中不可用。"));
-            }
-            else navigate(found);
-            return;
-        }
-        status(context.T("未找到帮助条目。", "The help entry was not found.", "找不到說明項目。"));
     }
 
     private async Task CopyTextAsync(string text, Control anchor)

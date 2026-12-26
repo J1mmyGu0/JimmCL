@@ -1,0 +1,25 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Build via package.py. No dependency on WindowsDesktop. -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <OutputType>WinExe</OutputType>
+    <AssemblyName>JimmCL.WindowsHost</AssemblyName>
+    <Product>JimmCL</Product>
+    <Title>JimmCL</Title>
+    <Authors>叶满径;龙腾猫跃 (PCL)</Authors>
+    <ApplicationIcon>../../../upstream/Plain Craft Launcher 2/Images/Branding/JimmCL.ico</ApplicationIcon>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
+    <UseAppHost>true</UseAppHost>
+    <SelfContained>false</SelfContained>
+    <PublishSingleFile>true</PublishSingleFile>
+    <PublishTrimmed>false</PublishTrimmed>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(DesktopPayload)' != ''">
+    <EmbeddedResource Include="$(DesktopPayload)" LogicalName="JimmCL.Desktop.zip" />
+  </ItemGroup>
+  <Target Name="CheckPayload" BeforeTargets="PrepareForPublish" Condition="!Exists('$(DesktopPayload)')">
+    <Error Text="Use desktop/packaging/package.py --windows-single to package the desktop application." />
+  </Target>
+</Project>

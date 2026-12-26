@@ -52,11 +52,27 @@ internal sealed class Catalog(DesktopContext context)
 
     private async Task<JsonNode> Request(Source source, string relative, CancellationToken ct, object? post = null)
     {
+        // Public Modrinth GETs only. Never forward service keys to a mirror.
+        int policy = context.Settings.CommunitySource;
+        if (source != Source.Modrinth || post != null || policy == 2)
+            return await Send(source, relative, ct, post, false).ConfigureAwait(false);
+        using var first = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        first.CancelAfter(TimeSpan.FromSeconds(policy == 1 ? 8 : 20));
+        try { return await Send(source, relative, first.Token, null, policy == 0).ConfigureAwait(false); }
+        catch (Exception ex) when (!ct.IsCancellationRequested && ex is HttpRequestException or
+            OperationCanceledException or InvalidDataException or System.Text.Json.JsonException)
+        {
+            return await Send(source, relative, ct, null, policy != 0).ConfigureAwait(false);
+        }
+    }
+
+    private async Task<JsonNode> Send(Source source, string relative, CancellationToken ct, object? post, bool mirror)
+    {
         string origin = source switch
         {
             Source.CurseForge => "https://api.curseforge.com/v1/",
             Source.Builder => $"https://{BuilderHost}/api/launcher/v2/",
-            Source.Modrinth => "https://api.modrinth.com/v2/",
+            Source.Modrinth => mirror ? "https://mod.mcimirror.top/modrinth/v2/" : "https://api.modrinth.com/v2/",
             _ => throw new ArgumentOutOfRangeException(nameof(source))
         };
         using var message = new HttpRequestMessage(post == null ? HttpMethod.Get : HttpMethod.Post, origin + relative);
@@ -97,25 +113,36 @@ internal sealed class Catalog(DesktopContext context)
 
     public async Task<HitPage> SearchAsync(Query query, int page, CancellationToken ct)
     {
-        var parts = await Task.WhenAll(Sources(query).Select(async source =>
+        HitPage[] parts;
+        try
         {
-            try
+            parts = await Task.WhenAll(Sources(query).Select(async source =>
             {
-                if ((source == Source.Builder && query.Kind != Kind.Mod) || (query.Kind == Kind.World && source != Source.CurseForge))
-                    throw new InvalidOperationException(context.T("此站点不提供该资源", "Resource type not available here", "此網站不提供該資源"));
-                if (source == Source.CurseForge ? query.Category.StartsWith('/') : query.Category.EndsWith('/'))
-                    throw new InvalidOperationException(context.T("此来源没有对应的类型", "This category is unavailable here", "此來源沒有對應的類型"));
-                return await SearchOne(source, query, page * PageSize, ct);
-            }
-            catch (Exception ex) when (!ct.IsCancellationRequested)
-            {
-                return new HitPage([], false, [$"{source} · {ex.Message}"]);
-            }
-        }));
+                try
+                {
+                    if ((source == Source.Builder && query.Kind != Kind.Mod) || (query.Kind == Kind.World && source != Source.CurseForge))
+                        throw new InvalidOperationException(context.T("此站点不提供该资源", "Resource type not available here", "此網站不提供該資源"));
+                    if (source == Source.CurseForge ? query.Category.StartsWith('/') : query.Category.EndsWith('/'))
+                        throw new InvalidOperationException(context.T("此来源没有对应的类型", "This category is unavailable here", "此來源沒有對應的類型"));
+                    return await SearchOne(source, query, page * PageSize, ct);
+                }
+                catch (Exception ex) when (!ct.IsCancellationRequested)
+                {
+                    return new HitPage([], false, [$"{source} · {ex.Message}"]);
+                }
+            }));
+        }
+        catch (Exception) when (ct.IsCancellationRequested)
+        {
+            throw new OperationCanceledException(ct);
+        }
         ct.ThrowIfCancellationRequested();
+        var errors = parts.SelectMany(p => p.Errors).ToList();
+        if (parts.Length > 0 && parts.All(p => p.Errors.Count > 0))
+            throw new InvalidOperationException(string.Join("\n", errors));
         var items = parts.SelectMany(p => p.Projects.Select((item, position) => (item, position)))
             .OrderBy(x => x.position).Select(x => x.item).ToList();
-        return new(items, parts.Any(p => p.HasMore), parts.SelectMany(p => p.Errors).ToList());
+        return new(items, parts.Any(p => p.HasMore), errors);
     }
 
     private async Task<HitPage> SearchOne(Source source, Query q, int offset, CancellationToken ct)

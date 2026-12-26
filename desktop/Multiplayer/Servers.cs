@@ -47,11 +47,13 @@ public sealed partial class MultiplayerPages
         var browse = Sized(ActionButton(T("服务器目录", "Servers folder", "伺服器目錄"), () =>
             Open(Directory.CreateDirectory(JimmServerStore.DefaultRoot).FullName)));
         var logout = Sized(ButtonFor(T("退出 Lolia", "Sign out of Lolia", "登出 Lolia"), LogoutAsync));
+        logout.Name = "BtnLoliaListLogout";
+        logout.IsVisible = false;
         var body = Column(10, rows, Row(create, browse, logout));
         var view = Page(Card(T("我的服务器", "My servers", "我的伺服器"), body));
         void Refresh()
         {
-            logout.IsVisible = account != null;
+            RefreshLogout(logout);
             create.IsEnabled = creating == null;
             foreach (var (p, state) in states)
                 state.Text = $"{StateOf(p)}  ·  {CoreName(p.Core)} {p.Version}  ·  127.0.0.1:{p.Port}";
@@ -77,6 +79,7 @@ public sealed partial class MultiplayerPages
             }
             catch (Exception ex) { rows.Children.Add(Text(ex.Message)); }
             Refresh();
+            _ = CheckLoliaSessionAsync();
         }
         view.AttachedToVisualTree += (_, _) =>
         {

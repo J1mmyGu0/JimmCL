@@ -2,6 +2,7 @@ using System.Diagnostics;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Media;
+using Avalonia.Media.Immutable;
 using Avalonia.Threading;
 
 namespace JimmCL.Desktop.Navigation;
@@ -11,7 +12,8 @@ internal sealed class TitleSnow : Control
 {
     readonly DispatcherTimer timer = new() { Interval = TimeSpan.FromMilliseconds(1000d / 30) };
     readonly Stopwatch clock = new();
-    readonly List<(DrawingGroup Drawing, double Fall, double Drift, double Sway)> layers = [];
+    readonly List<(Dot[] Dots, IBrush Brush, double Fall, double Drift, double Sway)> layers = [];
+    readonly record struct Dot(Point Center, double Radius);
     readonly bool enabled;
     Window? window;
 
@@ -28,16 +30,15 @@ internal sealed class TitleSnow : Control
 
         void AddLayer(int count, double radius, byte alpha, double fall, double drift, double sway)
         {
-            var drawing = new DrawingGroup();
-            using var dc = drawing.Open();
-            var brush = new SolidColorBrush(Color.FromArgb(alpha,255,255,255));
+            var dots = new Dot[count];
+            var brush = new ImmutableSolidColorBrush(Color.FromArgb(alpha,255,255,255));
             for (int i = 0; i < count; i++)
             {
                 double r = radius * (.75 + rng.NextDouble() * .5);
                 var center = new Point(r + rng.NextDouble() * (896 - 2*r), r + rng.NextDouble() * (96 - 2*r));
-                dc.DrawEllipse(brush,null,center,r,r);
+                dots[i] = new Dot(center,r);
             }
-            layers.Add((drawing,fall,drift,sway));
+            layers.Add((dots,brush,fall,drift,sway));
         }
         timer.Tick += (_,_) => InvalidateVisual();
         AttachedToVisualTree += (_,_) =>
@@ -66,15 +67,23 @@ internal sealed class TitleSnow : Control
     public override void Render(DrawingContext context)
     {
         double t = clock.Elapsed.TotalSeconds;
-        foreach (var (drawing,fall,drift,sway) in layers)
+        double width = Bounds.Width, height = Bounds.Height;
+        foreach (var (dots,brush,fall,drift,sway) in layers)
         {
             double x = Math.Sin(t * Math.PI / sway) * drift;
             double y = (t / fall % 1) * 96;
-            for (double left = x > 0 ? x - 896 : x; left < Bounds.Width; left += 896)
-                for (double top = y - 96; top < Bounds.Height; top += 96)
+            for (double left = x > 0 ? x - 896 : x; left < width; left += 896)
+                for (double top = y - 96; top < height; top += 96)
                 {
                     using var translation = context.PushTransform(Matrix.CreateTranslation(left,top));
-                    drawing.Draw(context);
+                    // Cull before recording any drawing commands. Include an
+                    // extra DIP for the anti-aliased edge of a clipped star.
+                    foreach (var (center,r) in dots)
+                    {
+                        double px = center.X + left, py = center.Y + top;
+                        if (px+r < -1 || px-r > width+1 || py+r < -1 || py-r > height+1) continue;
+                        context.DrawEllipse(brush,null,center,r,r);
+                    }
                 }
         }
     }

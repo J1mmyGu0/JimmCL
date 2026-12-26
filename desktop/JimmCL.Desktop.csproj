@@ -22,7 +22,7 @@
     <PackageReference Include="Avalonia.Themes.Fluent" Version="12.2.1" />
     <PackageReference Include="System.Security.Cryptography.ProtectedData" Version="10.0.0" />
     <ProjectReference Include="Multiplayer/Engine/Multiplayer.Engine.vbproj" />
-    <Compile Remove="Multiplayer/Engine/**;Tests/**" />
+    <Compile Remove="Multiplayer/Engine/**;Tests/**;packaging/**" />
     <InternalsVisibleTo Include="JimmCL.Layout.Tests" />
     <Content Include="../upstream/Plain Craft Launcher 2/Resources/JimmCL.Terms.*.txt;../upstream/Plain Craft Launcher 2/Resources/*.json" Link="Resources/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="../upstream/Plain Craft Launcher 2/Resources/Help.zip" Condition="Exists('../upstream/Plain Craft Launcher 2/Resources/Help.zip')" Link="Resources/Help.zip" CopyToOutputDirectory="PreserveNewest" />
