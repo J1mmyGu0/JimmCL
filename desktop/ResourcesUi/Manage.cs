@@ -15,20 +15,68 @@ namespace JimmCL.Desktop.ResourcesUi;
 public sealed partial class ResourcePages
 {
     private string? searchForInstance;
+    private ResourceFiles.ModSnapshot? lastMods;
+    private DesktopContext.InstanceLocation lastModTarget;
+    private ModScan? preparedMods;
 
-    // EnumerateMods reports once per file on the scan thread. Coalesce before
-    // dispatching, so the UI queue never has to drain hundreds of callbacks.
-    private sealed class ModScanProgress(Action<double> publish) : IProgress<double>
+    // Scan while the previous tab exits. If the user reverses direction
+    // before attachment, the caller's lease cancels the unclaimed scan.
+    internal IDisposable PrepareMods()
     {
-        private readonly IProgress<double> dispatcher = new Progress<double>(publish);
+        preparedMods?.Dispose();
+        var target = context.CaptureInstance();
+        preparedMods = new ModScan(target, target == lastModTarget ? lastMods : null);
+        return new Preparation(this, preparedMods);
+    }
+
+    private sealed class Preparation(ResourcePages owner, ModScan scan) : IDisposable
+    {
+        public void Dispose()
+        {
+            if (owner.preparedMods != scan) return;
+            owner.preparedMods = null;
+            scan.Dispose();
+        }
+    }
+
+    private sealed class ModScan : IProgress<double>, IDisposable
+    {
+        private readonly CancellationTokenSource stop = new();
         private long last = Environment.TickCount64 - 100;
+        internal readonly DesktopContext.InstanceLocation Target;
+        internal readonly Task<ResourceFiles.ModSnapshot> Result;
+        internal Action<double>? Progress;
+
+        internal ModScan(DesktopContext.InstanceLocation target, ResourceFiles.ModSnapshot? previous)
+        {
+            Target = target;
+            var ct = stop.Token;
+            Result = Task.Run(() =>
+            {
+                string instance = target.Resolve();
+                ct.ThrowIfCancellationRequested();
+                string folder = ResourceFiles.DirectoryFor(instance, "mods");
+                return ResourceFiles.ScanMods(folder, ct, this, previous);
+            }, ct);
+        }
+
+        public void Cancel() => stop.Cancel();
+        public void Dispose()
+        {
+            Progress = null;
+            if (!Result.IsCompleted) stop.Cancel();
+            stop.Dispose();
+            if (!Result.IsCompletedSuccessfully && !Result.IsCanceled)
+                _ = Result.ContinueWith(t => _ = t.Exception, TaskContinuationOptions.OnlyOnFaulted);
+        }
 
         public void Report(double value)
         {
+            // Coalesce file reports before dispatching to the UI thread.
             long now = Environment.TickCount64;
             if (value < 1 && now - last < 100) return;
             last = now;
-            dispatcher.Report(value);
+            Avalonia.Threading.Dispatcher.UIThread.Post(() => Progress?.Invoke(value));
         }
     }
 
@@ -130,11 +178,11 @@ public sealed partial class ResourcePages
         var view = new Grid { Children = { scroll, emptyCard, loadingCard, selection.Card } };
         scroll.IsVisible = false;
         loadingCard.IsVisible = true;
-        loader.Running = true;
         List<LocalMod> all = [];
         List<LocalMod> visible = [];
         string folder = "";
-        string instance = context.Instance;
+        string instance = "";
+        ModScan? activeScan = null;
         var bulk = new Dictionary<ModAction, Button>();
         var cancel = Command(T("取消", "Cancel", "取消"), work.Cancel, false, 0);
         cancel.Height = 28;
@@ -199,7 +247,9 @@ public sealed partial class ResourcePages
                     ModAction.Disable => item.Enabled,
                     _ => true
                 }));
-            UpdateViewState();
+            // The scan publishes the final visibility once, after binding the
+            // rows. Don't briefly mount the loading card for a warm scan.
+            if (!refreshing) UpdateViewState();
         }
 
         async void Info(LocalMod item)
@@ -297,49 +347,58 @@ public sealed partial class ResourcePages
         list.AddHandler(InputElement.PointerReleasedEvent, (_, _) => EndSwipe(), RoutingStrategies.Tunnel);
         list.AddHandler(InputElement.PointerCaptureLostEvent, (_, _) => EndSwipe(), RoutingStrategies.Bubble, true);
 
-        async Task Refresh(CancellationToken ct)
+        Task Refresh(CancellationToken ct) => Scan(ct, false);
+
+        async Task Scan(CancellationToken ct, bool entering)
         {
+            if (!view.IsAttachedToVisualTree()) return;
+            var target = context.CaptureInstance();
+            var prepared = entering ? preparedMods : null;
+            if (prepared != null && prepared.Target != target) prepared = null;
+            if (prepared != null) preparedMods = null;
+            using var scan = prepared ?? new ModScan(target, entering && target == lastModTarget ? lastMods : null);
+            using var registration = ct.Register(scan.Cancel);
+            activeScan?.Cancel();
+            activeScan = scan;
             int version = ++refreshVersion;
+            bool waiting = !scan.Result.IsCompleted;
             refreshing = true;
             loadFailed = false;
             loader.IsError = false;
-            loader.Progress = 0;
-            UpdateViewState();
-            string targetInstance = context.Instance;
+            if (waiting)
+            {
+                loader.Progress = 0;
+                UpdateViewState();
+                scan.Progress = value => { if (activeScan == scan) loader.Progress = value; };
+            }
             try
             {
-                if (instance != targetInstance)
-                {
-                    instance = targetInstance;
-                    all.Clear();
-                    Render(true);
-                }
-                folder = ResourceFiles.DirectoryFor(targetInstance, "mods");
-                string currentFolder = folder;
-                var progress = new ModScanProgress(value =>
-                {
-                    if (version != refreshVersion || !refreshing || targetInstance != context.Instance) return;
-                    loader.Progress = value;
-                });
-                var result = await Task.Run(() => ResourceFiles.EnumerateMods(currentFolder, ct, progress), ct);
+                var result = await scan.Result;
+                ct.ThrowIfCancellationRequested();
                 if (version != refreshVersion) return;
-                if (targetInstance != context.Instance)
+                if (target != context.CaptureInstance()) { await Scan(ct, entering); return; }
+                lastModTarget = target;
+                lastMods = result;
+                folder = result.Folder;
+                instance = Path.GetDirectoryName(folder)!;
+                if (entering) scroll.Offset = default;
+                if (ReferenceEquals(result.Items, all)) return;
+                if (entering)
                 {
-                    instance = context.Instance;
-                    all.Clear();
-                    Render(true);
-                    return;
+                    filter = 0;
+                    if (!string.IsNullOrEmpty(search.Text)) search.Clear();
                 }
-                all = result;
+                all = result.Items;
                 Render();
             }
+            catch (OperationCanceledException) when (version != refreshVersion) { }
             catch (OperationCanceledException) when (ct.IsCancellationRequested)
             {
                 throw;
             }
             catch (Exception ex)
             {
-                if (version != refreshVersion || targetInstance != context.Instance) return;
+                if (version != refreshVersion) return;
                 loadFailed = true;
                 loader.TextError = ex is IOException or UnauthorizedAccessException
                     ? FileFailure("mods", ex) : work.Describe(ex);
@@ -348,9 +407,14 @@ public sealed partial class ResourcePages
             {
                 if (version == refreshVersion)
                 {
+                    activeScan = null;
                     refreshing = false;
                     loader.Running = false;
                     UpdateViewState();
+                    // On a slow disk the parent motion targeted the loading
+                    // card. Animate the actual cards when the scan replaces it.
+                    if (waiting && entering && !loadFailed && view.Parent is Control { Opacity: > 0, IsHitTestVisible: true })
+                        Navigation.PageMotion.Enter(view, false);
                 }
             }
         }
@@ -419,7 +483,10 @@ public sealed partial class ResourcePages
         async Task RefreshWithUpdates(CancellationToken ct)
         {
             await Refresh(ct);
-            if (all.Count == 0) return;
+            ct.ThrowIfCancellationRequested();
+            if (loadFailed || all.Count == 0) return;
+            await context.LoadCatalogKeysAsync();
+            ct.ThrowIfCancellationRequested();
             var (version, platform, _) = ResourceFiles.Profile(context);
             if (version.Length == 0 || platform.Length == 0)
                 throw new InvalidOperationException(T("当前实例未识别到 Mod 加载器。", "No mod loader detected for this instance.", "目前實例未偵測到 Mod 載入器。"));
@@ -583,7 +650,7 @@ public sealed partial class ResourcePages
         empty.Children.Add(emptyActions);
         void KeyDown(object? sender, KeyEventArgs e)
         {
-            if (!view.IsEffectivelyVisible || !view.IsEffectivelyEnabled || work.Activity.IsVisible) return;
+            if (!view.IsEffectivelyVisible || !view.IsEffectivelyEnabled || work.Activity.IsVisible || refreshing) return;
             if (e.Key == Key.F5 && !context.Window.Hidden("mod-update")) work.Run(RefreshWithUpdates);
             else if (e.Key == Key.A && (e.KeyModifiers & (KeyModifiers.Control | KeyModifiers.Meta)) != 0 &&
                 !(search.IsFocused && !string.IsNullOrEmpty(search.Text))) SelectVisible(true);
@@ -593,13 +660,18 @@ public sealed partial class ResourcePages
         view.AttachedToVisualTree += (_, _) =>
         {
             context.Window.AddHandler(InputElement.KeyDownEvent, KeyDown, RoutingStrategies.Tunnel);
-            work.Run(Refresh);
+            _ = Scan(CancellationToken.None, true);
         };
         view.DetachedFromVisualTree += (_, _) =>
         {
             context.Window.RemoveHandler(InputElement.KeyDownEvent, KeyDown);
+            refreshVersion++;
+            activeScan?.Cancel();
+            activeScan = null;
             work.Cancel();
             EndSwipe();
+            foreach (var item in all) item.Selected = false;
+            selection.Update(0, "");
         };
         return view;
     }

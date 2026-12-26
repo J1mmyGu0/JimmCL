@@ -53,27 +53,36 @@ public sealed class DesktopContext : IDisposable
         else CurseForgeKey = value;
     }
     public string OfflineSkinPath { get => Settings.OfflineSkinPath; set { Settings.OfflineSkinPath = value; Save(); } }
-    internal bool UsesIsolation(string id)
+    // Snapshot mutable settings on the UI thread. Automatic isolation can
+    // read several inherited profiles and is resolved on the scan thread.
+    internal readonly record struct InstanceLocation(string Root, string Version, bool? Custom, int? Mode, bool Isolate)
     {
-        if (For(id).Isolate is bool custom) return custom;
-        if (Settings.IsolationMode is not (1 or 2 or 3)) return Settings.Isolate;
-        var description = Describe(id);
+        internal string Resolve() => Version.Length == 0 || !UsesIsolation(Root, Version, Custom, Mode, Isolate)
+            ? Root : Path.Combine(Root, "versions", Version);
+    }
+    internal InstanceLocation CaptureInstance() =>
+        new(Root, Version, Version.Length == 0 ? null : For(Version).Isolate, Settings.IsolationMode, Settings.Isolate);
+    internal bool UsesIsolation(string id) => UsesIsolation(Root, id, For(id).Isolate, Settings.IsolationMode, Settings.Isolate);
+    static bool UsesIsolation(string root, string id, bool? local, int? mode, bool isolate)
+    {
+        if (local is bool custom) return custom;
+        if (mode is not (1 or 2 or 3)) return isolate;
+        var description = new GameEngine(root).Describe(id);
         bool modded = description.Loader.Length != 0;
         bool preview = false;
-        if (Settings.IsolationMode != 1)
+        if (mode != 1)
         {
             try
             {
-                string file = Path.Combine(Root,"versions",id,id + ".json");
+                string file = Path.Combine(root,"versions",id,id + ".json");
                 using var metadata = System.Text.Json.JsonDocument.Parse(File.ReadAllBytes(file));
                 preview = metadata.RootElement.TryGetProperty("type",out var type) && type.GetString() is "snapshot" or "old_alpha" or "old_beta";
             }
             catch (Exception ex) when (ex is IOException or System.Text.Json.JsonException or UnauthorizedAccessException) { }
         }
-        return Settings.IsolationMode switch { 1 => modded, 2 => preview, _ => modded || preview };
+        return mode switch { 1 => modded, 2 => preview, _ => modded || preview };
     }
-    public string Instance => Version.Length == 0 || !UsesIsolation(Version)
-        ? Root : Path.Combine(Root, "versions", Version);
+    public string Instance => CaptureInstance().Resolve();
     public GameAccount Account => Accounts.Current;
     public Task<GameAccount> GetAccountAsync(CancellationToken ct) => Accounts.ResolveAsync(ct);
     public string Loader => Describe(Version).Loader;

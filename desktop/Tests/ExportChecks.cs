@@ -75,6 +75,9 @@ internal static class ExportChecks
             }, canBundleLauncher: true);
             view.Width = 670;
             view.HorizontalAlignment = HorizontalAlignment.Right;
+            var stack = (StackPanel)((ScrollViewer)((Grid)view).Children[0]).Content!;
+            var entrance = stack.Children.OfType<MyCard>().ToArray();
+            require(entrance.Length == 3, "all export cards must exist before the first layout");
             var mounted = w.SwitchPage(view, false, () => { });
             IEnumerable<T> Shown<T>() where T : Control => view.GetVisualDescendants().OfType<T>().Where(c => c.IsEffectivelyVisible);
             T Named<T>(string title) where T : Control => Shown<T>().Single(c => AutomationProperties.GetName(c) == title);
@@ -82,8 +85,17 @@ internal static class ExportChecks
             bool Visible(string label) => Shown<CheckBox>().Any(c => AutomationProperties.GetName(c) == label);
             Button Prompt(string label) => w.GetVisualDescendants().OfType<Button>()
                 .Single(b => b.IsEffectivelyVisible && b.Content as string == label);
-            Wait(() => mounted.IsCompletedSuccessfully && Visible("游戏本体"), "export controls loaded");
+            Wait(() => mounted.IsCompletedSuccessfully, "export page mounted");
+            if (motion)
+            {
+                Wait(() => entrance[0].Opacity > entrance[1].Opacity &&
+                    entrance[1].Opacity > entrance[2].Opacity, "export cards enter in order");
+                capture("export-arrival");
+            }
+            Wait(() => Visible("游戏本体"), "export controls loaded");
             pump(motion ? 620 : 30);
+            require(entrance.All(card => card.IsAttachedToVisualTree() && card.Opacity == 1),
+                "content scan replaced an animating export card");
             var scroll = (ScrollViewer)((Grid)view).Children[0];
             var start = Named<Button>("开始导出");
             var top = Shown<MyCard>().First();

@@ -134,6 +134,7 @@ public sealed partial class MainWindow
             CornerRadius = new CornerRadius(6), CenterTransparent = true, Child = frame };
         var root = new Grid { Children = { shadow } };
         Content = root;
+        PrepareWindowMotion(root);
         TransparencyBackgroundFallback = Ink("#F5F5F5");
         PropertyChanged += (_,e) =>
         {

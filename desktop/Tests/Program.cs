@@ -923,6 +923,26 @@ internal static class LayoutTests
 
         try
         {
+            var surface = (Grid)w.Content!;
+            if (motion)
+            {
+                var stages = new HashSet<int>();
+                bool rebound = false;
+                WaitFor(() =>
+                {
+                    if (surface.RenderTransform is not TransformGroup pose) return true;
+                    if (surface.Opacity is > 0 and < 1)
+                    {
+                        stages.Add((int)(surface.Opacity*100));
+                        if (surface.Opacity > .45) Capture("window-arrival");
+                    }
+                    rebound |= pose.Children[0] is RotateTransform { Angle: > 0 } &&
+                        pose.Children[1] is TranslateTransform { Y: < 0 };
+                    return false;
+                }, "window entrance completion");
+                Require(stages.Count > 1 && rebound, "window must fade and overshoot during entry");
+            }
+            Require(surface.Opacity == 1 && surface.RenderTransform == null, "residual window entry transform");
             WaitFor(() => Has("已阅读并同意"),"first-run prompt");
             Click(ButtonNamed("已阅读并同意"));
             WaitPage("启动游戏");
@@ -1028,13 +1048,41 @@ internal static class LayoutTests
             HelpChecks.Run(w,scale,motion,Capture,Pump,Click,Require);
             ExportChecks.Run(w,scale,motion,Capture,Pump,Click,Require);
             VersionFlowChecks.Run(w,scale,motion,Capture,Pump,Click,Require);
+            SkinActionChecks.Run(w,scale,motion,Capture,Pump,Click,Require);
             AppearanceChecks.Run(w,scale,motion,Capture,Pump,Click,Require);
             using var bitmap = w.CaptureRenderedFrame();
             Require(bitmap?.PixelSize.Width >= 830*scale,"headless render");
+            int closed = 0;
+            w.Closed += (_,_) => closed++;
+            w.Close();
+            if (motion)
+            {
+                Require(w.IsVisible && !surface.IsHitTestVisible, "window closed before its exit");
+                w.Close();
+                bool shrinking = false;
+                WaitFor(() =>
+                {
+                    if (surface.Opacity is > 0 and < 1 && surface.RenderTransform is TransformGroup pose &&
+                        pose.Children[0] is RotateTransform { Angle: > 0 } &&
+                        pose.Children[1] is TranslateTransform { Y: > 0 } &&
+                        pose.Children[2] is ScaleTransform { ScaleX: < 1, ScaleY: < 1 })
+                    {
+                        shrinking = true;
+                        Capture("window-exit");
+                    }
+                    return !w.IsVisible;
+                }, "window exit completion");
+                Require(shrinking && surface.Opacity == 0, "exit animation was interrupted");
+            }
+            Require(closed == 1 && !w.IsVisible, "window close should complete once");
         }
         finally
         {
-            w.Close();
+            if (w.IsVisible)
+            {
+                w.Close();
+                if (w.IsVisible) Pump(300);
+            }
             try
             {
                 if (!string.IsNullOrWhiteSpace(captureDir))

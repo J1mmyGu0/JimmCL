@@ -106,14 +106,26 @@ public sealed partial class MainWindow
         b.HorizontalContentAlignment = HorizontalAlignment.Stretch;
     }
 
-    Button VersionTool(string title, string path, Func<Task> click, bool selected = false)
+    Button VersionTool(string title, string path, Func<Task> click, bool inline = false)
     {
         var b = ActionButton(title, click);
         FlatButton(b);
         AutomationProperties.SetName(b,title);
-        b.Width = b.Height = 30;
+        b.Width = b.Height = inline ? 25 : 30;
         b.MinHeight = b.MinWidth = 0;
-        b.Content = InstanceGlyph(path, selected ? InstanceAccent : Brushes.DimGray, 15);
+        if (inline)
+        {
+            var colors = Application.Current!.Resources;
+            var normal = (IBrush)colors["ColorBrush4"]!;
+            var glyph = (Avalonia.Controls.Shapes.Path)InstanceGlyph(path, normal);
+            glyph.Width = glyph.Height = 16.5;
+            glyph.UseLayoutRounding = b.UseLayoutRounding = false;
+            b.Background = Brushes.Transparent;
+            b.Content = glyph;
+            b.PointerEntered += (_,_) => glyph.Fill = (IBrush)colors["ColorBrush2"]!;
+            b.PointerExited += (_,_) => glyph.Fill = normal;
+        }
+        else b.Content = InstanceGlyph(path, Brushes.DimGray, 15);
         ToolTip.SetTip(b, title);
         return b;
     }
@@ -186,63 +198,114 @@ public sealed partial class MainWindow
         return Task.CompletedTask;
     }
 
-    void VersionTools(Grid row, Control tools)
+    void VersionTools(Grid row, Control tools, Border? back = null, Grid? strip = null)
     {
         // MyListItem.RefreshColor delays the button strip by 30% of the
         // 120 ms hover, then hides it over 40% of the 180 ms leave.
         var track = new TitleTrack();
         tools.Opacity = 0;
+        tools.IsHitTestVisible = false;
+        var scale = back?.RenderTransform as ScaleTransform;
+        bool visible = false;
         void Refresh()
         {
             bool show = row.IsPointerOver || row.IsKeyboardFocusWithin;
+            if (show == visible) return;
+            visible = show;
+            tools.IsHitTestVisible = show;
             double start = tools.Opacity;
-            track.Run(tools,S.Animations,show ? 120 : 72,ms =>
-                tools.Opacity = show ? TitleMix(start,1,(ms-36)/84) : TitleMix(start,0,ms/72));
+            double alpha = back?.Opacity ?? 0, size = scale?.ScaleX ?? 1;
+            if (back != null) back.BorderThickness = new Thickness(1 / RenderScaling);
+            if (strip != null && tools is StackPanel buttons)
+                strip.ColumnDefinitions[3].Width = new GridLength(show ? 5 + 25 * buttons.Children.Count : 4);
+            track.Run(row,S.Animations,back == null ? (show ? 120 : 72) : (show ? 192 : 180),ms =>
+            {
+                tools.Opacity = show ? TitleMix(start,1,(ms-36)/84) : TitleMix(start,0,ms/72);
+                if (back == null || scale == null) return;
+                back.Opacity = show ? TitleMix(alpha,1,TabSlideEase.Ease(Math.Min(ms/120,1))) : TitleMix(alpha,0,ms/180);
+                scale.ScaleX = scale.ScaleY = !show && ms >= 180 ? .75 :
+                    TitleMix(size,show ? 1 : .996,TabSlideEase.Ease(ms/(show ? 192 : 180)));
+            });
         }
         row.PointerEntered += (_,_) => Refresh();
         row.PointerExited += (_,_) => Refresh();
         row.GotFocus += (_,_) => Refresh();
         row.LostFocus += (_,_) => Refresh();
-        row.DetachedFromVisualTree += (_,_) => tools.Opacity = 0;
+        row.DetachedFromVisualTree += (_,_) =>
+        {
+            visible = tools.IsHitTestVisible = false;
+            tools.Opacity = 0;
+            if (back != null) back.Opacity = 0;
+            if (strip != null) strip.ColumnDefinitions[3].Width = new GridLength(4);
+        };
     }
 
-    const double VersionRowHeight = 46;
+    const double VersionRowHeight = 42;
     Control VersionRow(VersionChoice entry, Action refresh)
     {
-        var grid = new Grid { ColumnDefinitions = new("*,Auto"), Height = VersionRowHeight };
-        var label = VersionStrip(entry.Title,entry.Info,entry.Image);
+        // MyListItem puts RectBack behind BOTH the selectable face and its sibling actions.
+        var colors = Application.Current!.Resources;
+        var grid = new Grid { Name = "VersionRow", Height = VersionRowHeight, Background = Brushes.Transparent };
+        var back = new Border
+        {
+            Name = "RectBack", CornerRadius = new(6), Background = (IBrush)colors["ColorBrushBg1"]!,
+            BorderBrush = (IBrush)colors["ColorBrush6"]!, IsHitTestVisible = false, Opacity = 0,
+            RenderTransform = new ScaleTransform(.8,.8), RenderTransformOrigin = RelativePoint.Center
+        };
+        grid.Children.Add(back);
+        var strip = new Grid { ColumnDefinitions = new("2,38,*,4"), Height = VersionRowHeight };
+        var icon = VersionIcon(entry.Image,entry.Image == "Lunar" ? 23 : 32);
+        Grid.SetColumn(icon,1);
+        strip.Children.Add(icon);
+        var label = PairLabel(entry.Title,entry.Info);
+        label.Margin = new Thickness(4,0,0,0);
+        Grid.SetColumn(label,2);
+        strip.Children.Add(label);
         var choice = Click(entry.Title, entry.Activate);
         FlatButton(choice);
-        choice.Content = label;
-        ToolTip.SetTip(choice, entry.Title + "\n" + entry.Info);
-        grid.Children.Add(choice);
-        var tools = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
-        VersionTools(grid,tools);
-        tools.Children.Add(VersionTool(entry.Favorite ? T("取消收藏","Unfavorite","取消收藏") : T("收藏","Favorite","收藏"),
-            entry.Favorite ? Icons.LikeFill : Icons.LikeLine, () => { entry.Star(); refresh(); return Task.CompletedTask; },entry.Favorite));
-        var remove = entry.Delete == null ? null :
-            VersionTool(T("删除版本","Delete version","刪除版本"), Icons.Delete,entry.Delete);
-        if (entry.Folder != null && remove != null) tools.Children.Add(remove);
-        var setup = entry.Invalid ? null : VersionTool(T("版本设置","Version settings","版本設定"), Icons.Setup,entry.Settings);
-        if (setup != null) tools.Children.Add(setup);
-        if (entry.Folder != null)
+        choice.Content = strip;
+        choice.Background = Brushes.Transparent;
+        choice.Foreground = (IBrush)colors["ColorBrush1"]!;
+        choice.PropertyChanged += (_,e) =>
         {
-            var folder = VersionTool(T("版本文件夹","Version folder","版本資料夾"),
-                "M0 3 H9 L12 6 H24 V8 H6 L1 21 H0 Z M7 10 H27 L23 22 H2 Z", () => { entry.Folder(); return Task.CompletedTask; });
-            tools.Children.Add(folder);
+            if (e.Property == Button.IsPressedProperty)
+                back.Background = (IBrush)colors[choice.IsPressed ? "ColorBrush6" : "ColorBrushBg1"]!;
+        };
+        AutomationProperties.SetName(choice,entry.Title);
+        grid.Children.Add(choice);
+        var tools = new StackPanel
+        {
+            Name = "ButtonStack", Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center,
+            HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0,0,5,0), UseLayoutRounding = false
+        };
+        Button AddTool(string title, string path, Func<Task> action)
+        {
+            var tool = VersionTool(title,path,action,inline:true);
+            tools.Children.Add(tool);
+            return tool;
+        }
+        AddTool(entry.Favorite ? T("取消收藏","Unfavorite","取消收藏") : T("收藏","Favorite","收藏"),
+            entry.Favorite ? Icons.LikeFill : Icons.LikeLine, () => { entry.Star(); refresh(); return Task.CompletedTask; });
+        if (entry.Folder != null && entry.Delete != null)
+            AddTool(T("删除版本","Delete version","刪除版本"),Icons.Delete,entry.Delete);
+        var setup = entry.Invalid ? null : AddTool(T("版本设置","Version settings","版本設定"), Icons.Setup,entry.Settings);
+        if (entry.Folder is { } folder)
+        {
             // PageSelectRight.McInstanceListContent: right-click a valid Java row for
             // settings, or inspect its files if its metadata failed validation.
+            var target = setup ?? AddTool(T("打开文件夹","Open folder","開啟資料夾"),
+                "M0 3 H9 L12 6 H24 V8 H6 L1 21 H0 Z M7 10 H27 L23 22 H2 Z", () => { folder(); return Task.CompletedTask; });
             choice.PointerReleased += (_,e) =>
             {
                 if (e.InitialPressMouseButton != MouseButton.Right) return;
-                var target = setup ?? folder;
                 if (target.IsEffectivelyEnabled) target.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                 e.Handled = true;
             };
         }
-        else if (remove != null) tools.Children.Add(remove);
-        Grid.SetColumn(tools,1);
+        else if (entry.Delete != null)
+            AddTool(T("删除版本","Delete version","刪除版本"),Icons.Delete,entry.Delete);
         grid.Children.Add(tools);
+        VersionTools(grid,tools,back,strip);
         return grid;
     }
 
@@ -656,19 +719,34 @@ public sealed partial class MainWindow
         var entries = new List<SideEntry>();
         int revision = 0;
         host.DetachedFromVisualTree += (_,_) => revision++;
-        // PageInstanceLeft keeps the overview and settings alive across tab
-        // changes. Scope them to this instance, never to another game folder.
-        Control? overviewPage = null, settingsPage = null;
+        // Keep the page controls scoped to this instance, never another game folder.
+        Control? overviewPage = null, settingsPage = null, modsPage = null;
+        if (java && S.Animations)
+        {
+            // Build the empty controls during idle time after the overview
+            // settles. Files and event handlers are only opened on attachment.
+            host.Loaded += async (_, _) =>
+            {
+                int ticket = revision;
+                await Task.Delay(550);
+                await Avalonia.Threading.Dispatcher.UIThread.InvokeAsync(() =>
+                {
+                    if (ticket == revision && !disposed && !changingPage && host.IsLoaded &&
+                        ctx.Version == id && File.Exists(Path.Combine(ctx.Data, "resources-consent.v1")))
+                        modsPage ??= resources.Manage();
+                }, Avalonia.Threading.DispatcherPriority.Background);
+            };
+        }
         void ResetSettings()
         {
-            // Reset replaces the profile object captured by both pages.
-            overviewPage = settingsPage = null;
+            // Reset replaces the profile object captured by the pages.
+            overviewPage = settingsPage = modsPage = null;
             if (active == settings) _ = host.Switch(active,Build,refresh:true);
         }
         Control Build()
         {
             if (active == mods)
-                return horizon != null ? clients.InstalledHorizonMods() : lunar != null ? clients.LunarMods(lunar) : resources.Manage();
+                return horizon != null ? clients.InstalledHorizonMods() : lunar != null ? clients.LunarMods(lunar) : (modsPage ??= resources.Manage());
             if (horizon != null) return overviewPage ??= HorizonOverview(horizon,updated =>
             {
                 horizon = updated;
@@ -693,8 +771,10 @@ public sealed partial class MainWindow
                 int request = ++revision;
                 if (active == label) return;
                 if (label != overview && label != settings && !await AcceptTerms(true)) return;
-                if (label == mods) await ctx.LoadCatalogKeysAsync();
+                if (label == mods && !java) await ctx.LoadCatalogKeysAsync();
                 if (request != revision || disposed || changingPage) return;
+                // Read local metadata during the outgoing page's animation.
+                using var modScan = label == mods && java ? resources.PrepareMods() : null;
                 Select(label);
                 try { await host.Switch(label,Build); }
                 catch

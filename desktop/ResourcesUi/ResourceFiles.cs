@@ -214,10 +214,17 @@ internal static class ResourceFiles
         return reader.ReadToEnd();
     }
 
-    // PCL recognizes .old and .disabled alongside ordinary Forge, Fabric, LiteLoader and Quilt packages.
-    public static List<LocalMod> EnumerateMods(string folder, CancellationToken ct, IProgress<double>? progress = null)
+    internal sealed record ModSnapshot(string Folder, Dictionary<string, (long Size, DateTime Modified)> Files,
+        List<LocalMod> Items);
+
+    public static List<LocalMod> EnumerateMods(string folder, CancellationToken ct, IProgress<double>? progress = null) =>
+        ScanMods(folder, ct, progress, null).Items;
+
+    // PageInstanceMod.ReloadModList skips parsing unchanged jars on tab re-entry.
+    // Check files individually because an in-place write need not touch the directory timestamp.
+    internal static ModSnapshot ScanMods(string folder, CancellationToken ct, IProgress<double>? progress, ModSnapshot? previous)
     {
-        var items = new List<LocalMod>();
+        var stamps = new Dictionary<string, (long, DateTime)>(StringComparer.Ordinal);
         var files = new List<(FileInfo File, string Name, string ActiveName)>();
         foreach (var diskFile in new DirectoryInfo(folder).EnumerateFiles())
         {
@@ -228,7 +235,13 @@ internal static class ResourceFiles
                 ? Path.GetFileNameWithoutExtension(name) : name;
             if (!IsMod(activeName)) continue;
             files.Add((diskFile, name, activeName));
+            stamps.Add(name, (diskFile.Length, diskFile.LastWriteTimeUtc));
         }
+        ct.ThrowIfCancellationRequested();
+        if (previous != null && previous.Folder == folder && previous.Files.Count == stamps.Count &&
+            previous.Items.Count == stamps.Count && stamps.All(p => previous.Files.TryGetValue(p.Key, out var stamp) && p.Value == stamp))
+            return previous;
+        var items = new List<LocalMod>(files.Count);
         for (int i = 0; i < files.Count; i++)
         {
             ct.ThrowIfCancellationRequested();
@@ -243,11 +256,12 @@ internal static class ResourceFiles
                 or NotSupportedException or System.Text.Json.JsonException or InvalidOperationException or ArgumentException)
             {
                 item.Description = e.Message;
+                stamps.Remove(name); // Retry locked or incomplete downloads on the next visit.
             }
             items.Add(item);
             progress?.Report((i + 1d) / files.Count);
         }
-        return items.OrderBy(x => x.Title, StringComparer.CurrentCultureIgnoreCase).ToList();
+        return new ModSnapshot(folder, stamps, items.OrderBy(x => x.Title, StringComparer.CurrentCultureIgnoreCase).ToList());
     }
 
     public static (string Game, string Loader, string LoaderVersion) Profile(DesktopContext context)

@@ -1161,7 +1161,7 @@ internal sealed class WardrobeView
                 {
                     loader.Running = false;
                     loadingCard.IsVisible = false;
-                    ShowRemoteDetail(details, preview, avatar);
+                    host.Child = BuildRemoteDetail(details, preview, avatar);
                 }
             });
         }
@@ -1224,7 +1224,7 @@ internal sealed class WardrobeView
         return button;
     }
 
-    private void ShowRemoteDetail(LittleSkinEntry details, SkinTexture? preview, SkinTexture? avatar)
+    internal Control BuildRemoteDetail(LittleSkinEntry details, SkinTexture? preview, SkinTexture? avatar)
     {
         var stack = new StackPanel { Spacing = 10 };
         var header = new Grid { ColumnDefinitions = new ColumnDefinitions(avatar == null ? "0,*" : "58,*") };
@@ -1281,7 +1281,6 @@ internal sealed class WardrobeView
         offline.Click += async (_, _) => await SetOfflineFromRemoteAsync(details, status, offline);
         var original = MakeButton("查看原网站", "Open LittleSkin page", "檢視原始網站");
         original.Click += (_, _) => OpenUrl(details.SiteUrl);
-        apply.Classes.Add("primary");
         foreach (var button in new[] { add, download, apply, offline, original })
         {
             button.HorizontalAlignment = HorizontalAlignment.Stretch;
@@ -1289,7 +1288,7 @@ internal sealed class WardrobeView
             stack.Children.Add(button);
         }
         stack.Children.Add(status);
-        _remoteDetailHost.Child = SplitPreview(picture, stack);
+        return SplitPreview(picture, stack);
     }
 
     private async Task AddRemoteToWardrobeAsync(LittleSkinEntry details, TextBlock status, Button button)

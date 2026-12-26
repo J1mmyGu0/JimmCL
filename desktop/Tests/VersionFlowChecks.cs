@@ -86,12 +86,18 @@ internal static class VersionFlowChecks
             }
             Switch("Mod 管理", () => Visible<LocalModRow>(right).Count() == 1 && Has("Example Mod"));
             require(Has("全部 (1)") && Has("打开文件夹") && !Visible<CheckBox>(right).Any(), "mod page controls");
+            ItemsControl ModList() => Visible<ItemsControl>(right).Single(c => c.Name == "PanList");
+            var initialList = ModList();
+            var initialItems = initialList.ItemsSource;
             capture("version-mods");
 
             Switch("导出", () => Visible<Button>(right).Any(b => Label(b) == "开始导出"));
             require(!Visible<CheckBox>(right).Any(c => AutomationProperties.GetName(c) == "Mod"),
                 "vanilla export must not offer a loader-only section");
             capture("version-export");
+            Switch("Mod 管理", () => Has("Example Mod"));
+            require(ReferenceEquals(initialList, ModList()) && ReferenceEquals(initialItems, ModList().ItemsSource),
+                "unchanged mod list rebuilt on tab return");
 
             Switch("修改", () => Visible<Button>(right).Any(b => Label(b) == "开始修改"));
             var edit = Visible<TextBox>(right).Single();
@@ -158,6 +164,9 @@ internal static class VersionFlowChecks
             using (var jar = ZipFile.Open(Path.Combine(root, "mods", "fabric-api-0.170.1.jar"), ZipArchiveMode.Create))
             using (var file = new StreamWriter(jar.CreateEntry("fabric.mod.json").Open()))
                 file.Write("""{"id":"fabric-api","name":"Fabric API","version":"0.170.1"}""");
+            Switch("Mod 管理", () => Has("全部 (2)") && Has("Fabric API"));
+            require(!ReferenceEquals(initialItems, ModList().ItemsSource),
+                "new jar was missing after a background directory change");
             Switch("修改", () => Has("0.20.1") && Has("0.170.1"));
             apply = Visible<Button>(right).Single(b => Label(b) == "开始修改");
             require(!apply.IsEnabled, "existing local Fabric profile should be unchanged");

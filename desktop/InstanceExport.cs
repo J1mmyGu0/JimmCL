@@ -4,6 +4,7 @@ using Avalonia.Controls;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Platform.Storage;
+using Avalonia.VisualTree;
 using JimmCL.Desktop.ResourcesUi;
 using D = JimmCL.Desktop.ResourcesUi.DownloadStyle;
 
@@ -24,50 +25,63 @@ public sealed partial class MainWindow
         var icon = (Avalonia.Controls.Shapes.Path)((StackPanel)start.Content!).Children[0];
         icon.Width = icon.Height = 19.8;
         icon.Data = Geometry.Parse("M511 995a128 128 0 0 1-57-13L70 791a126 126 0 0 1-70-113V311a126 126 0 0 1 15-60V248c1-2 3-5 5-8a127 127 0 0 1 49-42L454 13a128 128 0 0 1 112 0l383 190a126 126 0 0 1 72 113v360a126 126 0 0 1-70 115L568 984c-17 7-37 11-57 11z m42-470v370l360-178c14-7 23-21 23-38v-335L554 524zM85 330v347a42 42 0 0 0 23 38l360 178V523L85 330zM135 260l375 189 137-65L286 188 135 260z m245-118l363 197 150-71-365-180a42 42 0 0 0-37 0l-111 53z");
-        start.IsVisible = false;
+        start.IsEnabled = false;
         var view = new Grid { Children = { scroll, start } };
+        // PageMotion snapshots its targets after the first layout. Mount all three
+        // cards now, as PageInstanceExport.xaml does, and fill only their bodies
+        // when the scan completes. A late result must never restart page motion.
+        var fields = new Grid { ColumnDefinitions = new("Auto,*,Auto,0.3*"), Height = 28 };
+        TextBox Input(int col, string title, string placeholder)
+        {
+            var label = D.Caption(title);
+            label.Margin = new Thickness(col == 0 ? 0 : 30, 0, 20, 0);
+            var box = new TextBox { PlaceholderText = placeholder, Height = 28, MinWidth = 0, MinHeight = 0, MaxLength = 100 };
+            AutomationProperties.SetName(box, title);
+            Cell(fields, label, 0, col);
+            Cell(fields, box, 0, col + 1);
+            return box;
+        }
+        var name = Input(0, T("整合包名称", "Modpack name", "整合包名稱"), original);
+        var version = Input(2, T("整合包版本", "Modpack version", "整合包版本"), "1.0.0");
+        name.GotFocus += (_, _) =>
+        {
+            if (!string.IsNullOrEmpty(name.Text)) return;
+            name.Text = original;
+            name.CaretIndex = original.Length;
+        };
+        var tree = new StackPanel();
+        var contents = SetupCard(T("导出内容列表", "Export contents", "匯出內容清單"), tree, new Thickness(25, 38, 15, 15));
+        var advanced = new StackPanel { Margin = new Thickness(25, 0, 23, 20) };
+        var optionsCard = MyCard.Collapsible(T("高级选项", "Advanced options", "進階選項"), advanced);
+        optionsCard.IsEnabled = false;
+        list.Children.Add(D.Card(fields, new Thickness(22, 15, 25, 15)));
+        list.Children.Add(contents);
+        list.Children.Add(optionsCard);
         bool loaded = false;
-        view.Loaded += async (_, _) =>
+        view.AttachedToVisualTree += async (_, _) =>
         {
             if (loaded) return;
             loaded = true;
             try
             {
-                var items = await Task.Run(() => PackItem.Scan(instance, javaPath));
-                Populate(items);
-                start.IsVisible = true;
+                var (items, profile, loader) = await Task.Run(() =>
+                    (PackItem.Scan(instance, javaPath), ResourceFiles.Profile(ctx), ctx.Loader));
+                if (disposed || !view.IsAttachedToVisualTree() || ctx.Version != id || ctx.Instance != instance)
+                {
+                    loaded = false;
+                    return;
+                }
+                Populate(items, profile, loader);
+                optionsCard.IsEnabled = start.IsEnabled = true;
             }
-            catch (Exception ex) { list.Children.Add(D.Hint(D.HintText(ex.Message))); }
+            catch (Exception ex) { tree.Children.Add(D.Hint(D.HintText(ex.Message))); }
         };
         return view;
 
-        void Populate(List<PackItem> items)
+        void Populate(List<PackItem> items, (string Game, string Loader, string LoaderVersion) profile, string loader)
         {
-            var profile = ResourceFiles.Profile(ctx);
             string mc = (Version.TryParse(profile.Game, out _) ? T("正式版 ", "Release ", "正式版 ") : "") + profile.Game;
-            if (profile.Loader != "") mc += ", " + ctx.Loader + " " + profile.LoaderVersion;
-            var fields = new Grid { ColumnDefinitions = new("Auto,*,Auto,0.3*"), Height = 28 };
-            TextBox Input(int col, string title, string placeholder)
-            {
-                var label = D.Caption(title);
-                label.Margin = new Thickness(col == 0 ? 0 : 30, 0, 20, 0);
-                var box = new TextBox { PlaceholderText = placeholder, Height = 28, MinWidth = 0, MinHeight = 0, MaxLength = 100 };
-                AutomationProperties.SetName(box, title);
-                Cell(fields, label, 0, col);
-                Cell(fields, box, 0, col + 1);
-                return box;
-            }
-            var name = Input(0, T("整合包名称", "Modpack name", "整合包名稱"), original);
-            var version = Input(2, T("整合包版本", "Modpack version", "整合包版本"), "1.0.0");
-            name.GotFocus += (_, _) =>
-            {
-                if (!string.IsNullOrEmpty(name.Text)) return;
-                name.Text = original;
-                name.CaretIndex = original.Length;
-            };
-            list.Children.Add(D.Card(fields, new Thickness(22, 15, 25, 15)));
-
-            var tree = new StackPanel();
+            if (profile.Loader != "") mc += ", " + loader + " " + profile.LoaderVersion;
             var boxes = new Dictionary<string, CheckBox>();
             CheckBox Choice(StackPanel parent, string title, string? tip = null, bool selected = true)
             {
@@ -154,9 +168,6 @@ public sealed partial class MainWindow
                 launcher.IsChecked = launcher.IsEnabled = false;
             var custom = Choice(Branch(launcher), T("JimmCL 个性化内容","JimmCL personalization","JimmCL 個人化內容"),
                 T("功能隐藏设置、主页、背景音乐和图片等","Hidden features, homepage, music and pictures","功能隱藏設定、首頁、背景音樂和圖片等"));
-            var contents = SetupCard(T("导出内容列表", "Export contents", "匯出內容清單"), tree, new Thickness(25, 38, 15, 15));
-            list.Children.Add(contents);
-            var advanced = new StackPanel { Margin = new Thickness(25, 0, 23, 20) };
             var warning = D.Hint(D.HintText(T("建议仅在无法稳定连接 CurseForge 或 Modrinth 时才打包资源文件。\n请不要公开发布含资源文件的整合包，这会违反部分 Mod 的使用协议！",
                 "Bundle resources only if you cannot reach CurseForge or Modrinth reliably.\nSome mod licenses prohibit redistribution.",
                 "建議僅在無法穩定連線至 CurseForge 或 Modrinth 時才打包資源檔案。\n公開發佈含資源檔案的整合包可能違反部分 Mod 的使用協議！")), true);
@@ -181,7 +192,6 @@ public sealed partial class MainWindow
             HashSet<string> Selected() => boxes.Where(p => p.Value.IsEffectivelyVisible && p.Value.IsChecked == true)
                 .Select(p => p.Key).ToHashSet(StringComparer.Ordinal);
             var selection = ExportConfig(advanced, contents, tree, name, version, offline, items, Selected, launcher, custom, modrinth);
-            list.Children.Add(MyCard.Collapsible(T("高级选项", "Advanced options", "進階選項"), advanced));
             start.Click += async (_, _) =>
             {
                 start.IsEnabled = false;

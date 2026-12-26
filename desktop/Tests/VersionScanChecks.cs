@@ -111,7 +111,8 @@ internal static class VersionScanChecks
             var viewer = rows.GetVisualAncestors().OfType<ScrollViewer>().First();
             var last = engine.Installed().Last();
             viewer.Offset = new Vector(0,viewer.Extent.Height);
-            Wait(() => viewer.Offset.Y > 4800 && Visible<TextBlock>().Any(t => t.Text == last), "last version");
+            Wait(() => viewer.Offset.Y > 0 && viewer.Offset.Y + viewer.Viewport.Height >= viewer.Extent.Height - 1 &&
+                Visible<TextBlock>().Any(t => t.Text == last), "last version");
             Write("new","""{"id":"1.20.1","mainClass":"fixture.Main"}""");
             Write("broken","""{"id":"1.20.1"}""");
             require(index.Scan(root.FullName,false,default).Single(x => x.Id == "broken").Invalid,
@@ -129,11 +130,28 @@ internal static class VersionScanChecks
             var first = List()!.GetVisualDescendants().OfType<TextBlock>().First(t => t.Text == "Minecraft 1.20.1");
             var at = first.TranslatePoint(new Point(12,4),w)!.Value;
             w.MouseMove(at);
-            pump(200);
-            var group = first.GetVisualAncestors().OfType<Grid>().First(g => g.Height == 46);
-            var buttons = group.GetVisualDescendants().OfType<Button>().ToArray();
+            pump(240);
+            var group = first.GetVisualAncestors().OfType<Grid>().First(g => g.Name == "VersionRow");
+            var back = group.Children.OfType<Border>().Single(b => b.Name == "RectBack");
+            var tools = group.Children.OfType<StackPanel>().Single(b => b.Name == "ButtonStack");
+            var buttons = tools.Children.OfType<Button>().ToArray();
+            var palette = Application.Current!.Resources;
+            require(group.Height == 42 && back.Bounds.Width == group.Bounds.Width && back.Opacity > .99 &&
+                back.CornerRadius.TopLeft == 6 && Math.Abs(back.BorderThickness.Left * scale - 1) < .01 &&
+                Equals(back.BorderBrush,palette["ColorBrush6"]) && Equals(back.Background,palette["ColorBrushBg1"]),
+                "the version highlight must span the body and all actions");
+            require(buttons.Select(AutomationProperties.GetName).SequenceEqual(new[] { "收藏", "删除版本", "版本设置" }) &&
+                tools.IsHitTestVisible && tools.Opacity > .99 && buttons.All(b => b.Width == 25 && b.Height == 25 &&
+                    b.Content is Avalonia.Controls.Shapes.Path glyph && Equals(glyph.Fill,palette["ColorBrush4"])),
+                "unexpected valid-version actions or colors");
+            require(Equals(first.Foreground,palette["ColorBrush1"]), "hover changed the version description color");
+            capture("version-row-hover");
             var remove = buttons.Single(b => AutomationProperties.GetName(b) == "删除版本");
-            require(buttons.Any(b => AutomationProperties.GetName(b) == "版本文件夹"), "missing folder shortcut");
+            w.MouseMove(remove.TranslatePoint(new Point(12,12),w)!.Value);
+            pump(160);
+            require(back.Opacity > .99 && tools.Opacity > .99 &&
+                remove.Content is Avalonia.Controls.Shapes.Path active && Equals(active.Fill,palette["ColorBrush2"]),
+                "version highlight split or faded when pointing at the delete icon");
             click(remove);
             Wait(() => Visible<Button>().Any(b => b.Content as string == "取消"), "archive must ask first");
             Click("取消");
