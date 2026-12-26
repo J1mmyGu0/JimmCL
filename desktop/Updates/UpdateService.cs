@@ -99,6 +99,7 @@ public sealed class UpdateService(DesktopContext context)
         var settings = Card(new Grid { Children = { title, options } });
 
         var version = Label($"JimmCL {DisplayVersion}", 19, true);
+        version.Classes.Add("versionHeading");
         var status = Label(StatusText, 13);
         status.Opacity = .74;
         var details = new StackPanel { Spacing = 4, VerticalAlignment = VerticalAlignment.Center, Children = { version, status } };

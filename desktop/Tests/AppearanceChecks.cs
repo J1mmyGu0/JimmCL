@@ -88,6 +88,8 @@ internal static class AppearanceChecks
         Wait(() => Has("更新设置") && Has("JimmCL 2.0"), "updates page version");
         Settle();
         NoPclVersion();
+        require(Visible<TextBlock>().Single(t => t.Text == "JimmCL 2.0").Classes.Contains("versionHeading"),
+            "update version must use the same legible numeric face as release headings");
         capture("updates-version");
         w.ShowHome();
         Wait(() => Has("启动游戏"), "return to home");
