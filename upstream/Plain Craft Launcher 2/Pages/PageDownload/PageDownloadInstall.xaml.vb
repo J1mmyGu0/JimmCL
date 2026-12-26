@@ -1024,6 +1024,12 @@ Public Class PageDownloadInstall
     ''' </summary>
     Public Function LoadForgeGetError() As String
         If McUtils.CompareVersionGE("1.5.1", VanillaName) AndAlso McUtils.CompareVersionGE(VanillaName, "1.1") Then Return "无"
+        '检查其它加载器互斥
+        If SelectedNeoForge IsNot Nothing Then Return "与 NeoForge 不兼容"
+        If SelectedFabric IsNot Nothing Then Return "与 Fabric 不兼容"
+        If SelectedQuilt IsNot Nothing Then Return "与 Quilt 不兼容"
+        If SelectedLegacyFabric IsNot Nothing Then Return "与 Legacy Fabric 不兼容"
+        If SelectedCleanroom IsNot Nothing Then Return "与 Cleanroom 不兼容"
         '检查 Loader
         If GetLoaderError(LoadForge) IsNot Nothing Then Return GetLoaderError(LoadForge)
         Dim Loader As LoaderTask(Of String, List(Of DlForgeVersionEntry)) = LoadForge.State
@@ -1031,8 +1037,6 @@ Public Class PageDownloadInstall
         '检查版本
         For Each Version In Loader.Output
             If Version.Category = "universal" OrElse Version.Category = "client" Then Continue For '跳过无法自动安装的版本
-            If SelectedNeoForge IsNot Nothing Then Return "与 NeoForge 不兼容"
-            If SelectedFabric IsNot Nothing Then Return "与 Fabric 不兼容"
             If SelectedOptiFine IsNot Nothing AndAlso
                 McUtils.CompareVersionGE(VanillaName, "1.13") AndAlso McUtils.CompareVersionGE("1.14.3", VanillaName) Then
                 Return "与 OptiFine 不兼容" '1.13 ~ 1.14.3 OptiFine 检查
@@ -1102,6 +1106,9 @@ Public Class PageDownloadInstall
         If SelectedOptiFine IsNot Nothing Then Return "与 OptiFine 不兼容"
         If SelectedForge IsNot Nothing Then Return "与 Forge 不兼容"
         If SelectedFabric IsNot Nothing Then Return "与 Fabric 不兼容"
+        If SelectedQuilt IsNot Nothing Then Return "与 Quilt 不兼容"
+        If SelectedLegacyFabric IsNot Nothing Then Return "与 Legacy Fabric 不兼容"
+        If SelectedCleanroom IsNot Nothing Then Return "与 Cleanroom 不兼容"
         '检查 Loader
         If GetLoaderError(LoadNeoForge) IsNot Nothing Then Return GetLoaderError(LoadNeoForge)
         '检查版本
@@ -1159,6 +1166,8 @@ Public Class PageDownloadInstall
         If SelectedQuilt IsNot Nothing Then Return "与 Quilt 不兼容"
         If SelectedLegacyFabric IsNot Nothing Then Return "与 Legacy Fabric 不兼容"
         If SelectedCleanroom IsNot Nothing Then Return "与 Cleanroom 不兼容"
+        If SelectedForge IsNot Nothing Then Return "与 Forge 不兼容"
+        If SelectedNeoForge IsNot Nothing Then Return "与 NeoForge 不兼容"
         '检查 OptiFine 1.20.5+：没有 OptiFabric 故全部不兼容
         If SelectedOptiFine IsNot Nothing AndAlso McUtils.CompareVersionGE(VanillaName, "1.20.5") Then Return "与 OptiFine 不兼容"
         '检查 Loader
@@ -1166,8 +1175,6 @@ Public Class PageDownloadInstall
         '检查版本
         For Each Version As JObject In DlFabricListLoader.Output.Value("game")
             If Version("version").ToString = VanillaName.Replace("∞", "infinite").Replace("Combat Test 7c", "1.16_combat-3") Then
-                If SelectedForge IsNot Nothing Then Return "与 Forge 不兼容"
-                If SelectedNeoForge IsNot Nothing Then Return "与 NeoForge 不兼容"
                 Return Nothing
             End If
         Next
@@ -1251,12 +1258,12 @@ Public Class PageDownloadInstall
 
     ' Quilt
     Public Function LoadQuiltGetError() As String
-        If GetLoaderError(LoadQuilt) IsNot Nothing Then Return GetLoaderError(LoadQuilt)
         If SelectedFabric IsNot Nothing Then Return "与 Fabric 不兼容"
         If SelectedLegacyFabric IsNot Nothing Then Return "与 Legacy Fabric 不兼容"
         If SelectedForge IsNot Nothing Then Return "与 Forge 不兼容"
         If SelectedNeoForge IsNot Nothing Then Return "与 NeoForge 不兼容"
         If SelectedCleanroom IsNot Nothing Then Return "与 Cleanroom 不兼容"
+        If GetLoaderError(LoadQuilt) IsNot Nothing Then Return GetLoaderError(LoadQuilt)
         For Each Version As JObject In DlQuiltListLoader.Output.Value(Of JArray)("game")
             If Version("version").ToString = VanillaName.Replace("∞", "infinite").Replace("Combat Test 7c", "1.16_combat-3") Then Return Nothing
         Next
@@ -1294,12 +1301,12 @@ Public Class PageDownloadInstall
 
     ' Legacy Fabric
     Public Function LoadLegacyFabricGetError() As String
-        If GetLoaderError(LoadLegacyFabric) IsNot Nothing Then Return GetLoaderError(LoadLegacyFabric)
         If SelectedFabric IsNot Nothing Then Return "与 Fabric 不兼容"
         If SelectedQuilt IsNot Nothing Then Return "与 Quilt 不兼容"
         If SelectedForge IsNot Nothing Then Return "与 Forge 不兼容"
         If SelectedNeoForge IsNot Nothing Then Return "与 NeoForge 不兼容"
         If SelectedCleanroom IsNot Nothing Then Return "与 Cleanroom 不兼容"
+        If GetLoaderError(LoadLegacyFabric) IsNot Nothing Then Return GetLoaderError(LoadLegacyFabric)
         For Each Version As JObject In DlLegacyFabricListLoader.Output.Value(Of JArray)("game")
             If Version("version").ToString = VanillaName.Replace("∞", "infinite").Replace("Combat Test 7c", "1.16_combat-3") Then Return Nothing
         Next
@@ -1338,12 +1345,12 @@ Public Class PageDownloadInstall
     ' Cleanroom
     Public Function LoadCleanroomGetError() As String
         If VanillaName IsNot Nothing AndAlso VanillaName <> CleanroomMinecraftVersion Then Return "仅支持 " & CleanroomMinecraftVersion
-        If GetLoaderError(LoadCleanroom) IsNot Nothing Then Return GetLoaderError(LoadCleanroom)
         If SelectedForge IsNot Nothing Then Return "与 Forge 不兼容"
         If SelectedNeoForge IsNot Nothing Then Return "与 NeoForge 不兼容"
         If SelectedFabric IsNot Nothing Then Return "与 Fabric 不兼容"
         If SelectedQuilt IsNot Nothing Then Return "与 Quilt 不兼容"
         If SelectedLegacyFabric IsNot Nothing Then Return "与 Legacy Fabric 不兼容"
+        If GetLoaderError(LoadCleanroom) IsNot Nothing Then Return GetLoaderError(LoadCleanroom)
         Return Nothing
     End Function
 
