@@ -64,6 +64,8 @@ public sealed partial class DesktopSettings
     public int UpdateSource { get; set; }
     public int UpdateMode { get; set; }
     public bool HideDuringPlay { get; set; }
+    // Never replace an unreadable profile with the defaults used for this session.
+    internal bool UnreadableProfile { get; set; }
     static readonly CultureInfo SystemUiCulture = CultureInfo.CurrentUICulture;
     public string LauncherLanguage => Language is "en-US" or "zh-CN" or "zh-TW" ? Language :
         ResolveSystemLanguage(SystemUiCulture);
@@ -74,6 +76,48 @@ public sealed partial class DesktopSettings
         return name.IndexOf("Hant", StringComparison.OrdinalIgnoreCase) >= 0 ||
             name is "zh-TW" or "zh-HK" or "zh-MO" or "zh-CHT" ? "zh-TW" : "zh-CN";
     }
+    internal void RepairLoadedValues()
+    {
+        // JSON nulls can override non-nullable property initializers. Only
+        // inspect collections when loading, not on every debounced save.
+        Folders ??= [];
+        Folders.RemoveAll(folder => string.IsNullOrWhiteSpace(folder) || folder.Contains('\0'));
+        OfflineNames ??= [];
+        OfflineNames.RemoveAll(string.IsNullOrEmpty);
+        HiddenPages ??= [];
+        HiddenPages.RemoveWhere(string.IsNullOrEmpty);
+        Instances ??= [];
+        foreach (var (key, instance) in Instances)
+        {
+            if (instance == null) { Instances[key] = new(); continue; }
+            instance.Name ??= "";
+            instance.JavaPath ??= "";
+            instance.Jvm ??= "";
+            instance.Arguments ??= "";
+            instance.Server ??= "";
+        }
+        Language ??= "";
+        Region ??= "";
+        Font ??= "";
+        MotdFont ??= "";
+        LinkPlayerName ??= "";
+        ProfileSkin ??= "";
+        CacheDownloadFolder ??= "";
+        Background ??= "";
+        JavaPath ??= "";
+        Jvm ??= "";
+        Arguments ??= "";
+        OfflineName ??= "Player";
+        OfflineSkinPath ??= "";
+        ProfileName ??= "";
+        ProfileIssuer ??= "";
+        LogoText ??= "";
+        LogoImage ??= "";
+        HomeUrl ??= "";
+        LastRelease ??= "";
+        LastSnapshot ??= "";
+    }
+
     public void Normalize(string data)
     {
         Theme = Theme == 0 ? 0 : 42;
@@ -87,9 +131,21 @@ public sealed partial class DesktopSettings
         GameInfo ??= "JimmCL";
         if (UpdateSource is < 0 or > 2) UpdateSource = 0;
         if (UpdateMode is < 0 or > 2) UpdateMode = 0;
-        if (!Path.IsPathFullyQualified(Root)) Root = Path.Combine(data, ".minecraft");
-        Root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(Root));
+        // A syntactically valid path can be on an unmounted external volume.
+        // Keep its identity even when Directory.Exists returns false.
+        try
+        {
+            Root = !string.IsNullOrWhiteSpace(Root) && Path.IsPathFullyQualified(Root)
+                ? Path.TrimEndingDirectorySeparator(Path.GetFullPath(Root))
+                : Path.Combine(data, ".minecraft");
+        }
+        catch (Exception ex) when (ex is ArgumentException or NotSupportedException or PathTooLongException)
+        {
+            Root = Path.Combine(data, ".minecraft");
+        }
+        Folders ??= [];
         if (!Folders.Contains(Root)) Folders.Add(Root);
+        Version ??= "";
         if (Version is "." or ".." || Version.IndexOfAny(['/', '\\', ':', '\0']) >= 0) Version = "";
         MemoryMb = Math.Clamp(MemoryMb, 512, 1048576);
     }
@@ -115,11 +171,15 @@ internal static class LocalState
         // Earlier desktop builds only supported a manual heap. Missing AutoMemory
         // on an existing profile must keep that value, even when it was 4096.
         DesktopSettings settings = new() { AutoMemory = true };
-        if (File.Exists(path))
+        try
         {
-            try { settings = JsonSerializer.Deserialize<DesktopSettings>(File.ReadAllBytes(path), Options) ?? settings; }
+            var bytes = File.ReadAllBytes(path);
+            try { settings = JsonSerializer.Deserialize<DesktopSettings>(bytes, Options) ?? throw new JsonException(); }
             catch (JsonException) { File.Move(path, path + "." + DateTime.UtcNow.Ticks + ".invalid"); }
         }
+        catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException) { }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { settings.UnreadableProfile = true; }
+        settings.RepairLoadedValues();
         settings.Normalize(data);
         return settings;
     }
@@ -151,6 +211,7 @@ internal static class LocalState
 
     internal static void Save(string data, DesktopSettings settings)
     {
+        if (settings.UnreadableProfile) throw new IOException("The existing settings could not be read.");
         settings.Normalize(data);
         Write(Path.Combine(data, "desktop.json"), JsonSerializer.SerializeToUtf8Bytes(settings, Options));
     }

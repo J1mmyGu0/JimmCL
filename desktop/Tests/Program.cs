@@ -28,10 +28,14 @@ internal static class LayoutTests
         {
             UseHeadlessDrawing = false, OverlayPopups = true, ShouldRenderOnUIThread = true
         }).SetupWithoutStarting();
+        StartupSettingsChecks.Run(Require);
+        var diagnostic = StartupTrace.Describe(new Exception("outer-private",new IOException("path-private")));
+        Require(diagnostic.Contains(nameof(IOException)) && !diagnostic.Contains("private"),"startup log must omit messages");
         var defaults = new DesktopSettings();
         Require(defaults.LaunchWidth == 854 && defaults.LaunchHeight == 480,
             "fresh game window defaults should match WPF 854x480");
         LaunchSettingChecks.Run(Require);
+        UnixLaunchChecks.Run(Require);
         DownloadLimitChecks.Run(Require);
         var original = new Uri("https://libraries.minecraft.net/test/file.jar");
         Require(GameEngine.DownloadAddress(original,0,0,true).AbsoluteUri == "https://bmclapi2.bangbang93.com/maven/test/file.jar" &&

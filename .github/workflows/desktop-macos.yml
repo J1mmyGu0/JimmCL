@@ -1,4 +1,4 @@
-name: Check macOS launcher
+name: Check desktop startup
 
 on:
   pull_request:
@@ -10,12 +10,16 @@ permissions:
   contents: read
 
 concurrency:
-  group: macos-launch-${{ github.ref }}
+  group: desktop-startup-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
   startup:
-    runs-on: macos-15
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 12
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -24,30 +28,24 @@ jobs:
       - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4.3.1
         with:
           dotnet-version: '10.0.x'
-      - name: Build and unpack the Apple Silicon app
+      - name: Check the macOS application
+        if: runner.os == 'macOS'
         run: |
           set -euo pipefail
           test "$(uname -m)" = arm64
           python3 desktop/packaging/package.py --rid osx-arm64 --output "$RUNNER_TEMP/packages"
-          mkdir "$RUNNER_TEMP/App Check"
-          ditto -x -k "$RUNNER_TEMP"/packages/*osx-arm64.zip "$RUNNER_TEMP/App Check"
-          cd "$RUNNER_TEMP/App Check"
-          plutil -lint JimmCL.app/Contents/Info.plist
-          codesign --verify --verbose=2 JimmCL.app
-          test -x JimmCL.app/Contents/MacOS/JimmCL
-      - name: Check startup with the native window backend
+          python3 desktop/packaging/package.py --rid osx-arm64 --framework-dependent --output "$RUNNER_TEMP/packages"
+          for zip in "$RUNNER_TEMP"/packages/*.zip; do
+            target="$zip App Check"
+            ditto -x -k "$zip" "$target"
+            plutil -lint "$target/JimmCL.app/Contents/Info.plist"
+            codesign --verify --verbose=2 "$target/JimmCL.app"
+            python3 desktop/packaging/check-startup.py "$target/JimmCL.app/Contents/MacOS/JimmCL"
+          done
+      - name: Check the Linux desktop launcher
+        if: runner.os == 'Linux'
         run: |
           set -euo pipefail
-          cd "$RUNNER_TEMP/App Check"
-          python3 - <<'PY'
-          import subprocess
-          from pathlib import Path
-          host = Path("JimmCL.app/Contents/MacOS/JimmCL").resolve()
-          with subprocess.Popen([host], cwd="/") as app:
-              try:
-                  status = app.wait(timeout=10)
-              except subprocess.TimeoutExpired:
-                  app.terminate()
-              else:
-                  raise SystemExit(f"Launcher exited early (status {status})")
-          PY
+          python3 desktop/packaging/package.py --rid linux-x64 --framework-dependent --output "$RUNNER_TEMP/packages"
+          unzip -q "$RUNNER_TEMP"/packages/*.zip -d "$RUNNER_TEMP/App Check"
+          xvfb-run -a python3 desktop/packaging/check-startup.py "$RUNNER_TEMP/App Check/JimmCL"

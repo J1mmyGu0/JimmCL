@@ -93,7 +93,13 @@ public sealed class DesktopContext : IDisposable
         Settings = initial ?? LocalState.Load(Data);
         Vault = new(Data);
         Accounts = new(this);
-        Directory.CreateDirectory(Root);
+        // A configured volume may be offline. Only provision our own default
+        // directory; an unavailable game folder must not prevent opening settings.
+        if (Root == Path.Combine(Data, ".minecraft"))
+        {
+            try { Directory.CreateDirectory(Root); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+        }
         Http.DefaultRequestHeaders.UserAgent.ParseAdd($"JimmCL/{Updates.UpdateReleaseParser.CurrentVersion()} (+https://github.com/J1mmyGu0/JimmCL)");
     }
 

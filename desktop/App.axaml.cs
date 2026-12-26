@@ -11,7 +11,14 @@ internal static class Program
     public static int Main(string[] args)
     {
         using var instance = new Mutex(true, "JimmCL.Desktop." + Environment.UserName, out bool first);
-        if (!first) return 0;
+        if (!first)
+        {
+            Console.Error.WriteLine("JimmCL is already running.");
+            return 0;
+        }
+        StartupTrace.Begin();
+        AppDomain.CurrentDomain.UnhandledException += (_, e) =>
+            StartupTrace.Failure(e.ExceptionObject as Exception);
         // As in PCL-CE platform startup, keep X11's retained framebuffer for
         // animated regions; use JimmCL's own .desktop identifier and Dock menu.
         var app = AppBuilder.Configure<App>().UsePlatformDetect();
@@ -23,7 +30,10 @@ internal static class Program
         }
         if (OperatingSystem.IsMacOS())
             app.With(new MacOSPlatformOptions { ShowInDock = true });
-        return app.StartWithClassicDesktopLifetime(args);
+        StartupTrace.Step("platform");
+        int status = app.StartWithClassicDesktopLifetime(args);
+        StartupTrace.Step("exit " + status);
+        return status;
     }
 }
 public partial class App : Application
@@ -32,6 +42,7 @@ public partial class App : Application
     public override void Initialize() => AvaloniaXamlLoader.Load(this);
     public override void OnFrameworkInitializationCompleted()
     {
+        StartupTrace.Step("desktop");
         if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
             StartDesktop(desktop,LocalState.DataFolder());
         base.OnFrameworkInitializationCompleted();
@@ -39,9 +50,22 @@ public partial class App : Application
 
     internal static void StartDesktop(IClassicDesktopStyleApplicationLifetime desktop,string data)
     {
+        StartupTrace.Step("settings");
         var settings = LocalState.Load(data);
+        StartupTrace.Step("splash");
         var splash = StartupLogo.TryCreate(settings);
-        if (splash == null) desktop.MainWindow = new MainWindow(data,settings);
+        MainWindow CreateMain()
+        {
+            StartupTrace.Step("main-window");
+            var main = new MainWindow(data,settings);
+            main.Opened += (_,_) =>
+            {
+                StartupTrace.Step("opened");
+                main.RequestAnimationFrame(_ => StartupTrace.Step("first-frame"));
+            };
+            return main;
+        }
+        if (splash == null) desktop.MainWindow = CreateMain();
         else
         {
             // Give the transparent window its first render before building the
@@ -52,7 +76,7 @@ public partial class App : Application
                 if (!splash.IsVisible) return;
                 try
                 {
-                    var main = new MainWindow(data,settings);
+                    var main = CreateMain();
                     desktop.MainWindow = main;
                     main.Closed += (_,_) => splash.Dismiss();
                     main.Show();

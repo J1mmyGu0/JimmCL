@@ -127,13 +127,23 @@ public sealed partial class MainWindow
         var external = clients.Selected();
         // Returning home normally needs only one existence check. Do not scan
         // and sort every Java installation when the current client is valid.
+        bool unavailable = false;
         if (external == null && !Game.IsInstalled(S.Version))
         {
-            string fallback = Game.Installed().FirstOrDefault() ?? "";
-            if (fallback != S.Version) ctx.SelectVersion(fallback);
+            // An offline drive is not an empty library. Preserve the selected
+            // version for the next mount and offer the existing folder picker.
+            unavailable = !Directory.Exists(ctx.Root);
+            if (!unavailable)
+            {
+                string fallback = "";
+                try { fallback = Game.Installed().FirstOrDefault() ?? ""; }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { unavailable = true; }
+                if (!unavailable && fallback != S.Version) ctx.SelectVersion(fallback);
+            }
         }
-        bool available = external != null || S.Version.Length > 0;
-        string caption = external?.Name ?? (available ? DisplayName(S.Version,ctx.For(S.Version)) :
+        bool available = external != null || (!unavailable && S.Version.Length > 0);
+        string caption = external?.Name ?? (unavailable ? T("游戏文件夹不可用","Game folder unavailable","遊戲資料夾無法使用") :
+            available ? DisplayName(S.Version,ctx.For(S.Version)) :
             T("未找到可用的游戏版本","No game version found","未找到可用的遊戲版本"));
         var left = new Border { Name = "PanLaunchLeft" };
         var view = new SplitPage(300,left,CustomHome(),scaleLeft:true);
@@ -216,7 +226,8 @@ public sealed partial class MainWindow
         ms.Click += (_,_) => { if (!microsoft) SelectMode(true,true); };
         offline.Click += (_,_) => { if (microsoft || provider) SelectMode(false,true); };
         SelectMode(microsoft,false);
-        var game = Text(available ? T("启动游戏","Launch game","啟動遊戲") : T("下载游戏","Download game","下載遊戲"));
+        var game = Text(unavailable ? T("选择游戏文件夹","Select game folder","選擇遊戲資料夾") :
+            available ? T("启动游戏","Launch game","啟動遊戲") : T("下载游戏","Download game","下載遊戲"));
         game.HorizontalAlignment = HorizontalAlignment.Center;
         var version = Text(caption,11);
         version.TextTrimming = TextTrimming.CharacterEllipsis;
@@ -227,7 +238,7 @@ public sealed partial class MainWindow
         label.Spacing = 2;
         var launch = ActionButton(game.Text!,async () =>
         {
-            if (!available) { await Navigate("install"); return; }
+            if (!available) { await Navigate(unavailable ? "instances" : "install"); return; }
             if (operation != null || isLaunching) return;
             if (external?.Kind != "lunar")
             {

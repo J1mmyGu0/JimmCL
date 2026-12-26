@@ -130,7 +130,7 @@ public sealed partial class GameEngine
             run.Complete(LaunchStepId.StartProcess);
 
             Begin(LaunchStepId.WaitWindow);
-            await WaitForGameWindowAsync(process, ct).ConfigureAwait(false);
+            await WaitForGameWindowAsync(process, ct, OperatingSystem.IsWindows()).ConfigureAwait(false);
             windowSeen = true;
             _ = WatchTitle(process, options.GameTitle, id, minecraft, account.Name);
             run.Complete(LaunchStepId.WaitWindow);
@@ -155,10 +155,11 @@ public sealed partial class GameEngine
         }
     }
 
-    private static async Task WaitForGameWindowAsync(Process process, CancellationToken ct)
+    internal static async Task WaitForGameWindowAsync(Process process, CancellationToken ct, bool supportsWindowHandle)
     {
-        // WPF waits for the Minecraft window (Watcher). Poll for a top-level window of
-        // the JVM process and cap the wait for hosts that do not expose MainWindowHandle.
+        // MainWindowHandle always returns zero on Unix. Give the JVM a short
+        // grace period for startup errors, then let PlayPages track its lifetime.
+        var timeout = supportsWindowHandle ? TimeSpan.FromSeconds(60) : TimeSpan.FromMilliseconds(1500);
         long started = Stopwatch.GetTimestamp();
         while (true)
         {
@@ -167,8 +168,8 @@ public sealed partial class GameEngine
             if (process.HasExited)
                 throw new InvalidOperationException(
                     $"Minecraft exited before a game window appeared (exit code {process.ExitCode}).");
-            if (process.MainWindowHandle != IntPtr.Zero) return;
-            if (Stopwatch.GetElapsedTime(started) >= TimeSpan.FromSeconds(60)) return;
+            if (supportsWindowHandle && process.MainWindowHandle != IntPtr.Zero) return;
+            if (Stopwatch.GetElapsedTime(started) >= timeout) return;
             await Task.Delay(150, ct).ConfigureAwait(false);
         }
     }

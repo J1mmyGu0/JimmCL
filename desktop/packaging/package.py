@@ -2,6 +2,7 @@
 
     python desktop/packaging/package.py
     python desktop/packaging/package.py --rid osx-arm64 --rid linux-x64
+    python desktop/packaging/package.py --rid osx-arm64 --framework-dependent
     python desktop/packaging/package.py --windows-single
     python desktop/packaging/package.py --rid all --output ./desktop/bin/packages
 
@@ -78,11 +79,41 @@ def mac_bundle(app: Path, version: str) -> None:
         "CFBundlePackageType": "APPL",
         "CFBundleShortVersionString": version,
         "CFBundleVersion": version,
+        # Both native apphosts and AvaloniaNative target macOS 12.0.
+        "LSMinimumSystemVersion": "12.0",
         "LSApplicationCategoryType": "public.app-category.games",
         "NSHighResolutionCapable": True,
         "NSHumanReadableCopyright": "JimmCL by 叶满径, derived from PCL by 龙腾猫跃",
     }
     (app / "Contents" / "Info.plist").write_bytes(plistlib.dumps(info))
+
+
+def select_mac_arch(target: Path, rid: str) -> None:
+    """Keep the matching signed slice from universal NuGet dependencies."""
+    arch = {"osx-arm64": 0x0100000C, "osx-x64": 0x01000007}[rid]
+    for path in (target / "JimmCL", *target.glob("*.dylib")):
+        data = path.read_bytes()
+        magic, count = struct.unpack_from(">II", data)
+        if magic in (0xCAFEBABE, 0xCAFEBABF):
+            fmt = ">IIIII" if magic == 0xCAFEBABE else ">IIQQII"
+            if count > 32:
+                raise ValueError(f"Invalid Mach-O table: {path.name}")
+            entries = struct.iter_unpack(fmt, data[8:8 + count * struct.calcsize(fmt)])
+            matches = [entry for entry in entries if entry[0] == arch]
+            if len(matches) != 1:
+                raise ValueError(f"Expected one {rid} slice in {path.name}")
+            offset, size = matches[0][2:4]
+            if offset + size > len(data):
+                raise ValueError(f"Incomplete Mach-O slice: {path.name}")
+            data = data[offset:offset + size]
+        if struct.unpack_from("<II", data) != (0xFEEDFACF, arch):
+            raise ValueError(f"Expected {rid} executable: {path.name}")
+        if path.stat().st_size != len(data):
+            # Replace the file, never modify a link to a shared package in place.
+            path.unlink()
+            path.write_bytes(data)
+            if os.name != "nt":
+                path.chmod(0o755)
 
 
 def linux_desktop(root: Path) -> None:
@@ -144,14 +175,16 @@ def zip_tree(source: Path, archive: Path) -> None:
                 shutil.copyfileobj(src, dest, 1024 * 1024)
 
 
-def package(rid: str, output: Path, version: str, label: str) -> None:
-    name = f"JimmCL-v{label}-{rid}.zip"
+def package(rid: str, output: Path, version: str, label: str, framework_dependent: bool = False) -> None:
+    suffix = "-lite" if framework_dependent else ""
+    name = f"JimmCL-v{label}-{rid}{suffix}.zip"
     with tempfile.TemporaryDirectory(prefix="jimmcl-", dir=output) as work:
         temp = Path(work)
         tree = temp / "bundle"
         target = tree / "JimmCL.app" / "Contents" / "MacOS" if rid.startswith("osx-") else tree
         subprocess.run([
-            "dotnet", "publish", str(PROJECT), "-c", "Release", "-r", rid, "--self-contained", "true",
+            "dotnet", "publish", str(PROJECT), "-c", "Release", "-r", rid,
+            "--self-contained", str(not framework_dependent).lower(), "--artifacts-path", str(temp / "obj"),
             "--output", str(target), "-p:UseAppHost=true", "-p:PublishTrimmed=false",
             "-p:DebugType=None", "-p:DebugSymbols=false", "-p:PublishSingleFile=false"
         ], cwd=PROJECT.parent, check=True)
@@ -162,9 +195,17 @@ def package(rid: str, output: Path, version: str, label: str) -> None:
         host = target / ("JimmCL.exe" if rid.startswith("win-") else "JimmCL")
         if not host.is_file():
             raise FileNotFoundError(host)
+        runtime = json.loads((target / "JimmCL.runtimeconfig.json").read_bytes())["runtimeOptions"]
+        if framework_dependent != ("framework" in runtime):
+            raise ValueError("Unexpected .NET runtime mode")
         if os.name != "nt":
             host.chmod(0o755)
         if rid.startswith("osx-"):
+            select_mac_arch(target, rid)
+            if not framework_dependent:
+                for lib in ("libhostfxr.dylib", "libhostpolicy.dylib", "libcoreclr.dylib", "System.Private.CoreLib.dll"):
+                    if not (target / lib).is_file():
+                        raise FileNotFoundError(lib)
             mac_bundle(tree / "JimmCL.app", version)
         elif rid.startswith("linux-"):
             linux_desktop(tree)
@@ -227,6 +268,7 @@ def windows_single(rid: str, output: Path, version: str) -> None:
 def main() -> None:
     parser = argparse.ArgumentParser(description="Package local JimmCL desktop build(s)")
     parser.add_argument("--windows-single", action="store_true", help="Windows EXE requiring .NET 10 Runtime")
+    parser.add_argument("--framework-dependent", action="store_true", help="Lite ZIP requiring .NET 10 Runtime")
     parser.add_argument("--rid", action="append", choices=["native", "all", *RIDS])
     parser.add_argument("--output", type=Path, default=PROJECT.parent / "bin" / "packages")
     args = parser.parse_args()
@@ -246,7 +288,7 @@ def main() -> None:
     requested = args.rid or ["native"]
     targets = RIDS if "all" in requested else [host_rid() if r == "native" else r for r in requested]
     for target in dict.fromkeys(targets):
-        package(target, output, version, label)
+        package(target, output, version, label, args.framework_dependent)
 
 
 if __name__ == "__main__":

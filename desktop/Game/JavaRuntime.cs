@@ -89,8 +89,8 @@ public sealed partial class GameEngine
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return 0; }
     }
 
-    public Task<string> EnsureJavaAsync(int major, IProgress<string> progress, CancellationToken ct) =>
-        SelectJavaAsync(major, null, progress, ct);
+    public Task<string> EnsureJavaAsync(int major, IProgress<string> progress, CancellationToken ct,
+        string? component = null) => SelectJavaAsync(major, component, progress, ct);
 
     private async Task<string> SelectJavaAsync(int major, string? component, IProgress<string> progress,
         CancellationToken ct, LaunchRun? run = null)

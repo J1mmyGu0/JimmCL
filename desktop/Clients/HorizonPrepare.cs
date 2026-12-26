@@ -4,6 +4,7 @@ using System.Net.Http;
 using System.Text;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
+using JimmCL.Desktop.Game;
 
 namespace JimmCL.Desktop.Clients;
 
@@ -118,10 +119,30 @@ internal sealed partial class HorizonStore
     private static string JavaBinary(string home) =>
         Path.Combine(home, "bin", OperatingSystem.IsWindows() ? "java.exe" : "java");
 
+    // horizon-prepare expects the runtime root containing bin/java, not an
+    // Apple bundle, a PATH symlink's prefix, or the macOS Java launcher stub.
+    internal static string? UnixJavaHomeFromPath(string path, bool macOS)
+    {
+        if (Directory.Exists(path))
+        {
+            path = Path.TrimEndingDirectorySeparator(path);
+            if (macOS && File.Exists(Path.Combine(path, "Contents", "Home", "bin", "java")))
+                path = Path.Combine(path, "Contents", "Home");
+            path = Path.GetFileName(path) == "bin" ? Path.Combine(path, "java") : Path.Combine(path, "bin", "java");
+        }
+        var java = new FileInfo(path);
+        if (!java.Exists || java.Name != "java") return null;
+        if (java.ResolveLinkTarget(true) is FileInfo target) java = target;
+        if (!java.Exists || java.Name != "java" || java.Directory?.Name != "bin" ||
+            (macOS && java.FullName == "/usr/bin/java")) return null;
+        return java.Directory.Parent?.FullName;
+    }
+
     private static string? JavaHomeFromPath(string? rawPath)
     {
         if (string.IsNullOrWhiteSpace(rawPath)) return null;
         string expanded = Environment.ExpandEnvironmentVariables(rawPath.Trim().Trim('"'));
+        if (!OperatingSystem.IsWindows()) return UnixJavaHomeFromPath(expanded, OperatingSystem.IsMacOS());
         if (Directory.Exists(expanded))
         {
             string full = Path.GetFullPath(expanded);
@@ -249,7 +270,7 @@ internal sealed partial class HorizonStore
             try { full = Path.GetFullPath(candidate); } catch { continue; }
             if (!seen.Add(full)) continue;
             int actual = await JavaMajorAsync(full, ct).ConfigureAwait(false);
-            if (actual >= requiredMajor) return full;
+            if (OperatingSystem.IsWindows() ? actual >= requiredMajor : actual == requiredMajor) return full;
         }
         return null;
     }
@@ -298,6 +319,17 @@ internal sealed partial class HorizonStore
             try { File.Delete(ready); } catch { }
         }
         ct.ThrowIfCancellationRequested();
+        if (!OperatingSystem.IsWindows())
+        {
+            // Share the game runtime cache, native architecture checks, executable
+            // permissions and link handling. Resource preparation needs java, not javac.
+            string executable = await new GameEngine(context.Root)
+                .EnsureJavaAsync(major, progress ?? new Progress<string>(), ct, component).ConfigureAwait(false);
+            string? home = JavaHomeFromPath(executable);
+            if (home is null || !await JavaRunsAsync(home, major, ct).ConfigureAwait(false))
+                throw new InvalidOperationException($"Java {major} could not start.");
+            return home;
+        }
         progress?.Report(context.T("正在下载 Horizon 所需的 Java 运行时……",
             "Downloading the Java runtime required by Horizon...",
             "正在下載 Horizon 所需的 Java 執行環境……"));
@@ -875,6 +907,8 @@ internal sealed partial class HorizonStore
         if (requiredJava <= 0) requiredJava = ToInt(manifest["javaVersion"]?["majorVersion"]);
         if (requiredJava <= 0) requiredJava = 25;
         string? javaHome = javaHomeOverride;
+        if (!OperatingSystem.IsWindows() && !string.IsNullOrWhiteSpace(javaHome))
+            javaHome = JavaHomeFromPath(javaHome) ?? throw new InvalidDataException("Invalid Horizon Java home.");
         if (string.IsNullOrWhiteSpace(javaHome) && !onlyCandidateBase)
         {
             string? existingJava = await FindJavaHomeAsync(requiredJava, ct).ConfigureAwait(false);
@@ -885,6 +919,8 @@ internal sealed partial class HorizonStore
         if (string.IsNullOrWhiteSpace(javaHome))
         {
             string? component = manifest["javaVersion"]?["component"]?.ToString();
+            if (!OperatingSystem.IsWindows() && ToInt(manifest["javaVersion"]?["majorVersion"]) != requiredJava)
+                component = null;
             javaHome = await EnsureManagedJavaAsync(requiredJava, component, progress, ct).ConfigureAwait(false);
         }
         PinnedInputs pinned = await PreparePinnedInputsAsync(minecraftVersion, manifestPath, minecraftBase, progress,
