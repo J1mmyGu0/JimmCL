@@ -46,13 +46,13 @@
         </ControlTemplate>
       </Setter>
       <Style Selector="^:pointerover">
-        <Setter Property="Background" Value="#EAF2FE" />
+        <Setter Property="Background" Value="{DynamicResource ColorBrush8}" />
       </Style>
       <Style Selector="^:selected">
-        <Setter Property="Background" Value="#D5E6FD" />
+        <Setter Property="Background" Value="{DynamicResource ColorBrush6}" />
       </Style>
       <Style Selector="^:selected:pointerover">
-        <Setter Property="Background" Value="#D5E6FD" />
+        <Setter Property="Background" Value="{DynamicResource ColorBrush6}" />
       </Style>
       <Style Selector="^:disabled">
         <Setter Property="Opacity" Value="0.4" />
@@ -60,12 +60,12 @@
     </ControlTheme>
   </Styles.Resources>
   <Style Selector="ComboBox">
-    <Setter Property="Foreground" Value="#96C0F9" />
+    <Setter Property="Foreground" Value="{DynamicResource ColorBrush5}" />
     <Setter Property="Background" Value="#55FFFFFF" />
     <Setter Property="BorderThickness" Value="1" />
     <Setter Property="CornerRadius" Value="3" />
     <Setter Property="FontSize" Value="13" />
-    <Setter Property="MinHeight" Value="0" />
+    <Setter Property="MinHeight" Value="28" />
     <Setter Property="MaxDropDownHeight" Value="320" />
     <Setter Property="Padding" Value="0" />
     <Setter Property="FocusAdorner" Value="{x:Null}" />
@@ -165,20 +165,20 @@
   </Style>
 
   <Style Selector="ComboBox:pointerover">
-    <Setter Property="Foreground" Value="#4890F5" />
-    <Setter Property="Background" Value="#E0EAFD" />
+    <Setter Property="Foreground" Value="{DynamicResource ColorBrush4}" />
+    <Setter Property="Background" Value="{DynamicResource ColorBrush7}" />
   </Style>
   <Style Selector="ComboBox:dropdownopen">
     <Setter Property="Foreground" Value="{DynamicResource JimmBlue}" />
-    <Setter Property="Background" Value="#E0EAFD" />
+    <Setter Property="Background" Value="{DynamicResource ColorBrush7}" />
   </Style>
   <Style Selector="ComboBox:pressed">
     <Setter Property="Foreground" Value="{DynamicResource JimmBlue}" />
-    <Setter Property="Background" Value="#E0EAFD" />
+    <Setter Property="Background" Value="{DynamicResource ColorBrush7}" />
   </Style>
   <Style Selector="ComboBox[IsEditable=true]:focus-within">
     <Setter Property="Foreground" Value="{DynamicResource JimmBlue}" />
-    <Setter Property="Background" Value="#E0EAFD" />
+    <Setter Property="Background" Value="{DynamicResource ColorBrush7}" />
   </Style>
   <Style Selector="ComboBox:disabled">
     <Setter Property="Foreground" Value="#CCCCCC" />
@@ -188,24 +188,24 @@
   <!-- Keep the template border/frame in sync even if Fluent child styles target the same names. -->
   <Style Selector="ComboBox /template/ Border#Background">
     <Setter Property="Background" Value="#55FFFFFF" />
-    <Setter Property="BorderBrush" Value="#96C0F9" />
+    <Setter Property="BorderBrush" Value="{DynamicResource ColorBrush5}" />
     <Setter Property="BorderThickness" Value="1" />
     <Setter Property="CornerRadius" Value="3" />
   </Style>
   <Style Selector="ComboBox:pointerover /template/ Border#Background">
-    <Setter Property="Background" Value="#E0EAFD" />
-    <Setter Property="BorderBrush" Value="#4890F5" />
+    <Setter Property="Background" Value="{DynamicResource ColorBrush7}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource ColorBrush4}" />
   </Style>
   <Style Selector="ComboBox:dropdownopen /template/ Border#Background">
-    <Setter Property="Background" Value="#E0EAFD" />
+    <Setter Property="Background" Value="{DynamicResource ColorBrush7}" />
     <Setter Property="BorderBrush" Value="{DynamicResource JimmBlue}" />
   </Style>
   <Style Selector="ComboBox:pressed /template/ Border#Background">
-    <Setter Property="Background" Value="#E0EAFD" />
+    <Setter Property="Background" Value="{DynamicResource ColorBrush7}" />
     <Setter Property="BorderBrush" Value="{DynamicResource JimmBlue}" />
   </Style>
   <Style Selector="ComboBox[IsEditable=true]:focus-within /template/ Border#Background">
-    <Setter Property="Background" Value="#E0EAFD" />
+    <Setter Property="Background" Value="{DynamicResource ColorBrush7}" />
     <Setter Property="BorderBrush" Value="{DynamicResource JimmBlue}" />
   </Style>
   <Style Selector="ComboBox:disabled /template/ Border#Background">

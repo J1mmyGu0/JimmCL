@@ -19,11 +19,59 @@ internal sealed class MyCard : Grid
     const double DropShadowHoverOpacity = 0.4;
     const int ShadowColorTime = 90;
     const double SwappedHeight = 40;
-    const int SwapDuration = 320;
-    const int SmallSwapDuration = 150;
     static readonly FluentEaseOut SmallSwapEase = new(EasePower.ExtraStrong);
-    static readonly SmoothSpringEasing ExpandHeightSpring = new(.73,24,.32);
-    static readonly SmoothSpringEasing CollapseHeightSpring = new(.78,24,.32);
+
+    // JimmCL MyCard.vb, StartHeightAnimation. CE's 320 ms spring overshoots the
+    // final row of a long version list. WPF joins a linear sweep and a bounded
+    // deceleration using the initial velocity at the join.
+    internal readonly struct HeightTrack
+    {
+        readonly double start, end, join, sweep, easeTime;
+        readonly Motion.Easing ease;
+        public double Duration => sweep + easeTime;
+
+        internal HeightTrack(double start, double end)
+        {
+            this.start = start;
+            this.end = end;
+            double distance = Math.Abs(end - start);
+            if (distance <= 800)
+            {
+                sweep = 0;
+                join = start;
+                easeTime = 150;
+                ease = SmallSwapEase;
+                return;
+            }
+
+            double tail, speed;
+            if (end < start)
+            {
+                tail = 200;
+                speed = Math.Round((distance - tail) / .1);
+                easeTime = 150;
+            }
+            else if (distance > 3000)
+            {
+                speed = 5000;
+                tail = Math.Round(distance - speed * .3);
+                easeTime = 400;
+            }
+            else
+            {
+                tail = 150;
+                speed = 4000;
+                easeTime = 200;
+            }
+            sweep = Math.Round((distance - tail) / speed * 1000);
+            join = end - Math.CopySign(tail, end - start);
+            ease = new FluentEaseOutWithInitial(speed, easeTime / 1000, tail);
+        }
+
+        public double At(double ms) => ms < sweep && sweep > 0
+            ? start + (join - start) * Math.Max(0, ms) / sweep
+            : join + (end - join) * ease.Ease((ms - sweep) / easeTime);
+    }
 
     sealed class MotionEasing(JimmCL.Desktop.Motion.IEasing inner) : Avalonia.Animation.Easings.Easing
     {
@@ -41,15 +89,16 @@ internal sealed class MyCard : Grid
     };
     Control? swapControl;
     RotateTransform? rotation;
+    double collapsedAngle;
     Button? clearButton;
     TextBlock? titleText;
     PathIcon? swapIndicator;
     int generation;
     bool motion = true;
     bool canExpand = true;
-    bool swapAnimating;
-    bool naturalAnimating;
-    double? naturalTarget;
+    bool heightAnimating;
+    double restoreHeight = SwappedHeight;
+    double? settledHeight;
 
     internal Control? Child { get => surface.Child; set => surface.Child = value; }
     internal Thickness Padding { get => surface.Padding; set => surface.Padding = value; }
@@ -80,6 +129,7 @@ internal sealed class MyCard : Grid
     {
         base.OnAttachedToVisualTree(e);
         motion = !this.TryFindResource("JimmMotion",out var enabled) || enabled is not false;
+        AnimateShadow(false);
         var time = TimeSpan.FromMilliseconds(ShadowColorTime);
         chrome.Transitions = motion ? [
             new ColorTransition { Property = CardShadow.ColorProperty, Duration = time },
@@ -101,35 +151,51 @@ internal sealed class MyCard : Grid
     protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
     {
         generation++;
-        swapAnimating = naturalAnimating = false;
         chrome.Transitions = null;
+        if (titleText != null) titleText.Transitions = null;
+        if (swapIndicator != null) swapIndicator.Transitions = null;
+        if (rotation != null)
+        {
+            rotation.Transitions = null;
+            rotation.Angle = IsExpanded ? 180 : collapsedAngle;
+        }
         AnimateShadow(false);
-        if (swapControl != null) FinishSwap();
+        if (heightAnimating) FinishSwap();
+        settledHeight = null;
         base.OnDetachedFromVisualTree(e);
     }
     void AnimateShadow(bool hover)
     {
-        chrome.Color = hover && this.TryFindResource("JimmCardGlow",out var color) && color is Color glow ? glow : Color.FromRgb(47,50,59);
+        var fallback = Color.FromRgb(47,50,59);
+        chrome.Color = this.TryFindResource(hover ? "ColorObject4" : "ColorObject1",out var color)
+            && color is Color theme ? theme : fallback;
         chrome.Opacity = hover ? DropShadowHoverOpacity : DropShadowIdleOpacity;
-        if (titleText != null) titleText.Foreground = Brush.Parse(hover ? "#0B5BCB" : "#343D4A");
-        if (swapIndicator != null) swapIndicator.Foreground = Brush.Parse(hover ? "#0B5BCB" : "#343D4A");
+        if (titleText == null && swapIndicator == null) return;
+        var ink = this.TryFindResource(hover ? "ColorBrush2" : "ColorBrush1",out var resource)
+            && resource is IBrush brush ? brush : Brush.Parse(hover ? "#0B5BCB" : "#2F323B");
+        if (titleText != null) titleText.Foreground = ink;
+        if (swapIndicator != null) swapIndicator.Foreground = ink;
     }
     void OnCardSizeChanged(object? sender, SizeChangedEventArgs e)
     {
-        if (!motion || !IsExpanded || swapAnimating || naturalAnimating) return;
+        if (!motion || !IsExpanded || heightAnimating) return;
+        var settled = settledHeight;
+        settledHeight = null;
         if (e.PreviousSize.Height <= 0 || e.NewSize.Height <= 0) return;
         if (Math.Abs(e.NewSize.Width - e.PreviousSize.Width) > .5) return;
-        if (naturalTarget is double target && Math.Abs(e.NewSize.Height - target) <= 1.5) return;
+        if (settled is double target && Math.Abs(e.NewSize.Height - target) <= 1.5) return;
         double start = e.PreviousSize.Height, end = e.NewSize.Height;
-        if (Math.Abs(end - start) <= 1) return;
+        if (Math.Abs(end - start) < 1) return;
         var clock = TopLevel.GetTopLevel(this);
         if (clock == null) return;
-        naturalAnimating = true;
-        int ticket = ++generation;
-        bool small = Math.Abs(end - start) <= 800;
-        JimmCL.Desktop.Motion.Easing curve = small ? SmallSwapEase
-            : end > start ? ExpandHeightSpring : CollapseHeightSpring;
-        double duration = small ? SmallSwapDuration : SwapDuration;
+        restoreHeight = Height;
+        AnimateHeight(clock, start, end, ++generation);
+    }
+
+    void AnimateHeight(TopLevel clock, double start, double end, int ticket)
+    {
+        var track = new HeightTrack(start, end);
+        heightAnimating = true;
         surface.ClipToBounds = true;
         Height = start;
         long previous = Stopwatch.GetTimestamp();
@@ -141,16 +207,13 @@ internal sealed class MyCard : Grid
             long now = Stopwatch.GetTimestamp();
             ms += Math.Min(40, Stopwatch.GetElapsedTime(previous, now).TotalMilliseconds);
             previous = now;
-            double elapsed = ms / duration;
-            if (elapsed >= 1)
+            if (ms >= track.Duration)
             {
-                naturalAnimating = false;
-                naturalTarget = end;
-                surface.ClipToBounds = false;
-                Height = double.NaN;
+                settledHeight = end;
+                FinishSwap();
                 return;
             }
-            Height = start + (end - start) * curve.Ease(elapsed);
+            Height = track.At(ms);
             clock.RequestAnimationFrame(NextFrame);
         }
     }
@@ -160,13 +223,16 @@ internal sealed class MyCard : Grid
     // to Port's lightweight MyCard: optional independent clear action, title
     // width for the 132px install header column, and an expansion guard.
     internal static MyCard Collapsible(string title, Control body, Control? detail = null, Action? populate = null,
-        Action? clear = null, string? clearTip = null, double? titleWidth = null)
+        Action? clear = null, string? clearTip = null, double? titleWidth = null, bool swapLogoRight = false)
     {
         var label = new TextBlock { Text = title, VerticalAlignment = VerticalAlignment.Center, FontWeight = FontWeight.Bold,
             FontSize = 13, Margin = new Thickness(15,0,14,0), TextTrimming = TextTrimming.CharacterEllipsis,
             Foreground = Brush.Parse("#343D4A") };
+        // PCL English only ships a regular face. Skia's synthetic bold loses
+        // the diagonal of the digit 2. Use a real bold face for version headings.
+        if (title.Any(char.IsDigit)) label.Classes.Add("versionHeading");
         if (titleWidth.HasValue) label.Width = titleWidth.Value;
-        var rotation = new RotateTransform();
+        var rotation = new RotateTransform(swapLogoRight ? 270 : 0);
         var arrow = new PathIcon
         {
             Data = Geometry.Parse("M2,4 l-2,2 10,10 10,-10 -2,-2 -8,8 -8,-8 z"),
@@ -182,10 +248,10 @@ internal sealed class MyCard : Grid
         }
         Grid.SetColumn(arrow,2);
         row.Children.Add(arrow);
-        var toggle = new Button { Content = row, Height = SwappedHeight, HorizontalAlignment = HorizontalAlignment.Stretch,
+        var toggle = new Button { Content = row, Height = SwappedHeight, Background = Brushes.Transparent, HorizontalAlignment = HorizontalAlignment.Stretch,
             HorizontalContentAlignment = HorizontalAlignment.Stretch, Classes = { "flat" } };
         Avalonia.Automation.AutomationProperties.SetName(toggle,title);
-        var card = new MyCard { Child = new StackPanel { Children = { toggle,body } }, rotation = rotation,
+        var card = new MyCard { Child = new StackPanel { Children = { toggle,body } }, rotation = rotation, collapsedAngle = rotation.Angle,
             swapControl = body, IsExpanded = false, populate = populate, titleText = label };
         card.swapIndicator = arrow;
         if (clear != null)
@@ -235,10 +301,9 @@ internal sealed class MyCard : Grid
         IsExpanded = expanded;
         ExpansionChanged?.Invoke(expanded);
         int ticket = ++generation;
-        naturalAnimating = false;
-        naturalTarget = null;
-        swapAnimating = true;
-        rotation!.Angle = expanded ? 180 : 0;
+        settledHeight = null;
+        restoreHeight = expanded ? double.NaN : SwappedHeight;
+        rotation!.Angle = expanded ? 180 : collapsedAngle;
         var clock = TopLevel.GetTopLevel(this);
         if (!motion || clock == null || Bounds.Width <= 0 || Bounds.Height <= 0)
         {
@@ -264,35 +329,13 @@ internal sealed class MyCard : Grid
             end = Math.Max(end,surface.DesiredSize.Height);
         }
         if (Math.Abs(end-start) < .5) { FinishSwap(); return; }
-        // WPF MyCard uses a 150 ms Fluent ExtraStrong height track for deltas
-        // up to 800 px; keep the spring only for the long-list path.
-        bool small = Math.Abs(end - start) <= 800;
-        JimmCL.Desktop.Motion.Easing curve = small ? SmallSwapEase : expanded ? ExpandHeightSpring : CollapseHeightSpring;
-        double duration = small ? SmallSwapDuration : SwapDuration;
-        long previous = Stopwatch.GetTimestamp();
-        double ms = 0;
-        surface.ClipToBounds = true;
-        Height = start;
-        clock.RequestAnimationFrame(NextFrame);
-        void NextFrame(TimeSpan _)
-        {
-            if (generation != ticket) return;
-            long now = Stopwatch.GetTimestamp();
-            ms += Math.Min(40,Stopwatch.GetElapsedTime(previous,now).TotalMilliseconds);
-            previous = now;
-            double elapsed = ms / duration;
-            if (elapsed >= 1) { FinishSwap(); return; }
-            Height = Math.Max(SwappedHeight,start + (end-start)*curve.Ease(elapsed));
-            clock.RequestAnimationFrame(NextFrame);
-        }
+        AnimateHeight(clock, start, end, ticket);
     }
     void FinishSwap()
     {
-        swapAnimating = false;
-        naturalAnimating = false;
-        if (swapControl == null) return;
-        swapControl.IsVisible = IsExpanded;
+        heightAnimating = false;
+        if (swapControl != null) swapControl.IsVisible = IsExpanded;
         surface.ClipToBounds = false;
-        Height = IsExpanded ? double.NaN : SwappedHeight;
+        Height = restoreHeight;
     }
 }

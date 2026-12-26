@@ -34,17 +34,49 @@ public sealed partial class MainWindow
     static SolidColorBrush Ink(string color) => new(Color.Parse(color));
     IBrush Blue => (IBrush)Application.Current!.Resources["JimmBlue"]!;
     readonly Border frame = new() { CornerRadius = new CornerRadius(6), ClipToBounds = true };
-    readonly Border hint = new() { CornerRadius = new CornerRadius(4), Background = Ink("#F5334665"),
-        HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Bottom,
-        MaxWidth = 455, Padding = new Thickness(13,8), Margin = new Thickness(16,0,20,20),
-        IsHitTestVisible = false, IsVisible = false };
-    readonly DispatcherTimer hintTimer = new() { Interval = TimeSpan.FromSeconds(4) };
     readonly Stack<(Control Body, string Title, bool Side)> details = new();
     readonly Dictionary<string,string> lastPage = new();
     readonly Dictionary<string,Bitmap> icons = new();
     string innerTitle = "";
     bool isLaunching;
-    TextBlock? launchPhase;
+    readonly Border leftFill = new() { Name = "RectLeftBackground", Background = Ink("#F1FFFFFF"), Width = 0 };
+    readonly Border leftShadow = Divider();
+    readonly TitleTrack leftResize = new();
+
+    // FormMain keeps RectLeftBackground and RectLeftShadow outside both
+    // transition hosts. A page with its own left pane participates just like
+    // the shared navigation list, without fading the background with it.
+    sealed class SplitPage : Grid
+    {
+        public readonly int PaneWidth;
+        public readonly Control Left;
+        public readonly Control? Right;
+        public readonly bool ScaleLeft;
+
+        public SplitPage(int width, Control left, Control? right, bool scaleLeft)
+        {
+            PaneWidth = width;
+            Left = left;
+            Right = right;
+            ScaleLeft = scaleLeft;
+            ColumnDefinitions = new($"{width},*");
+            Children.Add(left);
+            if (right == null) return;
+            SetColumn(right,1);
+            Children.Add(right);
+        }
+    }
+
+    void ResizeLeft(double width, bool animate)
+    {
+        double start = leftFill.Width, alpha = leftShadow.Opacity;
+        var ease = new Motion.FluentEaseOut(width > 0 ? Motion.EasePower.ExtraStrong : Motion.EasePower.Middle);
+        leftResize.Run(leftFill,animate && S.Animations && Math.Abs(start-width) > .1,180,ms =>
+        {
+            leftFill.Width = TitleMix(start,width,ease.Ease(ms/180));
+            leftShadow.Opacity = TitleMix(alpha,width > 0 ? 1 : 0,ms/180);
+        });
+    }
     void InitializeShell()
     {
         WindowDecorations = WindowDecorations.None;
@@ -55,23 +87,27 @@ public sealed partial class MainWindow
         TextOptions.SetTextRenderingMode(frame,TextRenderingMode.Antialias);
         TextOptions.SetTextHintingMode(frame,TextHintingMode.Light);
         sidebar.Child = new ScrollViewer { Content = side };
+        sidebar.Background = Brushes.Transparent;
+        sidebar.SizeChanged += (_,e) =>
+        {
+            if (sidebar.IsVisible && e.NewSize.Width > 0 && e.WidthChanged)
+                ResizeLeft(e.NewSize.Width,true);
+        };
         var middle = new Grid { ColumnDefinitions = new("Auto,*") };
+        var backing = new StackPanel
+        {
+            Orientation = Orientation.Horizontal, IsHitTestVisible = false,
+            Children = { leftFill, leftShadow }
+        };
+        Grid.SetColumnSpan(backing,2);
+        middle.Children.Add(backing);
         middle.Children.Add(sidebar);
         Grid.SetColumn(page,1);
         middle.Children.Add(page);
-        var divider = Divider();
-        sidebar.PropertyChanged += (_,e) => { if (e.Property == IsVisibleProperty) divider.IsVisible = sidebar.IsVisible; };
-        Grid.SetColumn(divider,1);
-        middle.Children.Add(divider);
-        status.Foreground = Brushes.White;
-        status.MaxLines = 3;
-        status.TextWrapping = TextWrapping.Wrap;
-        hint.Child = status;
-        hintTimer.Tick += (_,_) => { hintTimer.Stop(); hint.IsVisible = false; };
         var all = new Grid { RowDefinitions = new("48,*") };
         Grid.SetRow(middle,1); all.Children.Add(middle);
         all.Children.Add(header);
-        Grid.SetRow(hint,1); all.Children.Add(hint);
+        Grid.SetRowSpan(hints,2); all.Children.Add(hints);
         InitializeExtras(all);
         OverlayHost.Children.Add(all);
         frame.Child = OverlayHost;
@@ -128,35 +164,38 @@ public sealed partial class MainWindow
             grip.PointerPressed += (_,e) => { if (WindowState == WindowState.Normal && e.GetCurrentPoint(this).Properties.IsLeftButtonPressed) BeginResizeDrag(edge,e); };
             root.Children.Add(grip);
         }
-        Closed += (_,_) => { hintTimer.Stop(); foreach (var bitmap in icons.Values) bitmap.Dispose(); };
+        Closed += (_,_) => { ClearHints(); foreach (var bitmap in icons.Values) bitmap.Dispose(); };
     }
     static Border Divider() => new() { Width = 4, HorizontalAlignment = HorizontalAlignment.Left,
         IsHitTestVisible = false, Background = new LinearGradientBrush { EndPoint = new RelativePoint(1,.5,RelativeUnit.Relative),
             StartPoint = new RelativePoint(0,.5,RelativeUnit.Relative), GradientStops = [new(Color.FromArgb(10,0,0,0),0),new(Colors.Transparent,1)] } };
-    void ShowHint()
-    {
-        if (isLaunching && launchPhase != null) { launchPhase.Text = status.Text; return; }
-        // An active operation belongs in the task manager, never over the launch buttons.
-        hintTimer.Stop();
-        hint.IsVisible = operation == null && !string.IsNullOrWhiteSpace(status.Text);
-        if (!hint.IsVisible) return;
-        if (S.Animations) PageMotion.Enter(hint, false);
-        hintTimer.Start();
-    }
     void ApplyPresentation()
     {
-        var accent = Color.Parse(S.Theme == 0 ? "#1475B9" : "#2B4BAD");
+        // ModSecret.ThemeRefresh + MyColor.FromHSL2, evaluated for the two supported themes.
+        string[] palette = S.Theme == 0
+            ? ["#333E48","#0F64B8","#127AE1","#3C96EF","#90C3F6","#CDE4FB","#E3F0FD","#EEF6FE"]
+            : ["#2F323B","#203981","#2B4BAD","#3D62CF","#9AADE6","#D6DEF5","#ECEFFA","#F3F6FC"];
+        var accent = Color.Parse(palette[2]);
         var res = Application.Current!.Resources;
-        res["ColorObject3"] = res["SystemAccentColor"] = accent;
+        for (int i = 0; i < palette.Length; i++)
+        {
+            var color = Color.Parse(palette[i]);
+            res[$"ColorObject{i+1}"] = color;
+            res[$"ColorBrush{i+1}"] = new SolidColorBrush(color);
+        }
+        var background = Color.Parse("#BE" + palette[6][1..]);
+        res["ColorObjectBg1"] = background;
+        res["ColorBrushBg1"] = new SolidColorBrush(background);
+        res["SystemAccentColor"] = accent;
         res["JimmBlue"] = new SolidColorBrush(accent);
         res["JimmMotion"] = S.Animations;
         Classes.Set("motion",S.Animations);
         res["JimmCardGlow"] = Color.FromRgb((byte)((accent.R + 255) / 2),(byte)((accent.G + 255) / 2),(byte)((accent.B + 255) / 2));
-        var edge = Color.Parse(S.Theme == 0 ? "#1167A4" : "#243E8E");
+        var edge = Color.Parse(S.Theme == 0 ? "#106AC4" : "#243E8E");
         header.Background = new LinearGradientBrush
         {
             StartPoint = new RelativePoint(0,.5,RelativeUnit.Relative), EndPoint = new RelativePoint(1,.5,RelativeUnit.Relative),
-            GradientStops = [new(edge,0),new(Color.Parse(S.Theme == 0 ? "#187AC3" : "#2A4AA8"),.5),new(edge,1)]
+            GradientStops = [new(edge,0),new(Color.Parse(S.Theme == 0 ? "#1277DD" : "#2A4AA8"),.5),new(edge,1)]
         };
         try
         {
@@ -167,6 +206,7 @@ public sealed partial class MainWindow
             FontFamily = !string.IsNullOrWhiteSpace(S.Font) ? new FontFamily(S.Font) :
                 OperatingSystem.IsWindows() ? new FontFamily("avares://JimmCL/Fonts#PCL English, Microsoft YaHei UI") :
                 new FontFamily("avares://JimmCL/Fonts#PCL English, " + FontFamily.Default.Name);
+            res["JimmVersionFont"] = !string.IsNullOrWhiteSpace(S.Font) ? FontFamily : FontFamily.Default;
         }
         catch (ArgumentException ex) { Report(ex.Message); }
         var previous = wallpaper;
@@ -229,6 +269,11 @@ public sealed partial class MainWindow
     int Where(string id) => groups.FindIndex(g => g.Pages.Any(p => p.Id == id));
     internal void OpenPage(string id) => _ = Navigate(id);
     internal void ShowHome() => OpenPage("home");
+    internal bool IsCurrentDetail(Control body, out bool transitioning)
+    {
+        transitioning = changingPage;
+        return accepted && !disposed && details.Count != 0 && ReferenceEquals(page.Content,body);
+    }
     internal void ShowDetail(string title, Control body)
     {
         if (!accepted || disposed || page.Content is not Control view || ReferenceEquals(body,view)) return;
@@ -265,6 +310,38 @@ public sealed partial class MainWindow
         }
         else if (innerTitle != "") ShowHome();
     }
+    readonly record struct Panes(Control? Left, Control? Right, bool ScaleLeft);
+    Panes GetPanes(Control? body)
+    {
+        if (body is SplitPage split) return new(split.Left,split.Right,split.ScaleLeft);
+        if (!sidebar.IsVisible) return new(null,body,false);
+        bool scale = sideGroup?.Pages[0].Id is "rooms" or "servers";
+        return new(scale ? sidebar.Child : side,body,scale);
+    }
+
+    void ReturnToCurrentPage()
+    {
+        if (!changingPage) return;
+        ++transitionGeneration;
+        changingPage = false;
+        var panes = GetPanes(page.Content);
+        bool waiting = page.Opacity == 0;
+        page.Opacity = sidebar.Opacity = 1;
+        page.IsHitTestVisible = true;
+        if (panes.Left != null)
+        {
+            if (waiting) PageMotion.Enter(panes.Left,true,panes.ScaleLeft);
+            else PageMotion.Resume(panes.Left);
+        }
+        if (panes.Right != null)
+        {
+            if (waiting) PageMotion.Enter(panes.Right,false);
+            else PageMotion.Resume(panes.Right);
+        }
+        SelectTab(Where(current));
+        foreach (var entry in sideEntries) entry.Select(current,S.Animations);
+    }
+
     // Adapted from PCL-CE Navigation/PageRouter.cs. Keep the outgoing visual alive
     // during its exit. Only the newest request may mount a page or update history.
     int transitionGeneration;
@@ -274,37 +351,54 @@ public sealed partial class MainWindow
         int generation = ++transitionGeneration;
         changingPage = true;
         var old = page.Content;
+        var outgoing = GetPanes(old);
+        animateLeft |= old is SplitPage || next is SplitPage;
         bool animate = S.Animations && old != null && old != next && TopLevel.GetTopLevel(page) != null;
         try
         {
             if (animate)
             {
                 page.IsHitTestVisible = false;
-                PageMotion.Exit(old!,false);
-                if (animateLeft && sidebar.IsVisible) PageMotion.Exit(side,true);
+                if (outgoing.Right != null) PageMotion.Exit(outgoing.Right,false);
+                if (outgoing.Left != null)
+                {
+                    if (animateLeft) PageMotion.Exit(outgoing.Left,true,outgoing.ScaleLeft);
+                    else if (sidebar.Opacity == 0)
+                    {
+                        sidebar.Opacity = 1;
+                        PageMotion.Enter(outgoing.Left,true,outgoing.ScaleLeft);
+                    }
+                    else PageMotion.Resume(outgoing.Left);
+                }
                 // Same-group subpage switches use the WPF Page*Left 130 ms exit;
                 // top-level/cross-group switches keep FormMain's 110 ms exit.
                 await Task.Delay(animateLeft ? 110 : 130,closing.Token);
                 if (generation != transitionGeneration || disposed) return;
             }
-            if (old != null) PageMotion.Reset(old);
-            PageMotion.Reset(side);
-            page.IsHitTestVisible = true;
+            if (outgoing.Right != null) PageMotion.Reset(outgoing.Right);
+            if (animateLeft && outgoing.Left != null) PageMotion.Reset(outgoing.Left);
             page.Opacity = 1;
-            side.Opacity = 1;
+            sidebar.Opacity = 1;
             mount();
             page.ReleaseUnused(cached.Values);
             if (cached.ContainsValue(next)) page.Prepare(next);
             page.Content = next;
+            if (animateLeft || old == null)
+            {
+                if (sidebar.IsVisible)
+                    sidebar.Measure(new Size(double.PositiveInfinity, Math.Max(0,Bounds.Height - 48)));
+                ResizeLeft(next is SplitPage split ? split.PaneWidth : sidebar.IsVisible ? sidebar.DesiredSize.Width : 0,animate);
+            }
             if (animate)
             {
                 page.Opacity = 0;
-                if (animateLeft) side.Opacity = 0;
+                if (animateLeft) sidebar.Opacity = 0;
                 await Task.Delay(30,closing.Token);
                 if (generation != transitionGeneration || disposed) return;
-                page.Opacity = side.Opacity = 1;
-                if (animateLeft && sidebar.IsVisible) PageMotion.Enter(side,true);
-                PageMotion.Enter(next,false);
+                page.Opacity = sidebar.Opacity = 1;
+                var incoming = GetPanes(next);
+                if (animateLeft && incoming.Left != null) PageMotion.Enter(incoming.Left,true,incoming.ScaleLeft);
+                if (incoming.Right != null) PageMotion.Enter(incoming.Right,false);
             }
         }
         catch (OperationCanceledException) when (closing.IsCancellationRequested) { }
@@ -315,7 +409,7 @@ public sealed partial class MainWindow
                 changingPage = false;
                 page.IsHitTestVisible = true;
                 page.Opacity = 1;
-                side.Opacity = 1;
+                sidebar.Opacity = 1;
             }
         }
     }
@@ -327,6 +421,11 @@ public sealed partial class MainWindow
         try
         {
             if (Where(id) < 0) id = "home";
+            if (id == current && changingPage && details.Count == 0)
+            {
+                ReturnToCurrentPage();
+                return;
+            }
             var index = Where(id);
             if (index == 1 && !await AcceptTerms(true)) return;
             if (id is "browse" or "pack" or "datapack" or "resourcepack" or "shader" or "world" or "plugin") await ctx.LoadCatalogKeysAsync();
@@ -339,6 +438,9 @@ public sealed partial class MainWindow
                 if (section.Cache) cached[id] = view;
             }
             bool leftChange = Where(current) != index || details.Count > 0;
+            SelectTab(index);
+            if (!leftChange && sidebar.IsVisible)
+                foreach (var entry in sideEntries) entry.Select(id,S.Animations);
             navigating = false;
             handedOff = true;
             await SwitchPage(view, leftChange, () =>

@@ -61,7 +61,7 @@ internal static class ResourceFiles
         }
     }
 
-    public static async Task Fetch(HttpClient client, ResourceFile file, string target, CancellationToken ct)
+    public static async Task Fetch(HttpClient client, ResourceFile file, string target, CancellationToken ct, Game.TaskTransfer? transfer = null)
     {
         if (!Uri.TryCreate(file.Url, UriKind.Absolute, out var link) || link.Scheme != Uri.UriSchemeHttps ||
             !link.IsDefaultPort || link.UserInfo.Length > 0 || link.IsLoopback)
@@ -80,7 +80,9 @@ internal static class ResourceFiles
         int read;
         while ((read = await input.ReadAsync(buffer, ct).ConfigureAwait(false)) > 0)
         {
+            transfer?.RecordDownload(read);
             size += read;
+            transfer?.FileProgress(size, file.Size > 0 ? file.Size : response.Content.Headers.ContentLength ?? 0);
             if (size > MaxDownload || (file.Size > 0 && size > file.Size)) throw new InvalidDataException(file.Name);
             hash.AppendData(buffer, 0, read);
             await output.WriteAsync(buffer.AsMemory(0, read), ct).ConfigureAwait(false);
@@ -89,7 +91,7 @@ internal static class ResourceFiles
             throw new InvalidDataException("File verification failed: " + file.Name);
     }
 
-    public static async Task<string> Download(HttpClient client, ResourceFile file, string dest, Kind kind, CancellationToken ct)
+    public static async Task<string> Download(HttpClient client, ResourceFile file, string dest, Kind kind, CancellationToken ct, Game.TaskTransfer? transfer = null)
     {
         string name = Leaf(file.Name);
         bool allowed = kind switch
@@ -105,10 +107,12 @@ internal static class ResourceFiles
         string temp = TempIn(dest);
         try
         {
-            await Fetch(client, file, temp, ct);
+            transfer?.BeginBatch(1);
+            await Fetch(client, file, temp, ct, transfer);
             VerifyArchive(temp, kind);
             ct.ThrowIfCancellationRequested();
             File.Move(temp, path);
+            transfer?.CompleteFile();
             return path;
         }
         finally { File.Delete(temp); }
@@ -211,9 +215,10 @@ internal static class ResourceFiles
     }
 
     // PCL recognizes .old and .disabled alongside ordinary Forge, Fabric, LiteLoader and Quilt packages.
-    public static List<LocalMod> EnumerateMods(string folder, CancellationToken ct)
+    public static List<LocalMod> EnumerateMods(string folder, CancellationToken ct, IProgress<double>? progress = null)
     {
         var items = new List<LocalMod>();
+        var files = new List<(FileInfo File, string Name, string ActiveName)>();
         foreach (var diskFile in new DirectoryInfo(folder).EnumerateFiles())
         {
             ct.ThrowIfCancellationRequested();
@@ -222,6 +227,12 @@ internal static class ResourceFiles
             string activeName = name.EndsWith(".old", IgnoreCase) || name.EndsWith(".disabled", IgnoreCase)
                 ? Path.GetFileNameWithoutExtension(name) : name;
             if (!IsMod(activeName)) continue;
+            files.Add((diskFile, name, activeName));
+        }
+        for (int i = 0; i < files.Count; i++)
+        {
+            ct.ThrowIfCancellationRequested();
+            var (diskFile, name, activeName) = files[i];
             var item = new LocalMod(name, activeName);
             try
             {
@@ -234,6 +245,7 @@ internal static class ResourceFiles
                 item.Description = e.Message;
             }
             items.Add(item);
+            progress?.Report((i + 1d) / files.Count);
         }
         return items.OrderBy(x => x.Title, StringComparer.CurrentCultureIgnoreCase).ToList();
     }

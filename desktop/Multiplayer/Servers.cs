@@ -35,11 +35,9 @@ public sealed partial class MultiplayerPages
         return Line("Auto,*", 13, Glyph(ServerIcon, 19), Column(1, caption, state));
     }
 
-    private void ShowServer(Profile? server)
-    {
-        var title = server == null ? NewServer : T("服务器管理", "Manage server", "伺服器管理") + " - " + server.Name;
-        context.ShowDetail(title, ServerDetails(server));
-    }
+    private string ServerTitle(Profile server) => T("服务器管理", "Manage server", "伺服器管理") + " - " + server.Name;
+    private void ShowServer(Profile? server) =>
+        context.ShowDetail(server == null ? NewServer : ServerTitle(server), ServerDetails(server));
 
     public Control Servers()
     {
@@ -125,10 +123,16 @@ public sealed partial class MultiplayerPages
         catch (Exception ex) { Status(ex.Message); }
     }
 
-    private Control ServerDetails(Profile? saved)
+    // The installer, version source and startup share one lifetime. Keep these
+    // external operations separate from the editor and its navigation state.
+    internal sealed record ServerInstall(Func<int> FindPort, Func<string,List<string>> Versions,
+        Func<Profile,bool,Action<string>,CancellationToken,Profile> Create, Func<Profile,Task> Start);
+
+    internal Control ServerDetails(Profile? saved, ServerInstall? install = null)
     {
         bool fresh = saved == null;
-        var initial = saved ?? new Profile { Name = T("我的服务器", "My server", "我的伺服器"), Port = store.FindAvailablePort() };
+        install ??= new(() => store.FindAvailablePort(),store.Versions,store.Create,StartServerAsync);
+        var initial = saved ?? new Profile { Name = T("我的服务器", "My server", "我的伺服器"), Port = install.FindPort() };
         if (fresh && store.ListServers().Count is > 0 and var count) initial.Name += $" {count + 1}";
         var name = Edit(initial.Name);
         name.MaxLength = 64;
@@ -165,7 +169,7 @@ public sealed partial class MultiplayerPages
             Message(T("正在获取可用版本……", "Loading available versions…", "正在取得可用版本……"));
             try
             {
-                var results = await Task.Run(() => store.Versions(selected), closing.Token);
+                var results = await Task.Run(() => install.Versions(selected), closing.Token);
                 if (request != generation || disposed) return;
                 if (results.Count == 0) throw new InvalidOperationException(T("暂无可用版本，请刷新或切换核心。",
                     "No available versions. Refresh or try another server type.", "暫無可用版本，請重新整理或切換核心。"));
@@ -255,6 +259,34 @@ public sealed partial class MultiplayerPages
         cancel.IsVisible = false;
         submit.Content = fresh ? T("创建并启动", "Create and start", "建立並啟動") : T("保存设置", "Save settings", "儲存設定");
         var form = Card(T("服务器设置", "Server settings", "伺服器設定"), Column(13, fields, status, Row(submit, cancel)));
+        var createPage = fresh ? Page(form) : null;
+        Profile? completed = null;
+        bool scheduled = false;
+        void OpenCompleted()
+        {
+            // WPF PageLinkServers replaces the bound form, even if the task
+            // manager temporarily covers it. Never redirect the covering page.
+            if (disposed || scheduled || completed == null || createPage == null ||
+                !context.Window.IsCurrentDetail(createPage,out bool transitioning)) return;
+            if (transitioning)
+            {
+                // Attachment happens during the 30 ms invisible mount. Retry
+                // until the navigation settles or a different page takes over.
+                scheduled = true;
+                context.Window.RequestAnimationFrame(_ => { scheduled = false; OpenCompleted(); });
+                return;
+            }
+            var created = completed;
+            completed = null;
+            try { context.ReplaceDetail(ServerTitle(created),ServerDetails(created)); }
+            catch (Exception ex)
+            {
+                // The store has already committed this profile. Even if the
+                // detail fails to build, never offer to submit the form again.
+                Status(ex.GetBaseException().Message);
+                context.Back();
+            }
+        }
         submit.Click += async (_, _) =>
         {
             try
@@ -263,40 +295,44 @@ public sealed partial class MultiplayerPages
                 if (!fresh)
                 {
                     store.Save(profile);
-                    context.Back();
-                    ShowServer(profile);
+                    context.ReplaceDetail(ServerTitle(profile),ServerDetails(profile));
                     Status(T("已保存", "Saved", "已儲存"));
                     return;
                 }
-                if (creating != null || versions.SelectedItem == null) return;
+                if (creating != null || !submit.IsEnabled || versions.SelectedItem == null) return;
                 if (eula.IsChecked != true) { Message(eula.Content + " Minecraft EULA"); return; }
                 using var operation = CancellationTokenSource.CreateLinkedTokenSource(closing.Token);
                 creating = operation;
                 cancel.IsVisible = true;
                 submit.IsEnabled = fields.IsEnabled = false;
-                var progress = new Progress<string>(s => { if (creating == operation) Message(s); });
+                var progress = new Progress<string>(s =>
+                {
+                    if (creating == operation && !operation.IsCancellationRequested && !disposed) Message(s);
+                });
                 try
                 {
-                    var created = await Task.Run(() => store.Create(profile, true, ((IProgress<string>)progress).Report, operation.Token), operation.Token);
-                    if (disposed) return;
-                    if (TopLevel.GetTopLevel(form) != null)
-                        context.ReplaceDetail(T("服务器管理", "Manage server", "伺服器管理") + " - " + created.Name, ServerDetails(created));
-                    reloadList?.Invoke();
-                    _ = StartServerAsync(created);
+                    completed = await Task.Run(() => install.Create(profile,true,((IProgress<string>)progress).Report,
+                        operation.Token),operation.Token);
                 }
                 finally
                 {
                     creating = null;
-                    submit.IsEnabled = fields.IsEnabled = true;
+                    submit.IsEnabled = fields.IsEnabled = completed == null;
                     cancel.IsVisible = false;
                 }
+                if (disposed) return;
+                Message("");
+                var created = completed;
+                OpenCompleted();
+                _ = install.Start(created);
+                reloadList?.Invoke();
             }
             catch (OperationCanceledException) { Message(T("已取消创建", "Cancelled", "已取消建立")); }
             catch (Exception ex) { Message(ex.GetBaseException().Message); }
         };
-        if (fresh)
+        if (createPage != null)
         {
-            var createPage = Page(form);
+            createPage.AttachedToVisualTree += (_,_) => OpenCompleted();
             _ = LoadVersions();
             return createPage;
         }
@@ -330,6 +366,7 @@ public sealed partial class MultiplayerPages
         var actions = Row(start, share, Sized(Copy(T("复制本机地址", "Copy local IP", "複製本機位址"), state, () => addr)), managePlugins);
         var summary = Surface(Column(14, ServerSummary($"{CoreName(initial.Core)} {initial.Version}", state), actions), new Thickness(25, 14, 25, 16));
         var logs = new TextBox { IsReadOnly = true, AcceptsReturn = true, Height = 158, TextWrapping = TextWrapping.Wrap,
+            VerticalContentAlignment = VerticalAlignment.Top, IsUndoEnabled = false, MaxLength = 0,
             Background = Brushes.Transparent, BorderThickness = new Thickness(0), Padding = new Thickness(2),
             FontSize = 12, FontFamily = new FontFamily("Consolas, Microsoft YaHei UI") };
         ScrollViewer.SetVerticalScrollBarVisibility(logs, Avalonia.Controls.Primitives.ScrollBarVisibility.Auto);

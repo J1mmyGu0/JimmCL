@@ -12,7 +12,8 @@ namespace JimmCL.Desktop.ResourcesUi;
 internal static class DownloadStyle
 {
     public static readonly IBrush Grey = Brush.Parse("#6E7783");
-    public static readonly IBrush Ink = Brush.Parse("#2F323B");
+    private static readonly IBrush DefaultInk = Brush.Parse("#2F323B");
+    public static IBrush Ink => Application.Current?.Resources["ColorBrush1"] as IBrush ?? DefaultInk;
     private static readonly Dictionary<string, Bitmap> Art = new();
     private static Bitmap? ArtFor(string path)
     {
@@ -108,6 +109,7 @@ internal static class DownloadStyle
             HorizontalContentAlignment = HorizontalAlignment.Stretch,
             BorderThickness = new Thickness(0), Padding = new Thickness(0), MinHeight = 0, Margin = new Thickness(0) };
         button.Classes.Add("flat");
+        button.Classes.Add("surface");
         button.Click += (_, _) => action();
         return button;
     }

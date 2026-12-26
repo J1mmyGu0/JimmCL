@@ -123,10 +123,7 @@ public sealed partial class MainWindow
             Foreground = (IBrush)Application.Current!.Resources["JimmBlue"]!,
             Margin = new Thickness(20, 20, 20, 17)
         };
-        var stateCard = D.Card(loader);
-        stateCard.HorizontalAlignment = HorizontalAlignment.Center;
-        stateCard.VerticalAlignment = VerticalAlignment.Center;
-        stateCard.Margin = new Thickness(40, 0);
+        var stateCard = loader.CreateCard();
         host.Children.Add(stateCard);
         var categories = new StackPanel();
         var latestBody = new StackPanel { Margin = new Thickness(20, 0, 18, 18) };
@@ -152,7 +149,7 @@ public sealed partial class MainWindow
             for (int i = 0; i < pending.Count; i++) pending[i]();
         }
         main.ScrollChanged += (_, _) => Pump();
-        int stageGeneration = 0;
+        var stages = new InstallTransition(host);
         void SelectGame(GameVersion game)
         {
             if (detailOpen) return;
@@ -163,53 +160,13 @@ public sealed partial class MainWindow
                 if (detail != null && host.Children.Contains(detail))
                 {
                     detailOpen = false;
-                    SwitchStage(detail,main,back:true);
+                    stages.Switch(detail,main,back:true);
                 }
             });
             host.Children.Add(detail);
-            SwitchStage(main,detail,back:false);
+            stages.Switch(main,detail,back:false);
         }
 
-        // CE PageDownloadInstall stage transition with the original JimmCL
-        // SelectPageSwitch distances, 10/100 ms offsets and 70/90/160 ms tracks.
-        void SwitchStage(Control outgoing,Control incoming,bool back)
-        {
-            int generation = ++stageGeneration;
-            int direction = back ? -1 : 1;
-            var from = new TranslateTransform();
-            var to = new TranslateTransform(50 * direction,0);
-            incoming.IsVisible = true;
-            incoming.IsHitTestVisible = outgoing.IsHitTestVisible = false;
-            incoming.RenderTransform = to;
-            outgoing.RenderTransform = from;
-            incoming.Opacity = 0;
-            var clock = TopLevel.GetTopLevel(host);
-            long start = System.Diagnostics.Stopwatch.GetTimestamp();
-            var ease = new Motion.FluentEaseOut(Motion.EasePower.ExtraStrong);
-            if (S.Animations && clock != null) clock.RequestAnimationFrame(Frame);
-            else Finish();
-
-            void Frame(TimeSpan stamp)
-            {
-                if (generation != stageGeneration) return;
-                double elapsed = System.Diagnostics.Stopwatch.GetElapsedTime(start).TotalMilliseconds;
-                if (elapsed >= 260 || TopLevel.GetTopLevel(host) != clock) { Finish(); return; }
-                outgoing.Opacity = 1 - Math.Clamp((elapsed - 10)/70,0,1);
-                from.X = -direction * 50 * Math.Clamp((elapsed - 10)/90,0,1);
-                if (elapsed >= 100) outgoing.IsVisible = false;
-                incoming.Opacity = Math.Clamp((elapsed - 100)/70,0,1);
-                to.X = direction * 50 * (1-ease.Ease((elapsed-100)/160));
-                clock!.RequestAnimationFrame(Frame);
-            }
-            void Finish()
-            {
-                outgoing.IsVisible = false;
-                if (back) host.Children.Remove(outgoing);
-                outgoing.RenderTransform = incoming.RenderTransform = null;
-                outgoing.Opacity = incoming.Opacity = 1;
-                incoming.IsHitTestVisible = true;
-            }
-        }
         Control VersionRow(GameVersion v, string? label = null)
         {
             string time = v.ReleaseTime == default ? "" : v.ReleaseTime.ToLocalTime().ToString("yyyy/MM/dd HH:mm");
@@ -274,7 +231,7 @@ public sealed partial class MainWindow
                 string missing = server ? T("此版本未提供官方服务端下载。", "No official server download for this version.", "此版本未提供官方伺服器下載。")
                     : T("此版本未提供客户端下载。", "No client download for this version.", "此版本未提供用戶端下載。");
                 var path = await GameEngine.SaveVersionAsync(folder, v.Id, server, missing, ct);
-                Report(T("下载完成", "Download complete", "下載完成") + " · " + path);
+                Report(T("下载完成", "Download complete", "下載完成") + " · " + path, HintKind.Green);
             });
             Add(T("另存为", "Save to folder", "另存新檔"), "M8,0 V11 M3,6 8,11 13,6 M1,11 V15 H15 V11", () => Save(false));
             Add(T("更新日志", "Changelog", "更新記錄"), "M8,1 A7,7 0 1 0 8.01,1 M8,4 V5 M8,8 V12", () => VersionNotes(v));
@@ -392,8 +349,8 @@ public sealed partial class MainWindow
         string mc = game.Id;
         int drop = D.VersionDrop(mc, game.ReleaseTime);
         var sheet = D.Sheet();
-        sheet.Spacing = 12;
-        sheet.Margin = new Thickness(25,10,25,25);
+        sheet.Spacing = 0;
+        sheet.Margin = new Thickness(25,25,25,70);
         var scroll = new ScrollViewer { Content = sheet };
         var host = new Grid();
         host.Children.Add(scroll);
@@ -405,7 +362,7 @@ public sealed partial class MainWindow
         bool nameEdited = sourceId != null, updatingName = false, submitting = false;
         bool left = false;
         var name = new TextBox { Text = sourceId == null ? mc : sourceId + "-custom", FontSize = 15, MaxLength = 70,
-            BorderThickness = new Thickness(0), MinHeight = 32 };
+            Height = 30, MinHeight = 30, VerticalAlignment = VerticalAlignment.Center };
         void Leave()
         {
             if (left) return;
@@ -414,14 +371,21 @@ public sealed partial class MainWindow
             lifetime.Dispose();
             back();
         }
-        var goBack = D.Surface(D.Glyph("M10,1 L2,9 10,17 M2,9 H20", 17, 15), Leave);
-        goBack.Width = 34;
-        goBack.Height = 34;
+        var arrow = D.Glyph("M1097 584 250 584 562 896C591 925 591 972 562 1001 533 1030 487 1030 458 1001L21 565C6 550-0 531 0 511L0 511 0 511C-0 492 6 472 21 457L458 21C487-7 533-7 562 21 591 50 591 97 562 126L250 438 1097 438C1137 438 1170 471 1170 511 1170 551 1137 584 1097 584L1097 584Z", 14, 13);
+        arrow.Fill = D.Ink;
+        arrow.Stroke = null;
+        var goBack = D.Surface(arrow, Leave);
+        goBack.Width = goBack.Height = 26;
+        goBack.Opacity = .6;
+        goBack.HorizontalAlignment = HorizontalAlignment.Left;
         ToolTip.SetTip(goBack, T("返回", "Back", "返回"));
         var logo = D.Icon(BlockFor(game));
-        var top = D.Line("42,46,*", goBack, logo, name);
+        logo.HorizontalAlignment = HorizontalAlignment.Left;
+        var top = D.Line("39,41,*", goBack, logo, name);
         top.Height = 62;
-        sheet.Children.Add(D.Card(top, new Thickness(10, 0, 16, 0)));
+        var nameCard = D.Card(top, new Thickness(13, 0, 16, 0));
+        nameCard.Margin = new Thickness(0,0,0,15);
+        sheet.Children.Add(nameCard);
         var nameHintText = D.HintText();
         var nameHint = D.Hint(nameHintText);
         nameHint.IsVisible = false;
@@ -649,7 +613,7 @@ public sealed partial class MainWindow
             if (apiBusy) return;
             apiBusy = true;
             apiRows.Children.Clear();
-            apiRows.Children.Add(D.Caption(fetching));
+            apiRows.Children.Add(MyLoading.Inline(fetching));
             Update();
             try
             {
@@ -674,8 +638,7 @@ public sealed partial class MainWindow
             {
                 if (ct.IsCancellationRequested) return;
                 apiRows.Children.Clear();
-                apiRows.Children.Add(Text(ex.Message, 13));
-                apiRows.Children.Add(ActionButton(T("重试", "Retry", "重試"), LoadApi));
+                apiRows.Children.Add(MyLoading.Inline(ex.Message, () => _ = LoadApi()));
             }
             finally
             {
@@ -720,7 +683,7 @@ public sealed partial class MainWindow
             {
                 if (!loaderBusy.Add(kind)) return;
                 body.Children.Clear();
-                body.Children.Add(D.Caption(fetching));
+                body.Children.Add(MyLoading.Inline(fetching));
                 try
                 {
                     var items = (await Game.LoadersAsync(mc, kind, ct)).ToList();
@@ -753,8 +716,7 @@ public sealed partial class MainWindow
                 {
                     if (ct.IsCancellationRequested) return;
                     body.Children.Clear();
-                    body.Children.Add(Text(ex.Message, 13));
-                    body.Children.Add(ActionButton(T("重试", "Retry", "重試"), () => Load(body)));
+                    body.Children.Add(MyLoading.Inline(ex.Message, () => _ = Load(body)));
                 }
                 finally { loaderBusy.Remove(kind); }
             }
@@ -779,33 +741,11 @@ public sealed partial class MainWindow
             sheet.Children.Add(addApi.View);
         }
         components.AddTo(sheet);
+        foreach (var item in sheet.Children)
+            if (item != nameCard && item != nameHint)
+                item.Margin = new Thickness(0,item is MyCard ? 12 : 10,0,0);
         string downloadLabel = T("开始下载", "Start download", "開始下載");
-        var downloadIcon = new Avalonia.Controls.Shapes.Path
-        {
-            Data = Geometry.Parse("M955 610h-59c-15 0-29 13-29 29v196c0 15-13 29-29 29h-649c-15 0-29-13-29-29v-196c0-15-13-29-29-29h-59c-15 0-29 13-29 29V905c0 43 35 78 78 78h787c43 0 78-35 78-78V640c0-15-13-29-29-29zM492 740c11 11 29 11 41 0l265-265c11-11 11-29 0-41l-41-41c-11-11-29-11-41 0l-110 110c-11 11-33 3-33-13V68C571 53 555 39 541 39h-59c-15 0-29 13-29 29v417c0 17-21 25-33 13l-110-110c-11-11-29-11-41 0L226 433c-11 11-11 29 0 41L492 740z"),
-            Width = 19, Height = 19, Stretch = Stretch.Uniform, Fill = Brushes.White,
-            VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center
-        };
-        var downloadText = new TextBlock
-        {
-            Text = downloadLabel, FontSize = 16, Foreground = Brushes.White,
-            Margin = new Thickness(12, 0, 0, 0.8), VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center
-        };
-        var downloadContent = new StackPanel
-        {
-            Orientation = Avalonia.Layout.Orientation.Horizontal,
-            Children = { downloadIcon, downloadText }
-        };
-        download = new Button
-        {
-            Content = downloadContent, HorizontalAlignment = HorizontalAlignment.Center,
-            VerticalAlignment = VerticalAlignment.Bottom, Height = 52, Padding = new Thickness(20, 0),
-            CornerRadius = new CornerRadius(21), BorderThickness = new Thickness(0),
-            Foreground = Brushes.White,
-            Background = (IBrush)Application.Current!.Resources["JimmBlue"]!,
-            Margin = new Thickness(20)
-        };
-        Avalonia.Automation.AutomationProperties.SetName(download, downloadLabel);
+        download = InstallTransition.DownloadButton(downloadLabel);
         download.Click += async (_, _) => await Submit();
         host.Children.Add(download);
         async Task Submit()
@@ -851,13 +791,13 @@ public sealed partial class MainWindow
                     // download finishes. Signal after the real install task starts.
                     if (loader != null && build != null)
                     {
-                        var installing = engine.InstallLoaderAsync(mc, loader, build, new Progress<string>(ctx.Status), token);
+                        var installing = engine.InstallLoaderAsync(mc, loader, build, TaskProgress(), token);
                         started.TrySetResult(true);
                         id = await installing;
                     }
                     else
                     {
-                        var installing = engine.InstallAsync(mc, new Progress<string>(ctx.Status), token);
+                        var installing = engine.InstallAsync(mc, TaskProgress(), token);
                         started.TrySetResult(true);
                         await installing;
                     }
@@ -877,7 +817,7 @@ public sealed partial class MainWindow
                                 await OptComponents.Apply(root, stage, metadata, lite, opt, loader != null || lite != null, token);
                             }
                             foreach (var file in new[] { addon, bridge }.OfType<ResourceFile>())
-                                await ResourceFiles.Download(ctx.Http, file, ResourceFiles.DirectoryFor(stage, "mods"), Kind.Mod, token);
+                                await ResourceFiles.Download(ctx.Http, file, ResourceFiles.DirectoryFor(stage, "mods"), Kind.Mod, token, TaskProgress());
                             await File.WriteAllTextAsync(Path.Combine(stage, requested + ".json"), metadata.ToJsonString(), token);
                             token.ThrowIfCancellationRequested();
                             Directory.Move(stage, dest);
@@ -892,7 +832,7 @@ public sealed partial class MainWindow
                     {
                         string mods = ResourceFiles.DirectoryFor(root, $"versions/{id}/mods");
                         string dest = ResourceFiles.Resolve(mods, ResourceFiles.Leaf(addon.Name));
-                        if (!File.Exists(dest)) await ResourceFiles.Download(ctx.Http, addon, mods, Kind.Mod, token);
+                        if (!File.Exists(dest)) await ResourceFiles.Download(ctx.Http, addon, mods, Kind.Mod, token, TaskProgress());
                     }
                     if (ctx.Root == root)
                     {
@@ -902,7 +842,7 @@ public sealed partial class MainWindow
                             ctx.Save();
                         }
                     }
-                    Report(T("安装完成", "Installed", "安裝完成") + " · " + id);
+                    Report(T("安装完成", "Installed", "安裝完成") + " · " + id, HintKind.Green);
                 });
                 await Task.WhenAny(started.Task, job);
                 if (started.Task.IsCompletedSuccessfully)
@@ -914,7 +854,7 @@ public sealed partial class MainWindow
                 }
                 await job;
             }
-            catch (Exception ex) { Report(ex.Message); }
+            catch (Exception ex) { Report(ex.Message, HintKind.Red); }
             finally
             {
                 submitting = false;

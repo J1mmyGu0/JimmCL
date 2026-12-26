@@ -265,7 +265,7 @@ public sealed partial class MaintenancePages(DesktopContext context)
 
     public Control Help()
     {
-        var catalog = HelpCatalog.Load(context);
+        HelpCatalog catalog = null!;
 
         var listPanel = new StackPanel();
         var detailPanel = new StackPanel();
@@ -288,43 +288,24 @@ public sealed partial class MaintenancePages(DesktopContext context)
         notice.Opacity = 0.8;
         notice.Margin = new Thickness(0, 0, 0, 15);
         notice.IsVisible = false;
-        if (!catalog.BundledArchiveAvailable)
-        {
-            notice.Text = T("内置帮助包（Help.zip）不可用，已显示本地指南、参考与自定义帮助。",
-                "The built-in Help.zip is unavailable; local guides, references and custom help are shown.",
-                "內建說明包（Help.zip）無法使用，已顯示本機指南、參考與自訂說明。");
-            notice.IsVisible = true;
-        }
-        else if (catalog.Warnings > 0)
-        {
-            notice.Text = T($"部分帮助文件无法读取，已跳过 {catalog.Warnings} 项。",
-                $"{catalog.Warnings} help files could not be read and were skipped.",
-                $"部分說明檔案無法讀取，已略過 {catalog.Warnings} 項。");
-            notice.IsVisible = true;
-        }
 
         string guide = T("指南", "Guides", "指南");
         string other = T("其他", "Other", "其他");
         var expanded = new HashSet<string>(StringComparer.Ordinal) { guide };
         var categories = new List<(string Name, List<HelpItem> Items)>();
-        foreach (var item in catalog.Items)
+
+        var loader = new MyLoading
         {
-            var types = item.Types.Count > 0 ? item.Types : new List<string> { other };
-            foreach (string type in types)
-            {
-                if (string.IsNullOrWhiteSpace(type)) continue;
-                int index = categories.FindIndex(category => category.Name == type);
-                if (index < 0) categories.Add((type, new List<HelpItem> { item }));
-                else if (!categories[index].Items.Contains(item)) categories[index].Items.Add(item);
-            }
-        }
-        int guideIndex = categories.FindIndex(category => category.Name == guide);
-        if (guideIndex > 0)
-        {
-            var category = categories[guideIndex];
-            categories.RemoveAt(guideIndex);
-            categories.Insert(0, category);
-        }
+            Text = T("正在加载帮助", "Loading help", "正在載入說明"),
+            TextError = T("帮助加载失败，点击重试", "Could not load help. Click to retry.", "載入說明失敗，點擊重試。"),
+            Running = false
+        };
+        var loaderCard = loader.CreateCard();
+        loaderCard.IsVisible = false;
+        var host = new Grid();
+        host.Children.Add(scroll);
+        host.Children.Add(loaderCard);
+        scroll.IsVisible = false;
 
         void Report(string message)
         {
@@ -389,6 +370,7 @@ public sealed partial class MaintenancePages(DesktopContext context)
 
         void ApplySearch()
         {
+            if (catalog is null) return;
             string query = search.Text?.Trim() ?? "";
             if (query.Length == 0)
             {
@@ -555,8 +537,127 @@ public sealed partial class MaintenancePages(DesktopContext context)
             }
         }
 
-        foreach (var category in categories)
-            listPanel.Children.Add(BuildCategoryCard(category.Name, category.Items));
+        void BuildContent()
+        {
+            if (!catalog.BundledArchiveAvailable)
+            {
+                notice.Text = T("内置帮助包（Help.zip）不可用，已显示本地指南、参考与自定义帮助。",
+                    "The built-in Help.zip is unavailable; local guides, references and custom help are shown.",
+                    "內建說明包（Help.zip）無法使用，已顯示本機指南、參考與自訂說明。");
+                notice.IsVisible = true;
+            }
+            else if (catalog.Warnings > 0)
+            {
+                notice.Text = T($"部分帮助文件无法读取，已跳过 {catalog.Warnings} 项。",
+                    $"{catalog.Warnings} help files could not be read and were skipped.",
+                    $"部分說明檔案無法讀取，已略過 {catalog.Warnings} 項。");
+                notice.IsVisible = true;
+            }
+
+            categories.Clear();
+            foreach (var item in catalog.Items)
+            {
+                var types = item.Types.Count > 0 ? item.Types : new List<string> { other };
+                foreach (string type in types)
+                {
+                    if (string.IsNullOrWhiteSpace(type)) continue;
+                    int index = categories.FindIndex(category => category.Name == type);
+                    if (index < 0) categories.Add((type, new List<HelpItem> { item }));
+                    else if (!categories[index].Items.Contains(item)) categories[index].Items.Add(item);
+                }
+            }
+            int guideIndex = categories.FindIndex(category => category.Name == guide);
+            if (guideIndex > 0)
+            {
+                var category = categories[guideIndex];
+                categories.RemoveAt(guideIndex);
+                categories.Insert(0, category);
+            }
+            foreach (var category in categories)
+                listPanel.Children.Add(BuildCategoryCard(category.Name, category.Items));
+            ApplySearch();
+        }
+
+        bool attached = false, loading = false, delayed = false, failed = false, built = false;
+        int generation = 0;
+
+        bool Attached() => attached && TopLevel.GetTopLevel(scroll) != null;
+
+        void Sync()
+        {
+            if (!Attached()) return;
+            if (catalog is not null)
+            {
+                if (!built)
+                {
+                    BuildContent();
+                    built = true;
+                }
+                loader.Running = false;
+                loader.IsError = false;
+                loaderCard.IsVisible = false;
+                scroll.IsVisible = true;
+            }
+            else if (failed)
+            {
+                loader.Running = false;
+                loader.IsError = true;
+                loaderCard.IsVisible = true;
+                scroll.IsVisible = false;
+            }
+            else
+            {
+                loader.Running = loading && delayed;
+                loader.IsError = false;
+                loaderCard.IsVisible = loading && delayed;
+                scroll.IsVisible = false;
+            }
+        }
+
+        async Task LoadAsync(int attempt)
+        {
+            HelpCatalog loaded;
+            try
+            {
+                loaded = await Task.Run(() => HelpCatalog.Load(context));
+            }
+            catch (Exception)
+            {
+                if (attempt != generation) return;
+                loading = false;
+                failed = true;
+                Sync();
+                return;
+            }
+            if (attempt != generation) return;
+            catalog = loaded;
+            loading = false;
+            failed = false;
+            Sync();
+        }
+
+        async Task DelayAsync(int attempt)
+        {
+            await Task.Delay(400);
+            if (attempt != generation || !loading) return;
+            delayed = true;
+            Sync();
+        }
+
+        void StartLoad()
+        {
+            if (loading) return;
+            int attempt = ++generation;
+            catalog = null!;
+            built = false;
+            loading = true;
+            failed = false;
+            delayed = false;
+            _ = LoadAsync(attempt);
+            _ = DelayAsync(attempt);
+            Sync();
+        }
+
         contentStack.Children.Add(search);
         contentStack.Children.Add(notice);
         contentStack.Children.Add(searchCard);
@@ -564,8 +665,18 @@ public sealed partial class MaintenancePages(DesktopContext context)
         contentStack.Children.Add(detailPanel);
         detailPanel.IsVisible = false;
         search.TextChanged += (_, _) => ApplySearch();
-        ApplySearch();
-        return scroll;
+        loaderCard.PointerPressed += (_, _) =>
+        {
+            if (failed && !loading) StartLoad();
+        };
+        scroll.AttachedToVisualTree += (_, _) =>
+        {
+            attached = true;
+            Sync();
+        };
+        scroll.DetachedFromVisualTree += (_, _) => attached = false;
+        StartLoad();
+        return host;
     }
 
     private string UnavailableActionText() => T("此操作在桌面版帮助中不可用。",

@@ -1,6 +1,6 @@
-// Port of the WPF MyLoading pickaxe loader, with the same geometry and
-// 350/900/900 ms rotation phase layout. The Avalonia version uses the shared
-// frame clock instead of the CE AnimationService runtime.
+// Adapted from PCL-CE UI/Controls/Feedback/MyLoading.cs (Apache-2.0, see NOTICE.md)
+// and JimmCL Controls/MyLoading.xaml.vb. Use the window clock for both the
+// swing and the interruptible error transition instead of CE runtime services.
 using System.Diagnostics;
 using Avalonia;
 using Avalonia.Controls;
@@ -57,13 +57,14 @@ internal sealed class MyLoading : Grid
         {
             Stretch = Stretch.Uniform, Height = 35, Margin = new Thickness(10, 6, 0, 0),
             StrokeThickness = 2, Data = Geometry.Parse(PickaxeData), HorizontalAlignment = HorizontalAlignment.Left,
-            VerticalAlignment = VerticalAlignment.Top, RenderTransform = pickaxeRotation
+            VerticalAlignment = VerticalAlignment.Top, RenderTransform = pickaxeRotation,
+            RenderTransformOrigin = RelativePoint.TopLeft, Name = "PathPickaxe"
         };
         left = MakeArrow(-45, new Thickness(7, 41, 0, 0), leftShift);
         right = MakeArrow(45, new Thickness(14, 41, 0, 0), rightShift);
         cross = new Path
         {
-            Opacity = 0, Stretch = Stretch.Uniform, Width = 17, Height = 17, Data = Geometry.Parse(CrossData),
+            Name = "PathError", Opacity = 0, Stretch = Stretch.Uniform, Width = 17, Height = 17, Data = Geometry.Parse(CrossData),
             Margin = new Thickness(4, 23, 0, 0), HorizontalAlignment = HorizontalAlignment.Left,
             VerticalAlignment = VerticalAlignment.Top,
             RenderTransformOrigin = new RelativePoint(.5, .5, RelativeUnit.Relative),
@@ -83,7 +84,7 @@ internal sealed class MyLoading : Grid
         SetRow(label, 2);
         var icon = new Grid
         {
-            Width = 60, Height = 47, HorizontalAlignment = HorizontalAlignment.Center,
+            Width = 60, Height = 47, UseLayoutRounding = false, HorizontalAlignment = HorizontalAlignment.Center,
             VerticalAlignment = VerticalAlignment.Top
         };
         icon.Children.Add(pickaxe);
@@ -95,13 +96,62 @@ internal sealed class MyLoading : Grid
         Children.Add(icon);
         Children.Add(label);
         ApplyForeground();
-        AttachedToVisualTree += (_, _) => Dispatcher.UIThread.Post(EnsureLoop, DispatcherPriority.Background);
-        Loaded += (_, _) => Dispatcher.UIThread.Post(EnsureLoop, DispatcherPriority.Background);
+        AttachedToVisualTree += (_, _) => EnsureLoop();
+        Loaded += (_, _) => EnsureLoop();
         DetachedFromVisualTree += (_, _) =>
         {
+            ++cycleId;
+            ++errorId;
             looping = false;
             clock = null;
+            ResetSwing();
+            EndErrorTransition();
         };
+    }
+
+    internal static MyLoading Inline(string message, Action? retry = null)
+    {
+        var loader = new MyLoading
+        {
+            HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(10, 14),
+            Foreground = (IBrush)Application.Current!.Resources["JimmBlue"]!,
+            Text = message.TrimEnd('…', '.'), Running = retry == null
+        };
+        if (retry != null)
+        {
+            loader.TextError = message;
+            loader.IsError = true;
+            loader.Cursor = new Avalonia.Input.Cursor(Avalonia.Input.StandardCursorType.Hand);
+            loader.PointerReleased += (_, e) =>
+            {
+                if (e.InitialPressMouseButton == Avalonia.Input.MouseButton.Left) retry();
+            };
+        }
+        return loader;
+    }
+
+    internal MyCard CreateCard()
+    {
+        Margin = new Thickness(20,20,20,17);
+        HorizontalAlignment = HorizontalAlignment.Center;
+        VerticalAlignment = VerticalAlignment.Center;
+        Foreground = (IBrush)Application.Current!.Resources["JimmBlue"]!;
+        return new MyCard
+        {
+            Child = this, Padding = new Thickness(0), Margin = new Thickness(40,0),
+            HorizontalAlignment = HorizontalAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Center
+        };
+    }
+
+    private int cycleId, errorId;
+    private bool MotionEnabled => HasAnimation && this.IsAttachedToVisualTree() &&
+        (!this.TryFindResource("JimmMotion", out var motion) || motion is not false);
+
+    private void ResetSwing()
+    {
+        pickaxeRotation.Angle = 55;
+        left.Opacity = right.Opacity = 0;
     }
 
     private static Path MakeArrow(double angle, Thickness margin, TranslateTransform shift) => new()
@@ -155,12 +205,55 @@ internal sealed class MyLoading : Grid
         {
             if (error == value) return;
             error = value;
-            cross.Opacity = value ? 1 : 0;
-            cross.RenderTransform = new ScaleTransform(value ? 1 : .6, value ? 1 : .6);
-            ApplyForeground();
             RefreshText();
+            AnimateError();
             if (!value) EnsureLoop();
         }
+    }
+
+    private void EndErrorTransition()
+    {
+        cross.Opacity = error ? 1 : 0;
+        var transform = (ScaleTransform)cross.RenderTransform!;
+        transform.ScaleX = transform.ScaleY = error ? 1 : .5;
+        ApplyForeground();
+    }
+
+    private void AnimateError()
+    {
+        int id = ++errorId;
+        if (!MotionEnabled || TopLevel.GetTopLevel(this) is not { } top ||
+            pickaxe.Stroke is not ISolidColorBrush source ||
+            (error ? ErrorBrush : foreground) is not ISolidColorBrush target)
+        {
+            EndErrorTransition();
+            return;
+        }
+        // Wait for the downward stroke to finish before showing the cross.
+        double delay = !error ? 0 : looping && Stopwatch.GetElapsedTime(started).TotalMilliseconds % 1500 < 600 ? 700 : 300;
+        var scale = (ScaleTransform)cross.RenderTransform!;
+        double opacity = cross.Opacity, size = scale.ScaleX;
+        var ease = new Motion.BackEaseWithPowerOut();
+        var from = source.Color;
+        var to = target.Color;
+        var tween = new SolidColorBrush(from);
+        ApplyForeground(tween);
+        var start = Stopwatch.GetTimestamp();
+        void Step(TimeSpan _)
+        {
+            if (id != errorId) return;
+            double ms = Stopwatch.GetElapsedTime(start).TotalMilliseconds;
+            if (ms >= (error ? delay+400 : 300) || !MotionEnabled) { EndErrorTransition(); return; }
+            double t = Math.Min(1,ms/300);
+            byte Blend(byte a, byte b) => (byte)Math.Round(a+(b-a)*t);
+            tween.Color = Color.FromArgb(Blend(from.A,to.A),Blend(from.R,to.R),Blend(from.G,to.G),Blend(from.B,to.B));
+            double phase = Math.Max(0,ms-delay);
+            cross.Opacity = opacity + ((error ? 1 : 0)-opacity)*Math.Min(1,phase/100);
+            scale.ScaleX = scale.ScaleY = size + ((error ? 1 : .5)-size)*
+                (error ? ease.Ease(phase/400) : Math.Min(1,phase/200));
+            top.RequestAnimationFrame(Step);
+        }
+        top.RequestAnimationFrame(Step);
     }
 
     private void RefreshText()
@@ -170,9 +263,9 @@ internal sealed class MyLoading : Grid
         label.IsVisible = result.Length > 0;
     }
 
-    private void ApplyForeground()
+    private void ApplyForeground(IBrush? current = null)
     {
-        IBrush brush = error ? ErrorBrush : foreground;
+        IBrush brush = current ?? (error ? ErrorBrush : foreground);
         pickaxe.Stroke = brush;
         line.Fill = brush;
         left.Fill = brush;
@@ -189,17 +282,31 @@ internal sealed class MyLoading : Grid
         clock = top;
         looping = true;
         started = Stopwatch.GetTimestamp();
+        int id = ++cycleId;
+        void Frame(TimeSpan _)
+        {
+            if (id != cycleId) return;
+            double elapsed = Stopwatch.GetElapsedTime(started).TotalMilliseconds;
+            // The current strike completes on failure. A retry starts the next loop.
+            if (!MotionEnabled || TopLevel.GetTopLevel(this) != clock ||
+                (error ? elapsed >= 1500 : !running))
+            {
+                looping = false;
+                ResetSwing();
+                return;
+            }
+            DrawSwing(elapsed);
+            // The first 250 ms are motionless. Keep scheduling renders during this
+            // interval even if no other control is invalidating the window.
+            InvalidateVisual();
+            if (elapsed >= 1500) started = Stopwatch.GetTimestamp();
+            top.RequestAnimationFrame(Frame);
+        }
         top.RequestAnimationFrame(Frame);
     }
 
-    private void Frame(TimeSpan _)
+    private void DrawSwing(double elapsed)
     {
-        if (!looping || !running || error || TopLevel.GetTopLevel(this) != clock || !this.IsAttachedToVisualTree())
-        {
-            looping = false;
-            return;
-        }
-        double elapsed = Stopwatch.GetElapsedTime(started).TotalMilliseconds;
         double cycle = elapsed % 1500;
         if (cycle < 250) pickaxeRotation.Angle = 55;
         else if (cycle < 600) pickaxeRotation.Angle = 55 - 75 * EaseInBack((cycle - 250) / 350);
@@ -224,8 +331,7 @@ internal sealed class MyLoading : Grid
             rightShift.X = 5 * sparkEase;
             leftShift.Y = rightShift.Y = -6 * sparkEase;
         }
-        InvalidateVisual();
-        clock!.RequestAnimationFrame(Frame);
+
     }
 
     private static double OutFluent(double t) => 1 - Math.Pow(1 - Math.Clamp(t, 0, 1), 3);

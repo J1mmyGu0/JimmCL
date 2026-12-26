@@ -1,5 +1,5 @@
+using Avalonia;
 using Avalonia.Controls;
-using Avalonia.Input.Platform;
 using JimmCL.Desktop.Multiplayer.Engine;
 using Profile = JimmCL.Desktop.Multiplayer.Engine.JimmServerStore.Profile;
 
@@ -13,6 +13,8 @@ public sealed partial class MultiplayerPages
     private Task? tunnelTask;
     private string? activeTunnelId;
     private string deviceCode = "";
+    private string deviceNotice = "";
+    private DeviceCodeCopy? deviceCopy;
     private string tunnelAddress = "";
     private string tunnelMessage = "";
 
@@ -25,11 +27,16 @@ public sealed partial class MultiplayerPages
         updateServer?.Invoke();
     }
 
-    private async Task SignInAsync(bool restore)
+    private async Task SignInAsync(bool restore, Control? owner = null)
     {
         if (signingIn != null || account != null) return;
         using var login = CancellationTokenSource.CreateLinkedTokenSource(closing.Token);
         signingIn = login;
+        void Detached(object? sender, VisualTreeAttachmentEventArgs e)
+        {
+            if (signingIn == login && account == null) login.Cancel();
+        }
+        if (owner != null) owner.DetachedFromVisualTree += Detached;
         try
         {
             if (restore)
@@ -40,26 +47,30 @@ public sealed partial class MultiplayerPages
                 account = await LoliaAccount.RestoreAsync(saved, login.Token);
                 return;
             }
-            var progress = new Progress<string>(async code =>
+            var progress = new Progress<string>(code =>
             {
-                if (signingIn != login || login.IsCancellationRequested) return;
-                bool fresh = deviceCode != code;
+                if (signingIn != login || login.IsCancellationRequested || account != null ||
+                    string.IsNullOrWhiteSpace(code) || deviceCode == code) return;
                 deviceCode = code;
-                updateServer?.Invoke();
-                if (fresh)
-                {
-                    try
+                deviceNotice = "";
+                var copy = new DeviceCodeCopy(
+                    () => signingIn == login && !login.IsCancellationRequested && account == null && deviceCode == code,
+                    () => DeviceCodeCopy.WriteAsync(context.Window, code),
+                    copied =>
                     {
-                        if (context.Window.Clipboard is { } clipboard)
-                        {
-                            await clipboard.SetTextAsync(code);
-                            context.Status(T("已复制设备码", "Device code copied", "已複製裝置碼"));
-                        }
-                    }
-                    catch { /* clipboard can be temporarily occupied */ }
-                }
-                try { Open("https://dash.lolia.link/oauth/device"); }
-                catch { Status("https://dash.lolia.link/oauth/device"); }
+                        deviceNotice = copied
+                            ? T("设备码已复制。请在 Lolia 官网粘贴并核对，请勿发给他人。",
+                                "Device code copied. Paste and verify it on Lolia's website. Do not share it.",
+                                "裝置碼已複製。請在 Lolia 官網貼上並核對，請勿傳給他人。")
+                            : T("自动复制失败，请手动复制设备码并在 Lolia 官网核对。",
+                                "Copy the device code manually and verify it on Lolia's website.",
+                                "自動複製失敗，請手動複製裝置碼並在 Lolia 官網核對。");
+                        updateServer?.Invoke();
+                    },
+                    () => Open("https://dash.lolia.link/oauth/device"));
+                deviceCopy = copy;
+                updateServer?.Invoke();
+                _ = copy.StartAsync();
             });
             var authorized = await LoliaAccount.LoginAsync(progress, login.Token);
             login.Token.ThrowIfCancellationRequested();
@@ -74,8 +85,11 @@ public sealed partial class MultiplayerPages
         }
         finally
         {
+            if (owner != null) owner.DetachedFromVisualTree -= Detached;
             signingIn = null;
             deviceCode = "";
+            deviceNotice = "";
+            deviceCopy = null;
             updateServer?.Invoke();
         }
     }
@@ -92,10 +106,12 @@ public sealed partial class MultiplayerPages
         var device = Edit();
         device.IsReadOnly = true;
         device.IsUndoEnabled = false;
-        var copyCode = Link(Copy(T("复制设备码", "Copy device code", "複製裝置碼"), device, () => deviceCode));
-        var verify = Link(ActionButton(T("打开授权页", "Authorize", "開啟授權頁"), () => Open("https://dash.lolia.link/oauth/device")));
+        var copyCode = Link(ButtonFor(T("复制设备码", "Copy device code", "複製裝置碼"),
+            () => deviceCopy?.CopyAsync() ?? Task.CompletedTask));
+        var verify = Link(ButtonFor(T("打开授权页", "Authorize", "開啟授權頁"),
+            () => deviceCopy?.OpenAsync() ?? Task.CompletedTask));
         var codeLine = Line("78,*,Auto,Auto", 10, Text(T("设备码", "Code", "裝置碼")), device, copyCode, verify);
-        var auth = Sized(ButtonFor(T("登录 Lolia", "Sign in to Lolia", "登入 Lolia"), () => SignInAsync(false)), 124, Blue);
+        var auth = Sized(ButtonFor(T("登录 Lolia", "Sign in to Lolia", "登入 Lolia"), () => SignInAsync(false, device)), 124, Blue);
         var cancel = Sized(ActionButton(T("取消登录", "Cancel sign-in", "取消登入"), () => signingIn?.Cancel()), 124);
         var picker = Select([]);
         List<LoliaAccount.Tunnel> tunnels = [];
@@ -171,7 +187,7 @@ public sealed partial class MultiplayerPages
             disconnect.IsVisible = active;
             label.Text = account == null ? T("尚未登录", "Not signed in", "尚未登入") :
                 T("当前账号", "Account", "目前帳號") + " · " + account.UserName;
-            notice.Text = active ? tunnelMessage :
+            notice.Text = active ? tunnelMessage : deviceNotice.Length > 0 ? deviceNotice :
                 !store.IsReady(server) && account != null ? T("服务器启动完成后即可开启映射。", "Start the server before forwarding.", "伺服器啟動完成後即可開啟映射。") :
                 account == null || tunnels.Count == 0 ? T($"配置 TCP 隧道指向 127.0.0.1:{server.Port}，关闭代理协议。",
                     $"Forward TCP to 127.0.0.1:{server.Port} and turn off the proxy protocol.",

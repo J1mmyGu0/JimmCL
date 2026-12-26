@@ -29,6 +29,24 @@ internal static class LayoutTests
             "fresh game window defaults should match WPF 854x480");
         Inspect(1.0,false);
         Inspect(1.5,true);
+        DeviceCodeChecks.Run(Require);
+        TransferChecks.Run(Require);
+        var transfer = new JimmCL.Desktop.Game.TaskTransfer(_ => { });
+        transfer.BeginBatch(1000);
+        Parallel.For(0, 900, i => { transfer.RecordDownload(64); transfer.CompleteFile(); });
+        Thread.Sleep(275);
+        var sample = transfer.Snapshot();
+        Require(sample.Fraction == .9 && sample.Remaining == 100 && sample.BytesPerSecond > 0, "concurrent file counts and rate");
+        Require(transfer.Snapshot().BytesPerSecond == sample.BytesPerSecond, "cached transfer rate");
+        Thread.Sleep(275);
+        Require(transfer.Snapshot().BytesPerSecond == 0, "idle speed");
+        transfer.BeginBatch(1);
+        transfer.FileProgress(2048, 4096);
+        Require(transfer.Snapshot() is { Fraction: .5, Remaining: 1 }, "single-file byte progress");
+        transfer.CompleteFile();
+        Require(transfer.Snapshot() is { Fraction: 1, Remaining: 0 }, "single-file completion");
+        transfer.BeginBatch(0);
+        Require(transfer.Snapshot().Fraction == null && transfer.Snapshot().Remaining == null, "stale batch progress");
         Console.WriteLine($"PASS {checks} geometry, motion and input assertions");
     }
 
@@ -47,7 +65,7 @@ internal static class LayoutTests
         settings.UpdateMode = 2;
         settings.Language = "zh-CN";
         settings.Animations = motion;
-        settings.Theme = 0; // Avoid snowfall changing the pixels between stationary frames.
+        settings.Theme = motion ? 42 : 0; // Capture the reference star blue at 150%, original blue at 100%.
         settings.Microsoft = true;
         settings.PreferMicrosoft = true;
         settings.ProfileName = "Demo";
@@ -202,6 +220,13 @@ internal static class LayoutTests
         {
             var old = ButtonNamed("启动游戏");
             var p = Aim(ButtonNamed("设置"));
+            var fill = Visible<Border>().Single(b => b.Name == "RectLeftBackground");
+            var widths = new List<double>();
+            void WidthChanged(object? sender, AvaloniaPropertyChangedEventArgs e)
+            {
+                if (e.Property == Control.WidthProperty) widths.Add(fill.Width);
+            }
+            fill.PropertyChanged += WidthChanged;
             Capture("settings-before");
             w.MouseDown(p,MouseButton.Left);
             var watch = Stopwatch.StartNew();
@@ -212,6 +237,7 @@ internal static class LayoutTests
             {
                 Require(!old.IsAttachedToVisualTree() && Has("启动选项") && Visible<MyCard>().All(AtRest),
                     "navigation was delayed with animations disabled");
+                fill.PropertyChanged -= WidthChanged;
                 Capture("settings-instant");
                 return;
             }
@@ -219,12 +245,16 @@ internal static class LayoutTests
             // Observe the old page leaving, the replacement, and the staggered cards.
             long swapped = -1, settled = -1;
             bool staggered = false;
+            bool movingLeft = false, resizing = false;
             var samples = new HashSet<(double Alpha,double X,double Y)>();
             MyCard? first = null, second = null;
             do
             {
                 long ms = watch.ElapsedMilliseconds;
                 if (old.IsAttachedToVisualTree() && ms >= 35) Capture("settings-exit");
+                movingLeft |= Visible<Button>().Any(button => button.Classes.Contains("side") &&
+                    button.RenderTransform is TranslateTransform tr && Math.Abs(tr.X) > .25);
+                resizing |= Visible<Border>().Any(b => b.Name == "RectLeftBackground" && b.Width is > 170 and < 299);
                 if (first == null && Has("启动选项"))
                 {
                     first = Label("启动选项").GetVisualAncestors().OfType<MyCard>().FirstOrDefault();
@@ -255,6 +285,9 @@ internal static class LayoutTests
             Console.WriteLine($"Settings transition {scale}x, swapped {swapped} ms, settled {settled} ms, {samples.Count} intermediate states");
             Require(swapped >= 50,"home was replaced before the exit transition");
             Require(samples.Count >= 2,"missing intermediate settings card states");
+            fill.PropertyChanged -= WidthChanged;
+            resizing |= widths.Any(x => x > fill.Width+.01 && x < 299.99);
+            Require(movingLeft && resizing,$"sidebar translation={movingLeft}, backdrop tween={resizing}");
             Require(staggered,"settings cards moved in lockstep");
             // Allow a frame/scheduling margin over the 600 ms animation budget.
             Require(settled > swapped && settled-swapped < 800,"settings cards failed to settle");
@@ -264,6 +297,14 @@ internal static class LayoutTests
 
         void CheckFold()
         {
+            foreach (var (from,to,ms) in new[] { (40, 1240,462), (40,4640,700), (4640,40,250), (40,95,150) })
+            {
+                var track = new MyCard.HeightTrack(from,to);
+                Require(track.Duration == ms && Math.Abs(track.At(0)-from) < .01 &&
+                    Math.Abs(track.At(ms)-to) < .01, $"card timing {from}->{to}");
+                Require(Enumerable.Range(1, ms).All(i => (track.At(i) - track.At(i-1))*Math.Sign(to-from) >= -.0001),
+                    $"card bounced at the join {from}->{to}");
+            }
             var title = Label("离线皮肤");
             var card = title.GetVisualAncestors().OfType<MyCard>().First();
             Require(Math.Abs(card.Bounds.Height - 40)<.9 && !card.IsExpanded,"folded height");
@@ -444,6 +485,108 @@ internal static class LayoutTests
             Require(ButtonNamed("版本选择").IsEffectivelyEnabled,"disposed login overlay left input blocked");
         }
 
+        void CheckHints()
+        {
+            var host = Visible<StackPanel>().Single(c => c.Name == "PanHint");
+            Require(!host.IsHitTestVisible && host.ClipToBounds && Grid.GetRowSpan(host) == 2, "hint host");
+            w.Report("正在添加皮肤到衣柜……");
+            var first = (Border)host.Children[^1];
+            w.Report("正在添加皮肤到衣柜……");
+            Require(host.Children.Count == 1, "duplicate hint must reuse the same strip");
+            w.Report("皮肤已添加到衣柜", HintKind.Green);
+            var second = (Border)host.Children[^1];
+            Require(host.Children.Count == 2, "hint queue dropped a message");
+            if (motion)
+            {
+                WaitFor(() => second.Height is > 0 and < 26, "second strip must expand");
+                Capture("hints-enter");
+            }
+            Pump(motion ? 400 : 20);
+            var end = second.TranslatePoint(new Point(second.Bounds.Width,second.Bounds.Height),(Visual)host.Parent!)!;
+            var frame = ((Control)host.Parent!).Bounds;
+            Require(Math.Abs(end.Value.X-frame.Width)<1 && Math.Abs(end.Value.Y-frame.Height+20)<1,
+                $"hint must touch right edge and sit 20 DIP above bottom: {end.Value} vs {frame.Size}");
+            Require(Math.Abs(second.Bounds.Height-26)<.8 && second.CornerRadius == new CornerRadius(6,0,0,6) &&
+                second.Child is TextBlock { FontSize:13, MaxLines:1 }, "WPF single-line hint dimensions");
+            Require(second.Background is LinearGradientBrush gradient && gradient.GradientStops[0].Color == Color.FromArgb(215,33,177,33),
+                "success hint gradient");
+            Require(first.TranslatePoint(default,host)!.Value.Y < second.TranslatePoint(default,host)!.Value.Y,
+                "new hints must stack from the bottom");
+            Capture("hints");
+            if (motion)
+                WaitFor(() => second.Opacity is > 0 and < 1 && ((TranslateTransform)second.RenderTransform!).X > 0, "exit must slide and fade");
+            WaitFor(() => host.Children.Count == 0, "expired hints removed");
+
+            var completion = new TaskCompletionSource();
+            JimmCL.Desktop.Game.TaskTransfer? progress = null;
+            var task = w.Run(async _ =>
+            {
+                progress = w.TaskProgress();
+                Require(progress.Snapshot().Remaining == null, "unknown file count should stay unknown");
+                progress.BeginBatch(67);
+                for (int i = 0; i < 64; i++) progress.CompleteFile();
+                progress.RecordDownload(65536);
+                progress.Report("Libraries · 64/67");
+                await completion.Task;
+                throw new IOException("下载失败");
+            });
+            Pump(50);
+            Require(!task.IsCompleted && host.Children.Count == 0, "ongoing task leaked progress into hints");
+            Pump(motion ? 570 : 24);
+            Click(Visible<Button>().Single(b => b.Name == "BtnExtraDownload"));
+            WaitPage("总进度");
+            WaitFor(() => Has("支持库 · 64/67"), "progress unavailable in task manager");
+            Require(host.Children.Count == 0 && !task.IsCompleted, "task view interrupted the download");
+            Require(Has("剩余文件") && Has("3") && Has("下载速度"), "missing task statistics");
+            w.MouseMove(new Point(40,180));
+            Pump(motion ? 240 : 20);
+            Capture("task-progress");
+            Click(ButtonNamed("返回"));
+            WaitPage("启动游戏");
+            Require(!task.IsCompleted, "leaving task manager canceled the download");
+            completion.SetResult();
+            WaitFor(() => task.IsCompletedSuccessfully && host.Children.Count == 1, "missing download failure");
+            Pump(motion ? 400 : 20);
+            progress!.Report("Libraries · 67/67");
+            Pump(25);
+            Require(host.Children.Count == 1 && !Has("Libraries · 67/67"), "late task progress leaked into hints");
+            var failure = (Border)host.Children[0];
+            Require(failure.Child is TextBlock { Text:"下载失败" } && failure.Background is LinearGradientBrush red &&
+                red.GradientStops[0].Color == Color.FromArgb(215,255,53,11), "task failure must use a red strip");
+            Capture("hints-error");
+            WaitFor(() => host.Children.Count == 0, "task error did not expire");
+        }
+
+        void CheckScroll()
+        {
+            var viewer = new ScrollViewer { Content = new Border { Height = 3000, Background = Brushes.White } };
+            w.ShowDetail("滚动检查",viewer);
+            WaitFor(() => viewer.Viewport.Height > 220,"scroll fixture mounted");
+            Pump(motion ? 650 : 24);
+            var back = w.GetVisualDescendants().OfType<Button>().Single(b => b.Name == "BtnExtraBack");
+            Point center = Center(viewer);
+            w.MouseMove(center);
+            w.MouseWheel(center,new Vector(0,-1),RawInputModifiers.None);
+            w.MouseWheel(center,new Vector(0,-1),RawInputModifiers.None);
+            if (motion) WaitFor(() => viewer.Offset.Y is > 0 and < 240,"wheel motion");
+            WaitFor(() => Math.Abs(viewer.Offset.Y-240)<.8,"wheel deltas accumulate");
+            Pump(motion ? 320 : 24);
+            viewer.Offset = new Vector(0,w.Bounds.Height+680);
+            Pump(50);
+            Require(!back.IsVisible,"back-to-top appeared too soon");
+            viewer.Offset = new Vector(0,w.Bounds.Height+730);
+            WaitFor(() => back.IsVisible && back.Bounds.Height > 39,"back-to-top reveal");
+            Pump(motion ? 550 : 24);
+            viewer.Offset = new Vector(0,w.Bounds.Height+80);
+            Pump(60);
+            Require(back.IsVisible && back.IsHitTestVisible,"back-to-top hysteresis");
+            Click(back);
+            if (motion) WaitFor(() => viewer.Offset.Y > 0 && viewer.Offset.Y < w.Bounds.Height+70,"smooth return");
+            WaitFor(() => viewer.Offset.Y == 0 && !back.IsVisible,"return to top completed");
+            w.Back();
+            WaitPage("启动游戏");
+        }
+
         void CheckLoadingAnimation()
         {
             var overlayHost = (Grid)typeof(MainWindow).GetField("OverlayHost",
@@ -469,7 +612,26 @@ internal static class LayoutTests
             if (motion) Require(angles.Count > 3,
                 $"MyLoading pickaxe did not swing through intermediate angles: {angles.Count}, values={string.Join(',', angles.Take(5))}");
             else Require(angles.All(angle => Math.Abs(angle - 55) < .05), "MyLoading animated with motion disabled");
+            var pick = loader.GetVisualDescendants().OfType<Avalonia.Controls.Shapes.Path>().Single(c => c.Name == "PathPickaxe");
+            var cross = loader.GetVisualDescendants().OfType<Avalonia.Controls.Shapes.Path>().Single(c => c.Name == "PathError");
+            Require(pick.RenderTransformOrigin == RelativePoint.TopLeft && rotation.CenterX == 30 && rotation.CenterY == 30,
+                "pickaxe pivot must stay fixed at the end of the handle");
             Capture("my-loading");
+            loader.Running = false;
+            loader.IsError = true;
+            loader.TextError = "离线，请重试";
+            bool tween = false;
+            WaitFor(() =>
+            {
+                var k = (ScaleTransform)cross.RenderTransform!;
+                tween |= k.ScaleX > .61 && k.ScaleX < .99;
+                return cross.Opacity == 1 && Math.Abs(k.ScaleX-1) < .00001;
+            }, "loader error icon");
+            Require(tween == motion && Has("离线，请重试"), "error transition or caption");
+            Capture("my-loading-error");
+            loader.IsError = false;
+            loader.Running = true;
+            WaitFor(() => cross.Opacity == 0 && Has("Loading fixture"), "retry removes error");
             loader.Running = false;
             overlayHost.Children.Remove(loader);
             WaitFor(() => overlayHost.Children.Count == 1, "MyLoading overlay cleanup");
@@ -501,7 +663,7 @@ internal static class LayoutTests
                 "当前已是本仓库的最新发布版本。",
                 "JimmCL is up to date with the latest stable release.",
                 "目前已是本儲存庫的最新發佈版本。",
-                null, true
+                null, true, HintKind.Green
             });
             Pump(20);
             WaitFor(() => Has("JimmCL is up to date with the latest stable release."),
@@ -521,7 +683,7 @@ internal static class LayoutTests
                 "当前已是本仓库的最新发布版本。",
                 "JimmCL is up to date with the latest stable release.",
                 "目前已是本儲存庫的最新發佈版本。",
-                null, true
+                null, true, HintKind.Green
             });
             Pump(20);
             language.SelectedIndex = 2; // Traditional Chinese
@@ -548,7 +710,7 @@ internal static class LayoutTests
                 "当前已是本仓库的最新发布版本。",
                 "JimmCL is up to date with the latest stable release.",
                 "目前已是本儲存庫的最新發佈版本。",
-                null, true
+                null, true, HintKind.Green
             });
             Pump(20);
             language.SelectedIndex = 1; // Simplified Chinese
@@ -642,18 +804,21 @@ internal static class LayoutTests
             CheckButton("启动",w.Width/2 - 100,20.5,32,27);
             Require(Visible<Image>().Any(i=>Math.Abs(i.Bounds.Width-56)<.01),"avatar overlay missing");
             Capture("home");
+            CheckHints();
+            CheckScroll();
             CheckLoadingAnimation();
+            LaunchChecks.Run(w,scale,motion,Capture,Pump,Click,Require);
             CheckHover();
             CheckPress();
             CheckLoginDialog();
             for (int i=0; i<3; i++)
             {
                 Click(ButtonNamed("离线"));
-                WaitFor(()=>Visible<AutoCompleteBox>().Count()==1 && !Has("Demo"),"offline name entry");
+                WaitFor(()=>Visible<ComboBox>().Where(c=>c.Name == "ComboName").Count()==1 && !Has("Demo"),"offline name entry");
                 Pump(motion ? 220 : 16);
                 Capture("offline");
                 Click(ButtonNamed("正版"));
-                WaitFor(()=>Has("Demo") && !Visible<AutoCompleteBox>().Any(),"profile switch");
+                WaitFor(()=>Has("Demo") && !Visible<ComboBox>().Where(c=>c.Name == "ComboName").Any(),"profile switch");
                 Pump(motion ? 220 : 16);
             }
             CheckPickerMenu();
@@ -668,8 +833,12 @@ internal static class LayoutTests
             Click(ButtonNamed("启动"));
             WaitPage("启动游戏");
             CheckLanguageSwitching();
+            ResourceChecks.Run(w,scale,motion,Capture,Pump,Click,Require);
+            HorizonChecks.Run(w,scale,motion,Capture,Pump,Click,Require);
+            CatalogChecks.Run(w,scale,motion,Capture,Pump,Click,Require);
             CheckInstallOptions();
             CheckInterruptedTransition();
+            ServerChecks.Run(w,scale,motion,Capture,Pump,Click,Require);
             Click(ButtonNamed("资源"));
             WaitFor(()=>Has("资源条款"),"resource consent");
             Click(ButtonNamed("取消"));

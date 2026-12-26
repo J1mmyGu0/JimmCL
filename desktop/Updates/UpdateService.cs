@@ -27,7 +27,7 @@ public sealed class UpdateService(DesktopContext context)
 
     private string T(string zh, string en, string tw) => context.T(zh, en, tw);
 
-    // The service survives language changes. Translate when a panel or a toast reads the status.
+    // The service survives language changes. Translate when a panel or a hint reads the status.
     private string StatusText
     {
         get
@@ -40,7 +40,7 @@ public sealed class UpdateService(DesktopContext context)
         }
     }
 
-    private void SetStatus(string zh, string en, string tw, string? detail = null, bool notify = true)
+    private void SetStatus(string zh, string en, string tw, string? detail = null, bool notify = true, HintKind kind = HintKind.Blue)
     {
         var value = statusMessage = new UpdateStatus(zh, en, tw, detail);
         if (notify)
@@ -49,7 +49,7 @@ public sealed class UpdateService(DesktopContext context)
             {
                 if (!ReferenceEquals(value, statusMessage)) return;
                 lastReportedText = StatusText;
-                context.Window.Report(lastReportedText);
+                context.Window.Report(lastReportedText, detail == null ? kind : HintKind.Red);
             });
         }
         NotifyStatusChanged();
@@ -416,7 +416,7 @@ public sealed class UpdateService(DesktopContext context)
         {
             SetStatus("当前已是本仓库的最新发布版本。",
                 "JimmCL is up to date with the latest stable release.",
-                "目前已是本儲存庫的最新發佈版本。", notify: manual);
+                "目前已是本儲存庫的最新發佈版本。", notify: manual, kind: HintKind.Green);
             return;
         }
         if (candidate is null)
@@ -459,7 +459,7 @@ public sealed class UpdateService(DesktopContext context)
             SetStatus(
                 $"JimmCL {release.Tag} 已下载并校验，关闭后重新打开即可完成更新。",
                 $"JimmCL {release.Tag} has been downloaded and verified. Exit and reopen JimmCL to finish updating.",
-                $"JimmCL {release.Tag} 已下載並校驗，關閉後重新開啟即可完成更新。");
+                $"JimmCL {release.Tag} 已下載並校驗，關閉後重新開啟即可完成更新。", kind: HintKind.Green);
             return;
         }
 
@@ -503,7 +503,7 @@ public sealed class UpdateService(DesktopContext context)
         SetStatus(
             $"JimmCL {release.Tag} 已下载并校验，关闭后重新打开即可完成更新。",
             $"JimmCL {release.Tag} has been downloaded and verified. Exit and reopen JimmCL to finish updating.",
-            $"JimmCL {release.Tag} 已下載並校驗，關閉後重新開啟即可完成更新。");
+            $"JimmCL {release.Tag} 已下載並校驗，關閉後重新開啟即可完成更新。", kind: HintKind.Green);
     }
 
     private void OpenReleasePage()

@@ -206,15 +206,19 @@ internal sealed class Packs(DesktopContext context, Catalog catalog)
         {
             int i = 0;
             long downloadSize = 0;
-            foreach (var item in items)
+            var downloads = items.Where(item => modrinth
+                ? item["env"].Field("client") is not ("unsupported" or "optional")
+                : !item.Field("required").Equals("false", IgnoreCase)).ToArray();
+            var transfer = context.Window.TaskProgress();
+            transfer.BeginBatch(downloads.Length);
+            foreach (var item in downloads)
             {
                 ct.ThrowIfCancellationRequested();
-                context.Status($"{name} · {++i}/{items.Length}");
+                transfer.Report($"{name} · {++i}/{downloads.Length}");
                 ResourceFile file;
                 string relative;
                 if (modrinth)
                 {
-                    if (item["env"].Field("client") is "unsupported" or "optional") continue;
                     relative = item.Field("path");
                     string hash = item["hashes"].Field("sha512");
                     if (hash.Length == 0) hash = item["hashes"].Field("sha1");
@@ -223,7 +227,6 @@ internal sealed class Packs(DesktopContext context, Catalog catalog)
                 }
                 else
                 {
-                    if (item.Field("required").Equals("false", IgnoreCase)) continue;
                     file = await catalog.CurseFileAsync(item.Field("projectID"), item.Field("fileID"), ct);
                     string assetFolder = IsMod(file.Name) && !file.Name.EndsWith(".zip", IgnoreCase) ? "mods" : "resourcepacks";
                     relative = assetFolder + "/" + Leaf(file.Name);
@@ -231,11 +234,13 @@ internal sealed class Packs(DesktopContext context, Catalog catalog)
                 if (file.Size > MaxUnpacked - downloadSize) throw new InvalidDataException(relative);
                 string dest = PackPath(staging, relative);
                 Directory.CreateDirectory(Path.GetDirectoryName(dest)!);
-                await Fetch(context.Http, file, dest, ct);
+                await Fetch(context.Http, file, dest, ct, transfer);
                 downloadSize += new FileInfo(dest).Length;
                 if (downloadSize > MaxUnpacked) throw new InvalidDataException(relative);
                 if (relative.StartsWith("mods/", IgnoreCase)) VerifyArchive(dest, Kind.Mod);
+                transfer.CompleteFile();
             }
+            transfer.BeginBatch(0);
             await Extract(zip, basePath + overrides + "/", staging, false, true, ct);
             if (modrinth) await Extract(zip, basePath + "client-overrides/", staging, false, true, ct);
 
@@ -248,7 +253,7 @@ internal sealed class Packs(DesktopContext context, Catalog catalog)
             string destination = Resolve(versions, name);
             Directory.Move(staging, destination);
             context.SelectVersion(name, isolate: true);
-            context.Status(destination);
+            context.Status(destination, HintKind.Green);
             context.Refresh();
         }
         finally { if (Directory.Exists(staging)) Directory.Delete(staging, true); }
@@ -357,7 +362,7 @@ internal sealed class Packs(DesktopContext context, Catalog catalog)
                 }
             }
             File.Move(tmp, path);
-            context.Status(path);
+            context.Status(path, HintKind.Green);
         }
         finally { File.Delete(tmp); }
     }

@@ -1,34 +1,43 @@
+using System.Diagnostics;
+using System.Globalization;
 using Avalonia;
-using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Threading;
-using Shape = Avalonia.Controls.Shapes.Path;
 
 namespace JimmCL.Desktop;
 
 // Adapted from PCL-Community/PCL-CE TaskManagerHost.cs, PageSpeedLeft.axaml(.cs),
 // PageSpeedLeftViewModel.cs and PageSpeedRight.axaml(.cs) (Apache-2.0; see NOTICE.md for changes),
 // with the layout/behavior of JimmCL WPF Pages/PageSpeedLeft and Pages/PageSpeedRight.
-// Port modifications: keep the single active MainWindow.operation, show its real status.Text
-// instead of synthetic loader progress, expose RefreshTasks() for integration, retain
-// network.Tasks(), and return when neither download nor multiplayer tasks remain.
+// Share the original 300 ms watcher between the transfer and the multiplayer card.
 public sealed partial class MainWindow
 {
     private const string TaskCancelIconData =
         "M2,0 L0,2 8,10 0,18 2,20 10,12 18,20 20,18 12,10 20,2 18,0 10,8 2,0Z";
 
-    private Button? taskExtraButton;
+    private ExtraButton? taskExtraButton;
     private Control? taskManagerView;
-    private StackPanel? taskDownloadList;
-    private ContentControl? taskNetworkHost;
-    private TextBlock? taskDownloadCount;
-    private TextBlock? taskNetworkState;
-    private TextBlock? taskDownloadState;
-    private TextBlock? taskCardStatus;
+    private StackPanel? taskCards;
+    private MyCard? taskNetworkCard;
+    private Func<(int Rooms, int Servers, int Tunnels)>? refreshNetworkCard;
+    private TaskCounter? progressCounter, speedCounter, fileCounter;
+    private MyCard? taskDownloadCard;
+    private TextBlock? taskCardProgress, taskCardStatus;
     private Button? taskCardCancel;
     private CancellationTokenSource? taskCardOperation;
+    private double taskLastSpeed;
+    private long taskSpeedTimestamp;
+
+    private sealed record TaskCounter(TextBlock Title, TextBlock Value)
+    {
+        internal void Show(string title, string value)
+        {
+            if (Title.Text != title) Title.Text = title;
+            if (Value.Text != value) Value.Text = value;
+        }
+    }
 
     private bool IsTaskManagerOpen() =>
         taskManagerView != null && ReferenceEquals(page.Content, taskManagerView);
@@ -55,7 +64,7 @@ public sealed partial class MainWindow
 
         bool open = IsTaskManagerOpen();
         if (taskExtraButton != null)
-            taskExtraButton.IsVisible = ((operation != null && !quietOperation) || network.HasTasks) && !open;
+            taskExtraButton.Show(((operation != null && !quietOperation) || network.HasTasks) && !open,S.Animations);
         if (!open)
         {
             if (taskManagerView != null && !changingPage) ClearTaskManager();
@@ -71,193 +80,227 @@ public sealed partial class MainWindow
         }
     }
 
-    private Control BuildTaskManager()
+    private Grid BuildTaskSummary(out TaskCounter progress, out TaskCounter speed, out TaskCounter files)
     {
-        var root = new Grid { ColumnDefinitions = new ColumnDefinitions("200,*") };
         var counters = new Grid
         {
             RowDefinitions = new RowDefinitions("1*,Auto,Auto,Auto,0.6*,Auto,Auto,Auto,0.6*,Auto,Auto,Auto,1*")
         };
-        TextBlock AddCounter(string title, int labelRow)
+        var resources = Application.Current!.Resources;
+        var edge = (Color)resources["ColorObjectBg1"]!;
+        var accent = (Color)resources["ColorObject3"]!;
+        var lineBrush = new LinearGradientBrush
         {
-            var label = Text(title, 14);
-            label.Foreground = Blue;
-            label.HorizontalAlignment = HorizontalAlignment.Center;
-            label.TextAlignment = TextAlignment.Center;
-            label.TextWrapping = TextWrapping.Wrap;
+            StartPoint = new RelativePoint(0,.5,RelativeUnit.Relative),
+            EndPoint = new RelativePoint(1,.5,RelativeUnit.Relative),
+            GradientStops = [new(edge,0),new(accent,.02),new(accent,.98),new(edge,1)]
+        };
+        TaskCounter AddCounter(string name, int labelRow)
+        {
+            var label = new TextBlock
+            {
+                Name = "Title" + name, FontSize = 14, Foreground = Blue,
+                HorizontalAlignment = HorizontalAlignment.Center
+            };
             Grid.SetRow(label, labelRow);
             counters.Children.Add(label);
-
-            var line = new Border { Height = 2, Margin = new Thickness(25, 7), Background = Blue };
+            var line = new Border { Height = 2, Margin = new Thickness(25, 7), Background = lineBrush };
             Grid.SetRow(line, labelRow + 1);
             counters.Children.Add(line);
-
-            var value = new TextBlock { Text = "0", FontSize = 20, VerticalAlignment = VerticalAlignment.Center };
-            value.HorizontalAlignment = HorizontalAlignment.Center;
-            value.TextAlignment = TextAlignment.Center;
-            value.TextWrapping = TextWrapping.Wrap;
+            var value = new TextBlock
+            {
+                Name = "Lab" + name, FontSize = 20, HorizontalAlignment = HorizontalAlignment.Center
+            };
             Grid.SetRow(value, labelRow + 2);
             counters.Children.Add(value);
-            return value;
+            return new(label, value);
         }
-        taskDownloadCount = AddCounter(T("下载任务", "Downloads", "下載任務"), 1);
-        taskNetworkState = AddCounter(T("联机任务", "Multiplayer", "連線工作"), 5);
-        taskDownloadState = AddCounter(T("当前状态", "Status", "目前狀態"), 9);
-        var summary = new Border
-        {
-            Background = Brushes.White,
-            Padding = new Thickness(26, 0),
-            Child = counters
-        };
-        root.Children.Add(summary);
+        progress = AddCounter("Progress", 1);
+        speed = AddCounter("Speed", 5);
+        files = AddCounter("File", 9);
+        return counters;
+    }
 
-        var right = new Grid { RowDefinitions = new RowDefinitions("Auto,*") };
-        Grid.SetColumn(right, 1);
-        root.Children.Add(right);
+    private Control BuildTaskManager()
+    {
+        var counters = BuildTaskSummary(out progressCounter, out speedCounter, out fileCounter);
+        taskCards = new StackPanel { Spacing = 15, Margin = new Thickness(25) };
+        return new SplitPage(200, counters, new ScrollViewer { Content = taskCards }, scaleLeft: true);
+    }
 
-        taskDownloadList = new StackPanel
-        {
-            Spacing = 15,
-            Margin = new Thickness(25, 25, 25, 10),
-            IsVisible = false
-        };
-        Grid.SetRow(taskDownloadList, 0);
-        right.Children.Add(taskDownloadList);
+    private void ShowNetworkCounts(TaskCounter rooms, TaskCounter servers, TaskCounter tunnels,
+        (int Rooms, int Servers, int Tunnels) links)
+    {
+        rooms.Show(T("陶瓦房间", "Terracotta room", "陶瓦房間"), links.Rooms.ToString());
+        servers.Show(T("服务器", "Server", "伺服器"), links.Servers.ToString());
+        tunnels.Show(T("Lolia 公网映射", "Lolia forwarding", "Lolia 公網映射"), links.Tunnels.ToString());
+    }
 
-        taskNetworkHost = new ContentControl
+    // The separate online-tasks route has its own lifetime and never owns a download.
+    internal Control BuildNetworkTasks(Multiplayer.MultiplayerPages owner)
+    {
+        var summary = BuildTaskSummary(out var rooms, out var servers, out var tunnels);
+        var card = owner.Tasks(out var refresh);
+        var empty = Text(T("当前没有正在运行的联机任务", "No active multiplayer tasks", "目前沒有執行中的連線工作"));
+        var body = new StackPanel { Margin = new Thickness(25), Children = { card, empty } };
+        var view = new SplitPage(200, summary, new ScrollViewer { Content = body }, scaleLeft: true);
+        var timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(300) };
+        void Update()
         {
-            HorizontalContentAlignment = HorizontalAlignment.Stretch,
-            VerticalContentAlignment = VerticalAlignment.Stretch
-        };
-        Grid.SetRow(taskNetworkHost, 1);
-        right.Children.Add(taskNetworkHost);
-        return root;
+            var counts = refresh();
+            card.IsVisible = counts != default;
+            empty.IsVisible = !card.IsVisible;
+            ShowNetworkCounts(rooms, servers, tunnels, counts);
+        }
+        timer.Tick += (_, _) => Update();
+        view.AttachedToVisualTree += (_, _) => { Update(); timer.Start(); };
+        view.DetachedFromVisualTree += (_, _) => timer.Stop();
+        return view;
     }
 
     private void SyncTaskPage()
     {
-        if (taskDownloadList == null) return;
-
-        if (taskDownloadCount != null)
-            taskDownloadCount.Text = operation == null || quietOperation ? "0" : "1";
-        if (taskNetworkState != null)
-            taskNetworkState.Text = network.HasTasks
-                ? T("进行中", "Active", "進行中")
-                : T("无", "None", "無");
-        if (taskDownloadState != null)
-            taskDownloadState.Text = operation == null || quietOperation
-                ? T("空闲", "Idle", "閒置")
-                : operation.IsCancellationRequested
-                    ? T("正在取消", "Canceling", "正在取消")
-                    : T("进行中", "Running", "執行中");
+        if (taskCards == null) return;
+        (int Rooms, int Servers, int Tunnels) links = default;
+        if (network.HasTasks)
+        {
+            if (taskNetworkCard == null)
+            {
+                taskNetworkCard = network.Tasks(out refreshNetworkCard);
+                taskCards.Children.Insert(0, taskNetworkCard);
+            }
+            links = refreshNetworkCard!();
+            taskNetworkCard.IsVisible = links != default;
+        }
+        else if (taskNetworkCard != null)
+        {
+            taskCards.Children.Remove(taskNetworkCard);
+            taskNetworkCard = null;
+            refreshNetworkCard = null;
+        }
 
         if (operation != null && !quietOperation)
         {
-            if (!ReferenceEquals(taskCardOperation, operation) || taskDownloadList.Children.Count == 0)
+            if (!ReferenceEquals(taskCardOperation, operation))
             {
-                taskDownloadList.Children.Clear();
-                taskDownloadList.Children.Add(BuildDownloadCard(operation));
+                if (taskDownloadCard != null) taskCards.Children.Remove(taskDownloadCard);
+                taskDownloadCard = BuildDownloadCard(operation);
+                taskCards.Children.Add(taskDownloadCard);
                 taskCardOperation = operation;
+                taskLastSpeed = 0;
             }
-            taskDownloadList.IsVisible = true;
             UpdateDownloadCard(operation);
         }
         else
         {
-            taskDownloadList.Children.Clear();
-            taskDownloadList.IsVisible = false;
+            if (taskDownloadCard != null) taskCards.Children.Remove(taskDownloadCard);
+            taskDownloadCard = null;
             taskCardOperation = null;
-            taskCardStatus = null;
+            taskCardProgress = taskCardStatus = null;
             taskCardCancel = null;
-        }
-
-        if (network.HasTasks)
-        {
-            if (taskNetworkHost != null && taskNetworkHost.Content == null)
-                taskNetworkHost.Content = network.Tasks();
-        }
-        else if (taskNetworkHost != null && taskNetworkHost.Content != null)
-        {
-            taskNetworkHost.Content = null;
+            if (links == default) return;
+            ShowNetworkCounts(progressCounter!, speedCounter!, fileCounter!, links);
         }
     }
 
     private MyCard BuildDownloadCard(CancellationTokenSource source)
     {
-        var heading = Text(T("下载任务", "Download task", "下載任務"), 13.5);
-        heading.FontWeight = FontWeight.SemiBold;
-        heading.Margin = new Thickness(15, 10, 15, 0);
-        heading.VerticalAlignment = VerticalAlignment.Center;
-
-        var icon = new Shape
-        {
-            Data = Geometry.Parse(TaskCancelIconData),
-            Width = 10,
-            Height = 10,
-            Fill = Blue,
-            Stretch = Stretch.Uniform,
-            HorizontalAlignment = HorizontalAlignment.Center,
-            VerticalAlignment = VerticalAlignment.Center
-        };
-        var cancelButton = Bare("flat", T("取消", "Cancel", "取消"), icon);
-        cancelButton.Width = cancelButton.Height = 26;
-        cancelButton.Margin = new Thickness(0, 5, 9, 0);
+        var heading = Text(T("下载任务", "Download task", "下載任務"));
+        heading.FontWeight = FontWeight.Bold;
+        heading.Margin = new Thickness(15, 12, 35, 0);
+        heading.VerticalAlignment = VerticalAlignment.Top;
+        var icon = new PathIcon { Data = Geometry.Parse(TaskCancelIconData), Width = 11, Height = 11 };
+        var cancelTitle = T("取消任务", "Cancel task", "取消任務");
+        var cancelButton = Bare("flat", cancelTitle, icon);
+        cancelButton.Name = "BtnCancel";
+        cancelButton.Width = cancelButton.Height = 20;
+        cancelButton.Margin = new Thickness(0, 10, 10, 0);
+        cancelButton.CornerRadius = new CornerRadius(10);
         cancelButton.HorizontalAlignment = HorizontalAlignment.Right;
-        cancelButton.VerticalAlignment = VerticalAlignment.Center;
-        cancelButton.Foreground = Blue;
-        ToolTip.SetTip(cancelButton, T("取消任务", "Cancel task", "取消任務"));
-        AutomationProperties.SetName(cancelButton, T("取消任务", "Cancel task", "取消任務"));
+        cancelButton.VerticalAlignment = VerticalAlignment.Top;
+        cancelButton.Foreground = (IBrush)Application.Current!.Resources["ColorBrush4"]!;
+        ToolTip.SetTip(cancelButton, cancelTitle);
         cancelButton.Click += (_, _) => CancelTask(source, cancelButton);
 
-        var header = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto") };
-        header.Children.Add(heading);
-        Grid.SetColumn(cancelButton, 1);
-        header.Children.Add(cancelButton);
-
-        var statusText = new TextBlock
+        var row = new Grid
         {
-            Text = CurrentTaskStatus(),
-            TextWrapping = TextWrapping.Wrap,
-            VerticalAlignment = VerticalAlignment.Center
+            Margin = new Thickness(14, 40, 15, 10), Height = 26,
+            ColumnDefinitions = new ColumnDefinitions("50,*")
         };
-        var activity = new ProgressBar
+        taskCardProgress = new TextBlock
         {
-            IsIndeterminate = true,
-            Height = 3,
-            Margin = new Thickness(0, 8, 0, 0)
+            Foreground = Blue, HorizontalAlignment = HorizontalAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Top
         };
-        var body = new StackPanel { Margin = new Thickness(18, 4, 18, 16) };
-        body.Children.Add(statusText);
-        body.Children.Add(activity);
-
-        var content = new Grid { RowDefinitions = new RowDefinitions("Auto,Auto") };
-        content.Children.Add(header);
-        Grid.SetRow(body, 1);
-        content.Children.Add(body);
-
-        taskCardStatus = statusText;
+        taskCardStatus = new TextBlock
+        {
+            VerticalAlignment = VerticalAlignment.Top, TextTrimming = TextTrimming.CharacterEllipsis
+        };
+        Grid.SetColumn(taskCardStatus, 1);
+        row.Children.Add(taskCardProgress);
+        row.Children.Add(taskCardStatus);
         taskCardCancel = cancelButton;
-        return new MyCard { Padding = new Thickness(0), Child = content };
+        return new MyCard { Child = new Grid { Children = { heading, row, cancelButton } } };
     }
 
     private string CurrentTaskStatus()
     {
-        string text = status.Text ?? "";
-        return text.Length == 0 ? T("正在运行", "Running", "正在執行中") : text;
+        string text = taskProgress ?? status.Text ?? "";
+        if (text.Length == 0) return T("正在运行", "Running", "正在執行中");
+        // Translate the engine's stage name only. Preserve all custom task names.
+        int split = text.IndexOf(' ');
+        if (split < 1) return text;
+        string? stage = text[..split] switch
+        {
+            "Libraries" => T("支持库", "Libraries", "支援庫"),
+            "Assets" => T("资源文件", "Assets", "資源檔案"),
+            _ => null
+        };
+        if (stage == null) return text;
+        var detail = text[(split + 1)..].TrimStart('·', ' ');
+        return detail.Length > 0 && char.IsAsciiDigit(detail[0]) ? $"{stage} · {detail}" : text;
+    }
+
+    // Match MeloongCore.StringUtils.FormatByteSize, including the 1000-unit cutoff.
+    private static string TaskRate(double bytes)
+    {
+        if (!double.IsFinite(bytes) || bytes < 0) return "—";
+        if (bytes < 1000) return $"{(long)bytes} B/s";
+        int unit = 0;
+        while (bytes >= 1000 && unit < 3) { bytes /= 1024; unit++; }
+        int digits = Math.Round(bytes).ToString(CultureInfo.InvariantCulture).Length;
+        return $"{Math.Round(bytes, Math.Clamp(3 - digits, 0, 2))} {"BKMG"[unit]}/s";
     }
 
     private void UpdateDownloadCard(CancellationTokenSource source)
     {
-        if (taskCardStatus != null)
+        // Sample exactly once for both panes. A short hold bridges a single quiet
+        // interval between files without carrying a stale speed into another task.
+        var sample = taskTransfer?.Snapshot();
+        double? fraction = sample?.Fraction;
+        string percent = "—", shortPercent = "—", speed = "—";
+        if (fraction is double progress && double.IsFinite(progress))
         {
-            string text = CurrentTaskStatus();
-            if (taskCardStatus.Text != text) taskCardStatus.Text = text;
+            progress = Math.Clamp(progress, 0, 1);
+            percent = progress > .999999 ? "100 %" :
+                (Math.Floor(progress * 10000) / 100).ToString("0.00", CultureInfo.InvariantCulture) + " %";
+            shortPercent = $"{Math.Floor(progress * 100)}%";
         }
-        if (taskCardCancel != null)
+        if (sample is { } transfer)
         {
-            bool enabled = !disposed && !source.IsCancellationRequested;
-            if (taskCardCancel.IsEnabled != enabled) taskCardCancel.IsEnabled = enabled;
+            if (transfer.BytesPerSecond > 0 || Stopwatch.GetElapsedTime(taskSpeedTimestamp).TotalSeconds >= 1)
+            {
+                taskLastSpeed = transfer.BytesPerSecond;
+                taskSpeedTimestamp = Stopwatch.GetTimestamp();
+            }
+            speed = TaskRate(taskLastSpeed);
         }
+        progressCounter!.Show(T("总进度", "Total progress", "總進度"), percent);
+        speedCounter!.Show(T("下载速度", "Download speed", "下載速度"), speed);
+        fileCounter!.Show(T("剩余文件", "Files remaining", "剩餘檔案"), sample?.Remaining?.ToString() ?? "—");
+        taskCardProgress!.Text = shortPercent;
+        taskCardStatus!.Text = CurrentTaskStatus();
+        taskCardCancel!.IsEnabled = !disposed && !source.IsCancellationRequested;
     }
 
     private void CancelTask(CancellationTokenSource source, Button button)
@@ -271,14 +314,12 @@ public sealed partial class MainWindow
 
     private void ClearTaskManager()
     {
-        if (taskNetworkHost != null) taskNetworkHost.Content = null;
         taskManagerView = null;
-        taskDownloadList = null;
-        taskNetworkHost = null;
-        taskDownloadCount = null;
-        taskNetworkState = null;
-        taskDownloadState = null;
-        taskCardStatus = null;
+        taskCards = null;
+        taskNetworkCard = taskDownloadCard = null;
+        refreshNetworkCard = null;
+        progressCounter = speedCounter = fileCounter = null;
+        taskCardProgress = taskCardStatus = null;
         taskCardCancel = null;
         taskCardOperation = null;
     }

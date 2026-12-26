@@ -1,3 +1,4 @@
+using System.Buffers;
 using System.Net;
 using System.Security.Cryptography;
 using System.Text.Json.Nodes;
@@ -43,7 +44,19 @@ public sealed partial class GameEngine
         return Convert.ToHexString(hash).Equals(file.Sha256 ?? file.Sha1, StringComparison.OrdinalIgnoreCase);
     }
 
-    private static async Task FetchAsync(Artifact file, bool verify, CancellationToken ct)
+    // A single installer or mapping is followed by local extraction or processing.
+    // Leave the task indeterminate until the next real batch is discovered.
+    private static async Task FetchStandaloneAsync(Artifact file, CancellationToken ct,
+        TaskTransfer? transfer, LaunchRun? run = null)
+    {
+        transfer?.BeginBatch(1);
+        await FetchAsync(file, true, ct, run, transfer).ConfigureAwait(false);
+        transfer?.CompleteFile();
+        transfer?.BeginBatch(0);
+    }
+
+    private static async Task FetchAsync(Artifact file, bool verify, CancellationToken ct, LaunchRun? run = null,
+        TaskTransfer? transfer = null)
     {
         ct.ThrowIfCancellationRequested();
         if (await MatchesAsync(file, file.Path, verify, ct).ConfigureAwait(false)) return;
@@ -66,7 +79,13 @@ public sealed partial class GameEngine
                     response.EnsureSuccessStatusCode();
                     await using (var output = new FileStream(temporary, FileMode.Create, FileAccess.Write,
                         FileShare.None, 81920, FileOptions.Asynchronous))
-                        await response.Content.CopyToAsync(output, deadline.Token).ConfigureAwait(false);
+                    {
+                        if (run is null && transfer is null)
+                            await response.Content.CopyToAsync(output, deadline.Token).ConfigureAwait(false);
+                        else
+                            await CopyDownloadAsync(response.Content, output, run, transfer, deadline.Token, file.Size)
+                                .ConfigureAwait(false);
+                    }
                     if (!await MatchesAsync(file, temporary, true, ct).ConfigureAwait(false))
                         throw new InvalidDataException($"Download verification failed: {Path.GetFileName(file.Path)}");
                     ct.ThrowIfCancellationRequested();
@@ -83,22 +102,55 @@ public sealed partial class GameEngine
         finally { File.Delete(temporary); }
     }
 
+    private static async Task CopyDownloadAsync(HttpContent content, Stream output, LaunchRun? run,
+        TaskTransfer? transfer, CancellationToken token, long expectedSize)
+    {
+        await using var input = await content.ReadAsStreamAsync(token).ConfigureAwait(false);
+        // Retry byte counts start at zero even though all received payloads
+        // contribute to the measured transfer rate.
+        long length = content.Headers.ContentLength ?? expectedSize;
+        long read = 0;
+        if (length > 0) transfer?.FileProgress(0, length);
+        byte[] buffer = ArrayPool<byte>.Shared.Rent(65536);
+        try
+        {
+            int bytes;
+            while ((bytes = await input.ReadAsync(buffer.AsMemory(), token).ConfigureAwait(false)) > 0)
+            {
+                run?.RecordDownload(bytes);
+                transfer?.RecordDownload(bytes);
+                read += bytes;
+                if (length > 0) transfer?.FileProgress(read, length);
+                await output.WriteAsync(buffer.AsMemory(0, bytes), token).ConfigureAwait(false);
+            }
+        }
+        finally { ArrayPool<byte>.Shared.Return(buffer); }
+    }
+
     private static async Task FetchAllAsync(IEnumerable<Artifact> source, bool verify, string label,
-        IProgress<string> progress, CancellationToken ct, Action<int, int>? counts = null)
+        IProgress<string> progress, CancellationToken ct, Action<int, int>? counts = null, LaunchRun? run = null)
     {
         var files = source.DistinctBy(file => file.Path).ToArray();
+        var transfer = progress as TaskTransfer;
+        transfer?.BeginBatch(files.Length);
         int done = 0;
         counts?.Invoke(0, files.Length);
         progress.Report($"{label} · 0/{files.Length}");
         await Parallel.ForEachAsync(files, new ParallelOptions { MaxDegreeOfParallelism = 10, CancellationToken = ct },
             async (file, token) =>
             {
-                await FetchAsync(file, verify, token).ConfigureAwait(false);
-                int count = Interlocked.Increment(ref done);
-                if (count == files.Length || count % Math.Max(1, files.Length / 100) == 0)
+                await FetchAsync(file, verify, token, run, transfer).ConfigureAwait(false);
+                // Post completion messages in the same order as the counter,
+                // even if two cached files finish on different workers.
+                lock (files)
                 {
-                    counts?.Invoke(count, files.Length);
-                    progress.Report($"{label} · {count}/{files.Length}");
+                    transfer?.CompleteFile();
+                    int count = ++done;
+                    if (count == files.Length || count % Math.Max(1, files.Length / 100) == 0)
+                    {
+                        counts?.Invoke(count, files.Length);
+                        progress.Report($"{label} · {count}/{files.Length}");
+                    }
                 }
             }).ConfigureAwait(false);
     }

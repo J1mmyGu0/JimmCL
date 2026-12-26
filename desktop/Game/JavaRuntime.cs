@@ -96,6 +96,8 @@ public sealed partial class GameEngine
         CancellationToken ct, LaunchRun? run = null)
     {
         if (major is < 7 or > 99) throw new InvalidDataException("Invalid Java version.");
+        var transfer = progress as TaskTransfer;
+        transfer?.BeginBatch(0);
         major = Math.Max(8, major);
         string runtimes = Path.Combine(LocalState.DataFolder(), "runtime");
         string destination = Path.Combine(runtimes, $"JimmCL-{RuntimePlatform}-{major}");
@@ -135,7 +137,8 @@ public sealed partial class GameEngine
                     }
                     catch (HttpRequestException) { /* Fall back to an architecture-matched Temurin release. */ }
                 }
-                if (!available) await DownloadTemurinAsync(staging, major, ct).ConfigureAwait(false);
+                if (!available) await DownloadTemurinAsync(staging, major, ct, run, transfer).ConfigureAwait(false);
+                transfer?.BeginBatch(0);
                 string java = Directory.EnumerateFiles(staging, JavaExecutable, options)
                     .FirstOrDefault(path => ReadMajor(path) == major)
                     ?? throw new FileNotFoundException($"Java {major} is unavailable for {RuntimePlatform}.");
@@ -156,7 +159,7 @@ public sealed partial class GameEngine
         var manifest = (index[RuntimePlatform]?[component] as JsonArray)?.FirstOrDefault()?["manifest"];
         if (manifest is null) return false;
         string metadata = Path.Combine(staging, "runtime.json");
-        await FetchAsync(Artifact.From(manifest, metadata), true, ct).ConfigureAwait(false);
+        await FetchAsync(Artifact.From(manifest, metadata), true, ct, run, progress as TaskTransfer).ConfigureAwait(false);
         var files = (await ReadAsync(metadata, ct).ConfigureAwait(false))["files"]!.AsObject();
         var downloads = new List<Artifact>();
         var executables = new List<string>();
@@ -182,7 +185,7 @@ public sealed partial class GameEngine
         }
         run?.Report(LaunchStepId.Java, 0.05);
         await FetchAllAsync(downloads, true, "Java", progress, ct,
-            (done, total) => run?.Report(LaunchStepId.Java, 0.05 + (total == 0 ? 0d : 0.9 * done / total)))
+            (done, total) => run?.Report(LaunchStepId.Java, 0.05 + (total == 0 ? 0d : 0.9 * done / total)), run)
             .ConfigureAwait(false);
         if (!OperatingSystem.IsWindows())
             foreach (string path in executables)
@@ -197,8 +200,10 @@ public sealed partial class GameEngine
         return true;
     }
 
-    private static async Task DownloadTemurinAsync(string staging, int major, CancellationToken ct)
+    private static async Task DownloadTemurinAsync(string staging, int major, CancellationToken ct, LaunchRun? run,
+        TaskTransfer? transfer)
     {
+        transfer?.BeginBatch(0);
         string os = OperatingSystem.IsMacOS() ? "mac" : Os;
         string architecture = Arch == Architecture.Arm64 ? "aarch64" : "x64";
         string url = $"https://api.adoptium.net/v3/assets/latest/{major}/hotspot?architecture={architecture}&os={os}&image_type=";
@@ -207,8 +212,8 @@ public sealed partial class GameEngine
         var package = versions.FirstOrDefault()?["binary"]?["package"]
             ?? throw new FileNotFoundException($"No Temurin Java {major} for {RuntimePlatform}.");
         string archive = Path.Combine(staging, "temurin.archive");
-        await FetchAsync(new Artifact(archive, package["link"]!.ToString(), null, package["size"]!.GetValue<long>(),
-            package["checksum"]!.ToString()), true, ct).ConfigureAwait(false);
+        await FetchStandaloneAsync(new Artifact(archive, package["link"]!.ToString(), null, package["size"]!.GetValue<long>(),
+            package["checksum"]!.ToString()), ct, transfer, run).ConfigureAwait(false);
         var destination = Directory.CreateDirectory(Path.Combine(staging, "temurin"));
         if (OperatingSystem.IsWindows()) ZipFile.ExtractToDirectory(archive, destination.FullName);
         else

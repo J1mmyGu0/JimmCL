@@ -2,7 +2,6 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Layout;
 using Avalonia.Media;
-using Avalonia.Threading;
 using Profile = JimmCL.Desktop.Multiplayer.Engine.JimmServerStore.Profile;
 
 namespace JimmCL.Desktop.Multiplayer;
@@ -15,31 +14,20 @@ public sealed partial class MultiplayerPages
     public bool HasTasks => (!context.Settings.HideRooms && (roomActive || entering != null)) ||
         (!context.Settings.HideServers && (creating != null || preparing.Count > 0 || runningServers.Count > 0 || activeTunnelId != null));
 
-    public Control Tasks()
+    public Control Tasks() => context.Window.BuildNetworkTasks(this);
+
+    // The task manager owns the single PageSpeedLeft pane and its 300 ms
+    // watcher. Return counts from the same snapshot that supplies CardLinks.
+    internal MyCard Tasks(out Func<(int Rooms, int Servers, int Tunnels)> refresh)
     {
-        var counters = new Grid { RowDefinitions = new RowDefinitions("*,Auto,0.6*,Auto,0.6*,Auto,*") };
-        var summary = new Border { Background = Brushes.White, Padding = new Thickness(26, 0), Child = counters };
         string roomTitle = T("陶瓦房间", "Terracotta room", "陶瓦房間");
         string serverTitle = T("服务器", "Server", "伺服器");
         string tunnelTitle = T("Lolia 公网映射", "Lolia forwarding", "Lolia 公網映射");
-        TextBlock Counter(string title, int position)
-        {
-            var label = Text(title, 14);
-            label.Foreground = Blue;
-            label.HorizontalAlignment = HorizontalAlignment.Center;
-            var value = Text("0", 20);
-            value.HorizontalAlignment = HorizontalAlignment.Center;
-            var group = Column(6, label, new Border { Height = 2, Background = Blue }, value);
-            Grid.SetRow(group, position);
-            counters.Children.Add(group);
-            return value;
-        }
-        var roomCount = Counter(roomTitle, 1);
-        var serverCount = Counter(serverTitle, 3);
-        var tunnelCount = Counter(tunnelTitle, 5);
-        var rows = Column(0);
-        var view = Line("200,*", 0, summary, Page(Card(T("联机任务", "Multiplayer tasks", "連線工作"), rows)));
-        var taskTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(600) };
+        var heading = Text(T("联机任务", "Multiplayer tasks", "連線工作"));
+        heading.Margin = new Thickness(15, 12, 0, 0);
+        heading.VerticalAlignment = VerticalAlignment.Top;
+        heading.FontWeight = FontWeight.Bold;
+        var rows = new StackPanel { Name = "PanLinks", Margin = new Thickness(15, 36, 22, 12) };
         string previous = "";
         void Add(string icon, string title, string description, Action open, string? copyLabel, string? value, string stopLabel, Func<Task> stop)
         {
@@ -61,20 +49,19 @@ public sealed partial class MultiplayerPages
             copy.IsVisible = !string.IsNullOrEmpty(value);
             rows.Children.Add(Line("*,Auto", 9, button, copy));
         }
-        void Refresh()
+        (int Rooms, int Servers, int Tunnels) Refresh()
         {
             bool showServers = !context.Settings.HideServers;
             bool showRoom = !context.Settings.HideRooms && (roomActive || entering != null);
             var running = runningServers.Values.Where(s => showServers && store.IsRunning(s)).ToArray();
-            bool tunnel = showServers && activeTunnelId != null;
+            var mapped = activeTunnelId == null ? null : running.FirstOrDefault(s => s.Id == activeTunnelId);
+            int servers = showServers ? running.Length + preparing.Count + (creating != null ? 1 : 0) : 0;
+            var counts = (showRoom ? 1 : 0, servers, mapped != null ? 1 : 0);
             string snapshot = string.Join("|", running.Select(s => $"{s.Id}:{StateOf(s)}")) +
-                $"{showRoom}:{showServers}:{roomGeneration}:{room.State}:{room.Room}:{room.Address}:{roomProgress}:{tunnelAddress}:{tunnelMessage}:{tunnel}:{entering != null}:{creating != null}:{preparing.Count}";
-            if (previous == snapshot) return;
+                $"{showRoom}:{showServers}:{roomGeneration}:{room.State}:{room.Room}:{room.Address}:{roomProgress}:{tunnelAddress}:{tunnelMessage}:{mapped?.Id}:{entering != null}:{creating != null}:{preparing.Count}";
+            if (previous == snapshot) return counts;
             previous = snapshot;
             rows.Children.Clear();
-            roomCount.Text = showRoom ? "1" : "0";
-            serverCount.Text = running.Length.ToString();
-            tunnelCount.Text = tunnel ? "1" : "0";
             if (showRoom)
             {
                 string code = room.State == "host-ok" ? room.Room : room.Address;
@@ -89,7 +76,7 @@ public sealed partial class MultiplayerPages
                     () => ShowServer(server), T("复制本机地址", "Copy local IP", "複製本機位址"), address,
                     T("停止服务器", "Stop server", "停止伺服器"), () => StopServerAsync(server));
             }
-            if (tunnel && activeTunnelId != null && runningServers.TryGetValue(activeTunnelId, out var mapped))
+            if (mapped != null)
             {
                 Add(TunnelIcon, $"{tunnelTitle} · {mapped.Name}", $"{tunnelMessage}  ·  {tunnelAddress}", () => ShowServer(mapped),
                     T("复制公网地址", "Copy public IP", "複製公網位址"), tunnelAddress, T("停止映射", "Stop forwarding", "停止映射"),
@@ -100,12 +87,9 @@ public sealed partial class MultiplayerPages
                     Link(ActionButton(T("取消创建", "Cancel installation", "取消建立"), () => creating?.Cancel()))));
             if (showServers && preparing.Count != 0)
                 rows.Children.Add(Text(T("正在启动服务器……", "Starting server…", "正在啟動伺服器……")));
-            if (rows.Children.Count == 0)
-                rows.Children.Add(Text(T("当前没有正在运行的联机任务", "No active multiplayer tasks", "目前沒有執行中的連線工作")));
+            return counts;
         }
-        taskTimer.Tick += (_, _) => Refresh();
-        view.AttachedToVisualTree += (_, _) => { previous = ""; Refresh(); taskTimer.Start(); };
-        view.DetachedFromVisualTree += (_, _) => taskTimer.Stop();
-        return view;
+        refresh = Refresh;
+        return new MyCard { Name = "CardLinks", Child = new Grid { Children = { heading, rows } } };
     }
 }

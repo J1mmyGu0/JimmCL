@@ -5,7 +5,6 @@ using Avalonia.Animation.Easings;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Input;
-using Avalonia.Input.Platform;
 using Avalonia.Interactivity;
 using Avalonia.Layout;
 using Avalonia.Media;
@@ -16,7 +15,7 @@ namespace JimmCL.Desktop;
 
 // Migrated from the same-source WPF and CE implementations:
 // - WPF/Pages/PageLaunch/MyMsgLogin.xaml(.vb): card size/colors, three-button layout,
-//   selectable caption, entrance rotation/translation/fade, 2000 ms auto open/copy and cancel.
+//   selectable caption, entrance rotation/translation/fade, 2000 ms auto open and cancel.
 // - CE/PCL.Launcher/UI/Dialogs/MyMsgLogin.cs and ViewModels/Launch/MyMsgLoginViewModel.cs:
 //   SelectableTextBlock caption, clipboard writer, cancel/finish cleanup, 200 ms bring-to-front.
 // - Port/Navigation/Overlays.cs PromptAsync: OverlayHost veil, disabling the previous layer,
@@ -27,6 +26,9 @@ namespace JimmCL.Desktop;
 // included in error text.
 public sealed partial class MainWindow
 {
+    private int loginRevision;
+    private Action? dismissLogin;
+
     // Avalonia transitions expect Avalonia's Easing type; bridge the adapted
     // CE/WPF easing implementations without changing their curves.
     private sealed class MotionEasing(JimmCL.Desktop.Motion.IEasing inner) : Avalonia.Animation.Easings.Easing
@@ -54,6 +56,8 @@ public sealed partial class MainWindow
         if (disposed || closing.IsCancellationRequested)
             return new LoginOverlayHandle(() => { });
 
+        int revision = ++loginRevision;
+        dismissLogin?.Invoke();
         var website = url.AbsoluteUri;
         // A virtual-screen test must never open a browser or touch the OS clipboard.
         bool interactive = url.Scheme == Uri.UriSchemeHttps &&
@@ -64,7 +68,6 @@ public sealed partial class MainWindow
         var finished = 0;
         var cancelInvoked = 0;
         var closingRegistration = default(CancellationTokenRegistration);
-        DispatcherTimer? timer = null;
 
         var heading = new TextBlock
         {
@@ -84,18 +87,28 @@ public sealed partial class MainWindow
             Background = Blue,
             HorizontalAlignment = HorizontalAlignment.Stretch
         };
-        var caption = new SelectableTextBlock
+        string Caption(bool? copied)
         {
-            Text = T(
-                $"登录网页将自动开启，请在网页中输入 {code}（已自动复制）。\n\n" +
+            var result = copied switch
+            {
+                true => T("（已自动复制）", " (copied automatically)", "（已自動複製）"),
+                false => T("（自动复制失败，请手动复制）", " (copy it manually)", "（自動複製失敗，請手動複製）"),
+                _ => ""
+            };
+            return T(
+                $"登录网页将自动开启，请在网页中输入 {code}{result}。\n\n" +
                 $"如果网络环境不佳，网页可能一直加载不出来，届时请使用加速器或 VPN 改善网络环境。\n" +
                 $"你也可以用其他设备打开 {website} 并输入上述代码。",
-                $"The sign-in webpage will open automatically. Enter {code} on the page (copied automatically).\n\n" +
+                $"The sign-in webpage will open automatically. Enter {code} on the page{result}.\n\n" +
                 $"If the page does not load because of network problems, use an accelerator or VPN to improve your connection.\n" +
                 $"You can also open {website} on another device and enter the code above.",
-                $"登入網頁將自動開啟，請在網頁中輸入 {code}（已自動複製）。\n\n" +
+                $"登入網頁將自動開啟，請在網頁中輸入 {code}{result}。\n\n" +
                 $"如果網路環境不佳，網頁可能一直載入不出來，屆時請使用加速器或 VPN 改善網路環境。\n" +
-                $"你也可以用其他裝置開啟 {website} 並輸入上述代碼。"),
+                $"你也可以用其他裝置開啟 {website} 並輸入上述代碼。");
+        }
+        var caption = new SelectableTextBlock
+        {
+            Text = Caption(null),
             Padding = new Thickness(1),
             FontSize = 15,
             LineHeight = 18,
@@ -183,30 +196,12 @@ public sealed partial class MainWindow
             Opacity = animate ? 0 : 1
         };
 
-        void OpenWebsite()
-        {
-            if (Volatile.Read(ref finished) != 0) return;
-            if (!interactive) return;
-            try { ctx.Open(website); }
-            catch (Exception ex) { Debug.WriteLine(ex.GetType().Name); }
-        }
-
-        async Task CopyCodeAsync()
-        {
-            if (Volatile.Read(ref finished) != 0) return;
-            try
-            {
-                if (!interactive) return;
-                var clipboard = TopLevel.GetTopLevel(veil)?.Clipboard;
-                if (clipboard is null) return;
-                await clipboard.SetTextAsync(code);
-            }
-            catch (Exception ex)
-            {
-                // Never log the exception message or code itself.
-                Debug.WriteLine(ex.GetType().Name);
-            }
-        }
+        var copy = new DeviceCodeCopy(
+            () => interactive && revision == loginRevision && Volatile.Read(ref finished) == 0 &&
+                !disposed && !closing.IsCancellationRequested && operation?.IsCancellationRequested != true,
+            () => DeviceCodeCopy.WriteAsync(this, code),
+            copied => caption.Text = Caption(copied),
+            () => ctx.Open(website));
 
         void Finish(bool invokeCancel)
         {
@@ -216,7 +211,7 @@ public sealed partial class MainWindow
                 try { cancel(); }
                 catch (Exception ex) { Debug.WriteLine(ex.GetType().Name); }
             }
-            if (!disposed && interactive && !invokeCancel)
+            if (!disposed && interactive && !invokeCancel && revision == loginRevision)
                 _ = BringToFrontAsync();
             if (Dispatcher.UIThread.CheckAccess())
                 BeginExit(invokeCancel);
@@ -226,16 +221,11 @@ public sealed partial class MainWindow
 
         void BeginExit(bool invokeCancel)
         {
-            if (timer != null)
-            {
-                timer.Stop();
-                timer.Tick -= OnAutoTick;
-            }
             root.Loaded -= OnLoaded;
             RemoveHandler(KeyDownEvent, OnKeyDown);
             closingRegistration.Unregister();
             root.IsHitTestVisible = false;
-            if (!animate || TopLevel.GetTopLevel(root) == null)
+            if (!animate || revision != loginRevision || TopLevel.GetTopLevel(root) == null)
             {
                 CleanupUi();
                 return;
@@ -287,6 +277,8 @@ public sealed partial class MainWindow
 
         void CleanupUi()
         {
+            if (revision == loginRevision) dismissLogin = null;
+            if (!OverlayHost.Children.Contains(veil)) return;
             try
             {
                 if (previous != null) previous.IsEnabled = true;
@@ -294,7 +286,7 @@ public sealed partial class MainWindow
             finally
             {
                 OverlayHost.Children.Remove(veil);
-                if (!disposed)
+                if (!disposed && revision == loginRevision)
                     try { previousFocus?.Focus(); }
                     catch (Exception ex) { Debug.WriteLine(ex.GetType().Name); }
             }
@@ -308,7 +300,7 @@ public sealed partial class MainWindow
                 if (disposed) return;
                 Dispatcher.UIThread.Post(() =>
                 {
-                    if (disposed) return;
+                    if (disposed || revision != loginRevision) return;
                     try
                     {
                         if (!IsVisible) return;
@@ -380,24 +372,8 @@ public sealed partial class MainWindow
             Finish(true);
         }
 
-        void OnAutoTick(object? sender, EventArgs e)
-        {
-            if (timer != null)
-            {
-                timer.Stop();
-                timer.Tick -= OnAutoTick;
-            }
-            if (Volatile.Read(ref finished) != 0) return;
-            OpenWebsite();
-            _ = CopyCodeAsync();
-        }
-
-        reopenButton.Click += (_, _) => OpenWebsite();
-        copyButton.Click += (_, _) =>
-        {
-            if (Volatile.Read(ref finished) == 0)
-                _ = CopyCodeAsync();
-        };
+        reopenButton.Click += async (_, _) => await copy.OpenAsync();
+        copyButton.Click += async (_, _) => await copy.CopyAsync();
         cancelButton.Click += (_, _) =>
         {
             if (Volatile.Read(ref finished) == 0)
@@ -407,6 +383,7 @@ public sealed partial class MainWindow
         try
         {
             OverlayHost.Children.Add(veil);
+            dismissLogin = () => { Finish(false); CleanupUi(); };
             if (previous != null) previous.IsEnabled = false;
             AddHandler(KeyDownEvent, OnKeyDown, RoutingStrategies.Tunnel);
             if (animate)
@@ -417,11 +394,9 @@ public sealed partial class MainWindow
                 closingRegistration.Unregister();
                 return new LoginOverlayHandle(() => { });
             }
-            timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(2) };
-            timer.Tick += OnAutoTick;
             if (Volatile.Read(ref finished) == 0)
             {
-                if (interactive) timer.Start();
+                if (interactive) _ = copy.StartAsync(2000);
                 reopenButton.Focus();
             }
             return new LoginOverlayHandle(() => Finish(false));

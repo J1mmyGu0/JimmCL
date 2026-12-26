@@ -19,8 +19,13 @@ internal static class PageMotion
     static readonly BackEaseWithPowerOut LeftBack = new(EasePower.Weak);
     static readonly ConditionalWeakTable<Control, Animation> Active = new();
 
-    public static void Enter(Control root, bool sidebar) => Start(root, sidebar, true);
-    public static void Exit(Control root, bool sidebar) => Start(root, sidebar, false);
+    public static void Enter(Control root, bool sidebar, bool scalePanel = false) => Start(root, sidebar, true, scalePanel);
+    public static void Exit(Control root, bool sidebar, bool scalePanel = false) => Start(root, sidebar, false, scalePanel);
+    public static void Resume(Control root)
+    {
+        if (Active.TryGetValue(root,out var active) && !active.Entering)
+            Start(root,active.Sidebar,true,false);
+    }
 
     public static void Reset(Control root)
     {
@@ -63,64 +68,48 @@ internal static class PageMotion
 
     static bool BackgroundIsTransparent(this Control c) => c is not Border { Background: not null };
 
-    static void Start(Control root, bool sidebar, bool enter)
+    static void Start(Control root, bool sidebar, bool enter, bool scalePanel)
     {
-        if (!enter && Active.TryGetValue(root,out var active) && !active.Entering) return;
-        if (enter) Reset(root);
-        else if (Active.TryGetValue(root,out var interrupted) && interrupted.Entering)
+        if (!root.IsVisible || TopLevel.GetTopLevel(root) is not { } clock ||
+            (root.TryFindResource("JimmMotion",out var motion) && motion is false))
         {
-            // A second navigation during an entry must continue from the
-            // current frame. Rebuild only the exit timing and keep the real
-            // baseline in each retargeted item for the later swap/reset.
-            if (!root.IsVisible || TopLevel.GetTopLevel(root) is not { } interruptedClock ||
-                (root.TryFindResource("JimmMotion",out var interruptedMotion) && interruptedMotion is false))
-            {
-                Reset(root);
-                return;
-            }
-            var retarget = new Animation(root,interruptedClock,sidebar,false);
-            int count = interrupted.Items.Count(item => !item.Scrollbar);
-            int index = 0;
-            foreach (var oldItem in interrupted.Items)
-            {
-                if (oldItem.Scrollbar)
-                {
-                    retarget.Items.Add(oldItem.RetargetExit(0));
-                    continue;
-                }
-                int childDelay = sidebar
-                    ? (int)Math.Round(70d * index / Math.Max(1,count))
-                    : index * 15;
-                retarget.Items.Add(oldItem.RetargetExit(childDelay));
-                index++;
-            }
-            Active.Remove(root);
-            Active.Add(root,retarget);
-            root.DetachedFromVisualTree -= Detached;
-            root.DetachedFromVisualTree += Detached;
-            retarget.Frame(default);
+            Reset(root);
             return;
         }
-        if (!root.IsVisible || TopLevel.GetTopLevel(root) is not { } clock ||
-            (root.TryFindResource("JimmMotion",out var motion) && motion is false)) return;
-        var controls = Targets(root).ToList();
-        if (controls.Count == 0) return;
         var batch = new Animation(root,clock,sidebar,enter);
-        int delay = 0;
-        for (int i = 0; i < controls.Count; i++)
+        if (Active.TryGetValue(root,out var interrupted) && interrupted.Entering != enter)
         {
-            var control = controls[i];
-            // MyPageLeft uses an absolute 70/Count*i exit delay; non-sidebar
-            // exits keep WPF's unbounded 15 ms stagger.
-            int itemDelay = sidebar && !enter
-                ? (int)Math.Round(70d * i / controls.Count)
-                : delay;
-            batch.Items.Add(new Item(control,itemDelay));
-            delay += sidebar ? (enter ? Math.Max(15-i,7)*2 : 0) : enter ? 25 : 15;
+            // A quick reversal keeps the actual frame and the original resting
+            // values, even when the old page has already faded completely.
+            int count = interrupted.Items.Count(item => !item.Scrollbar);
+            int index = 0;
+            foreach (var item in interrupted.Items)
+            {
+                int delay = enter || item.Scrollbar ? 0 : ExitDelay(index++,count,sidebar);
+                batch.Items.Add(item.Reverse(delay));
+            }
         }
-        if (!sidebar && root is ScrollViewer viewer &&
-            viewer.GetVisualDescendants().OfType<ScrollBar>().FirstOrDefault(b => b.IsVisible) is { } bar)
-            batch.Items.Add(new Item(bar,0,true));
+        else
+        {
+            if (interrupted != null && !enter) return;
+            Reset(root);
+            if (scalePanel)
+                batch.Items.Add(new Item(root,0,scalePanel:true));
+            else
+            {
+                var controls = Targets(root).ToList();
+                int delay = 0;
+                for (int i = 0; i < controls.Count; i++)
+                {
+                    batch.Items.Add(new Item(controls[i],enter ? delay : ExitDelay(i,controls.Count,sidebar)));
+                    delay += sidebar ? Math.Max(15-i,7)*2 : 25;
+                }
+                if (!sidebar && root is ScrollViewer viewer &&
+                    viewer.GetVisualDescendants().OfType<ScrollBar>().FirstOrDefault(b => b.IsVisible) is { } bar)
+                    batch.Items.Add(new Item(bar,0,scrollbar:true));
+            }
+            if (batch.Items.Count == 0) return;
+        }
         Active.Remove(root);
         Active.Add(root,batch);
         root.DetachedFromVisualTree -= Detached;
@@ -128,17 +117,22 @@ internal static class PageMotion
         batch.Frame(default);
     }
 
+    static int ExitDelay(int i,int count,bool sidebar) =>
+        sidebar ? (int)Math.Round(70d * i / count) : 15 * i;
+
     sealed class Item
     {
         readonly Control target;
         readonly ITransform? original;
         readonly TranslateTransform offset = new();
+        readonly ScaleTransform? scale;
+        readonly bool reversing;
         readonly double baseOpacity;
         readonly int delay;
-        readonly double startOpacity, startX, startY;
+        readonly double startOpacity, startX, startY, startScale = 1;
         public bool Scrollbar { get; }
 
-        public Item(Control target, int delay, bool scrollbar = false)
+        public Item(Control target, int delay, bool scrollbar = false, bool scalePanel = false)
         {
             this.target = target;
             this.delay = delay;
@@ -146,6 +140,7 @@ internal static class PageMotion
             original = target.RenderTransform;
             baseOpacity = target.Opacity;
             startOpacity = baseOpacity;
+            if (scalePanel) scale = new ScaleTransform();
         }
 
         Item(Item previous, int delay)
@@ -155,19 +150,20 @@ internal static class PageMotion
             baseOpacity = previous.baseOpacity;
             this.delay = delay;
             Scrollbar = previous.Scrollbar;
+            reversing = true;
             startOpacity = target.Opacity;
-            if (previous.original == null && target.RenderTransform is TranslateTransform shift)
-            {
-                startX = shift.X;
-                startY = shift.Y;
-            }
+            offset = previous.offset;
+            startX = offset.X;
+            startY = offset.Y;
+            scale = previous.scale;
+            startScale = scale?.ScaleX ?? 1;
         }
 
-        public Item RetargetExit(int delay) => new(this, delay);
+        public Item Reverse(int delay) => new(this, delay);
 
         public void Restore()
         {
-            if (ReferenceEquals(target.RenderTransform,offset))
+            if (ReferenceEquals(target.RenderTransform,offset) || (scale != null && ReferenceEquals(target.RenderTransform,scale)))
                 target.SetCurrentValue(Visual.RenderTransformProperty,original);
             if (!Scrollbar) target.SetCurrentValue(Visual.OpacityProperty,baseOpacity);
         }
@@ -175,11 +171,27 @@ internal static class PageMotion
         public bool Update(double elapsed,bool sidebar,bool enter)
         {
             double t = Math.Max(0,elapsed-delay);
-            if (original == null && !ReferenceEquals(target.RenderTransform,offset))
-                target.SetCurrentValue(Visual.RenderTransformProperty,offset);
+            ITransform transform = (ITransform?)scale ?? offset;
+            // FluentTheme gives native buttons an identity TransformOperations
+            // even when idle. Treat it as an empty slot, then restore it.
+            if ((original == null || original.Value.IsIdentity) && !ReferenceEquals(target.RenderTransform,transform))
+                target.SetCurrentValue(Visual.RenderTransformProperty,transform);
+            double initial = enter && !reversing ? 0 : startOpacity;
+            if (scale != null)
+            {
+                // MyPageLeft without AnimatedControl (launch, link and tasks).
+                double from = enter && !reversing ? .96 : startScale;
+                double progress = enter ? LeftBack.Ease(t/400) : Math.Pow(Math.Min(t/110,1),2);
+                scale.ScaleX = scale.ScaleY = from + ((enter ? 1 : .95)-from)*progress;
+                target.SetCurrentValue(Visual.OpacityProperty,enter
+                    ? initial + (baseOpacity-initial)*Math.Min(1,t/100)
+                    : initial*(1-Math.Clamp((t-30)/80,0,1)));
+                return t < (enter ? 400 : 110);
+            }
             if (Scrollbar)
             {
-                offset.X = enter ? 10*(1-Move.Ease(t/350)) : startX + 10*Math.Pow(Math.Min(1,t/90),3);
+                offset.X = enter ? (reversing ? startX : 10)*(1-Move.Ease(t/350))
+                    : startX + (10-startX)*Math.Pow(Math.Min(1,t/90),3);
                 return t < (enter ? 350 : 90);
             }
             if (!enter)
@@ -192,9 +204,9 @@ internal static class PageMotion
                 else offset.Y = startY - 6*progress;
                 return progress < 1;
             }
-            target.SetCurrentValue(Visual.OpacityProperty,baseOpacity*Fade.Ease(t/100));
-            if (sidebar) offset.X = -25 + 5*Move.Ease(t/200) + 20*LeftBack.Ease(t/300);
-            else offset.Y = -16 + 5*Move.Ease(t/250) + 11*Back.Ease(t/350);
+            target.SetCurrentValue(Visual.OpacityProperty,initial+(baseOpacity-initial)*Fade.Ease(t/100));
+            if (sidebar) offset.X = (reversing ? startX : -25)*(1-.2*Move.Ease(t/200)-.8*LeftBack.Ease(t/300));
+            else offset.Y = (reversing ? startY : -16)*(1-(5*Move.Ease(t/250)+11*Back.Ease(t/350))/16);
             return t < (sidebar ? 300 : 350);
         }
     }
@@ -209,6 +221,7 @@ internal static class PageMotion
         long previous = Stopwatch.GetTimestamp();
         double elapsed;
         public bool Entering { get; }
+        public bool Sidebar => sidebar;
         public Animation(Control root, TopLevel clock, bool sidebar, bool enter)
         {
             this.root = root;

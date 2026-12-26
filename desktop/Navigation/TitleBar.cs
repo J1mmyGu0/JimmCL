@@ -78,6 +78,8 @@ public sealed partial class MainWindow
     static readonly BackEaseWithPowerOut TitleBack = new(EasePower.Weak);
     static readonly BackEaseWithPowerOut TitleForward = new();
     static double TitleMix(double start,double end,double t) => start + (end-start)*Math.Clamp(t,0,1);
+    static Color NavigationColor(string key,Color fallback) =>
+        Application.Current!.TryFindResource(key,out var value) && value is Color color ? color : fallback;
 
     Control Brand()
     {
@@ -104,15 +106,52 @@ public sealed partial class MainWindow
 
     sealed class HeaderTab(Button button, TextBlock label, TranslateTransform offset)
     {
-        public readonly Button Button = button;
         readonly TitleTrack track = new();
+        readonly TitleTrack colorTrack = new();
+        readonly SolidColorBrush fill = new(Colors.Transparent);
+        readonly SolidColorBrush ink = new(Colors.White);
+        readonly Color tint = NavigationColor("ColorObject8",Color.Parse("#F3F6FC"));
+        public void Attach(bool motion)
+        {
+            fill.Color = Color.FromArgb(1,tint.R,tint.G,tint.B);
+            button.Background = fill;
+            button.Foreground = ink;
+            button.PropertyChanged += (_,e) =>
+            {
+                if (e.Property == IsPointerOverProperty || e.Property == Button.IsPressedProperty)
+                    Paint(motion);
+            };
+        }
+        public void Select(bool selected,bool motion)
+        {
+            if (button.Classes.Contains("current") == selected) return;
+            button.Classes.Set("current",selected);
+            Paint(motion);
+        }
+        void Paint(bool motion)
+        {
+            // MyRadioButton.ColorState.White uses independent press, hover,
+            // leave and selection durations, not a single presenter transition.
+            bool selected = button.Classes.Contains("current");
+            var oldFill = fill.Color;
+            var oldInk = ink.Color;
+            var targetInk = selected ? NavigationColor("ColorObject3",Color.Parse("#2B4BAD")) : Colors.White;
+            var targetFill = selected ? Colors.White
+                : Color.FromArgb(button.IsPressed ? (byte)120 : button.IsPointerOver ? (byte)50 : (byte)1,tint.R,tint.G,tint.B);
+            double duration = selected ? 120 : button.IsPressed ? 60 : button.IsPointerOver ? 90 : 150;
+            colorTrack.Run(button,motion,duration,ms =>
+            {
+                fill.Color = LerpColor(oldFill,targetFill,ms/duration);
+                ink.Color = LerpColor(oldInk,targetInk,ms/duration);
+            });
+        }
         public void Expand(bool open,bool animate)
         {
-            double width = Button.Width, x = offset.X, alpha = label.Opacity;
+            double width = button.Width, x = offset.X, alpha = label.Opacity;
             double target = open ? 32 + Math.Ceiling(label.DesiredSize.Width) : 32;
-            track.Run(Button,animate,220,ms =>
+            track.Run(button,animate,220,ms =>
             {
-                Button.Width = TitleMix(width,target,TabWidthEase.Ease(ms/220));
+                button.Width = TitleMix(width,target,TabWidthEase.Ease(ms/220));
                 offset.X = TitleMix(x,open ? 0 : 5,TabSlideEase.Ease(ms/200));
                 label.Opacity = TitleMix(alpha,open ? 1 : 0,
                     open ? TabFadeEase.Ease((ms-92)/125) : TitleSoftOut.Ease(ms/86));
@@ -152,6 +191,7 @@ public sealed partial class MainWindow
             tab.UseLayoutRounding = false;
             tab.HorizontalContentAlignment = HorizontalAlignment.Left;
             var entry = new HeaderTab(tab,text,offset);
+            entry.Attach(S.Animations);
             tab.PointerEntered += (_,_) =>
             {
                 tabLeaveGeneration++;
@@ -172,7 +212,7 @@ public sealed partial class MainWindow
             tab.Click += async (_,_) =>
             {
                 var target = lastPage.GetValueOrDefault(id,id);
-                if (target == current) return;
+                if (target == current) { ReturnToCurrentPage(); return; }
                 await Navigate(group.Pages.Any(s => s.Id == target) ? target : id);
             };
             tabs.Add(entry);
@@ -256,8 +296,11 @@ public sealed partial class MainWindow
         }
         innerTitle = title;
         if (rebuild || switching) SwitchTitleLayers(inner,!rebuild && S.Animations);
-        int selected = Where(current);
-        for (int i = 0; i < tabs.Count; i++) tabs[i].Button.Classes.Set("current",i == selected);
+        SelectTab(Where(current));
+    }
+    void SelectTab(int selected)
+    {
+        for (int i = 0; i < tabs.Count; i++) tabs[i].Select(i == selected,S.Animations);
     }
 
     Control SideIcon(string id)
@@ -288,45 +331,50 @@ public sealed partial class MainWindow
     {
         readonly TitleTrack track = new();
         readonly TitleTrack hoverTrack = new();
+        readonly SolidColorBrush tint = new(NavigationColor("ColorObject7",Color.Parse("#DEE9FD")));
+        readonly SolidColorBrush ink = new(NavigationColor("ColorObject1",Color.Parse("#2F323B")));
         readonly Border back = new()
         {
-            Background = (IBrush)Application.Current!.Resources["JimmBlue"]!,
-            CornerRadius = new CornerRadius(4), Opacity = 0, IsHitTestVisible = false,
-            HorizontalAlignment = HorizontalAlignment.Stretch, VerticalAlignment = VerticalAlignment.Stretch,
-            Margin = new Thickness(0, 2)
+            Name = "RectBack", Opacity = 0, IsHitTestVisible = false,
+            BorderBrush = new SolidColorBrush(NavigationColor("ColorObject6",Color.Parse("#D5E6FD")))
         };
-        readonly ScaleTransform itemScale = new(1, 1);
-        readonly ScaleTransform backScale = new(.8, .8);
-        bool hovered, pressed, motionEnabled;
+        bool motionEnabled;
         public void Attach(Grid content, bool motion)
         {
+            // Side rows use MyListItem.IsScaleAnimationEnabled = False.
+            // The fill spans all 36 DIP. Only RectCheck is inset by 6 on each
+            // edge. Keep the button's transform free for PageLeft's slide.
             motionEnabled = motion;
-            back.RenderTransform = backScale;
-            back.RenderTransformOrigin = RelativePoint.Center;
+            back.Background = tint;
             content.Children.Insert(0, back);
             button.Background = Brushes.Transparent;
-            button.RenderTransform = itemScale;
-            button.RenderTransformOrigin = RelativePoint.Center;
-            button.PointerEntered += (_, _) => { hovered = true; Paint(true); };
-            button.PointerExited += (_, _) => { hovered = pressed = false; Paint(true); };
-            button.PointerPressed += (_, _) => { pressed = true; Paint(true); };
-            button.PointerReleased += (_, _) => { pressed = false; Paint(true); };
-        }
-        void Paint(bool animate)
-        {
-            double startAlpha = back.Opacity, startScale = backScale.ScaleX, startItem = itemScale.ScaleX;
-            double targetAlpha = hovered ? (pressed ? .18 : .10) : 0;
-            double targetScale = hovered ? 1 : .8;
-            double targetItem = hovered && pressed ? .98 : 1;
-            double duration = hovered ? (pressed ? 108 : 192) : 180;
-            hoverTrack.Run(button, animate && motionEnabled, duration, ms =>
+            button.Foreground = ink;
+            button.VerticalContentAlignment = VerticalAlignment.Stretch;
+            button.RenderTransform = null;
+            button.Transitions = null;
+            button.PropertyChanged += (_,e) =>
             {
-                double t = Math.Clamp(ms / duration, 0, 1);
-                double e = TitleSoftOut.Ease(t);
-                back.Opacity = startAlpha + (targetAlpha - startAlpha) * e;
-                backScale.ScaleX = backScale.ScaleY = startScale + (targetScale - startScale) * e;
-                double item = startItem + (targetItem - startItem) * e;
-                itemScale.ScaleX = itemScale.ScaleY = item;
+                if (e.Property == Button.IsPressedProperty || e.Property == IsPointerOverProperty ||
+                    (e.Property == RenderTransformProperty && (button.IsPointerOver || back.Opacity > 0)))
+                    Paint();
+            };
+            button.DetachedFromVisualTree += (_,_) => back.Opacity = 0;
+        }
+        void Paint()
+        {
+            bool hovered = button.IsPointerOver && button.RenderTransform is not TranslateTransform;
+            bool pressed = button.IsPressed && !button.Classes.Contains("current");
+            double duration = hovered ? 120 : 180;
+            back.BorderThickness = new Thickness(1/(TopLevel.GetTopLevel(button)?.RenderScaling ?? 1));
+            double startAlpha = back.Opacity;
+            Color from = tint.Color;
+            var target = pressed ? NavigationColor("ColorObject6",Color.Parse("#D5E6FD"))
+                                 : NavigationColor("ColorObjectBg1",Color.Parse("#BEDEECFD"));
+            hoverTrack.Run(button,motionEnabled,duration,ms =>
+            {
+                double t = ms / duration;
+                if (hovered) tint.Color = LerpColor(from,target,t);
+                back.Opacity = hovered ? TitleMix(startAlpha,1,TabSlideEase.Ease(t)) : startAlpha*(1-t);
             });
         }
         public void Select(string current,bool animate)
@@ -335,8 +383,12 @@ public sealed partial class MainWindow
             if (button.Classes.Contains("current") == selected) return;
             button.Classes.Set("current",selected);
             double height = indicator.Height, alpha = indicator.Opacity;
+            var from = ink.Color;
+            var target = selected ? NavigationColor("ColorObject3",Color.Parse("#2B4BAD"))
+                                  : NavigationColor("ColorObject1",Color.Parse("#2F323B"));
             track.Run(button,animate,selected ? 300 : 120,ms =>
             {
+                ink.Color = LerpColor(from,target,Math.Min(1,ms/(selected ? 200 : 120)));
                 if (selected)
                 {
                     double progress = .4*TitleSoftOut.Ease(ms/200) + .6*TitleBack.Ease(ms/300);
@@ -356,6 +408,7 @@ public sealed partial class MainWindow
     readonly List<SideEntry> sideEntries = [];
     void BuildSide(Group group)
     {
+        side.Margin = new Thickness(0,12,0,0);
         sidebar.Width = double.NaN;
         sidebar.MinWidth = group.Pages[0].Id switch
         {
@@ -373,17 +426,21 @@ public sealed partial class MainWindow
         {
             if (item.Id == "browse")
                 side.Children.Add(new TextBlock { Text = T("社区资源","Community","社群資源"), Margin = new Thickness(13,20,5,4), Opacity = .6, FontSize = 12 });
-            var accent = new Border { Width = 5, Height = 0, CornerRadius = new CornerRadius(2), Background = Blue,
+            var accent = new Border { Name = "RectCheck", Width = 5, Height = 0, CornerRadius = new CornerRadius(2), Background = Blue,
                 HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Center,
                 Margin = new Thickness(-1,0,0,0), Opacity = 0, IsHitTestVisible = false };
             var icon = new Grid { Width = 20, Children = { SideIcon(item.Id) } };
             var words = Text(item.Label,14);
             words.TextWrapping = TextWrapping.NoWrap;
             var label = Line(10,icon,words);
-            label.Margin = new Thickness(14,0,S.Compact ? 12 : 20,0);
+            label.Margin = new Thickness(14,0,S.Compact ? 12 : item.Id is "language" or "updates" or "migration" ? 4 : 35,0);
             var content = new Grid { Children = { accent, label } };
             var button = Bare("side",item.Label,content);
-            button.Click += async (_,_) => await Navigate(item.Id);
+            button.Click += async (_,_) =>
+            {
+                if (item.Id == current) { ReturnToCurrentPage(); return; }
+                await Navigate(item.Id);
+            };
             var entry = new SideEntry(item.Id,button,accent);
             entry.Attach(content,S.Animations);
             entry.Select(current,false);

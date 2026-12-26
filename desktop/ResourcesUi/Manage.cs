@@ -35,51 +35,49 @@ public sealed partial class ResourcePages
         emptyCard.HorizontalAlignment = HorizontalAlignment.Center;
         emptyCard.VerticalAlignment = VerticalAlignment.Center;
         emptyCard.IsVisible = false;
-        var loadingView = new JimmCL.Desktop.MyLoading
+        var loader = new MyLoading
         {
-            Text = T("正在加载 Mod 列表", "Loading mods", "正在載入 Mod 清單"),
-            Foreground = accent,
-            Running = false, Width = 280, Height = 112
+            Text = T("正在获取 Mod 列表", "Loading mods", "正在取得 Mod 清單"),
+            ShowProgress = true,
+            Running = false
         };
-        var loadingCard = D.Card(loadingView, new Thickness(0));
-        loadingCard.Margin = new Thickness(40);
-        loadingCard.HorizontalAlignment = HorizontalAlignment.Center;
-        loadingCard.VerticalAlignment = VerticalAlignment.Center;
-        loadingCard.IsVisible = false;
-        var summary = Label("", 13);
-        summary.HorizontalAlignment = HorizontalAlignment.Center;
-        var actions = new WrapPanel { HorizontalAlignment = HorizontalAlignment.Center };
-        var selection = D.Card(Column(summary, actions), new Thickness(16, 10, 16, 10));
-        selection.IsVisible = false;
-        selection.VerticalAlignment = VerticalAlignment.Bottom;
-        selection.HorizontalAlignment = HorizontalAlignment.Center;
-        selection.Margin = new Thickness(20, 0, 20, 12);
-        var view = new Grid { Children = { scroll, emptyCard, loadingCard, selection } };
+        var loadingCard = loader.CreateCard();
+        var selection = new ModSelection();
+        var view = new Grid { Children = { scroll, emptyCard, loadingCard, selection.Card } };
         scroll.IsVisible = false;
         loadingCard.IsVisible = true;
-        loadingView.Running = true;
+        loader.Running = true;
         List<LocalMod> all = [];
         List<LocalMod> visible = [];
         string folder = "";
         string instance = context.Instance;
         var bulk = new Dictionary<ModAction, Button>();
+        var cancel = Command(T("取消", "Cancel", "取消"), work.Cancel, false, 0);
+        cancel.Height = 28;
+        cancel.MinHeight = 0;
+        cancel.Margin = default;
+        cancel.IsVisible = false;
+        bool refreshing = true, loadFailed = false, operation = false;
+        int refreshVersion = 0;
 
         void UpdateViewState()
         {
-            bool loading = work.Activity.IsVisible;
-            loadingView.Running = loading;
+            bool loading = refreshing || loadFailed;
             loadingCard.IsVisible = loading;
-            bool showEmpty = !loading && all.Count == 0 && string.IsNullOrWhiteSpace(work.Message.Text);
+            loader.Running = refreshing;
+            loader.IsError = loadFailed;
+            bool working = work.Activity.IsVisible;
+            bool showEmpty = !loading && !working && all.Count == 0 && string.IsNullOrWhiteSpace(work.Message.Text);
             emptyCard.IsVisible = showEmpty;
-            // Keep the list card visible while working so the existing Cancel
-            // action (inside its header) remains reachable during an update.
-            scroll.IsVisible = !showEmpty;
-            selection.IsVisible = !loading && all.Any(item => item.Selected);
+            scroll.IsVisible = !loading && !showEmpty;
+            int count = loading || working ? 0 : all.Count(x => x.Selected);
+            main.Margin = new Thickness(25, 25, 25, count > 0 ? 105 : 25);
+            selection.Update(count, T($"已选择 {count} 个文件", $"{count} files selected", $"已選取 {count} 個檔案"));
+            UpdateCancel();
         }
 
         void SelectionChanged()
         {
-            int count = all.Count(x => x.Selected);
             foreach (var (action, button) in bulk)
                 button.IsEnabled = all.Any(item => item.Selected && (action switch
                 {
@@ -88,8 +86,6 @@ public sealed partial class ResourcePages
                     ModAction.Disable => item.Enabled,
                     _ => true
                 }));
-            main.Margin = new Thickness(25, 25, 25, count > 0 ? 105 : 25);
-            summary.Text = T($"已选择 {count} 个文件", $"{count} files selected", $"已選取 {count} 個檔案");
             UpdateViewState();
         }
 
@@ -264,18 +260,75 @@ public sealed partial class ResourcePages
 
         async Task Refresh(CancellationToken ct)
         {
-            if (instance != context.Instance)
+            int version = ++refreshVersion;
+            refreshing = true;
+            loadFailed = false;
+            loader.IsError = false;
+            loader.Progress = 0;
+            UpdateViewState();
+            string targetInstance = context.Instance;
+            try
             {
-                instance = context.Instance;
-                all.Clear();
-                Render(true);
+                if (instance != targetInstance)
+                {
+                    instance = targetInstance;
+                    all.Clear();
+                    Render(true);
+                }
+                folder = ResourceFiles.DirectoryFor(targetInstance, "mods");
+                string currentFolder = folder;
+                long lastProgress = Environment.TickCount64 - 100;
+                var progress = new Progress<double>(value =>
+                {
+                    if (version != refreshVersion || !refreshing || targetInstance != context.Instance) return;
+                    long now = Environment.TickCount64;
+                    if (value < 1 && now - lastProgress < 100) return;
+                    lastProgress = now;
+                    loader.Progress = value;
+                });
+                var result = await Task.Run(() => ResourceFiles.EnumerateMods(currentFolder, ct, progress), ct);
+                if (version != refreshVersion) return;
+                if (targetInstance != context.Instance)
+                {
+                    instance = context.Instance;
+                    all.Clear();
+                    Render(true);
+                    return;
+                }
+                all = result;
+                Render();
             }
-            folder = ResourceFiles.DirectoryFor(context.Instance, "mods");
-            all = await Task.Run(() => ResourceFiles.EnumerateMods(folder, ct), ct);
-            Render();
+            catch (OperationCanceledException) when (ct.IsCancellationRequested)
+            {
+                throw;
+            }
+            catch (Exception ex)
+            {
+                if (version != refreshVersion || targetInstance != context.Instance) return;
+                loadFailed = true;
+                loader.TextError = work.Describe(ex);
+                throw;
+            }
+            finally
+            {
+                if (version == refreshVersion)
+                {
+                    refreshing = false;
+                    loader.Running = false;
+                    UpdateViewState();
+                }
+            }
         }
 
-        void Change(IEnumerable<LocalMod> selection, ModAction action) => work.Run(async ct =>
+        void RunOperation(Func<CancellationToken, Task> action) => work.Run(async ct =>
+        {
+            operation = true;
+            UpdateCancel();
+            try { await action(ct); }
+            finally { operation = false; UpdateCancel(); }
+        });
+
+        void Change(IEnumerable<LocalMod> selection, ModAction action) => RunOperation(async ct =>
         {
             var selected = selection.Where(x => action switch
             {
@@ -382,29 +435,20 @@ public sealed partial class ResourcePages
         }
         void Bulk(string title, ModAction action)
         {
-            var button = ActionButton(title, () => Change(all.Where(x => x.Selected), action));
+            var button = selection.Add(action, title);
+            button.Click += (_, _) => Change(all.Where(x => x.Selected), action);
             bulk.Add(action, button);
-            actions.Children.Add(button);
         }
         Bulk(T("更新", "Update", "更新"), ModAction.Update);
         Bulk(T("启用", "Enable", "啟用"), ModAction.Enable);
         Bulk(T("禁用", "Disable", "停用"), ModAction.Disable);
         Bulk(T("删除", "Delete", "刪除"), ModAction.Remove);
-        actions.Children.Add(ActionButton(T("取消选择", "Clear selection", "取消選擇"), () =>
+        selection.Add(ModAction.Cancel, T("取消选择", "Clear selection", "取消選擇")).Click += (_, _) =>
         {
             foreach (var item in all) item.Selected = false;
             Render();
-        }));
-
-        foreach (var action in actions.Children.OfType<Button>())
-        {
-            action.Classes.Add("link");
-            action.MinHeight = 0;
-            action.Height = 24;
-            action.Padding = new Thickness(0);
-            action.Margin = new Thickness(0, 0, 12, 0);
-        }
-        void Import() => work.Run(async ct =>
+        };
+        void Import() => RunOperation(async ct =>
         {
             var files = await context.Window.StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
             {
@@ -451,15 +495,16 @@ public sealed partial class ResourcePages
         var reload = D.Surface(D.Glyph("M15,6 A7,7 0 1 0 15,11 M15,1 L15,6 10,6", 14, 14), () => work.Run(RefreshWithUpdates));
         reload.Width = reload.Height = 28;
         ToolTip.SetTip(reload, T("刷新并检查更新", "Refresh and check updates", "重新整理並檢查更新"));
-        var cancel = Command(T("取消", "Cancel", "取消"), work.Cancel, false, 0);
-        cancel.Height = 28;
-        cancel.MinHeight = 0;
-        cancel.Margin = default;
-        cancel.IsVisible = false;
+        void UpdateCancel() => cancel.IsVisible = work.Activity.IsVisible && operation && !refreshing;
+        loadingCard.PointerReleased += (_, e) =>
+        {
+            if (loader.IsError && !refreshing && !work.Activity.IsVisible &&
+                e.InitialPressMouseButton == Avalonia.Input.MouseButton.Left)
+                work.Run(Refresh);
+        };
         work.Activity.PropertyChanged += (_, e) =>
         {
             if (e.Property != Visual.IsVisibleProperty) return;
-            cancel.IsVisible = work.Activity.IsVisible;
             UpdateViewState();
         };
         work.Message.IsVisible = false;
@@ -500,5 +545,4 @@ public sealed partial class ResourcePages
         return view;
     }
 
-    private enum ModAction { Enable, Disable, Update, Remove }
 }

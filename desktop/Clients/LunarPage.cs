@@ -1,10 +1,13 @@
 using System.Diagnostics;
 using System.Globalization;
 using Avalonia;
+using Avalonia.Animation;
 using Avalonia.Controls;
 using Avalonia.Interactivity;
 using Avalonia.Layout;
 using Avalonia.Media;
+using JimmCL.Desktop.ResourcesUi;
+using D = JimmCL.Desktop.ResourcesUi.DownloadStyle;
 
 namespace JimmCL.Desktop.Clients;
 
@@ -35,8 +38,7 @@ internal sealed class LunarPage
     private Button? modsFilterAllButton;
     private Button? modsFilterEnabledButton;
     private Button? modsFilterDisabledButton;
-    private Border? modsSelectionBar;
-    private TextBlock? modsSelectLabel;
+    private ModSelection? modsSelectionBar;
     private Button? modsEnableButton;
     private Button? modsDisableButton;
     private Button? modsDeleteButton;
@@ -69,7 +71,7 @@ internal sealed class LunarPage
             if (modProfile == null) UpdateLauncherStatus();
         };
         if (modProfile == null) BuildDownload();
-        else BuildModsHost(modProfile);
+        else BuildModsHost(modProfile, root);
         return root;
     }
 
@@ -275,7 +277,7 @@ internal sealed class LunarPage
 
     // ---- Lunar profile local Mod manager --------------------------------
 
-    private void BuildModsHost(LunarProfile profile)
+    private void BuildModsHost(LunarProfile profile, Grid root)
     {
         currentModsProfile = profile;
         currentModsFolder = service.ModsFolderFor(profile);
@@ -294,19 +296,16 @@ internal sealed class LunarPage
                 context.T("Mod 管理", "Mod management", "Mod 管理")));
             return;
         }
-        var panel = new StackPanel { Spacing = 0 };
-        detailHost.Children.Add(panel);
-        panel.Children.Add(UiKit.Card(UiKit.Muted(context.T(
-            "在这里启用、禁用、删除或从文件安装该 Lunar 档案的本地 Mod。更改只作用于这个档案的 Mod 文件夹。",
-            "Enable, disable, delete or install local Mods for this Lunar profile. Changes only affect this profile's Mod folder.",
-            "在這裡啟用、停用、刪除或從檔案安裝該 Lunar 檔案的本機 Mod。變更只作用於這個檔案的 Mod 資料夾。"))));
-        var toolbar = new StackPanel { Spacing = 6 };
+        detailHost.Margin = new Thickness(25, 25, 25, 25);
+        detailHost.Spacing = 15;
         modsBuilding = true;
         modsSearchBox = new TextBox
         {
             PlaceholderText = context.T("搜索 Mod 名称、文件名、版本或作者",
                 "Search Mod name, filename, version or author",
-                "搜尋 Mod 名稱、檔案名稱、版本或作者")
+                "搜尋 Mod 名稱、檔案名稱、版本或作者"),
+            HorizontalAlignment = HorizontalAlignment.Stretch, Height = 35, MinHeight = 35,
+            Background = Brushes.White
         };
         modsSearchBox.TextChanged += (_, _) =>
         {
@@ -314,68 +313,76 @@ internal sealed class LunarPage
             modsQuery = modsSearchBox.Text?.Trim() ?? "";
             ApplyModFilter();
         };
-        toolbar.Children.Add(modsSearchBox);
-        var actions = UiKit.Wrap();
-        modsFilterAllButton = UiKit.Button(context.T("全部", "All", "全部"));
-        modsFilterAllButton.Click += (_, _) => SetModFilter(0);
-        actions.Children.Add(modsFilterAllButton);
-        modsFilterEnabledButton = UiKit.Button(context.T("已启用", "Enabled", "已啟用"));
-        modsFilterEnabledButton.Click += (_, _) => SetModFilter(1);
-        actions.Children.Add(modsFilterEnabledButton);
-        modsFilterDisabledButton = UiKit.Button(context.T("已禁用", "Disabled", "已停用"));
-        modsFilterDisabledButton.Click += (_, _) => SetModFilter(2);
-        actions.Children.Add(modsFilterDisabledButton);
-        Button refresh = UiKit.Button(context.T("刷新", "Refresh", "重新整理"));
-        refresh.Click += (_, _) => RefreshModsList(profile);
-        actions.Children.Add(refresh);
-        Button install = UiKit.Button(context.T("从文件安装", "Install from file", "從檔案安裝"), primary: true);
-        install.Click += AsyncClick(() => InstallModsFromFileAsync(profile));
-        actions.Children.Add(install);
-        Button openFolder = UiKit.Button(context.T("打开 Mod 文件夹", "Open Mods folder", "開啟 Mod 資料夾"));
+        detailHost.Children.Add(modsSearchBox);
+        Button ToolButton(string title, bool primary, double width = 110)
+        {
+            var button = new Button
+            {
+                Content = title, MinWidth = width, Height = 35, Padding = new Thickness(10, 0),
+                Margin = new Thickness(0, 0, 15, 7)
+            };
+            if (primary) button.Classes.Add("primary");
+            return button;
+        }
+        Button Pill(string title, Action click)
+        {
+            var button = new Button
+            {
+                Content = title, Margin = new Thickness(2, 0), Padding = new Thickness(11, 0)
+            };
+            button.Classes.Add("pill");
+            button.Click += (_, _) => click();
+            return button;
+        }
+        var toolbox = new WrapPanel { ItemSpacing = 0, LineSpacing = 0 };
+        Button openFolder = ToolButton(context.T("打开 Mod 文件夹", "Open Mods folder", "開啟 Mod 資料夾"), true);
         openFolder.Click += (_, _) => OpenModsFolder(profile);
-        actions.Children.Add(openFolder);
-        Button selectAll = UiKit.Button(context.T("全选", "Select all", "全選"));
+        toolbox.Children.Add(openFolder);
+        Button install = ToolButton(context.T("从文件安装", "Install from file", "從檔案安裝"), false);
+        install.Click += AsyncClick(() => InstallModsFromFileAsync(profile));
+        toolbox.Children.Add(install);
+        Button selectAll = ToolButton(context.T("全选", "Select all", "全選"), false);
         selectAll.Click += (_, _) => SelectAllVisibleMods();
-        actions.Children.Add(selectAll);
-        toolbar.Children.Add(actions);
-        modsBuilding = false;
-        panel.Children.Add(UiKit.Card(toolbar, context.T("搜索与操作", "Search and actions", "搜尋與操作")));
+        toolbox.Children.Add(selectAll);
+        detailHost.Children.Add(D.Card(toolbox, new Thickness(15, 11, 15, 8)));
+        var tabs = new WrapPanel { ItemSpacing = 0, LineSpacing = 4 };
+        modsFilterAllButton = Pill(context.T("全部", "All", "全部"), () => SetModFilter(0));
+        tabs.Children.Add(modsFilterAllButton);
+        modsFilterEnabledButton = Pill(context.T("已启用", "Enabled", "已啟用"), () => SetModFilter(1));
+        tabs.Children.Add(modsFilterEnabledButton);
+        modsFilterDisabledButton = Pill(context.T("已禁用", "Disabled", "已停用"), () => SetModFilter(2));
+        tabs.Children.Add(modsFilterDisabledButton);
+        var reload = D.Surface(D.Glyph("M15,6 A7,7 0 1 0 15,11 M15,1 L15,6 10,6", 14, 14),
+            () => RefreshModsList(profile));
+        reload.Width = reload.Height = 28;
+        reload.VerticalAlignment = VerticalAlignment.Center;
+        ToolTip.SetTip(reload, context.T("刷新", "Refresh", "重新整理"));
+        var header = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), ColumnSpacing = 8 };
+        header.Children.Add(tabs);
+        Grid.SetColumn(reload, 1);
+        header.Children.Add(reload);
         modsStatus = new TextBlock
         {
-            TextWrapping = TextWrapping.Wrap, FontSize = 12, Margin = new Thickness(2, 0, 2, 8)
+            TextWrapping = TextWrapping.Wrap, FontSize = 12, IsVisible = false, Foreground = UiKit.Danger
         };
-        panel.Children.Add(modsStatus);
-        modsListPanel = new StackPanel { Spacing = 0 };
-        panel.Children.Add(modsListPanel);
-        var barBody = new StackPanel { Spacing = 6 };
-        modsSelectLabel = new TextBlock { FontWeight = FontWeight.SemiBold, TextWrapping = TextWrapping.Wrap };
-        barBody.Children.Add(modsSelectLabel);
-        var barActions = UiKit.Wrap();
-        modsEnableButton = UiKit.Button(context.T("启用", "Enable", "啟用"));
+        modsListPanel = new StackPanel { Spacing = 2 };
+        var listBody = new StackPanel { Spacing = 8 };
+        listBody.Children.Add(header);
+        listBody.Children.Add(modsStatus);
+        listBody.Children.Add(modsListPanel);
+        detailHost.Children.Add(D.Card(listBody));
+        modsSelectionBar = new ModSelection();
+        modsEnableButton = modsSelectionBar.Add(ModAction.Enable, context.T("启用", "Enable", "啟用"));
         modsEnableButton.Click += AsyncClick(() => SetSelectedModsEnabledAsync(true));
-        barActions.Children.Add(modsEnableButton);
-        modsDisableButton = UiKit.Button(context.T("禁用", "Disable", "停用"));
+        modsDisableButton = modsSelectionBar.Add(ModAction.Disable, context.T("禁用", "Disable", "停用"));
         modsDisableButton.Click += AsyncClick(() => SetSelectedModsEnabledAsync(false));
-        barActions.Children.Add(modsDisableButton);
-        modsDeleteButton = UiKit.Button(context.T("删除", "Delete", "刪除"), danger: true);
+        modsDeleteButton = modsSelectionBar.Add(ModAction.Remove, context.T("删除", "Delete", "刪除"));
         modsDeleteButton.Click += AsyncClick(DeleteSelectedModsAsync);
-        barActions.Children.Add(modsDeleteButton);
-        Button cancel = UiKit.Button(context.T("取消选择", "Clear selection", "取消選取"));
+        var cancel = modsSelectionBar.Add(ModAction.Cancel, context.T("取消选择", "Clear selection", "取消選取"));
         cancel.Click += (_, _) => ClearModSelection();
-        barActions.Children.Add(cancel);
-        barBody.Children.Add(barActions);
-        modsSelectionBar = new Border
-        {
-            Child = barBody,
-            IsVisible = false,
-            Padding = new Thickness(14),
-            Margin = new Thickness(0, 4, 0, 0),
-            CornerRadius = new CornerRadius(8),
-            BorderBrush = UiKit.CardBorder,
-            BorderThickness = new Thickness(1),
-            Background = UiKit.CardFill
-        };
-        panel.Children.Add(modsSelectionBar);
+        Grid.SetRow(modsSelectionBar.Card, 1);
+        root.Children.Add(modsSelectionBar.Card);
+        modsBuilding = false;
         RefreshModsList(profile);
     }
 
@@ -435,46 +442,35 @@ internal sealed class LunarPage
             selectedModKeys.Remove(key);
         int enabledCount = allMods.Count(mod => mod.Enabled);
         if (modsFilterAllButton is not null)
+        {
             modsFilterAllButton.Content = string.Format(CultureInfo.InvariantCulture, context.T("全部 ({0})",
                 "All ({0})", "全部 ({0})"), allMods.Count);
+            modsFilterAllButton.Classes.Set("current", modFilter == 0);
+        }
         if (modsFilterEnabledButton is not null)
+        {
             modsFilterEnabledButton.Content = string.Format(CultureInfo.InvariantCulture, context.T("已启用 ({0})",
                 "Enabled ({0})", "已啟用 ({0})"), enabledCount);
+            modsFilterEnabledButton.Classes.Set("current", modFilter == 1);
+        }
         if (modsFilterDisabledButton is not null)
+        {
             modsFilterDisabledButton.Content = string.Format(CultureInfo.InvariantCulture, context.T("已禁用 ({0})",
                 "Disabled ({0})", "已停用 ({0})"), allMods.Count - enabledCount);
-        if (modsFilterAllButton is not null)
-        {
-            modsFilterAllButton.FontWeight = modFilter == 0 ? FontWeight.SemiBold : FontWeight.Normal;
-            modsFilterAllButton.Opacity = modFilter == 0 ? 1 : 0.72;
-        }
-        if (modsFilterEnabledButton is not null)
-        {
-            modsFilterEnabledButton.FontWeight = modFilter == 1 ? FontWeight.SemiBold : FontWeight.Normal;
-            modsFilterEnabledButton.Opacity = modFilter == 1 ? 1 : 0.72;
-        }
-        if (modsFilterDisabledButton is not null)
-        {
-            modsFilterDisabledButton.FontWeight = modFilter == 2 ? FontWeight.SemiBold : FontWeight.Normal;
-            modsFilterDisabledButton.Opacity = modFilter == 2 ? 1 : 0.72;
+            modsFilterDisabledButton.Classes.Set("current", modFilter == 2);
         }
         modsListPanel.Children.Clear();
         modChecks.Clear();
-        modsStatus.IsVisible = true;
-        modsStatus.Foreground = Brushes.Gray;
-        modsStatus.Text = string.Format(CultureInfo.InvariantCulture, context.T(
-            "{0} 个 Mod（显示 {1} 个）· 文件夹：{2}",
-            "{0} Mods ({1} shown) · Folder: {2}",
-            "{0} 個 Mod（顯示 {1} 個）· 資料夾：{2}"),
-            allMods.Count, filteredMods.Count, currentModsFolder ?? "");
+        modsStatus.IsVisible = false;
+        modsStatus.Text = "";
         if (filteredMods.Count == 0)
         {
-            modsListPanel.Children.Add(UiKit.Card(UiKit.Muted(allMods.Count == 0
+            modsListPanel.Children.Add(UiKit.Muted(allMods.Count == 0
                 ? context.T("该档案的 Mod 文件夹中还没有 Mod。可以从文件安装，或在 Lunar Client 中管理。",
                     "This profile's Mod folder has no Mods yet. Install from a file or manage them in Lunar Client.",
                     "該檔案的 Mod 資料夾中還沒有 Mod。可以從檔案安裝，或在 Lunar Client 中管理。")
                 : context.T("没有匹配当前筛选条件的 Mod。",
-                    "No Mods match the current filter.", "沒有符合目前篩選條件的 Mod。"))));
+                    "No Mods match the current filter.", "沒有符合目前篩選條件的 Mod。")));
         }
         else
         {
@@ -485,72 +481,135 @@ internal sealed class LunarPage
 
     private Control CreateModRow(LunarModEntry mod)
     {
-        var row = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto") };
         string key = mod.FileName;
         var check = new CheckBox
         {
             IsChecked = selectedModKeys.Contains(key),
-            VerticalAlignment = VerticalAlignment.Center,
-            Margin = new Thickness(0, 0, 8, 0)
+            VerticalAlignment = VerticalAlignment.Center
         };
+        check.Margin = new Thickness(2, 0, 4, 0);
+        modChecks[key] = check;
+        var accent = Application.Current?.Resources["JimmBlue"] as IBrush ?? Brush.Parse("#2B4BAD");
+        string status = mod.Enabled
+            ? context.T("已启用", "Enabled", "已啟用")
+            : context.T("已禁用", "Disabled", "已停用");
+        var title = D.Caption(mod.Title, 14);
+        title.TextTrimming = TextTrimming.CharacterEllipsis;
+        title.Foreground = mod.Enabled ? D.Ink : D.Grey;
+        if (!mod.Enabled) title.TextDecorations = TextDecorations.Strikethrough;
+        var state = D.Caption(status, 11);
+        state.Foreground = mod.Enabled ? accent : D.Grey;
+        state.FontWeight = FontWeight.SemiBold;
+        var version = D.Caption(mod.Version, 12, true);
+        version.IsVisible = !string.IsNullOrWhiteSpace(mod.Version);
+        var titleLine = new Grid
+        {
+            ColumnDefinitions = new ColumnDefinitions("*,Auto,Auto"), ColumnSpacing = 7
+        };
+        titleLine.Children.Add(title);
+        Grid.SetColumn(state, 1);
+        titleLine.Children.Add(state);
+        Grid.SetColumn(version, 2);
+        titleLine.Children.Add(version);
+        var metaParts = new List<string>();
+        if (!string.IsNullOrWhiteSpace(mod.Authors)) metaParts.Add(mod.Authors);
+        metaParts.Add(mod.FileName);
+        if (!string.IsNullOrWhiteSpace(mod.Description))
+        {
+            string description = mod.Description.Replace("\r\n", " ").Replace("\n", " ").Trim();
+            if (description.Length > 220) description = description.Substring(0, 220) + "…";
+            if (description.Length > 0) metaParts.Add(description);
+        }
+        var meta = D.Caption(string.Join("  ·  ", metaParts), 12, true);
+        meta.TextTrimming = TextTrimming.CharacterEllipsis;
+        var info = new StackPanel { Spacing = 1, VerticalAlignment = VerticalAlignment.Center };
+        info.Children.Add(titleLine);
+        info.Children.Add(meta);
+        var iconBox = new Border
+        {
+            Width = 34, Height = 34, CornerRadius = new CornerRadius(6), ClipToBounds = true,
+            Background = Brush.Parse("#0E000000"), HorizontalAlignment = HorizontalAlignment.Left,
+            VerticalAlignment = VerticalAlignment.Center, Opacity = mod.Enabled ? 1 : .62,
+            Child = D.Icon("Icons/NoIcon", 34)
+        };
+        iconBox.Margin = new Thickness(0, 0, 6, 0);
+        Button IconButton(string tip, string path, EventHandler<RoutedEventArgs> click)
+        {
+            var button = D.Surface(D.Glyph(path, 14, 14), () => { });
+            button.Width = button.Height = 25;
+            ToolTip.SetTip(button, tip);
+            button.Click += click;
+            return button;
+        }
+        var actions = new StackPanel
+        {
+            Orientation = Orientation.Horizontal, Spacing = 2, Margin = new Thickness(6, 0, 0, 0),
+            VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Right
+        };
+        actions.Children.Add(IconButton(context.T("打开文件位置", "Open file location", "開啟檔案位置"),
+            "M1,3 H6 L8,5 H15 V14 H1 Z", (_, _) => UiKit.OpenExplorer(mod.FullPath)));
+        actions.Children.Add(IconButton(mod.Enabled ? context.T("禁用", "Disable", "停用") : context.T("启用", "Enable", "啟用"),
+            mod.Enabled ? "M8,1 A7,7 0 1 0 8.01,1 M4,8 H12" : "M1,8 L6,13 15,3",
+            AsyncClick(() => ToggleModAsync(mod))));
+        actions.Children.Add(IconButton(context.T("删除", "Delete", "刪除"),
+            "M1,4 H15 M6,1 H10 M3,4 L4,15 H12 L13,4 M6,7 V12 M10,7 V12",
+            AsyncClick(() => DeleteModAsync(mod))));
+        var entry = D.Line("29,40,*,Auto", check, iconBox, info, actions);
+        entry.MinHeight = 48;
+        var row = new Border
+        {
+            Child = entry, MinHeight = 48, CornerRadius = new CornerRadius(3),
+            Background = Brushes.Transparent, BorderBrush = Brushes.Transparent,
+            BorderThickness = new Thickness(3, 0, 0, 0), Padding = new Thickness(0, 0, 2, 0)
+        };
+        void PaintRow()
+        {
+            bool selected = selectedModKeys.Contains(key);
+            row.Background = selected ? Brush.Parse("#EEF3FC")
+                : entry.IsPointerOver ? Brush.Parse("#F3F5FA") : Brushes.Transparent;
+            row.BorderBrush = selected ? accent : Brushes.Transparent;
+        }
+        void UpdateActions() => actions.Opacity = entry.IsPointerOver || entry.IsKeyboardFocusWithin ? 1 : 0;
+        PaintRow();
+        UpdateActions();
         check.IsCheckedChanged += (_, _) =>
         {
             if (check.IsChecked == true) selectedModKeys.Add(key);
             else selectedModKeys.Remove(key);
             UpdateModsSelectionUi();
+            PaintRow();
         };
-        modChecks[key] = check;
-        row.Children.Add(check);
-        var info = new StackPanel { Spacing = 2 };
-        info.Children.Add(UiKit.Body(mod.Title, true, 13));
-        string subtitle = mod.FileName;
-        if (!string.IsNullOrWhiteSpace(mod.Version)) subtitle += " · " + mod.Version;
-        if (!string.IsNullOrWhiteSpace(mod.Authors)) subtitle += " · " + mod.Authors;
-        info.Children.Add(UiKit.Muted(subtitle));
-        if (!string.IsNullOrWhiteSpace(mod.Description))
+        entry.PointerEntered += (_, _) => { PaintRow(); UpdateActions(); };
+        entry.PointerExited += (_, _) => { PaintRow(); UpdateActions(); };
+        entry.GotFocus += (_, _) => { PaintRow(); UpdateActions(); };
+        entry.LostFocus += (_, _) => { PaintRow(); UpdateActions(); };
+        row.AttachedToVisualTree += (_, _) =>
         {
-            string description = mod.Description.Replace("\r\n", " ").Replace("\n", " ").Trim();
-            if (description.Length > 220) description = description.Substring(0, 220) + "…";
-            info.Children.Add(UiKit.Muted(description, 11));
-        }
-        info.Children.Add(UiKit.Muted(mod.Enabled
-            ? context.T("已启用", "Enabled", "已啟用")
-            : context.T("已禁用", "Disabled", "已停用"), 11));
-        Grid.SetColumn(info, 1);
-        row.Children.Add(info);
-        var actions = UiKit.Wrap();
-        actions.VerticalAlignment = VerticalAlignment.Center;
-        Button toggle = UiKit.Button(mod.Enabled
-            ? context.T("禁用", "Disable", "停用")
-            : context.T("启用", "Enable", "啟用"));
-        toggle.Click += AsyncClick(() => ToggleModAsync(mod));
-        actions.Children.Add(toggle);
-        Button open = UiKit.Button(context.T("打开文件位置", "Open file location", "開啟檔案位置"));
-        open.Click += (_, _) => UiKit.OpenExplorer(mod.FullPath);
-        actions.Children.Add(open);
-        Button delete = UiKit.Button(context.T("删除", "Delete", "刪除"), danger: true);
-        delete.Click += AsyncClick(() => DeleteModAsync(mod));
-        actions.Children.Add(delete);
-        Grid.SetColumn(actions, 2);
-        row.Children.Add(actions);
-        return UiKit.RowCard(row);
+            if (row.TryFindResource("JimmMotion", out var motion) && motion is false) return;
+            row.Transitions = new Transitions
+            {
+                new BrushTransition { Property = Border.BackgroundProperty, Duration = TimeSpan.FromMilliseconds(120) },
+                new BrushTransition { Property = Border.BorderBrushProperty, Duration = TimeSpan.FromMilliseconds(120) }
+            };
+            actions.Transitions = new Transitions
+            {
+                new DoubleTransition { Property = Visual.OpacityProperty, Duration = TimeSpan.FromMilliseconds(90) }
+            };
+        };
+        return row;
     }
 
     private void UpdateModsSelectionUi()
     {
-        if (modsSelectionBar is null || modsSelectLabel is null) return;
+        if (modsSelectionBar is null) return;
         List<LunarModEntry> selected = allMods.Where(mod => selectedModKeys.Contains(mod.FileName)).ToList();
-        if (selected.Count == 0)
-        {
-            modsSelectionBar.IsVisible = false;
-            return;
-        }
-        modsSelectLabel.Text = string.Format(CultureInfo.InvariantCulture, context.T("已选择 {0} 个 Mod",
-            "{0} Mods selected", "已選取 {0} 個 Mod"), selected.Count);
+        detailHost.Margin = new Thickness(25, 25, 25, selected.Count > 0 ? 105 : 25);
+        modsSelectionBar.Update(selected.Count, string.Format(CultureInfo.InvariantCulture, context.T("已选择 {0} 个 Mod",
+            "{0} Mods selected", "已選取 {0} 個 Mod"), selected.Count));
+        if (selected.Count == 0) return;
         if (modsEnableButton is not null) modsEnableButton.IsEnabled = selected.Any(mod => !mod.Enabled);
         if (modsDisableButton is not null) modsDisableButton.IsEnabled = selected.Any(mod => mod.Enabled);
         if (modsDeleteButton is not null) modsDeleteButton.IsEnabled = true;
-        modsSelectionBar.IsVisible = true;
     }
 
     private void SelectAllVisibleMods()

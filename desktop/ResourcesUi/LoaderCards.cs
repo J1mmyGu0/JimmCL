@@ -225,8 +225,7 @@ internal sealed class LoaderCards
     {
         if (token.IsCancellationRequested) return;
         body.Children.Clear();
-        body.Children.Add(new TextBlock { Text = ex.Message, TextWrapping = Avalonia.Media.TextWrapping.Wrap });
-        body.Children.Add(Button(T("重试", "Retry", "重試"), retry));
+        body.Children.Add(MyLoading.Inline(ex.Message, retry));
     }
 
     private async Task LoadOpt()
@@ -254,7 +253,7 @@ internal sealed class LoaderCards
                 }
                 return;
             }
-            optRows.Children.Add(D.Caption(Loading));
+            optRows.Children.Add(MyLoading.Inline(Loading));
             optList ??= await OptComponents.OptList(game, token);
             token.ThrowIfCancellationRequested();
             optRows.Children.Clear();
@@ -299,7 +298,7 @@ internal sealed class LoaderCards
         if (fetchingBridge)
         {
             fabricRows.Children.Clear();
-            fabricRows.Children.Add(D.Caption(Loading));
+            fabricRows.Children.Add(MyLoading.Inline(Loading));
             return;
         }
         if (bridgeError != null)
@@ -342,7 +341,7 @@ internal sealed class LoaderCards
         if (fabricRows != null)
         {
             fabricRows.Children.Clear();
-            fabricRows.Children.Add(D.Caption(Loading));
+            fabricRows.Children.Add(MyLoading.Inline(Loading));
         }
         bool notify = false;
         try
@@ -392,7 +391,7 @@ internal sealed class LoaderCards
         try
         {
             liteRows.Children.Clear();
-            liteRows.Children.Add(D.Caption(Loading));
+            liteRows.Children.Add(MyLoading.Inline(Loading));
             var lite = await OptComponents.Lite(game, token);
             token.ThrowIfCancellationRequested();
             liteChoice = lite;

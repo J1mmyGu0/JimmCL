@@ -1,4 +1,5 @@
 using Avalonia.Controls;
+using JimmCL.Desktop.Game;
 
 namespace JimmCL.Desktop.Clients;
 
@@ -32,11 +33,11 @@ public class ClientPages(DesktopContext context)
         return null;
     }
 
-    internal async Task LaunchSelectedAsync(string kind, CancellationToken ct = default)
+    internal async Task LaunchSelectedAsync(string kind, CancellationToken ct = default, LaunchRun? run = null)
     {
         if (kind == "horizon")
         {
-            await new HorizonPage(context).LaunchSelectedAsync(ct);
+            await new HorizonPage(context).LaunchSelectedAsync(ct, run);
             return;
         }
         if (kind == "lunar" && Preferences.LunarSelectedProfileId is { } id &&

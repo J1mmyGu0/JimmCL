@@ -107,7 +107,8 @@ public sealed partial class GameEngine
         try
         {
             string installer = Path.Combine(temp, "installer.jar");
-            await FetchAsync(new Artifact(installer, url, Sha256: checksum), true, ct).ConfigureAwait(false);
+            var transfer = progress as TaskTransfer;
+            await FetchStandaloneAsync(new Artifact(installer, url, Sha256: checksum), ct, transfer).ConfigureAwait(false);
             using var zip = ZipFile.OpenRead(installer);
             async Task<JsonObject> ReadEntry(string name)
             {
@@ -139,6 +140,7 @@ public sealed partial class GameEngine
             var libraries = SelectLibraries([install]).Select(lib => lib.File)
                 .Where(file => !string.IsNullOrEmpty(file.Url));
             await FetchAllAsync(libraries, true, loader, progress, ct).ConfigureAwait(false);
+            transfer?.BeginBatch(0);
 
             var variables = new Dictionary<string, string>
             {
@@ -162,7 +164,7 @@ public sealed partial class GameEngine
             }
             if (variables.TryGetValue("MOJMAPS", out var mappings) &&
                 Last(vanilla.Chain, "downloads")?["client_mappings"] is { } mappingInfo)
-                await FetchAsync(Artifact.From(mappingInfo, mappings), true, ct).ConfigureAwait(false);
+                await FetchStandaloneAsync(Artifact.From(mappingInfo, mappings), ct, transfer).ConfigureAwait(false);
 
             string Expand(string value) => value.StartsWith('[') && value.EndsWith(']')
                 ? LibraryPath(value[1..^1])

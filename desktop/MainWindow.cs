@@ -74,12 +74,11 @@ public sealed partial class MainWindow : Window
                 await updates.CheckOnStartupAsync(closing.Token);
             }
             catch (OperationCanceledException) { }
-            catch (Exception ex) { Report(ex.Message); }
+            catch (Exception ex) { Report(ex.Message, HintKind.Red); }
         };
         Closed += (_,_) =>
         {
             disposed = true;
-            hintTimer.Stop();
             operation?.Cancel();
             closing.Cancel();
             network.Dispose();
@@ -116,9 +115,26 @@ public sealed partial class MainWindow : Window
         return allow;
     }
     internal void RefreshPage() { cached.Remove(current); _ = Navigate(current); }
-    internal void Report(string message)
+    // Progress is owned by this operation. Late callbacks must never overwrite
+    // a completion hint or another operation's task card.
+    TaskTransfer? taskTransfer;
+    internal TaskTransfer TaskProgress()
+    {
+        var source = operation;
+        return taskTransfer ??= new TaskTransfer(message =>
+        {
+            if (disposed || source == null || !ReferenceEquals(operation, source) || source.IsCancellationRequested) return;
+            taskProgress = message;
+            if (!quietOperation) RefreshTasks();
+        });
+    }
+    string? taskProgress;
+
+    internal void Report(string message, HintKind kind = HintKind.Blue)
     {
         if (disposed) return;
+        taskProgress = null;
+        statusKind = kind;
         status.Text = message;
         if (!quietOperation) RefreshTasks();
         ShowHint();
@@ -131,6 +147,7 @@ public sealed partial class MainWindow : Window
     internal void ReplaceReportedStatus(string previous, string message)
     {
         if (disposed || string.Equals(previous, message, StringComparison.Ordinal)) return;
+        RemoveHint(previous);
         if (status.Text == previous)
         {
             status.Text = message;
@@ -145,22 +162,29 @@ public sealed partial class MainWindow : Window
     }
     Control Activity() => Scroll(new SelectableTextBlock { Text = string.Join(Environment.NewLine,history.AsEnumerable().Reverse()),
         TextWrapping = TextWrapping.Wrap });
-    async Task Run(Func<CancellationToken,Task> action, bool silent = false)
+    internal async Task Run(Func<CancellationToken,Task> action, bool silent = false)
     {
-        if (operation != null) { Report(T("有任务正在运行。","Another task is running.","有工作正在執行。")); return; }
+        if (operation != null)
+        {
+            EnqueueHint(T("有任务正在运行。","Another task is running.","有工作正在執行。"), HintKind.Blue);
+            return;
+        }
         using var source = CancellationTokenSource.CreateLinkedTokenSource(closing.Token);
         operation = source;
+        taskTransfer = null;
         quietOperation = silent || isLaunching;
-        hintTimer.Stop();
-        hint.IsVisible = false;
+        taskProgress = null;
+        statusKind = HintKind.Blue;
         status.Text = "";
         RefreshTasks();
         try { await action(source.Token); }
         catch (OperationCanceledException) { Report(T("已取消","Canceled","已取消")); }
-        catch (Exception ex) { Report(ex.Message); }
+        catch (Exception ex) { Report(ex.Message, HintKind.Red); }
         finally
         {
+            taskProgress = null;
             operation = null;
+            taskTransfer = null;
             quietOperation = false;
             RefreshTasks();
             ShowHint();
@@ -174,7 +198,7 @@ public sealed partial class MainWindow : Window
         b.Click += async (_,_) =>
         {
             b.IsEnabled = false;
-            try { await action(); } catch (Exception ex) { Report(ex.Message); }
+            try { await action(); } catch (Exception ex) { Report(ex.Message, HintKind.Red); }
             finally { b.IsEnabled = true; }
         };
         return b;

@@ -96,7 +96,7 @@ public sealed partial class MainWindow
                 // Finish the active overlay selection before replacing a localized page.
                 box.IsDropDownOpen = false;
                 try { save(box.SelectedIndex); ctx.Save(); }
-                catch (Exception ex) { Report(ex.Message); }
+                catch (Exception ex) { Report(ex.Message, HintKind.Red); }
             };
         }
         return box;
@@ -473,7 +473,7 @@ public sealed partial class MainWindow
                 if (await ctx.ChooseFileAsync() is string path) SetJava(path);
             }),
             ActionButton(T("下载 Java","Download Java","下載 Java"),() => Run(async ct =>
-                SetJava(await Game.EnsureJavaAsync(versions[releases.SelectedIndex],new Progress<string>(ctx.Status),ct)))));
+                SetJava(await Game.EnsureJavaAsync(versions[releases.SelectedIndex],TaskProgress(),ct)))));
         var row = new WrapPanel { ItemSpacing = 20, LineSpacing = 9, Children = { releases, buttons } };
         var pane = Column(fields, row);
         pane.Margin = new Thickness(25, 0, 25, 20);

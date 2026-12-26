@@ -188,15 +188,15 @@ public sealed partial class GameEngine(string root)
         }).ToList();
     }
 
-    private async Task FetchVersionAsync(string id, CancellationToken ct)
+    private async Task FetchVersionAsync(string id, CancellationToken ct, TaskTransfer? transfer)
     {
         var manifest = await LoadManifestAsync(ct).ConfigureAwait(false);
         var entry = manifest["versions"]!.AsArray().FirstOrDefault(n => n?["id"]?.ToString() == id)
             ?? throw new InvalidDataException($"Version or parent not found: {id}");
-        await FetchAsync(Artifact.From(entry, Metadata(id)), true, ct).ConfigureAwait(false);
+        await FetchAsync(Artifact.From(entry, Metadata(id)), true, ct, transfer: transfer).ConfigureAwait(false);
     }
 
-    private async Task<List<JsonObject>> ResolveAsync(string id, CancellationToken ct)
+    private async Task<List<JsonObject>> ResolveAsync(string id, CancellationToken ct, TaskTransfer? transfer)
     {
         var visited = new HashSet<string>(StringComparer.Ordinal);
         var chain = new List<JsonObject>();
@@ -205,7 +205,7 @@ public sealed partial class GameEngine(string root)
             if (!visited.Add(id) || visited.Count > 32)
                 throw new InvalidDataException($"Circular Minecraft profile inheritance at {id}.");
             string path = Metadata(id);
-            if (!File.Exists(path)) await FetchVersionAsync(id, ct).ConfigureAwait(false);
+            if (!File.Exists(path)) await FetchVersionAsync(id, ct, transfer).ConfigureAwait(false);
             var profile = await ReadAsync(path, ct).ConfigureAwait(false);
             // Local versions can be renamed without changing the id in Mojang's JSON.
             profile["id"] = id;
@@ -236,19 +236,21 @@ public sealed partial class GameEngine(string root)
     private async Task<Prepared> PrepareAsync(string id, bool verify, IProgress<string> progress, CancellationToken ct)
     {
         progress.Report($"Minecraft · {id}");
-        var plan = await PlanAsync(id, ct).ConfigureAwait(false);
+        var transfer = progress as TaskTransfer;
+        transfer?.BeginBatch(0);
+        var plan = await PlanAsync(id, ct, transfer).ConfigureAwait(false);
         await DownloadPreparedAsync(plan, verify, progress, ct, null).ConfigureAwait(false);
         return plan.Game;
     }
 
-    private async Task<PreparedPlan> PlanAsync(string id, CancellationToken ct)
+    private async Task<PreparedPlan> PlanAsync(string id, CancellationToken ct, TaskTransfer? transfer = null)
     {
-        var chain = await ResolveAsync(id, ct).ConfigureAwait(false);
+        var chain = await ResolveAsync(id, ct, transfer).ConfigureAwait(false);
         string jarId = Last(chain, "jar")?.ToString() ??
             (chain.LastOrDefault(p => p["downloads"]?["client"] is not null) ?? chain[0])["id"]!.ToString();
         var jarMetadata = chain.LastOrDefault(p => p["id"]!.ToString() == jarId);
         if (jarMetadata is null && !File.Exists(Jar(jarId)))
-            jarMetadata = (await ResolveAsync(jarId, ct).ConfigureAwait(false))[^1];
+            jarMetadata = (await ResolveAsync(jarId, ct, transfer).ConfigureAwait(false))[^1];
 
         var client = Artifact.From(jarMetadata?["downloads"]?["client"], Jar(jarId));
         var libraries = SelectLibraries(chain);
@@ -274,7 +276,7 @@ public sealed partial class GameEngine(string root)
         var game = plan.Game;
         run?.Report(LaunchStepId.Files, 0.02);
         await FetchAllAsync(plan.Files, verify, "Libraries", progress, ct,
-            (done, total) => run?.Report(LaunchStepId.Files, 0.02 + (total == 0 ? 0d : 0.58 * done / total)))
+            (done, total) => run?.Report(LaunchStepId.Files, 0.02 + (total == 0 ? 0d : 0.58 * done / total)), run)
             .ConfigureAwait(false);
         await InstallAssetsAsync(game.Chain, verify, progress, ct, run).ConfigureAwait(false);
         run?.Report(LaunchStepId.Files, 0.99);
@@ -287,7 +289,9 @@ public sealed partial class GameEngine(string root)
         string id = FileName(metadata?["id"]?.ToString() ?? Last(chain, "assets")?.ToString() ?? "legacy");
         string index = Path.Combine(Assets, "indexes", id + ".json");
         if (metadata is null && !File.Exists(index)) return id;
-        await FetchAsync(Artifact.From(metadata, index), verify, ct).ConfigureAwait(false);
+        var transfer = progress as TaskTransfer;
+        transfer?.BeginBatch(0);
+        await FetchAsync(Artifact.From(metadata, index), verify, ct, run, transfer).ConfigureAwait(false);
         var contents = await ReadAsync(index, ct).ConfigureAwait(false);
         var files = new List<Artifact>();
         var virtualFiles = new List<(string Real, string Relative)>();
@@ -303,10 +307,11 @@ public sealed partial class GameEngine(string root)
         }
         run?.Report(LaunchStepId.Files, 0.6);
         await FetchAllAsync(files, verify, "Assets", progress, ct,
-            (done, total) => run?.Report(LaunchStepId.Files, 0.6 + (total == 0 ? 0d : 0.38 * done / total)))
+            (done, total) => run?.Report(LaunchStepId.Files, 0.6 + (total == 0 ? 0d : 0.38 * done / total)), run)
             .ConfigureAwait(false);
         if (legacy)
         {
+            transfer?.BeginBatch(0);
             foreach (var (real, name) in virtualFiles)
             {
                 ct.ThrowIfCancellationRequested();

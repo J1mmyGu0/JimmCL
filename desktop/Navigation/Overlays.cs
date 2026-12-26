@@ -13,12 +13,12 @@ public sealed partial class MainWindow
 {
     readonly Grid OverlayHost = new();
     Action? refreshExtraLabels;
-    internal async Task<bool> PromptAsync(string message,string title,string confirm,(string Label,string Url)[] links,bool singleButton = false)
+    internal async Task<bool> PromptAsync(string message,string title,string confirm,(string Label,string Url)[] links,bool singleButton = false,Control? content = null)
     {
         if (disposed) return false;
         var result = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
         var body = new StackPanel { Spacing = 12 };
-        body.Children.Add(new SelectableTextBlock { Text = message, TextWrapping = TextWrapping.Wrap });
+        body.Children.Add(content ?? new SelectableTextBlock { Text = message, TextWrapping = TextWrapping.Wrap });
         var sources = new WrapPanel { ItemSpacing = 10, LineSpacing = 8 };
         foreach (var link in links)
         {
@@ -66,24 +66,104 @@ public sealed partial class MainWindow
             previous.IsEnabled = true;
         }
     }
+    // FormMain.BtnExtraBack / MyScrollViewer.PerformVerticalOffsetDelta
+    readonly TitleTrack scrollTrack = new();
+    ScrollViewer? movingScroll;
+    double scrollTarget;
+    void ScrollTo(ScrollViewer viewer, double target)
+    {
+        double from = viewer.Offset.Y;
+        movingScroll = viewer;
+        scrollTarget = Math.Clamp(target,0,Math.Max(0,viewer.Extent.Height-viewer.Viewport.Height));
+        scrollTrack.Run(viewer,S.Animations,300,ms =>
+        {
+            viewer.Offset = new Vector(viewer.Offset.X,TitleMix(from,scrollTarget,1-Math.Pow(1-ms/300,6)));
+            if (ms >= 300) movingScroll = null;
+        });
+    }
+
+    sealed class ExtraButton : Button
+    {
+        readonly TitleTrack reveal = new();
+        readonly ScaleTransform scale = new();
+        readonly Motion.BackEaseWithPowerOut back = new(Motion.EasePower.Weak);
+        bool shown;
+        public bool Shown => shown;
+        public ExtraButton()
+        {
+            Classes.Add("flat");
+            Classes.Add("extra");
+            Width = 40;
+            Height = 0;
+            CornerRadius = new CornerRadius(20);
+            Margin = new Thickness(0,10,0,0);
+            IsVisible = false;
+            ClipToBounds = false;
+            RenderTransform = scale;
+            RenderTransformOrigin = RelativePoint.Center;
+        }
+
+        public void Show(bool value,bool animate)
+        {
+            if (shown == value) return;
+            shown = value;
+            double from = IsVisible ? scale.ScaleX : 0, height = Height;
+            IsVisible = true;
+            IsHitTestVisible = value;
+            reveal.Run(this,animate,value ? 560 : 200,ms =>
+            {
+                double t = Math.Clamp((ms-60)/500,0,1);
+                scale.ScaleX = scale.ScaleY = value
+                    ? from + (.3-from)*(1-(1-t)*(1-t)) + .7*back.Ease(t)
+                    : from*(1-Math.Pow(Math.Min(1,ms/100),2));
+                double y = Math.Min(1,ms/200);
+                Height = value ? height+(40-height)*(1-(1-y)*(1-y)) : height*(1-y*y);
+                if (!value && ms >= 200) IsVisible = false;
+            });
+        }
+    }
+
     void InitializeExtras(Grid layout)
     {
-        var buttons = new StackPanel { Spacing = 8, Margin = new Thickness(15), HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Bottom };
-        Button Extra(Control icon,Action action)
+        var buttons = new StackPanel { Margin = new Thickness(15), HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Bottom };
+        ExtraButton Extra(Control icon,Action action)
         {
-            var btn = Bare("flat","",icon);
-            btn.Width = btn.Height = 36;
-            btn.Foreground = Brushes.White;
-            btn.Background = Ink("#E42A49AC");
-            btn.CornerRadius = new CornerRadius(18);
-            btn.IsVisible = false;
+            var btn = new ExtraButton { Content = icon, Foreground = Brushes.White };
             btn.Click += (_,_) => action();
             buttons.Children.Add(btn);
             return btn;
         }
-        ScrollViewer? scroll = null;
-        var top = Extra(Glyph("BtnExtraBack",16),() => scroll?.ScrollToHome());
+        ScrollViewer? CurrentScroll() => page.GetVisualDescendants().OfType<ScrollViewer>()
+            .FirstOrDefault(x => x.IsEffectivelyVisible && x.Viewport.Height > 220 &&
+                x.Extent.Height > x.Viewport.Height && x.Bounds.Width > 240);
+        var top = Extra(Glyph("BtnExtraBack",16),() =>
+        {
+            if (CurrentScroll() is { } viewer) ScrollTo(viewer,0);
+        });
+        top.Name = "BtnExtraBack";
+        void RefreshTop()
+        {
+            bool visible = CurrentScroll() is { } viewer && viewer.Offset.Y > Bounds.Height + (top.Shown ? 0 : 700);
+            top.Show(visible,S.Animations);
+        }
+        page.AddHandler(ScrollViewer.ScrollChangedEvent, (_,_) => RefreshTop(), RoutingStrategies.Bubble);
+        page.AddHandler(PointerWheelChangedEvent, (_, e) =>
+        {
+            if (e.Handled || e.Delta.Y == 0 || e.Delta.X != 0 || e.KeyModifiers != KeyModifiers.None ||
+                e.Source is not Visual source) return;
+            // Let the native input controls, popups and nested lists handle their own wheel.
+            foreach (var child in source.GetSelfAndVisualAncestors())
+            {
+                if (child is ComboBoxItem or ComboBox { IsDropDownOpen:true } or TextBox { AcceptsReturn:true }) return;
+                if (child is not ScrollViewer scroller || scroller.Extent.Height <= scroller.Viewport.Height) continue;
+                if (scroller != CurrentScroll()) return;
+                e.Handled = true;
+                ScrollTo(scroller,(movingScroll == scroller ? scrollTarget : scroller.Offset.Y) - e.Delta.Y*120);
+                break;
+            }
+        }, RoutingStrategies.Tunnel);
         var tasks = Extra(Glyph("BtnExtraDownload",18),OpenTaskManager);
+        tasks.Name = "BtnExtraDownload";
         taskExtraButton = tasks;
         var play = new PathIcon { Width = 14, Height = 14 };
         var music = Extra(play,playlist.TogglePlayback);
@@ -100,10 +180,8 @@ public sealed partial class MainWindow
         refresh.Tick += (_,_) =>
         {
             if (disposed || WindowState == WindowState.Minimized || !IsVisible) return;
-            if (scroll == null || !scroll.IsAttachedToVisualTree())
-                scroll = page.GetVisualDescendants().OfType<ScrollViewer>().FirstOrDefault(x => x.IsEffectivelyVisible && x.Viewport.Height > 220);
-            top.IsVisible = scroll?.Offset.Y > 350;
-            music.IsVisible = playlist.HasTracks;
+            RefreshTop();
+            music.Show(playlist.HasTracks,S.Animations);
             play.Data = playlist.IsPlaying ? pauseShape : playShape;
             RefreshTasks();
         };

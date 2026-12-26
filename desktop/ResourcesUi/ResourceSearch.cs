@@ -70,8 +70,11 @@ public sealed partial class ResourcePages
         sheet.Margin = new Thickness(25);
         var view = new ScrollViewer { Content = sheet };
         string all = T("全部", "All", "全部");
-        var header = Label(SearchTitle(kind), 14, true);
-        header.Margin = new Thickness(15, 0, 0, 0);
+        var header = Label(SearchTitle(kind), 13, true);
+        header.FontWeight = FontWeight.Bold;
+        header.Margin = new Thickness(15, 12, 0, 0);
+        header.HorizontalAlignment = HorizontalAlignment.Left;
+        header.VerticalAlignment = VerticalAlignment.Top;
         var search = new TextBox { MinHeight = 28, FontSize = 13 };
         var sources = new List<Source> { Source.All, Source.CurseForge, Source.Modrinth };
         if (kind == Kind.Mod) sources.Add(Source.Builder);
@@ -93,11 +96,15 @@ public sealed partial class ResourcePages
         {
             ColumnDefinitions = new ColumnDefinitions("Auto,1.3*,1.2*,50,Auto,*"),
             RowDefinitions = new RowDefinitions("28,9,28"),
-            Margin = new Thickness(25, 0, 25, 15)
+            Margin = new Thickness(0, 0, 0, 11)
         };
         void Field(Control control, int col, int row, int span = 1)
         {
-            if (control is TextBlock) control.Margin = new Thickness(0, 0, 18, 0);
+            if (control is TextBlock)
+            {
+                control.Margin = new Thickness(0, 0, 18, 0);
+                control.HorizontalAlignment = HorizontalAlignment.Left;
+            }
             Grid.SetRow(control, row);
             Grid.SetColumn(control, col);
             Grid.SetColumnSpan(control, span);
@@ -136,38 +143,42 @@ public sealed partial class ResourcePages
         pagination.HorizontalAlignment = HorizontalAlignment.Center;
         projects.IsVisible = pagination.IsVisible = false;
         Query? previous = null;
-        var buttons = new WrapPanel { Margin = new Thickness(25, 0, 5, 21) };
-        var status = new StackPanel { Spacing = 7, Margin = new Thickness(25, 0, 25, 0) };
-        status.Children.Add(work.Message);
+        int failedPage = 0;
+        bool failedReuse = false;
+        var buttons = new WrapPanel { Margin = new Thickness(0, 4, 0, 6) };
         work.Message.IsVisible = false;
         work.Message.FontSize = 13;
-        work.Message.Margin = new Thickness(0, 0, 0, 10);
         work.Message.PropertyChanged += (_, e) =>
         {
             if (e.Property == TextBlock.TextProperty) work.Message.IsVisible = !string.IsNullOrWhiteSpace(work.Message.Text);
         };
+        var loadingText = kind switch
+        {
+            Kind.Mod => T("正在获取 Mod 列表", "Loading mods", "正在取得 Mod 清單"),
+            Kind.Modpack => T("正在获取整合包列表", "Loading modpacks", "正在取得整合包清單"),
+            Kind.Resourcepack => T("正在获取资源包列表", "Loading resource packs", "正在取得資源包清單"),
+            Kind.Datapack => T("正在获取数据包列表", "Loading data packs", "正在取得資料包清單"),
+            Kind.Shader => T("正在获取光影包列表", "Loading shaders", "正在取得光影包清單"),
+            Kind.World => T("正在获取世界列表", "Loading worlds", "正在取得世界清單"),
+            _ => T("正在获取服务端插件列表", "Loading server plugins", "正在取得伺服器插件清單")
+        };
         var loadingView = new JimmCL.Desktop.MyLoading
         {
-            Text = T("正在加载列表", "Loading list", "正在載入清單"),
-            Foreground = (IBrush)Application.Current!.Resources["JimmBlue"]!,
-            Margin = new Thickness(20, 20, 20, 17)
+            Text = loadingText,
+            Running = false
         };
-        loadingView.Running = false;
-        var loadingCard = D.Card(loadingView);
+        var loadingCard = loadingView.CreateCard();
         loadingCard.IsVisible = false;
-        loadingCard.Margin = new Thickness(25, 0, 25, 10);
-        work.Activity.PropertyChanged += (_, e) =>
+        var form = new StackPanel
         {
-            if (e.Property != Visual.IsVisibleProperty) return;
-            loadingView.Running = work.Activity.IsVisible;
-            loadingCard.IsVisible = work.Activity.IsVisible;
+            Margin = new Thickness(25, 40, 25, 15),
+            Children = { filters, buttons }
         };
-        var title = header;
-        title.Height = 40;
-        var form = new StackPanel { Children = { title, filters, buttons, status, loadingCard } };
-        sheet.Children.Add(D.Card(form, new Thickness(0)));
+        sheet.Children.Add(D.Card(new Grid { Children = { header, form } }, new Thickness(0)));
+        sheet.Children.Add(work.Message);
         sheet.Children.Add(projects);
         sheet.Children.Add(pagination);
+        sheet.Children.Add(loadingCard);
 
         void Match()
         {
@@ -187,35 +198,67 @@ public sealed partial class ResourcePages
         void Search(int page, bool reuse = false) => work.Run(async ct =>
         {
             var query = reuse && previous != null ? previous : ReadQuery();
-            var found = await catalog.SearchAsync(query, page, ct);
-            previous = query;
-            results.Children.Clear();
-            pager.Children.Clear();
-            work.Message.Text = string.Join("\n", found.Errors);
-            foreach (var project in found.Projects)
+            loadingView.IsError = false;
+            loadingView.Text = loadingText;
+            loadingView.Running = true;
+            loadingCard.IsVisible = true;
+            projects.IsVisible = pagination.IsVisible = false;
+            try
             {
-                var row = D.Surface(ProjectSummary(project, false), () => ShowProject(project, query));
-                results.Children.Add(row);
+                var found = await (searchProvider ?? catalog.SearchAsync)(query, page, ct);
+                ct.ThrowIfCancellationRequested();
+                previous = query;
+                results.Children.Clear();
+                pager.Children.Clear();
+                work.Message.Text = string.Join("\n", found.Errors);
+                foreach (var project in found.Projects)
+                {
+                    var row = D.Surface(ProjectSummary(project, false), () => ShowProject(project, query));
+                    results.Children.Add(row);
+                }
+                if (found.Projects.Count == 0)
+                    results.Children.Add(Label(T("未找到匹配的项目", "No matching projects", "沒有符合的專案"), 13));
+                void PageButton(string path, string text, bool enabled, int destination)
+                {
+                    var button = D.Surface(D.Glyph(path, 12, 12), () => Search(destination, true));
+                    button.Width = button.Height = 28;
+                    button.IsEnabled = enabled;
+                    button.Opacity = enabled ? 1 : .25;
+                    ToolTip.SetTip(button, text);
+                    pager.Children.Add(button);
+                }
+                PageButton("M1,1 V13 M12,1 L5,7 12,13", T("第一页", "First", "第一頁"), page > 0, 0);
+                PageButton("M9,1 L3,7 9,13", T("上一页", "Previous", "上一頁"), page > 0, page - 1);
+                pager.Children.Add(Label((page + 1).ToString(), 14, true));
+                PageButton("M3,1 L9,7 3,13", T("下一页", "Next", "下一頁"), found.HasMore, page + 1);
+                projects.IsVisible = true;
+                pagination.IsVisible = page > 0 || found.HasMore;
+                view.Offset = default;
+                loadingView.Running = false;
+                loadingCard.IsVisible = false;
+                Navigation.PageMotion.Enter(projects, false);
             }
-            if (found.Projects.Count == 0)
-                results.Children.Add(Label(T("未找到匹配的项目", "No matching projects", "沒有符合的專案"), 13));
-            void PageButton(string path, string text, bool enabled, int destination)
+            catch (OperationCanceledException) when (ct.IsCancellationRequested)
             {
-                var button = D.Surface(D.Glyph(path, 12, 12), () => Search(destination, true));
-                button.Width = button.Height = 28;
-                button.IsEnabled = enabled;
-                button.Opacity = enabled ? 1 : .25;
-                ToolTip.SetTip(button, text);
-                pager.Children.Add(button);
+                loadingView.Running = false;
+                loadingCard.IsVisible = false;
+                throw;
             }
-            PageButton("M1,1 V13 M12,1 L5,7 12,13", T("第一页", "First", "第一頁"), page > 0, 0);
-            PageButton("M9,1 L3,7 9,13", T("上一页", "Previous", "上一頁"), page > 0, page - 1);
-            pager.Children.Add(Label((page + 1).ToString(), 14, true));
-            PageButton("M3,1 L9,7 3,13", T("下一页", "Next", "下一頁"), found.HasMore, page + 1);
-            projects.IsVisible = true;
-            pagination.IsVisible = page > 0 || found.HasMore;
-            view.Offset = default;
+            catch (Exception ex)
+            {
+                failedPage = page;
+                failedReuse = reuse;
+                string message = work.Describe(ex);
+                loadingView.Running = false;
+                loadingView.IsError = true;
+                loadingView.TextError = message;
+            }
         });
+        loadingCard.PointerReleased += (_, e) =>
+        {
+            if (loadingView.IsError && e.InitialPressMouseButton == MouseButton.Left)
+                Search(failedPage, failedReuse);
+        };
 
         void Reset()
         {
@@ -230,11 +273,14 @@ public sealed partial class ResourcePages
         if (kind == Kind.Modpack)
             buttons.Children.Add(Command(T("安装已有整合包", "Import pack", "安裝已有整合包"), () => work.Run(async token =>
             {
-                if (await context.ChooseFileAsync() is { } path) await new Packs(context, catalog).Install(path, token);
+                if (await context.ChooseFileAsync() is not { } path) return;
+                token.ThrowIfCancellationRequested();
+                await context.Window.Run(job => new Packs(context, catalog).Install(path, job));
             })));
         foreach (var button in buttons.Children.OfType<Button>())
         {
             button.Height = 35;
+            button.Padding = new Thickness(13, 0);
             button.Margin = new Thickness(0, 0, 20, 0);
         }
         void Submit(object? sender, KeyEventArgs e)

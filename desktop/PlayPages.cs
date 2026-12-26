@@ -109,10 +109,10 @@ public sealed partial class MainWindow
         };
         Report(T("正在准备游戏…","Preparing Minecraft…","正在準備遊戲…"));
         var process = await engine.LaunchAsync(id, options, ctx.GetAccountAsync,
-            new Progress<string>(ctx.Status), run, token);
+            TaskProgress(), run, token);
         runningGames++;
         playlist.OnGameStarted();
-        Report(T("游戏已启动","Minecraft started","遊戲已啟動") + " · " + id);
+        Report(T("游戏已启动","Minecraft started","遊戲已啟動") + " · " + id, HintKind.Green);
         var visibility = S.VisibilityMode ?? (S.HideDuringPlay ? 2 : 4);
         if (visibility == 0) { Close(); return; }
         if (visibility is 1 or 2) Hide();
@@ -131,7 +131,7 @@ public sealed partial class MainWindow
                 Report($"{id} · {T("游戏已退出","Game exited","遊戲已結束")} ({process.ExitCode})");
             }
             catch (OperationCanceledException) { }
-            catch (Exception ex) { Report(ex.Message); }
+            catch (Exception ex) { Report(ex.Message, HintKind.Red); }
         }
     }
 

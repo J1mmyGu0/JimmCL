@@ -14,6 +14,8 @@ using Avalonia.Platform.Storage;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using JimmCL.Desktop.Game;
+using JimmCL.Desktop.Motion;
+using JimmCL.Desktop.ResourcesUi;
 using JimmCL.Desktop.Skins;
 using Rectangle = Avalonia.Controls.Shapes.Rectangle;
 
@@ -39,17 +41,7 @@ public sealed partial class MainWindow
         (byte)Math.Round(from.G + (to.G - from.G) * progress),
         (byte)Math.Round(from.B + (to.B - from.B) * progress));
 
-    static Color LaunchColorObject2()
-    {
-        if (Application.Current is { } application
-            && application.TryFindResource("ColorObject2", out var value))
-        {
-            if (value is Color color) return color;
-            if (value is ISolidColorBrush brush) return brush.Color;
-        }
-        // WPF ColorObject2 fallback (#0b5bcb).
-        return Color.Parse("#0B5BCB");
-    }
+    static Color LaunchColor(int slot) => (Color)Application.Current!.Resources[$"ColorObject{slot}"]!;
 
     void Tween(Control host, TweenSlot slot, double from, double to, int duration, int delay,
         Action<double> apply, Func<double, double>? ease = null)
@@ -126,8 +118,12 @@ public sealed partial class MainWindow
         Grid.SetColumn(child,column);
         grid.Children.Add(child);
     }
+    // Returning from another tab during a launch must recover the same run
+    // and cancel button. Outside that interval the home page is not cached.
+    SplitPage? launchingHome;
     Control Home()
     {
+        if (launchingHome != null) return launchingHome;
         var external = clients.Selected();
         var ids = Game.Installed().ToArray();
         if (external == null && !ids.Contains(S.Version) && (S.Version.Length != 0 || ids.Length > 0))
@@ -135,11 +131,9 @@ public sealed partial class MainWindow
         bool available = external != null || S.Version.Length > 0;
         string caption = external?.Name ?? (available ? DisplayName(S.Version,ctx.For(S.Version)) :
             T("未找到可用的游戏版本","No game version found","未找到可用的遊戲版本"));
-        var view = new Grid { ColumnDefinitions = new("300,*") };
-        var left = new Border { Background = Ink("#FCFEFEFE") };
-        view.Children.Add(left);
-        Cell(view,Divider(),0,1);
-        var panel = new Grid { RowDefinitions = new("49,*,54,10,35,20"), Margin = new Thickness(20,0) };
+        var left = new Border { Name = "PanLaunchLeft" };
+        var view = new SplitPage(300,left,null,scaleLeft:true);
+        var panel = new Grid { Name = "PanInput", RowDefinitions = new("49,*,54,10,35,20"), Margin = new Thickness(20,0) };
         left.Child = panel;
         var (ms, setMs) = LoginTab("RadioLoginType5",T("正版","Microsoft","正版"),16);
         var (offline, setOffline) = LoginTab("RadioLoginType0",T("离线","Offline","離線"),13.6);
@@ -153,11 +147,19 @@ public sealed partial class MainWindow
         modeHost.Children.Add(modes);
         modeHost.Children.Add(single);
         panel.Children.Add(modeHost);
-        var profile = new Border { VerticalAlignment = VerticalAlignment.Center };
+        var profile = new Border { Name = "PanLogin", VerticalAlignment = VerticalAlignment.Center };
         Cell(panel,profile,1);
-        var player = new AutoCompleteBox { ItemsSource = S.OfflineNames, Text = S.OfflineName, MinimumPrefixLength = 0,
+        var player = new ComboBox { Name = "ComboName", IsEditable = true, IsTextSearchEnabled = false,
+            HorizontalAlignment = HorizontalAlignment.Stretch, ItemsSource = S.OfflineNames, Text = S.OfflineName,
             Height = 28, PlaceholderText = T("游戏用户名","Player name","遊戲使用者名稱") };
-        var legacy = Column(Avatar(false),player);
+        var warning = DownloadStyle.Hint(DownloadStyle.HintText(T(
+            "玩家名如果包含英文、数字、下划线以外的内容，可能会无法进入 Minecraft 1.18 以后的世界！",
+            "Player names containing characters other than letters, digits and underscores may not work in Minecraft 1.18+ worlds.",
+            "玩家名稱如果包含英文、數字、底線以外的內容，可能會無法進入 Minecraft 1.18 以後的世界！")));
+        void UpdateNameHint() => warning.IsVisible = player.Text?.Any(c => !char.IsAsciiLetterOrDigit(c) && c != '_') == true;
+        player.PropertyChanged += (_,e) => { if (e.Property == ComboBox.TextProperty) UpdateNameHint(); };
+        UpdateNameHint();
+        var legacy = Column(warning,Avatar(false),player);
         legacy.Spacing = 15;
         legacy.Margin = new Thickness(0,0,0,5);
         bool provider = ctx.Account.AuthServer != null;
@@ -182,7 +184,7 @@ public sealed partial class MainWindow
             {
                 if (operation != null) return;
                 try { ctx.Accounts.SelectMode(online); }
-                catch (Exception ex) { Report(ex.Message); return; }
+                catch (Exception ex) { Report(ex.Message, HintKind.Red); return; }
                 provider = false;
             }
             microsoft = online;
@@ -222,7 +224,7 @@ public sealed partial class MainWindow
         var launch = ActionButton(game.Text!,async () =>
         {
             if (!available) { await Navigate("install"); return; }
-            if (operation != null) return;
+            if (operation != null || isLaunching) return;
             if (external?.Kind != "lunar")
             {
                 if (!provider && !microsoft)
@@ -235,7 +237,9 @@ public sealed partial class MainWindow
                     return;
                 }
             }
-            await StartFromHome(left,panel,caption,external?.Kind);
+            await StartFromHome(left,panel,caption,external?.Kind, (ct, run) => external is { } selected
+                ? clients.LaunchSelectedAsync(selected.Kind,ct,run)
+                : Launch(ct,run));
         },true);
         launch.Content = label;
         launch.HorizontalContentAlignment = HorizontalAlignment.Stretch;
@@ -243,7 +247,7 @@ public sealed partial class MainWindow
         launch.Padding = new Thickness(12,0);
         launch.Height = 54;
         launch.UseLayoutRounding = false;
-        launch.BorderBrush = S.Theme == 0 ? Blue : Ink("#203981");
+        launch.BorderBrush = new SolidColorBrush(LaunchColor(2));
         AutomationProperties.SetName(launch,game.Text!);
         ToolTip.SetTip(launch,caption);
         Cell(panel,launch,2);
@@ -272,11 +276,11 @@ public sealed partial class MainWindow
     Border ModeSingle(string id,string name)
     {
         // Adapted from PCL-CE MyRadioButton/PageLaunchLeft single-mode pill (PanTypeOne).
-        var color = new SolidColorBrush(Color.Parse("#1370F3"));
+        var color = new SolidColorBrush(LaunchColor(3));
         var icon = Glyph(id,16);
         icon.Foreground = color;
         var label = Text(name,13);
-        label.FontSize = 13;
+        label.FontSize = 14;
         label.TextWrapping = TextWrapping.NoWrap;
         label.Foreground = color;
         label.UseLayoutRounding = false;
@@ -287,24 +291,29 @@ public sealed partial class MainWindow
             Background = Ink("#01EAF2FE"),
             Padding = new Thickness(12,0),
             UseLayoutRounding = false,
-            Child = Line(8,icon,label)
+            Child = Line(15,icon,label)
         };
     }
     (Button Button, Action<bool,bool> Select) LoginTab(string id,string name,double iconSize)
     {
         // Adapted from PCL-CE MyRadioButton.axaml.cs Highlight colors/timings and
         // WPF PageLaunchLeft MyRadioButton (13.5 radius, height 27, 16/13.6 icons,
-        // 8 px logo-text gap, 13 px text, #1370f3 accent).
+        // 8 px logo-text gap, 13 px text and the current theme's accent).
         const int mouseIn = 90;
         const int mouseOut = 150;
         const int checkTime = 120;
-        var accent = Color.Parse("#1370F3");
-        var semiTransparent = Color.Parse("#01EAF2FE");
-        var hoverColor = Color.Parse("#E0EAFD");
-        var pressColor = Color.Parse("#D5E6FD");
+        var accent = LaunchColor(3);
+        var semiTransparent = Color.FromArgb(1,255,255,255);
+        var hoverColor = LaunchColor(7);
+        var pressColor = LaunchColor(6);
         var foreground = new SolidColorBrush(accent);
         var background = new SolidColorBrush(semiTransparent);
-        var icon = Glyph(id,iconSize);
+        var icon = Glyph(id,16);
+        if (id == "RadioLoginType5") icon.Width = 13.75;
+        // WPF sizes the icon to its natural aspect ratio, then scales the offline
+        // link glyph without shrinking the layout slot reserved for it.
+        icon.RenderTransform = new ScaleTransform(iconSize / 16, iconSize / 16);
+        icon.RenderTransformOrigin = RelativePoint.Center;
         icon.Foreground = foreground;
         var label = Text(name,13);
         label.FontSize = 13;
@@ -405,8 +414,8 @@ public sealed partial class MainWindow
         // Adapted from WPF MyTextButton.xaml.vb link hover/press color animation
         // (normal #343d4a, hover #1370f3, pressed #4890f5; 100/200/30 ms).
         var normal = Color.Parse("#343D4A");
-        var hover = Color.Parse("#1370F3");
-        var press = Color.Parse("#4890F5");
+        var hover = LaunchColor(3);
+        var press = LaunchColor(4);
         var foreground = new SolidColorBrush(normal);
         var text = new TextBlock
         {
@@ -453,34 +462,44 @@ public sealed partial class MainWindow
         },RoutingStrategies.Tunnel);
         return button;
     }
-    async Task StartFromHome(Border left,Grid panel,string caption,string? kind)
+    // PageLaunchLeft (WPF and PCL-CE). The game and external clients share
+    // the exact same lifecycle, including preflight failures and cancellation.
+    internal async Task StartFromHome(Border left, Grid panel, string caption, string? kind,
+        Func<CancellationToken, LaunchRun, Task> launchGame)
     {
-        var run = new LaunchRun();
+        if (operation != null || isLaunching) return;
+        var run = new LaunchRun(kind == "horizon");
         var loader = new MyLoading
         {
-            Height = 50, Margin = new Thickness(0, 10, 0, 5), Foreground = Blue,
+            Name = "LoadLaunching", Height = 50, Margin = new Thickness(0, 10, 0, 5), Foreground = Blue,
             Text = "",
             TextError = T("加载失败", "Loading failed", "載入失敗")
         };
-        var title = Text(T("正在启动游戏","Launching game","正在啟動遊戲"),20);
-        title.Foreground = Blue;
-        title.HorizontalAlignment = HorizontalAlignment.Center;
-        title.Margin = new Thickness(15, 10, 15, 0);
-        title.RenderTransform = new SkewTransform { AngleX = -3 };
-        var version = Text(caption,13.5);
-        version.Foreground = Blue;
-        version.HorizontalAlignment = HorizontalAlignment.Center;
-        version.Margin = new Thickness(40, 5, 40, 0);
-        version.TextTrimming = TextTrimming.CharacterEllipsis;
-        version.RenderTransform = new SkewTransform { AngleX = -3 };
-        var stage = new TextBlock { Text = T("初始化", "Initializing", "初始化"), FontSize = 12.5 };
-        var method = new TextBlock { Text = LoginMethod(), FontSize = 12.5 };
-        var percent = new TextBlock { Text = "0.00 %", FontSize = 12.5 };
+        var title = new TextBlock
+        {
+            Name = "LabLaunchingTitle", Text = T("正在启动游戏","Launching game","正在啟動遊戲"),
+            FontSize = 20, Foreground = Blue, HorizontalAlignment = HorizontalAlignment.Center,
+            Margin = new Thickness(15,10,15,0), RenderTransform = new SkewTransform { AngleX = -3 },
+            TextTrimming = TextTrimming.CharacterEllipsis
+        };
+        var version = new TextBlock
+        {
+            Name = "LabLaunchingName", Text = caption, FontSize = 13.5, Foreground = Blue,
+            // Avalonia adds the fallback font's line gap above this run. Keep
+            // the WPF title-to-version baseline distance at both DPI settings.
+            HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(40,1,40,0),
+            TextTrimming = TextTrimming.CharacterEllipsis, TextWrapping = TextWrapping.NoWrap,
+            RenderTransform = new SkewTransform { AngleX = -3 }
+        };
+        var stage = new TextBlock { Name = "LabLaunchingStage", Text = T("初始化", "Initializing", "初始化"), FontSize = 12.5 };
+        var method = new TextBlock { Name = "LabLaunchingMethod", Text = LoginMethod(), FontSize = 12.5 };
+        var percent = new TextBlock { Name = "LabLaunchingProgress", Text = "0.00 %", FontSize = 12.5 };
+        var download = new TextBlock { Name = "LabLaunchingDownload", Text = "0 B/s", FontSize = 12.5 };
         // WPF PageLaunchLeft.xaml:99-113: two star columns with a blue gradient.
         var progressColumns = new ColumnDefinitions("0*,1*");
         var progress = new Grid
         {
-            Height = 4, Margin = new Thickness(30, 12, 30, 27), ColumnDefinitions = progressColumns,
+            Name = "GridProgress", Height = 4, Margin = new Thickness(30, 12, 30, 27), ColumnDefinitions = progressColumns,
             HorizontalAlignment = HorizontalAlignment.Stretch
         };
         var finished = new Rectangle
@@ -491,29 +510,30 @@ public sealed partial class MainWindow
                 EndPoint = new RelativePoint(1, 0.5, RelativeUnit.Relative),
                 GradientStops =
                 {
-                    new GradientStop(Color.Parse("#4890F5"), 0),
-                    new GradientStop(Color.Parse("#2B4BAD"), 0.6)
+                    new GradientStop(LaunchColor(4), 0),
+                    new GradientStop(LaunchColor(3), 0.6)
                 }
             }
         };
-        var unfinished = new Rectangle { Fill = Ink("#D5E6FD"), Opacity = .6 };
+        var unfinished = new Rectangle { Fill = new SolidColorBrush(LaunchColor(6)), Opacity = .6 };
         progress.Children.Add(finished);
         Grid.SetColumn(unfinished, 1);
         progress.Children.Add(unfinished);
         var info = new Grid
         {
-            ColumnDefinitions = new ColumnDefinitions("0,Auto,15,*,0"),
+            Name = "PanLaunchingInfo", ColumnDefinitions = new ColumnDefinitions("0,Auto,15,*,0"),
             RowDefinitions = new RowDefinitions("Auto,Auto,Auto,Auto"),
             Margin = new Thickness(30, 0, 30, 0)
         };
-        void Info(int row, string label, TextBlock value)
+        TextBlock Info(int row, string label, TextBlock value)
         {
             var captionBlock = new TextBlock
             {
-                Text = label, FontSize = 12.5, Margin = new Thickness(0, 0, 0, 5),
+                Name = value.Name + "Left", Text = label, FontSize = 12.5, LineHeight = 14.25, Margin = new Thickness(0, 0, 0, 5),
                 HorizontalAlignment = HorizontalAlignment.Right, Opacity = .5
             };
             value.Margin = new Thickness(0, 0, 0, 5);
+            value.LineHeight = captionBlock.LineHeight;
             value.TextTrimming = TextTrimming.CharacterEllipsis;
             Grid.SetRow(captionBlock, row);
             Grid.SetColumn(captionBlock, 1);
@@ -521,26 +541,48 @@ public sealed partial class MainWindow
             Grid.SetColumn(value, 3);
             info.Children.Add(captionBlock);
             info.Children.Add(value);
+            return captionBlock;
         }
         Info(0, T("当前步骤", "Current step", "目前步驟"), stage);
         Info(1, T("登录方式", "Sign-in method", "登入方式"), method);
-        Info(2, T("启动进度", "Launch progress", "啟動進度"), percent);
-        var bar = new StackPanel { Margin = new Thickness(0, -7, 0, 0) };
+        var progressLabel = Info(2, T("启动进度", "Launch progress", "啟動進度"), percent);
+        progressLabel.Opacity = .6;
+        var speedLabel = Info(3, T("下载速度", "Download speed", "下載速度"), download);
+        speedLabel.IsVisible = download.IsVisible = false;
+        speedLabel.Opacity = download.Opacity = 0;
+        var tip = LaunchHint();
+        Grid.SetColumnSpan(tip, 5);
+        Grid.SetRowSpan(tip, 2);
+        Cell(info, tip, 2);
+        // Give the information grid its unconstrained natural height while a
+        // separate outer slot eases the change in size (including a reversal).
+        var infoSlot = new StackPanel { Children = { info } };
+        var resize = new TweenSlot();
+        info.SizeChanged += (_, e) =>
+        {
+            var height = e.NewSize.Height;
+            if (!e.HeightChanged || e.PreviousSize.Height <= 0 || height <= 0) return;
+            var from = double.IsNaN(infoSlot.Height) ? e.PreviousSize.Height : infoSlot.Height;
+            Tween(infoSlot, resize, from, height, 180, 0,
+                value => infoSlot.Height = value == height ? double.NaN : value, TabSlideEase.Ease);
+        };
+        var bar = new StackPanel
+        {
+            Margin = new Thickness(0, -7, 0, 0),
+            Effect = new DropShadowEffect { OffsetX = 0, OffsetY = 1.5, BlurRadius = 3,
+                Color = Color.Parse("#737373"), Opacity = .15 }
+        };
         bar.Children.Add(loader);
         bar.Children.Add(title);
         bar.Children.Add(version);
         bar.Children.Add(progress);
-        bar.Children.Add(info);
-        var shadow = new Border
-        {
-            Child = bar,
-            BoxShadow = BoxShadows.Parse("0 1.5 3 0 #26737373")
-        };
+        bar.Children.Add(infoSlot);
         var abort = Click(T("取消","Cancel","取消"),() => operation?.Cancel());
+        abort.Name = "BtnCancel";
         abort.Height = 35;
-        var launching = new Grid { RowDefinitions = new("*,Auto,Auto,*,Auto") };
-        Grid.SetRow(shadow, 1);
-        launching.Children.Add(shadow);
+        abort.UseLayoutRounding = false;
+        var launching = new Grid { Name = "PanLaunching", RowDefinitions = new("*,Auto,Auto,*,Auto") };
+        Cell(launching, bar, 1);
         Grid.SetRow(abort, 4);
         abort.HorizontalAlignment = HorizontalAlignment.Stretch;
         abort.VerticalAlignment = VerticalAlignment.Bottom;
@@ -548,20 +590,24 @@ public sealed partial class MainWindow
         launching.Children.Add(abort);
         string StageName(LaunchRunSnapshot snapshot)
         {
+            if (kind == "lunar") return T("启动进程","Start game process","啟動程序");
             if (snapshot.State == LaunchStepState.Waiting)
                 return T("初始化","Initializing","初始化");
             return snapshot.Current switch
             {
-                LaunchStepId.Java => T("获取 Java","Getting Java","取得 Java"),
+                LaunchStepId.Login when kind == "horizon" => T("正版登录", "Microsoft sign-in", "正版登入"),
+                LaunchStepId.Files when kind == "horizon" => T("准备 Horizon 资源", "Prepare Horizon resources", "準備 Horizon 資源"),
+                LaunchStepId.StartProcess when kind == "horizon" => T("启动 Horizon 进程", "Start Horizon process", "啟動 Horizon 程序"),
+                LaunchStepId.Java => T("获取 Java","Find Java","取得 Java"),
                 LaunchStepId.Login => T("登录","Signing in","登入"),
                 LaunchStepId.Files => T("补全文件","Completing files","補全檔案"),
-                LaunchStepId.Arguments => T("获取启动参数","Getting launch arguments","取得啟動參數"),
-                LaunchStepId.Natives => T("解压文件","Extracting files","解壓縮檔案"),
-                LaunchStepId.PreLaunch => T("预启动处理","Pre-launch setup","預啟動處理"),
-                LaunchStepId.CustomCommand => T("执行自定义命令","Running custom commands","執行自訂命令"),
-                LaunchStepId.StartProcess => T("启动进程","Starting process","啟動程序"),
-                LaunchStepId.WaitWindow => T("等待游戏窗口出现","Waiting for the game window","等待遊戲視窗出現"),
-                LaunchStepId.End => T("结束处理","Finishing up","結束處理"),
+                LaunchStepId.Arguments => T("获取启动参数","Prepare launch arguments","取得啟動參數"),
+                LaunchStepId.Natives => T("解压文件","Extract files","解壓縮檔案"),
+                LaunchStepId.PreLaunch => T("预启动处理","Prepare to launch","預啟動處理"),
+                LaunchStepId.CustomCommand => T("执行自定义命令","Run custom commands","執行自訂命令"),
+                LaunchStepId.StartProcess => T("启动进程","Start game process","啟動程序"),
+                LaunchStepId.WaitWindow => T("等待游戏窗口出现","Wait for game window","等待遊戲視窗出現"),
+                LaunchStepId.End => T("结束处理","Finish launch","結束處理"),
                 _ => snapshot.State switch
                 {
                     LaunchStepState.Done => T("已完成","Completed","已完成"),
@@ -572,33 +618,88 @@ public sealed partial class MainWindow
             };
         }
         double shown = 0d;
+        bool entered = false, hasSpeed = false;
+        var progressSlot = new TweenSlot();
+        var speedFade = new TitleTrack();
+        var hintFade = new TitleTrack();
+        var samples = new Queue<(long Time, long Bytes)>();
+        samples.Enqueue((Stopwatch.GetTimestamp(), 0L));
+        void RefreshSpeed(LaunchRunSnapshot snapshot)
+        {
+            long now = Stopwatch.GetTimestamp();
+            long total = run.DownloadedBytes;
+            // Average over the last half second of actual payload counters. Do
+            // not derive a transfer rate from step weights or verified files.
+            while (samples.Count > 1 && Stopwatch.GetElapsedTime(samples.Peek().Time, now).TotalSeconds > .6)
+                samples.Dequeue();
+            var first = samples.Peek();
+            samples.Enqueue((now, total));
+            double elapsed = Stopwatch.GetElapsedTime(first.Time, now).TotalSeconds;
+            long speed = elapsed > 0 ? (long)((total - first.Bytes) / elapsed) : 0;
+            bool show = speed > 0 && snapshot.Current is LaunchStepId.Java or LaunchStepId.Files;
+            if (show) download.Text = Clients.UiKit.Speed(speed);
+            if (hasSpeed == show) return;
+            hasSpeed = show;
+            double start = download.Opacity;
+            speedLabel.IsVisible = download.IsVisible = true;
+            speedFade.Run(download, S.Animations, 110, ms =>
+            {
+                download.Opacity = TitleMix(start, show ? 1 : 0, ms / 90);
+                speedLabel.Opacity = download.Opacity * .5;
+                if (ms >= 110 && !show) speedLabel.IsVisible = download.IsVisible = false;
+            });
+        }
         void Refresh()
         {
             var snapshot = run.Snapshot();
+            if (snapshot.State == LaunchStepState.Canceled) return;
             string name = StageName(snapshot);
             if (stage.Text != name) stage.Text = name;
+            if (snapshot.IsLaunched) title.Text = T("已启动游戏","Game launched","已啟動遊戲");
+            bool showHint = snapshot.IsLaunched && entered;
             // WPF PageLaunchLeft.LaunchingRefresh smoothing; then jump to 100% once launched.
+            double previous = shown;
             shown = LaunchRun.SmoothProgress(shown, snapshot.Progress);
-            if (snapshot.IsLaunched) shown = 1d;
+            if (showHint) shown = 1d;
             shown = Math.Clamp(shown, 0d, 1d);
-            string text = (shown * 100d).ToString("0.00", CultureInfo.InvariantCulture) + " %";
-            if (percent.Text != text) percent.Text = text;
-            progressColumns[0].Width = new GridLength(shown, GridUnitType.Star);
-            progressColumns[1].Width = new GridLength(1d - shown, GridUnitType.Star);
+            if (shown != previous)
+            {
+                percent.Text = (shown * 100d).ToString("0.00", CultureInfo.CurrentCulture) + " %";
+                Tween(progress, progressSlot, progressColumns[0].Width.Value, shown, 130, 0, fraction =>
+                {
+                    progressColumns[0].Width = new GridLength(fraction, GridUnitType.Star);
+                    progressColumns[1].Width = new GridLength(1d - fraction, GridUnitType.Star);
+                }, TabSlideEase.Ease);
+            }
+            RefreshSpeed(snapshot);
+            if (showHint && !tip.IsVisible)
+            {
+                tip.IsVisible = true;
+                hintFade.Run(tip, S.Animations, 90, ms =>
+                {
+                    tip.Opacity = ms / 90;
+                    percent.Opacity = 1 - tip.Opacity;
+                    progressLabel.Opacity = percent.Opacity * .6;
+                });
+            }
         }
-        var timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(100) };
-        timer.Tick += (_, _) => Refresh();
+        using var timer = new PeriodicTimer(TimeSpan.FromMilliseconds(100));
+        bool watching = true;
+        async Task WatchProgress()
+        {
+            while (await timer.WaitForNextTickAsync() && watching && !disposed) Refresh();
+        }
         Refresh();
-        timer.Start();
-        hint.IsVisible = false;
-        launchPhase = null;
+        ClearHints();
         isLaunching = true;
-        // WPF PageChangeToLaunching: the old left panel fades/scales out while the
-        // launching layer fades in from 0.8 with OutBack Weak (500 ms).
+        launchingHome = left.Parent as SplitPage;
+        // CE PageChangeToLaunching uses one "Launch State Page" animation for
+        // both layers. Reusing that track cancels entry on early failure.
         var oldScale = new ScaleTransform(1, 1);
         var newScale = new ScaleTransform(.8, .8);
         panel.RenderTransformOrigin = RelativePoint.Center;
         panel.RenderTransform = oldScale;
+        panel.IsHitTestVisible = false;
         launching.RenderTransformOrigin = RelativePoint.Center;
         launching.RenderTransform = newScale;
         launching.Opacity = 0;
@@ -608,51 +709,75 @@ public sealed partial class MainWindow
         layers.Children.Add(panel);
         layers.Children.Add(launching);
         left.Child = layers;
-        var enterTrack = new TitleTrack();
-        enterTrack.Run(launching, S.Animations, 650, ms =>
+        var monitor = WatchProgress();
+        var stateTrack = new TitleTrack();
+        void DrawEntry(double ms)
         {
             double oldT = Math.Clamp((ms - 50) / 160, 0, 1);
-            oldScale.ScaleX = oldScale.ScaleY = 1 + .2 * TitleSoftOut.Ease(oldT);
-            panel.Opacity = 1 - TitleSoftOut.Ease(Math.Clamp((ms - 50) / 110, 0, 1));
-            double newT = Math.Clamp((ms - 100) / 500, 0, 1);
+            oldScale.ScaleX = oldScale.ScaleY = 1 + .2 * oldT;
+            panel.Opacity = 1 - EaseInCubic(Math.Clamp((ms - 50) / 110, 0, 1));
+            if (ms >= 160) panel.IsVisible = false;
+            double newT = Math.Clamp((ms - 150) / 500, 0, 1);
             double s = .8 + .2 * TitleBack.Ease(newT);
             newScale.ScaleX = newScale.ScaleY = s;
-            launching.Opacity = TitleSoftOut.Ease(Math.Clamp((ms - 100) / 150, 0, 1));
+            launching.Opacity = Math.Clamp((ms - 150) / 150, 0, 1);
             if (ms >= 200) launching.IsHitTestVisible = true;
-        });
+            entered = ms >= 650;
+        }
+        stateTrack.Run(launching, S.Animations, 650, DrawEntry);
+        // A detached page no longer receives frame callbacks. Complete the
+        // pending state so a return to Home never leaves the user mid-fade.
+        launching.DetachedFromVisualTree += (_,_) =>
+        {
+            if (!watching) return;
+            stateTrack.Run(launching, false, 650, DrawEntry);
+            speedLabel.IsVisible = download.IsVisible = hasSpeed;
+            download.Opacity = hasSpeed ? 1 : 0;
+            speedLabel.Opacity = download.Opacity * .5;
+            if (tip.IsVisible)
+            {
+                tip.Opacity = 1;
+                percent.Opacity = progressLabel.Opacity = 0;
+            }
+        };
         try
         {
-            if (kind == null) await Run(ct => Launch(ct, run));
-            else await Run(ct => clients.LaunchSelectedAsync(kind, ct));
+            await Run(ct => launchGame(ct, run));
         }
         finally
         {
-            timer.Stop();
+            watching = false;
+            timer.Dispose();
             loader.Running = false;
-            // WPF PageChangeToLogin: fade/scale the launching layer out, then restore
-            // the login panel (the total wait is ~300 ms).
-            var exitTrack = new TitleTrack();
-            exitTrack.Run(launching, S.Animations, 300, ms =>
+            launching.IsHitTestVisible = false;
+            abort.IsEnabled = false;
+            panel.IsVisible = true;
+            double launchOpacity = launching.Opacity, launchScale = newScale.ScaleX;
+            double inputOpacity = panel.Opacity, inputScale = oldScale.ScaleX;
+            bool animate = S.Animations && IsVisible && left.IsAttachedToVisualTree() && inputOpacity < 1;
+            stateTrack.Run(launching, animate, 350, ms =>
             {
-                double t = TitleSoftOut.Ease(Math.Clamp(ms / 150, 0, 1));
-                launching.Opacity = 1 - t;
-                newScale.ScaleX = newScale.ScaleY = 1 - .2 * t;
-                double back = TitleSoftOut.Ease(Math.Clamp((ms - 50) / 250, 0, 1));
-                panel.Opacity = back;
-                oldScale.ScaleX = oldScale.ScaleY = 1 + .2 * (1 - back);
+                launching.Opacity = TitleMix(launchOpacity, 0, ms / 150);
+                newScale.ScaleX = newScale.ScaleY = TitleMix(launchScale, .8, TitleSoftOut.Ease(ms / 150));
+                panel.Opacity = TitleMix(inputOpacity, 1, (ms - 50) / 250);
+                var back = TitleBack.Ease((ms - 50) / 300);
+                oldScale.ScaleX = oldScale.ScaleY = inputScale + (1 - inputScale) * back;
+                if (ms >= 200) panel.IsHitTestVisible = true;
             });
-            if (S.Animations)
+            if (animate)
             {
-                try { await Task.Delay(320, closing.Token); }
+                try { await Task.Delay(350, closing.Token); }
                 catch (OperationCanceledException) { }
             }
+            panel.IsHitTestVisible = true;
             panel.Opacity = 1;
             panel.RenderTransform = null;
             if (layers.Children.Contains(panel)) layers.Children.Remove(panel);
             left.Child = panel;
+            launchingHome = null;
             isLaunching = false;
-            launchPhase = null;
-            ShowHint();
+            if (!disposed) ShowHint();
+            await monitor;
         }
         string LoginMethod()
         {
@@ -666,6 +791,70 @@ public sealed partial class MainWindow
             };
         }
     }
+    // WPF PanLaunchingHint, with CE's three-line cap so a long custom hint
+    // cannot push the cancel button off the smallest supported window.
+    Grid LaunchHint()
+    {
+        var tip = new Grid
+        {
+            Name = "PanLaunchingHint", HorizontalAlignment = HorizontalAlignment.Center,
+            Width = 260, Margin = new Thickness(-10, 16, -10, 2), Opacity = 0, IsVisible = false
+        };
+        var border = new Border
+        {
+            Margin = new Thickness(0, 8, 0, 0), BorderBrush = Ink("#343D4A"),
+            BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(3), Opacity = .5,
+            Clip = new CombinedGeometry(GeometryCombineMode.Exclude,
+                new RectangleGeometry(new Rect(0, 0, 260, 1000)), new RectangleGeometry(new Rect(94, 0, 72, 10)))
+        };
+        tip.Children.Add(border);
+        tip.Children.Add(new TextBlock
+        {
+            Text = T("你知道吗", "Did you know?", "你知道嗎"), FontSize = 12.5,
+            HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Top,
+            Foreground = Ink("#343D4A"), Opacity = .5
+        });
+        tip.Children.Add(new TextBlock
+        {
+            Name = "LabLaunchingHint", Text = RandomLaunchHint(), FontSize = 12.5, Margin = new Thickness(11,21,11,10),
+            MaxHeight = 54, MaxLines = 3, TextWrapping = TextWrapping.Wrap, TextTrimming = TextTrimming.CharacterEllipsis,
+            HorizontalAlignment = HorizontalAlignment.Center
+        });
+        return tip;
+    }
+
+    string RandomLaunchHint()
+    {
+        // Same one-megabyte limit and blank-line handling as ToolboxServices.GetHintFromFile.
+        try
+        {
+            var file = new FileInfo(Path.Combine(ctx.Data, "hints.txt"));
+            if (file.Exists && file.Length <= 1024 * 1024)
+            {
+                var custom = File.ReadAllLines(file.FullName).Where(line => !string.IsNullOrWhiteSpace(line)).ToArray();
+                if (custom.Length != 0) return custom[Random.Shared.Next(custom.Length)];
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+        string[] hints =
+        [
+            T("在版本选择页面，右键版本也能进入实例设置。","Right-click a version in Versions to open its settings.","在版本選擇頁面，右鍵版本也能進入實例設定。"),
+            T("在实例设置中可以单独选择 Java 和调整内存。","Choose Java and adjust memory for each instance in its settings.","在實例設定中可以單獨選擇 Java 和調整記憶體。"),
+            T("世界存档很重要，记得定期备份。","Back up your worlds regularly.","世界存檔很重要，記得定期備份。"),
+            T("下载页还可以搜索世界和服务端插件。","You can also search for worlds and server plugins in Resources.","下載頁還可以搜尋世界和伺服器外掛。"),
+            T("在个性化中可以分别设置全局字体和 MOTD 字体。","In Personalization, you can set separate fonts for JimmCL and the MOTD.","在個人化中可以分別設定全域字型和 MOTD 字型。"),
+            T("联机时，房主要先在游戏里对局域网开放。","To host a world, select Open to LAN in Minecraft first.","連線時，房主要先在遊戲裡對區域網路開放。"),
+            T("在联机页选择服务器，可以管理自己的世界。","Open Server in Multiplayer to manage your worlds.","在連線頁選擇伺服器，可以管理自己的世界。"),
+            T("在 JimmCL 文件夹下新建 hints.txt，可自定义启动时的提示。","Create hints.txt in the JimmCL folder to customize startup tips.","在 JimmCL 資料夾下新增 hints.txt，可自訂啟動時的提示。"),
+            T("今日人品只是一项娱乐功能。","Daily fortune is just for fun.","今日人品只是一項娛樂功能。"),
+            T("JimmCL 的原版 PCL 作者是龙腾猫跃。","龙腾猫跃 created PCL, the launcher JimmCL is based on.","JimmCL 的原版 PCL 作者是龙腾猫跃。"),
+            T("通过关于页可以打开 JimmCL 仓库并检查更新。","Open About to visit the JimmCL repository and check for updates.","透過關於頁可以開啟 JimmCL 儲存庫並檢查更新。"),
+            T("切换界面语言不会改动你的游戏设置。","Changing the interface language leaves your game settings intact.","切換介面語言不會改動你的遊戲設定。"),
+            T("内存优化不一定提高游戏帧率，效果取决于当前系统状态。","Memory optimization may or may not improve FPS, depending on your system.","記憶體最佳化不一定提高遊戲幀率，效果取決於目前系統狀態。")
+        ];
+        return hints[Random.Shared.Next(hints.Length)];
+    }
+
     Control SignedIn(string name,bool microsoft)
     {
         // Adapted from PCL-CE PageLoginProfileSkin (120 ms tray fade, menu-open/
@@ -673,6 +862,9 @@ public sealed partial class MainWindow
         // (layout, #eaf2fe PanButtons, 10,3,9,3 padding, tooltips and links).
         var data = new Grid { RowDefinitions = new("75,30,13,30,19"), Margin = new Thickness(0,60,0,5), Background = Brushes.Transparent };
         var face = Avatar(microsoft);
+        // PageLoginMsSkin routes clicks through the hover tray.
+        face.IsHitTestVisible = false;
+        face.Focusable = false;
         face.VerticalAlignment = VerticalAlignment.Top;
         Cell(data,face,0);
         var user = Text(name);
@@ -693,7 +885,7 @@ public sealed partial class MainWindow
             AutomationProperties.SetName(button,label);
             return button;
         }
-        var tray = new Border { CornerRadius = new CornerRadius(5), Background = Ink("#EAF2FE"), Padding = new Thickness(10,3,9,3),
+        var tray = new Border { CornerRadius = new CornerRadius(5), Background = new SolidColorBrush(LaunchColor(8)), Padding = new Thickness(10,3,9,3),
             HorizontalAlignment = HorizontalAlignment.Center, Opacity = 0, IsHitTestVisible = false };
         if (S.Animations)
             tray.Transitions = [new DoubleTransition { Property = OpacityProperty, Duration = TimeSpan.FromMilliseconds(120), Easing = new CubicEaseOut() }];
@@ -728,7 +920,7 @@ public sealed partial class MainWindow
             item.Click += (_,_) =>
             {
                 try { action(); }
-                catch (Exception ex) { Report(ex.Message); }
+                catch (Exception ex) { Report(ex.Message, HintKind.Red); }
             };
             menu.Items.Add(item);
         }
@@ -738,7 +930,7 @@ public sealed partial class MainWindow
             item.Click += async (_,_) =>
             {
                 try { await action(); }
-                catch (Exception ex) { Report(ex.Message); }
+                catch (Exception ex) { Report(ex.Message, HintKind.Red); }
             };
             menu.Items.Add(item);
         }
@@ -792,7 +984,7 @@ public sealed partial class MainWindow
             });
             if (file?.TryGetLocalPath() is not { } target) return;
             File.Copy(source,target,overwrite: true);
-            Report(T("皮肤保存成功","Skin saved","皮膚已儲存"));
+            Report(T("皮肤保存成功","Skin saved","皮膚已儲存"), HintKind.Green);
         }
         skinMenu = new ContextMenu { HorizontalOffset = 10, VerticalOffset = 18 };
         AddAsyncMenu(skinMenu,T("修改皮肤","Change skin","修改皮膚"),() => OpenWardrobe());
@@ -851,7 +1043,7 @@ public sealed partial class MainWindow
             BlurRadius = 10,
             OffsetX = 0,
             OffsetY = 0,
-            Color = LaunchColorObject2(),
+            Color = LaunchColor(2),
             Opacity = .2
         };
         var scale = new ScaleTransform(1,1);
@@ -866,7 +1058,15 @@ public sealed partial class MainWindow
         };
         var button = Bare("flat",T("皮肤衣柜","Wardrobe","皮膚衣櫃"),host);
         button.HorizontalAlignment = HorizontalAlignment.Center;
-        button.Click += async (_,_) => { try { await OpenWardrobe(); } catch (Exception ex) { Report(ex.Message); } };
+        button.Click += async (_,_) =>
+        {
+            try
+            {
+                if (premium) await OpenWardrobe();
+                else await Navigate("settings");
+            }
+            catch (Exception ex) { Report(ex.Message, HintKind.Red); }
+        };
         void ScaleTo(double target)
         {
             Tween(button,scaleSlot,scale.ScaleX,target,60,0,value => { scale.ScaleX = scale.ScaleY = value; },EaseOutCubic);
@@ -975,7 +1175,7 @@ public sealed partial class MainWindow
         {
             try
             {
-                shadow.Color = LaunchColorObject2();
+                shadow.Color = LaunchColor(2);
                 Paint(fallback);
                 if (!premium) { Paint(active); return; }
                 if (!Uri.TryCreate(active,UriKind.Absolute,out var url) || url.Scheme != "https" || url.Host != "textures.minecraft.net" ||
@@ -1017,9 +1217,8 @@ public sealed partial class MainWindow
         // Adapted from WPF PageLoginMs: PanEmpty 0,10,0,0 margin, 25 px logo gap,
         // 30 px link row gap, 0.3 link opacity and WPF MyTextButton link motion.
         var logo = Glyph("MsLogo",40);
-        logo.Foreground = Blue; logo.Opacity = .7;
+        logo.Foreground = new SolidColorBrush(LaunchColor(2)); logo.Opacity = .7;
         logo.HorizontalAlignment = HorizontalAlignment.Center;
-        logo.Margin = new Thickness(4,0,0,0);
         var options = new ComboBox { HorizontalAlignment = HorizontalAlignment.Stretch, Height = 28, SelectedIndex = 0,
             ItemsSource = new[] { T("添加新账号","Add account","新增帳號") } };
         options.SelectedIndex = 0;

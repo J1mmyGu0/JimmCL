@@ -68,17 +68,7 @@ public sealed partial class MainWindow
     }
 
     static Control VersionSplit(int width, StackPanel menu, Control content)
-    {
-        var grid = new Grid { ColumnDefinitions = new($"{width},*") };
-        grid.Children.Add(new Border
-        {
-            Background = Brushes.White, Child = new ScrollViewer { Content = menu },
-            BoxShadow = BoxShadows.Parse("1 0 4 0 #100B2044")
-        });
-        Grid.SetColumn(content, 1);
-        grid.Children.Add(content);
-        return grid;
-    }
+        => new SplitPage(width,new ScrollViewer { Content = menu },content,scaleLeft:false);
 
     static TextBlock TrimLabel(string value, int size = 13) => new()
     {
@@ -301,7 +291,7 @@ public sealed partial class MainWindow
             item.Click += async (_,_) =>
             {
                 try { await action(); }
-                catch (Exception ex) { Report(ex.Message); }
+                catch (Exception ex) { Report(ex.Message, HintKind.Red); }
             };
             menu.Items.Add(item);
         }
@@ -376,12 +366,7 @@ public sealed partial class MainWindow
                     Text = T("正在获取版本列表","Loading versions","正在取得版本清單"),
                     Foreground = Blue
                 };
-                var loadingCard = new MyCard
-                {
-                    Child = loading, HorizontalAlignment = HorizontalAlignment.Center,
-                    VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(40),
-                    Padding = new Thickness(20, 20, 20, 17)
-                };
+                var loadingCard = loading.CreateCard();
                 body.Content = loadingCard;
                 menu.Children.Clear();
                 menu.Children.Add(FolderGroup(T("文件夹列表","Folders","資料夾清單")));
@@ -776,7 +761,7 @@ public sealed partial class MainWindow
                 detail.Icon = value;
                 VersionDisplay.Save();
             }
-            catch (Exception ex) { Report(ex.Message); }
+            catch (Exception ex) { Report(ex.Message, HintKind.Red); }
             finally { refresh(); }
         };
         var renameText = T("修改版本名","Rename version","修改版本名稱");
@@ -811,7 +796,7 @@ public sealed partial class MainWindow
                 ActionButton(T("补全文件","Repair files","補全檔案"),() => Run(async ct =>
                 {
                     await ctx.InstallAsync(id,ct);
-                    ctx.Status(T("已补全游戏文件。","Game files repaired.","已補全遊戲檔案。"));
+                    ctx.Status(T("已补全游戏文件。","Game files repaired.","已補全遊戲檔案。"), HintKind.Green);
                 })),RemoveVersionButton(() => ArchiveVersion(path,id)))));
     }
 
@@ -921,7 +906,7 @@ public sealed partial class MainWindow
         var release = VersionSelect(3,releases.Select(v => "Java " + v).ToArray());
         var download = ActionButton(T("下载 Java","Download Java","下載 Java"), () => Run(async ct =>
         {
-            var exe = await Game.EnsureJavaAsync(releases[release.SelectedIndex],new Progress<string>(ctx.Status),ct);
+            var exe = await Game.EnsureJavaAsync(releases[release.SelectedIndex],TaskProgress(),ct);
             if (id != ctx.Version || !ReferenceEquals(instance,ctx.For(id))) return;
             java.Text = exe;
             Save();

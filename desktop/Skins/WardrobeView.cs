@@ -38,7 +38,13 @@ internal sealed class WardrobeView
     private readonly StackPanel _capesPanel = new() { IsVisible = false };
     private readonly TextBox _searchBox = new();
     private readonly ComboBox _sortBox = new();
-    private readonly TextBlock _browseStatus = new() { Text = "", TextWrapping = TextWrapping.Wrap };
+    private readonly TextBlock _browseStatus = new() { Text = "", TextWrapping = TextWrapping.Wrap, IsVisible = false };
+    private readonly Button _browseError = new()
+    {
+        IsVisible = false,
+        HorizontalAlignment = HorizontalAlignment.Stretch,
+        HorizontalContentAlignment = HorizontalAlignment.Left
+    };
     private readonly UniformGrid _searchResults = new() { Columns = 2 };
     private readonly TextBlock _pageLabel = new() { Text = "", VerticalAlignment = VerticalAlignment.Center };
     private readonly Button _prevButton = new();
@@ -56,6 +62,8 @@ internal sealed class WardrobeView
     private ComboBox? _localDetailModel;
     private CancellationTokenSource? _searchCts;
     private CancellationTokenSource? _detailCts;
+    private MyLoading? _searchLoader;
+    private MyCard? _searchLoadingCard;
     private int _searchPage = 1;
     private string _searchKeyword = "";
     private string _searchSort = "likes";
@@ -188,6 +196,8 @@ internal sealed class WardrobeView
     {
         _searchBox.PlaceholderText = T("搜索皮肤名称", "Search skin names", "搜尋皮膚名稱");
         _searchBox.MinWidth = 0;
+        _searchBox.Height = 28;
+        _searchBox.MinHeight = 28;
         _searchBox.HorizontalAlignment = HorizontalAlignment.Stretch;
         _searchBox.Margin = new Thickness(0);
         _searchBox.KeyDown += (_, e) =>
@@ -204,8 +214,12 @@ internal sealed class WardrobeView
             T("最新上传", "Newest", "最新上傳")
         };
         _sortBox.SelectedIndex = 0;
+        _sortBox.Height = 28;
+        _sortBox.MinHeight = 28;
         _sortBox.HorizontalAlignment = HorizontalAlignment.Stretch;
         _sortBox.Margin = new Thickness(0);
+        _browseError.Classes.Add("flat");
+        _browseError.Click += (_, _) => _ = SearchAsync();
 
         _armsBox.ItemsSource = new[]
         {
@@ -318,9 +332,9 @@ internal sealed class WardrobeView
     {
         var stack = new StackPanel { Spacing = 10 };
         stack.Children.Add(Heading(T("搜索皮肤", "Search skins", "搜尋皮膚")));
-        var source = new ComboBox { ItemsSource = new[] { "LittleSkin" }, SelectedIndex = 0, HorizontalAlignment = HorizontalAlignment.Stretch };
+        var source = new ComboBox { ItemsSource = new[] { "LittleSkin" }, SelectedIndex = 0, Height = 28, MinHeight = 28, HorizontalAlignment = HorizontalAlignment.Stretch };
         var filters = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,2*,20,Auto,*"),
-            RowDefinitions = new RowDefinitions("Auto,10,Auto"), Margin = new Thickness(10, 2, 10, 0) };
+            RowDefinitions = new RowDefinitions("28,10,28"), Margin = new Thickness(10, 2, 10, 0) };
         void Add(Control control, int col, int row)
         {
             if (control is TextBlock) control.Margin = new Thickness(0, 0, 12, 0);
@@ -346,11 +360,46 @@ internal sealed class WardrobeView
             SearchFromControls();
         };
         search.MinWidth = reset.MinWidth = 140;
+        search.Width = reset.Width = 140;
+        search.Height = reset.Height = 35;
         var actions = new WrapPanel { Margin = new Thickness(10, 0, 10, 2), Children = { search, reset } };
         stack.Children.Add(actions);
         var paging = new WrapPanel { HorizontalAlignment = HorizontalAlignment.Center,
             Children = { _prevButton, _pageLabel, _nextButton } };
-        return new StackPanel { Spacing = 15, Children = { D.Card(stack), _browseStatus, _searchResults, paging } };
+        var loader = new MyLoading
+        {
+            Text = T("正在加载皮肤……", "Loading skins…", "正在載入皮膚……"),
+            Running = false
+        };
+        var loadingCard = loader.CreateCard();
+        loadingCard.IsVisible = false;
+        _searchLoader = loader;
+        _searchLoadingCard = loadingCard;
+        return new StackPanel { Spacing = 15, Children = { D.Card(stack), loadingCard, _browseStatus, _browseError, _searchResults, paging } };
+    }
+
+    private void SetSearchLoading(bool loading)
+    {
+        if (_searchLoader is not null)
+            _searchLoader.Running = loading;
+        if (_searchLoadingCard is not null)
+            _searchLoadingCard.IsVisible = loading;
+    }
+
+    private void ShowBrowseMessage(string message)
+    {
+        _browseError.Content = null;
+        _browseError.IsVisible = false;
+        _browseStatus.Text = message;
+        _browseStatus.IsVisible = message.Length > 0;
+    }
+
+    private void ShowBrowseError(string message)
+    {
+        _browseStatus.Text = "";
+        _browseStatus.IsVisible = false;
+        _browseError.Content = ErrorText(message);
+        _browseError.IsVisible = true;
     }
 
     private void BuildCapesPanel()
@@ -430,7 +479,7 @@ internal sealed class WardrobeView
             Dispatcher.UIThread.Post(() => { if (!_token.IsCancellationRequested) action(); });
     }
 
-    private void Report(string message, Action<string>? detailStatus = null)
+    private void Report(string message, Action<string>? detailStatus = null, HintKind kind = HintKind.Blue)
     {
         OnUi(() =>
         {
@@ -438,7 +487,7 @@ internal sealed class WardrobeView
                 detailStatus(message);
             else
                 _statusText.Text = message;
-            _context.Status(message);
+            _context.Status(message, kind);
         });
     }
 
@@ -462,7 +511,7 @@ internal sealed class WardrobeView
             return;
         _context.OfflineSkinPath = "";
         UpdateOfflineStatus();
-        Report(T("已清除离线皮肤", "Offline skin cleared", "已清除離線皮膚"));
+        Report(T("已清除离线皮肤", "Offline skin cleared", "已清除離線皮膚"), kind: HintKind.Green);
         _context.Refresh();
     }
 
@@ -609,7 +658,7 @@ internal sealed class WardrobeView
         string name = (_localDetailName.Text ?? "").Trim();
         if (name.Length == 0)
         {
-            Report(T("皮肤名称不能为空", "Skin name cannot be empty", "皮膚名稱不能為空"));
+            Report(T("皮肤名称不能为空", "Skin name cannot be empty", "皮膚名稱不能為空"), kind: HintKind.Red);
             return;
         }
         try
@@ -620,11 +669,11 @@ internal sealed class WardrobeView
             _selectedLocal.Name = name;
             _localDetailName.Text = name;
             RenderLocalList();
-            Report(T("皮肤名称已保存", "Skin name saved", "皮膚名稱已儲存"));
+            Report(T("皮肤名称已保存", "Skin name saved", "皮膚名稱已儲存"), kind: HintKind.Green);
         }
         catch
         {
-            Report(T("无法保存皮肤名称", "Unable to save the skin name", "無法儲存皮膚名稱"));
+            Report(T("无法保存皮肤名称", "Unable to save the skin name", "無法儲存皮膚名稱"), kind: HintKind.Red);
         }
     }
 
@@ -641,11 +690,11 @@ internal sealed class WardrobeView
             _selectedLocal.Slim = slim;
             RenderLocalList();
             UpdateLocalDetailPreview();
-            Report(T("皮肤模型已保存", "Skin model saved", "皮膚模型已儲存"));
+            Report(T("皮肤模型已保存", "Skin model saved", "皮膚模型已儲存"), kind: HintKind.Green);
         }
         catch
         {
-            Report(T("无法保存皮肤模型", "Unable to save the skin model", "無法儲存皮膚模型"));
+            Report(T("无法保存皮肤模型", "Unable to save the skin model", "無法儲存皮膚模型"), kind: HintKind.Red);
         }
     }
 
@@ -674,7 +723,7 @@ internal sealed class WardrobeView
                 name = T("皮肤", "Skin", "皮膚");
             _store.Save(bytes, name, slim);
             RefreshLocalFromDisk();
-            Report(T("皮肤已添加到衣柜", "Skin added to wardrobe", "皮膚已加入衣櫃"));
+            Report(T("皮肤已添加到衣柜", "Skin added to wardrobe", "皮膚已加入衣櫃"), kind: HintKind.Green);
         }
         catch (OperationCanceledException)
         {
@@ -707,7 +756,7 @@ internal sealed class WardrobeView
         {
             _context.OfflineSkinPath = Path.GetFullPath(item.File);
             UpdateOfflineStatus();
-            Report(T("已设为离线皮肤", "Set as offline skin", "已設為離線皮膚"));
+            Report(T("已设为离线皮肤", "Set as offline skin", "已設為離線皮膚"), kind: HintKind.Green);
             _context.Refresh();
         }
         catch
@@ -939,7 +988,8 @@ internal sealed class WardrobeView
         CancellationToken ct = cts.Token;
         OnUi(() =>
         {
-            _browseStatus.Text = T("正在加载皮肤……", "Loading skins…", "正在載入皮膚……");
+            ShowBrowseMessage("");
+            SetSearchLoading(true);
             _searchResults.Children.Clear();
             _prevButton.IsEnabled = false;
             _nextButton.IsEnabled = false;
@@ -954,7 +1004,11 @@ internal sealed class WardrobeView
         catch (OperationCanceledException)
         {
             if (!ct.IsCancellationRequested)
-                OnUi(() => _browseStatus.Text = T("连接超时，请重试", "Connection timed out. Please try again.", "連線逾時，請重試"));
+                OnUi(() =>
+                {
+                    SetSearchLoading(false);
+                    ShowBrowseError(T("连接超时，请重试", "Connection timed out. Please try again.", "連線逾時，請重試"));
+                });
         }
         catch
         {
@@ -962,9 +1016,10 @@ internal sealed class WardrobeView
             {
                 OnUi(() =>
                 {
-                    _browseStatus.Text = T("无法加载皮肤，请检查网络后重试",
+                    SetSearchLoading(false);
+                    ShowBrowseError(T("无法加载皮肤，请检查网络后重试",
                         "Unable to load skins. Check your connection and try again.",
-                        "無法載入皮膚，請檢查網路後重試");
+                        "無法載入皮膚，請檢查網路後重試"));
                     _prevButton.IsEnabled = _searchPage > 1;
                 });
             }
@@ -975,12 +1030,13 @@ internal sealed class WardrobeView
     {
         _page = page;
         _searchHasNext = page.HasNext;
+        SetSearchLoading(false);
         _pageLabel.Text = _searchPage.ToString(CultureInfo.InvariantCulture);
         _prevButton.IsEnabled = _searchPage > 1;
         _nextButton.IsEnabled = page.HasNext;
-        _browseStatus.Text = page.Entries.Count == 0
+        ShowBrowseMessage(page.Entries.Count == 0
             ? T("没有找到皮肤，试试其他名称吧", "No skins found. Try another name.", "找不到皮膚，試試其他名稱吧")
-            : "";
+            : "");
         _searchResults.Children.Clear();
         foreach (LittleSkinEntry entry in page.Entries)
         {
@@ -1056,19 +1112,27 @@ internal sealed class WardrobeView
         }
     }
 
-    private async Task OpenRemoteDetailAsync(LittleSkinEntry entry)
+    private async Task OpenRemoteDetailAsync(LittleSkinEntry entry, bool present = true)
     {
         _detailCts?.Cancel();
         using var cts = CancellationTokenSource.CreateLinkedTokenSource(_token);
         _detailCts = cts;
         CancellationToken ct = cts.Token;
-        _remoteDetailHost = new Border();
-        Present(entry.Name, _remoteDetailHost);
-        _remoteDetailHost.Child = new TextBlock
+        if (present)
+        {
+            _remoteDetailHost = new Border();
+            Present(entry.Name, _remoteDetailHost);
+        }
+        var host = _remoteDetailHost;
+        var loader = new MyLoading
         {
             Text = T("正在加载皮肤详情……", "Loading skin details…", "正在載入皮膚詳情……"),
-            TextWrapping = TextWrapping.Wrap
+            Running = false
         };
+        var loadingCard = loader.CreateCard();
+        loadingCard.IsVisible = true;
+        host.Child = loadingCard;
+        loader.Running = true;
         try
         {
             LittleSkinEntry details = await _littleSkin.DetailsAsync(entry, ct);
@@ -1103,7 +1167,11 @@ internal sealed class WardrobeView
             OnUi(() =>
             {
                 if (!ct.IsCancellationRequested)
+                {
+                    loader.Running = false;
+                    loadingCard.IsVisible = false;
                     ShowRemoteDetail(details, preview, avatar);
+                }
             });
         }
         catch (OperationCanceledException)
@@ -1114,7 +1182,12 @@ internal sealed class WardrobeView
             OnUi(() =>
             {
                 if (!ct.IsCancellationRequested)
-                    _remoteDetailHost.Child = ErrorText(T("该皮肤不可用", "This skin is unavailable", "此皮膚無法使用"));
+                {
+                    loader.Running = false;
+                    loadingCard.IsVisible = false;
+                    host.Child = ErrorRetry(T("该皮肤不可用", "This skin is unavailable", "此皮膚無法使用"),
+                        () => _ = OpenRemoteDetailAsync(entry, false));
+                }
             });
         }
         catch
@@ -1123,15 +1196,19 @@ internal sealed class WardrobeView
             {
                 if (!ct.IsCancellationRequested)
                 {
-                    _remoteDetailHost.Child = ErrorText(T(
+                    loader.Running = false;
+                    loadingCard.IsVisible = false;
+                    host.Child = ErrorRetry(T(
                         "无法加载皮肤详情，请检查网络后重试",
                         "Unable to load skin details. Check your connection and try again.",
-                        "無法載入皮膚詳情，請檢查網路後重試"));
+                        "無法載入皮膚詳情，請檢查網路後重試"),
+                        () => _ = OpenRemoteDetailAsync(entry, false));
                 }
             });
         }
         finally
         {
+            loader.Running = false;
             if (ReferenceEquals(_detailCts, cts))
                 _detailCts = null;
         }
@@ -1142,6 +1219,19 @@ internal sealed class WardrobeView
         Text = message,
         TextWrapping = TextWrapping.Wrap
     };
+
+    private static Button ErrorRetry(string message, Action retry)
+    {
+        var button = new Button
+        {
+            Content = ErrorText(message),
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+            HorizontalContentAlignment = HorizontalAlignment.Left
+        };
+        button.Classes.Add("flat");
+        button.Click += (_, _) => retry();
+        return button;
+    }
 
     private void ShowRemoteDetail(LittleSkinEntry details, SkinTexture? preview, SkinTexture? avatar)
     {

@@ -11,6 +11,16 @@ namespace JimmCL.Desktop.ResourcesUi;
 public sealed partial class ResourcePages(DesktopContext context)
 {
     private readonly Catalog catalog = new(context);
+    private readonly Func<Query, int, CancellationToken, Task<HitPage>>? searchProvider;
+    private readonly Func<Project, CancellationToken, Task<List<ResourceFile>>>? versionProvider;
+
+    internal ResourcePages(DesktopContext context, Func<Query, int, CancellationToken, Task<HitPage>> search,
+        Func<Project, CancellationToken, Task<List<ResourceFile>>> versions) : this(context)
+    {
+        searchProvider = search;
+        versionProvider = versions;
+    }
+
     private string T(string zh, string en, string tw) => context.T(zh, en, tw);
 
     private static TextBlock Label(string text, double size = 14, bool bold = false) => new()
@@ -163,7 +173,7 @@ public sealed partial class ResourcePages(DesktopContext context)
             {
                 string message = Explain(ex);
                 Message.Text = message;
-                app.Status(message);
+                app.Status(message, HintKind.Red);
             }
             finally
             {
@@ -200,7 +210,10 @@ public sealed partial class ResourcePages(DesktopContext context)
             var options = new PackExport(title.Text ?? context.Version, version.Text ?? "", folders,
                 gameOptions.IsChecked == true, worlds.IsChecked == true, offline.IsChecked == true);
             if (await context.ChooseFolderAsync() is { } path)
-                await new Packs(context, catalog).Export(path, options, ct);
+            {
+                ct.ThrowIfCancellationRequested();
+                await context.Window.Run(job => new Packs(context, catalog).Export(path, options, job));
+            }
         }));
         var form = Card(Column(Row(Label(T("导出整合包", "Export pack", "匯出整合包") + " · .mrpack", 17, true)),
             Row(title, version), Row(enabled.Values.Cast<Control>().ToArray()), gameOptions, worlds, offline,
@@ -212,7 +225,7 @@ public sealed partial class ResourcePages(DesktopContext context)
         context.ShowDetail(T("导出整合包", "Export pack", "匯出整合包"), new ScrollViewer { Content = sheet });
     }
 
-    private async Task Install(Project project, ResourceFile file, CancellationToken ct, JimmServerStore.Profile? server)
+    private async Task Install(Project project, ResourceFile file, CancellationToken ct)
     {
         string instance = context.Instance;
         string? dest;
@@ -223,27 +236,12 @@ public sealed partial class ResourcePages(DesktopContext context)
                 string staging = Directory.CreateTempSubdirectory("JimmCL-pack-").FullName;
                 try
                 {
-                    var path = await ResourceFiles.Download(context.Http, file, staging, project.Kind, ct);
-                    if (project.Kind == Kind.World) context.Status(await Packs.InstallWorld(path, instance, ct));
+                    var path = await ResourceFiles.Download(context.Http, file, staging, project.Kind, ct, context.Window.TaskProgress());
+                    if (project.Kind == Kind.World) context.Status(await Packs.InstallWorld(path, instance, ct), HintKind.Green);
                     else await new Packs(context, catalog).Install(path, ct);
                 }
                 finally { Directory.Delete(staging, true); }
                 return;
-            case Kind.Plugin:
-                if (server != null)
-                {
-                    if (file.Games.Length > 0 && !file.Games.Contains(server.Version) &&
-                        !await context.ConfirmAsync(T("插件未标明兼容此服务器版本，仍然安装？", "This server version is not listed. Install anyway?",
-                            "外掛未標示相容此伺服器版本，仍要安裝？") + "\n" + server.Name + " · " + server.Version)) return;
-                    dest = new JimmServerStore(Path.Combine(context.Data, "Servers")).PluginFolder(server);
-                    break;
-                }
-                context.Status(T("选择服务端目录或 plugins 文件夹", "Choose a server or plugins folder", "選擇伺服器目錄或 plugins 資料夾"));
-                dest = await context.ChooseFolderAsync();
-                if (dest == null) return;
-                if (!new DirectoryInfo(dest).Name.Equals("plugins", StringComparison.OrdinalIgnoreCase))
-                    dest = ResourceFiles.DirectoryFor(dest, "plugins");
-                break;
             case Kind.Datapack:
                 context.Status(T("选择世界文件夹", "Select a world folder", "選擇世界資料夾"));
                 dest = await context.ChooseFolderAsync();

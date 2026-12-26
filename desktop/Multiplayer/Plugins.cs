@@ -53,37 +53,15 @@ public sealed partial class MultiplayerPages
         var accent = Application.Current?.Resources["JimmBlue"] as IBrush ?? Brush.Parse("#2B4BAD");
         // ReloadAsync/SyncView are shared by the callbacks below. Declare every
         // control they touch here; all are assigned before the first callback can run.
-        MyCard errorCard = null!, emptyCard = null!, tools = null!, listCard = null!;
+        MyCard emptyCard = null!, tools = null!, listCard = null!;
         Button emptyInstall = null!, emptyReload = null!, install = null!, all = null!, archive = null!, reload = null!;
         var loadingView = new MyLoading
         {
             Text = T("正在加载插件列表", "Loading plugin list", "正在載入外掛清單"),
-            Foreground = accent, Running = false, Width = 280, Height = 112
+            Running = false
         };
-        var loadingCard = Surface(loadingView, new Thickness(0));
-        loadingCard.HorizontalAlignment = HorizontalAlignment.Center;
-        loadingCard.VerticalAlignment = VerticalAlignment.Center;
-        loadingCard.Margin = new Thickness(40);
+        var loadingCard = loadingView.CreateCard();
         loadingCard.IsVisible = false;
-        var errorTitle = Text(T("插件列表加载失败", "Could not load plugins", "無法載入外掛清單"), 15);
-        errorTitle.FontWeight = FontWeight.SemiBold;
-        errorTitle.Foreground = Red;
-        errorTitle.HorizontalAlignment = HorizontalAlignment.Center;
-        errorTitle.TextAlignment = TextAlignment.Center;
-        var errorDetail = Text("", 12);
-        errorDetail.Foreground = Muted;
-        errorDetail.TextAlignment = TextAlignment.Center;
-        errorDetail.MaxWidth = 560;
-        var errorRetry = Sized(new Button { Content = T("重试", "Retry", "重試") }, 110, accent);
-        errorRetry.HorizontalAlignment = HorizontalAlignment.Center;
-        var errorBody = Column(8, errorTitle, errorDetail, errorRetry);
-        errorBody.HorizontalAlignment = HorizontalAlignment.Center;
-        errorBody.MaxWidth = 600;
-        errorCard = Surface(errorBody, new Thickness(24));
-        errorCard.HorizontalAlignment = HorizontalAlignment.Center;
-        errorCard.VerticalAlignment = VerticalAlignment.Center;
-        errorCard.Margin = new Thickness(40);
-        errorCard.IsVisible = false;
         var emptyLabel = Text(T("尚未安装插件", "No plugins installed", "尚未安裝外掛"), 19);
         emptyLabel.FontWeight = FontWeight.SemiBold;
         emptyLabel.HorizontalAlignment = HorizontalAlignment.Center;
@@ -160,15 +138,15 @@ public sealed partial class MultiplayerPages
         listCard = Surface(Column(7, Line("*,Auto", 9, tabs, reload), items), new Thickness(18, 12, 18, 21));
         reload.VerticalAlignment = VerticalAlignment.Top;
         var page = Page(heading, tools, listCard, spacer);
-        var pane = new Grid { Children = { page, emptyCard, loadingCard, errorCard, selectionBar } };
+        var pane = new Grid { Children = { page, emptyCard, loadingCard, selectionBar } };
 
         void SyncView()
         {
             bool editable = !store.IsRunning(server) && !preparing.ContainsKey(server.Id) && !loading;
             loadingView.Running = loading;
-            loadingCard.IsVisible = loading;
-            errorCard.IsVisible = !loading && loadError != null;
-            errorDetail.Text = loadError ?? "";
+            loadingView.IsError = loadError != null;
+            loadingView.TextError = loadError ?? "";
+            loadingCard.IsVisible = loading || loadError != null;
             bool content = !loading && loadError == null && loaded && plugins.Count > 0;
             emptyCard.IsVisible = !loading && loadError == null && loaded && plugins.Count == 0;
             heading.IsVisible = tools.IsVisible = listCard.IsVisible = content;
@@ -440,7 +418,10 @@ public sealed partial class MultiplayerPages
             loadVersion++;
             if (updateServer == SyncView) updateServer = null;
         };
-        errorRetry.Click += (_, _) => { _ = ReloadAsync(); };
+        loadingCard.PointerReleased += (_, e) =>
+        {
+            if (loadingView.IsError && e.InitialPressMouseButton == MouseButton.Left) _ = ReloadAsync();
+        };
         onDraw = SyncView;
         SyncView();
         return pane;

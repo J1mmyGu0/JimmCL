@@ -38,27 +38,15 @@ public sealed partial class ResourcePages
         }
         var summary = Column(ProjectSummary(project, true), links);
         var servers = new JimmServerStore(Path.Combine(context.Data, "Servers"));
-        List<JimmServerStore.Profile> profiles = project.Kind == Kind.Plugin ? servers.PluginServers() : [];
-        var target = Options([T("另存为…", "Save as…", "另存新檔…"),
-            .. profiles.Select(s => $"{s.Name} · {s.Core} {s.Version}")]);
-        if (profiles.Count > 0)
-        {
-            int selected = profiles.FindIndex(p => p.Id == JimmServerStore.PreferredPluginServerId);
-            target.SelectedIndex = selected >= 0 ? selected + 1 : 1;
-            summary.Children.Add(D.Line("Auto,*", Label(T("目标服务器  ", "Server  ", "目標伺服器  ")), target));
-        }
         var intro = D.Card(summary, new Thickness(22, 18, 22, 19));
         intro.Margin = new Thickness(0, 0, 0, 10);
         sheet.Children.Add(intro);
-        var loading = new JimmCL.Desktop.MyLoading
+        var loader = new MyLoading
         {
             Text = T("正在获取版本列表", "Loading versions", "正在取得版本清單"),
-            Foreground = (IBrush)Application.Current!.Resources["JimmBlue"]!,
-            Margin = new Thickness(20, 20, 20, 17)
+            Running = false
         };
-        loading.Running = false;
-        var loadingCard = D.Card(loading);
-        loadingCard.Margin = new Thickness(0, 0, 0, 10);
+        var loadingCard = loader.CreateCard();
         loadingCard.IsVisible = false;
         work.Message.PropertyChanged += (_, e) =>
         {
@@ -108,7 +96,53 @@ public sealed partial class ResourcePages
                 throw new InvalidDataException(T("请保留文件扩展名", "Keep the file extension", "請保留檔案副檔名") + " " + extension);
             lastFolder = Path.GetDirectoryName(path)!;
             token.ThrowIfCancellationRequested();
-            context.Status(await ResourceFiles.Download(context.Http, file with { Name = name }, lastFolder, project.Kind, token));
+            string destination = lastFolder;
+            await context.Window.Run(async job =>
+            {
+                context.Status(T("正在下载 ", "Downloading ", "正在下載 ") + name);
+                await ResourceFiles.Download(context.Http, file with { Name = name }, destination, project.Kind, job, context.Window.TaskProgress());
+                context.Status(T($"下载 {name} 成功！", $"Downloaded {name}.", $"下載 {name} 成功！"), HintKind.Green);
+            });
+        }
+
+        async Task PluginClick(ResourceFile file, CancellationToken token)
+        {
+            List<JimmServerStore.Profile> candidates;
+            try
+            {
+                candidates = servers.PluginServers().Where(server => SupportsPluginServer(file, server))
+                    .OrderByDescending(server => server.Id == JimmServerStore.PreferredPluginServerId).ToList();
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { candidates = []; }
+            if (candidates.Count == 0)
+            {
+                if (!await context.ConfirmAsync(T(
+                    "未找到兼容的服务器，可将插件另存为文件。",
+                    "No compatible server was found. The plugin can be saved as a file.",
+                    "找不到相容的伺服器，可將外掛另存為檔案。"),
+                    T("安装插件", "Install plugin", "安裝外掛"), T("另存为", "Save as", "另存新檔"))) return;
+                await Save(file, token);
+                return;
+            }
+            if (await ChoosePluginServer(candidates) is not { } selected) return;
+            if (selected == candidates.Count)
+            {
+                await Save(file, token);
+                return;
+            }
+            var server = candidates[selected];
+            if (server.Core == "Custom" && !await context.ConfirmAsync(T(
+                "请确认自定义核心支持此插件。", "Confirm that the custom core supports this plugin.",
+                "請確認自訂核心支援此外掛。"),
+                T("安装插件", "Install plugin", "安裝外掛"), T("安装插件", "Install plugin", "安裝外掛"))) return;
+            token.ThrowIfCancellationRequested();
+            await context.Window.Run(async job =>
+            {
+                string label = T("安装插件：", "Install plugin: ", "安裝外掛：") + file.Name + " · " + server.Name;
+                context.Status(label);
+                // Once confirmed, the task must survive navigation to the task manager.
+                await InstallPlugin(servers, file, server, label, job);
+            });
         }
 
         Control FileRow(ResourceFile file, bool duplicate)
@@ -116,21 +150,16 @@ public sealed partial class ResourcePages
             string icon = "ReleaseTypes/" + (file.Channel switch { "release" => "Release", "beta" => "Beta", _ => "Alpha" });
             string meta = $"{file.Published.Split('T')[0]}    {file.Size / 1048576d:N2} MiB    {string.Join(" / ", file.Loaders)}";
             // WPF lets packs/maps install directly; data packs only use Save As.
-            // Plugins keep their existing server-target flow in the desktop port.
+            // Plugins choose a configured compatible server or Save As on click.
             bool direct = project.Kind is Kind.Modpack or Kind.World or Kind.Plugin;
             void Primary() => work.Run(async token =>
             {
-                var server = target.SelectedIndex > 0 ? profiles[target.SelectedIndex - 1] : null;
-                if (project.Kind == Kind.Plugin && server == null)
+                if (project.Kind == Kind.Plugin)
                 {
-                    if (profiles.Count == 0 && !await context.ConfirmAsync(T(
-                        "未找到兼容的服务器，可将插件另存为文件。",
-                        "No compatible server was found. The plugin can be saved as a file.",
-                        "找不到相容的伺服器，可將外掛另存為檔案。"))) return;
-                    await Save(file, token);
+                    await PluginClick(file, token);
                     return;
                 }
-                if (direct) await Install(project, file, token, server);
+                if (direct) await context.Window.Run(job => Install(project, file, job));
                 else await Save(file, token);
             });
             var row = D.Item(icon, duplicate || file.Version.Length == 0 ? file.Name : file.Version, meta, Primary);
@@ -270,10 +299,10 @@ public sealed partial class ResourcePages
         }
         void Load()
         {
-            loading.IsError = false;
-            loading.Text = T("正在获取版本列表", "Loading versions", "正在取得版本清單");
-            loading.Progress = 0;
-            loading.Running = true;
+            loader.IsError = false;
+            loader.Text = T("正在获取版本列表", "Loading versions", "正在取得版本清單");
+            loader.Progress = 0;
+            loader.Running = true;
             loadingCard.IsVisible = true;
             filters.IsVisible = releases.IsVisible = false;
             work.Message.IsVisible = false;
@@ -283,30 +312,116 @@ public sealed partial class ResourcePages
                 filterButtons.Children.Clear();
                 try
                 {
-                    var files = await catalog.Versions(project, token);
+                    var files = await (versionProvider ?? catalog.Versions)(project, token);
                     token.ThrowIfCancellationRequested();
                     Populate(files);
                     ready = true;
-                    loading.Running = false;
+                    loader.Running = false;
                     loadingCard.IsVisible = false;
                     releases.IsVisible = true;
+                    Navigation.PageMotion.Enter(releases, false);
                 }
                 catch (OperationCanceledException) when (token.IsCancellationRequested) { throw; }
                 catch (Exception ex)
                 {
-                    loading.Running = false;
-                    loading.IsError = true;
-                    loading.TextError = work.Describe(ex);
-                    context.Status(work.Describe(ex));
+                    loader.Running = false;
+                    loader.IsError = true;
+                    loader.TextError = work.Describe(ex);
                 }
             });
         }
         loadingCard.PointerReleased += (_, e) =>
         {
-            if (loading.IsError && e.InitialPressMouseButton == Avalonia.Input.MouseButton.Left) Load();
+            if (loader.IsError && e.InitialPressMouseButton == Avalonia.Input.MouseButton.Left) Load();
         };
         view.Loaded += (_, _) => { if (!ready) Load(); };
         view.DetachedFromVisualTree += (_, _) => work.Cancel();
         context.ShowDetail(project.Name, view);
+    }
+
+    private static bool SupportsPluginServer(ResourceFile file, JimmServerStore.Profile? server)
+    {
+        if (server is null || server.Core is not ("Paper" or "Custom") || string.IsNullOrWhiteSpace(server.Version) ||
+            file.Games is null || !file.Games.Contains(server.Version)) return false;
+        if (file.Loaders is null || file.Loaders.Length == 0) return true;
+        string[] supported = server.Core == "Paper"
+            ? ["paper", "spigot", "bukkit"]
+            : ["paper", "spigot", "bukkit", "purpur", "folia"];
+        return file.Loaders.Intersect(supported, StringComparer.OrdinalIgnoreCase).Any();
+    }
+
+    private static bool ValidPluginDownloadName(string name) =>
+        !string.IsNullOrWhiteSpace(name) && name.Length is > 4 and <= 255 &&
+        name.IndexOfAny(Path.GetInvalidFileNameChars()) < 0 && name == name.Trim() &&
+        !System.Text.RegularExpressions.Regex.IsMatch(name,
+            @"^(?:con|prn|aux|nul|clock\$|conin\$|conout\$|(?:com|lpt)[0-9¹²³]) *\.",
+            System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+
+    private static bool ValidPluginFileName(string name) =>
+        ValidPluginDownloadName(name) && name.EndsWith(".jar", StringComparison.OrdinalIgnoreCase);
+
+    private async Task<int?> ChoosePluginServer(IReadOnlyList<JimmServerStore.Profile> candidates)
+    {
+        var choices = new StackPanel { Spacing = 6 };
+
+        for (int i = 0; i < candidates.Count; i++)
+        {
+            var item = candidates[i];
+            var choice = new RadioButton
+            {
+                Content = $"{item.Name} · {item.Core} · Minecraft {item.Version}",
+                GroupName = "PluginServer",
+                IsChecked = i == 0
+            };
+            ToolTip.SetTip(choice, choice.Content);
+            choices.Children.Add(choice);
+        }
+        var saveAs = new RadioButton { Content = T("另存为…", "Save as…", "另存新檔…"), GroupName = "PluginServer" };
+        choices.Children.Add(saveAs);
+        bool install = await context.Window.PromptAsync("",
+            T("选择安装插件的服务器", "Choose a server for the plugin", "選擇安裝外掛的伺服器"),
+            T("确定", "OK", "確定"), [], content: choices);
+        if (!install) return null;
+        var selected = choices.Children.OfType<RadioButton>().FirstOrDefault(b => b.IsChecked == true);
+        return selected == null ? null : choices.Children.IndexOf(selected);
+    }
+
+    private async Task InstallPlugin(JimmServerStore serverStore, ResourceFile file, JimmServerStore.Profile server,
+        string label, CancellationToken token)
+    {
+        if (!ValidPluginFileName(file.Name) || !SupportsPluginServer(file, server))
+            throw new InvalidDataException(T("服务器配置已更改，请重新选择。", "The server configuration changed. Choose again.",
+                "伺服器設定已變更，請重新選擇。"));
+        string folder = serverStore.PluginFolder(server);
+        string target = ResourceFiles.Resolve(folder, file.Name);
+        if (File.Exists(target) || File.Exists(target + ".disabled") || Directory.Exists(target))
+        {
+            context.Status(T("服务器已有同名插件，请先在插件管理中处理。",
+                "This server already has a plugin with that name. Manage it first.",
+                "伺服器已有同名外掛，請先在外掛管理中處理。"), HintKind.Red);
+            return;
+        }
+        string staging = Path.Combine(folder, Guid.NewGuid().ToString("N") + ".tmp");
+        try
+        {
+            var transfer = context.Window.TaskProgress();
+            transfer.BeginBatch(1);
+            await ResourceFiles.Fetch(context.Http, file, staging, token, transfer);
+            ResourceFiles.VerifyArchive(staging, Kind.Plugin);
+            token.ThrowIfCancellationRequested();
+            if (!string.Equals(Path.GetFullPath(serverStore.PluginFolder(server)), Path.GetFullPath(folder),
+                    OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal))
+                throw new IOException(T("服务器配置已更改，请重新选择。", "The server configuration changed. Choose again.",
+                    "伺服器設定已變更，請重新選擇。"));
+            if (File.Exists(target + ".disabled") || Directory.Exists(target))
+                throw new IOException(T("服务器已有同名插件，请先在插件管理中处理。",
+                    "This server already has a plugin with that name. Manage it first.",
+                    "伺服器已有同名外掛，請先在外掛管理中處理。"));
+            File.Move(staging, target);
+            transfer.CompleteFile();
+            JimmServerStore.NotifyPluginInstalled();
+            context.Status(T(label + "成功！", label + " succeeded!", label + "成功！"), HintKind.Green);
+        }
+        finally { File.Delete(staging); }
     }
 }

@@ -131,7 +131,7 @@
             <Setter Property="Background"
                     Value="#55FFFFFF" />
             <Setter Property="BorderBrush"
-                    Value="#96C0F9" />
+                    Value="{DynamicResource ColorBrush5}" />
             <Setter Property="BorderThickness"
                     Value="1" />
             <Setter Property="Padding"
@@ -438,7 +438,7 @@
         <Setter Property="Background"
                 Value="#55FFFFFF" />
         <Setter Property="BorderBrush"
-                Value="#96C0F9" />
+                Value="{DynamicResource ColorBrush5}" />
         <Setter Property="BorderThickness"
                 Value="1" />
         <Setter Property="Padding"
@@ -479,12 +479,12 @@
         </Setter>
     </Style>
 
-    <!-- WPF IsMouseOver：边框 ColorBrush4 (#4890F5)，底色 ColorBrush7 (#E0EAFD)。 -->
+    <!-- WPF IsMouseOver：边框 ColorBrush4，底色 ColorBrush7。 -->
     <Style Selector="TextBox:pointerover">
         <Setter Property="BorderBrush"
-                Value="#4890F5" />
+                Value="{DynamicResource ColorBrush4}" />
         <Setter Property="Background"
-                Value="#E0EAFD" />
+                Value="{DynamicResource ColorBrush7}" />
     </Style>
 
     <!-- WPF IsFocused：边框 ColorBrush3 / 动态 JimmBlue，底色 ColorBrush7；声明在悬停之后使焦点优先。 -->
@@ -492,7 +492,7 @@
         <Setter Property="BorderBrush"
                 Value="{DynamicResource JimmBlue}" />
         <Setter Property="Background"
-                Value="#E0EAFD" />
+                Value="{DynamicResource ColorBrush7}" />
     </Style>
 
     <!-- WPF 校验失败配色：ColorBrushRedLight (#FF4C4C) / ColorBrushRedBack (#80FBDDDD)；

@@ -99,7 +99,12 @@ public sealed class DesktopContext : IDisposable
 
     public string T(string zh, string en, string tw) => Language switch { "en-US" => en, "zh-TW" => tw, _ => zh };
     public void Save() => LocalState.Save(Data, Settings);
-    public void Status(string message) => Dispatcher.UIThread.Post(() => owner.Report(message));
+    public void Status(string message) => Status(message, HintKind.Blue);
+    internal void Status(string message, HintKind kind)
+    {
+        if (Dispatcher.UIThread.CheckAccess()) owner.Report(message, kind);
+        else Dispatcher.UIThread.Post(() => owner.Report(message, kind));
+    }
     public void Refresh() => Dispatcher.UIThread.Post(owner.RefreshPage);
     public void SelectVersion(string id, bool? isolate = null)
     {
@@ -111,9 +116,9 @@ public sealed class DesktopContext : IDisposable
         Save();
     }
     public Task InstallAsync(string version, CancellationToken ct) =>
-        new GameEngine(Root).InstallAsync(version,new Progress<string>(Status),ct);
+        new GameEngine(Root).InstallAsync(version,owner.TaskProgress(),ct);
     public Task<string> InstallLoaderAsync(string mcId, string loader, string loaderVersion, CancellationToken ct) =>
-        new GameEngine(Root).InstallLoaderAsync(mcId,loader,loaderVersion,new Progress<string>(Status),ct);
+        new GameEngine(Root).InstallLoaderAsync(mcId,loader,loaderVersion,owner.TaskProgress(),ct);
 
     public async Task<string?> ChooseFileAsync() =>
         (await owner.StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions { AllowMultiple = false })).FirstOrDefault()?.TryGetLocalPath();
