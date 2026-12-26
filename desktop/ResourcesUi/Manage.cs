@@ -14,7 +14,7 @@ namespace JimmCL.Desktop.ResourcesUi;
 
 public sealed partial class ResourcePages
 {
-    private string? searchForInstance;
+    private readonly Dictionary<Kind, string> pendingSearches = new();
     private ResourceFiles.ModSnapshot? lastMods;
     private DesktopContext.InstanceLocation lastModTarget;
     private ModScan? preparedMods;
@@ -587,7 +587,7 @@ public sealed partial class ResourcePages
         });
         void DownloadNew()
         {
-            searchForInstance = search.Text?.Trim() ?? "";
+            pendingSearches[Kind.Mod] = search.Text?.Trim() ?? "";
             context.Navigate("browse");
         }
         void SelectAll()

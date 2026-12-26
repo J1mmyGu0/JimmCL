@@ -10,6 +10,24 @@ namespace JimmCL.Desktop.ResourcesUi;
 
 public sealed partial class ResourcePages
 {
+    internal bool SearchOnNextOpen(string pageId, string query)
+    {
+        Kind? kind = pageId switch
+        {
+            "browse" => Kind.Mod,
+            "pack" => Kind.Modpack,
+            "datapack" => Kind.Datapack,
+            "resourcepack" => Kind.Resourcepack,
+            "shader" => Kind.Shader,
+            "world" => Kind.World,
+            "plugin" => Kind.Plugin,
+            _ => null
+        };
+        if (kind is null) return false;
+        pendingSearches[kind.Value] = query;
+        return true;
+    }
+
     private string SearchTitle(Kind kind) => kind switch
     {
         Kind.Mod => T("搜索 Mod", "Search mods", "搜尋 Mod"),
@@ -313,9 +331,8 @@ public sealed partial class ResourcePages
         view.Loaded += (_, _) =>
         {
             bool fresh = previous == null;
-            if (kind == Kind.Mod && searchForInstance is { } keyword)
+            if (pendingSearches.Remove(kind, out string? keyword))
             {
-                searchForInstance = null;
                 search.Text = keyword;
                 source.SelectedIndex = category.SelectedIndex = 0;
                 Match();

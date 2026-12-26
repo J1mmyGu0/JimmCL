@@ -11,6 +11,7 @@ using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using Avalonia.Threading;
 using JimmCL.Desktop.Navigation;
+using JimmCL.Desktop.Platform;
 using JimmCL.Desktop.Utility;
 using Shape = Avalonia.Controls.Shapes.Path;
 
@@ -305,6 +306,34 @@ public sealed partial class MainWindow
     int Where(string id) => groups.FindIndex(g => g.Pages.Any(p => p.Id == id));
     internal void OpenPage(string id) => _ = Navigate(id);
     internal void ShowHome() => OpenPage("home");
+    internal bool CanApplyProtocol => accepted && !disposed && !navigating && OverlayHost.Children.Count <= 1;
+    internal void ActivateFromProtocol()
+    {
+        if (!IsVisible) Show();
+        if (WindowState == WindowState.Minimized) WindowState = WindowState.Normal;
+        ShowInTaskbar = true;
+        Activate();
+        Topmost = true;
+        Topmost = false;
+    }
+    internal async Task ApplyProtocolAsync(JimmProtocolRequest request)
+    {
+        if (disposed) return;
+        ActivateFromProtocol();
+        if (!request.Valid)
+        {
+            Report(T("无法识别的 JimmCL 链接", "Unrecognized JimmCL link.", "無法辨識的 JimmCL 連結。"), HintKind.Red);
+            return;
+        }
+        if (request.OpenOnly || request.PageId is null) return;
+        if (request.SearchQuery is not null && !resources.SearchOnNextOpen(request.PageId, request.SearchQuery))
+        {
+            Report(T("无法识别的 JimmCL 链接", "Unrecognized JimmCL link.", "無法辨識的 JimmCL 連結。"), HintKind.Red);
+            return;
+        }
+        if (request.SearchQuery is not null && current == request.PageId) cached.Remove(request.PageId);
+        await Navigate(request.PageId);
+    }
     internal bool IsCurrentDetail(Control body, out bool transitioning)
     {
         transitioning = changingPage;
