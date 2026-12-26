@@ -1636,6 +1636,103 @@ Retry:
         Return Loaders
     End Function
 
+    ''' <summary>
+    ''' 获取下载某个 Quilt 版本的加载器列表。
+    ''' 与 Fabric 相同，只负责获取 profile JSON，所需的支持库由后续步骤补全。
+    ''' </summary>
+    Private Function McDownloadQuiltLoader(QuiltVersion As String, MinecraftName As String, McFolder As String) As List(Of LoaderBase)
+        Dim Id As String = "quilt-loader-" & QuiltVersion & "-" & MinecraftName
+        Dim VersionFolder As String = McFolder & "versions\" & Id & "\"
+        Dim Loaders As New List(Of LoaderBase)
+        Dim GameVersion As String = MinecraftName.Replace("∞", "infinite")
+        Loaders.Add(New LoaderTask(Of String, List(Of NetFile))("获取 Quilt 主文件下载地址",
+        Sub(Task As LoaderTask(Of String, List(Of NetFile)))
+            Task.Output = New List(Of NetFile) From {New NetFile({
+                "https://meta.quiltmc.org/v3/versions/loader/" & GameVersion & "/" & QuiltVersion & "/profile/json"
+            }, VersionFolder & Id & ".json", New FileChecker With {.IsJson = True})}
+        End Sub) With {.ProgressWeight = 0.5})
+        Loaders.Add(New LoaderDownload("下载 Quilt 主文件", New List(Of NetFile)) With {.ProgressWeight = 2.5})
+        Return Loaders
+    End Function
+
+    ''' <summary>
+    ''' 获取下载某个 Legacy Fabric 版本的加载器列表。
+    ''' Legacy Fabric 使用与 Fabric 相同格式的 meta 与 profile JSON。
+    ''' </summary>
+    Private Function McDownloadLegacyFabricLoader(LegacyFabricVersion As String, MinecraftName As String, McFolder As String) As List(Of LoaderBase)
+        Dim Id As String = "legacyfabric-loader-" & LegacyFabricVersion & "-" & MinecraftName
+        Dim VersionFolder As String = McFolder & "versions\" & Id & "\"
+        Dim Loaders As New List(Of LoaderBase)
+        Dim GameVersion As String = MinecraftName.Replace("∞", "infinite")
+        Loaders.Add(New LoaderTask(Of String, List(Of NetFile))("获取 Legacy Fabric 主文件下载地址",
+        Sub(Task As LoaderTask(Of String, List(Of NetFile)))
+            Task.Output = New List(Of NetFile) From {New NetFile({
+                "https://meta.legacyfabric.net/v2/versions/loader/" & GameVersion & "/" & LegacyFabricVersion & "/profile/json"
+            }, VersionFolder & Id & ".json", New FileChecker With {.IsJson = True})}
+        End Sub) With {.ProgressWeight = 0.5})
+        Loaders.Add(New LoaderDownload("下载 Legacy Fabric 主文件", New List(Of NetFile)) With {.ProgressWeight = 2.5})
+        Return Loaders
+    End Function
+
+#End Region
+
+#Region "Cleanroom 下载"
+
+    ''' <summary>
+    ''' 获取安装某个 Cleanroom 版本的加载器列表。
+    ''' Cleanroom 的安装器与 Forge 1.12.2 同属 Legacy 方式 1：install_profile.json 只指向安装器内的 version.json。
+    ''' </summary>
+    Private Function McDownloadCleanroomLoader(CleanroomVersion As String, Inherit As String, NewInstanceName As String, McFolder As String) As List(Of LoaderBase)
+        Dim InstallerAddress As String = RequestTaskTempFolder(True) & "cleanroom_installer.jar"
+        Dim VersionFolder As String = $"{McFolder}versions\{NewInstanceName}\"
+        Dim Loaders As New List(Of LoaderBase)
+
+        '准备下载
+        Loaders.Add(New LoaderTask(Of String, List(Of NetFile))("准备下载 Cleanroom",
+        Sub(Task As LoaderTask(Of String, List(Of NetFile)))
+            Dim Url As String = $"https://github.com/CleanroomMC/Cleanroom/releases/download/{CleanroomVersion}/cleanroom-{CleanroomVersion}-installer.jar"
+            Dim Entry = DlCleanroomListLoader.Output?.FirstOrDefault(Function(E) E.Tag = CleanroomVersion)
+            If Entry IsNot Nothing AndAlso Not String.IsNullOrEmpty(Entry.InstallerUrl) Then Url = Entry.InstallerUrl
+            Task.Output = New List(Of NetFile) From {New NetFile({Url}, InstallerAddress, New FileChecker With {.MinSize = 64 * 1024})}
+        End Sub) With {.ProgressWeight = 0.5, .Show = False})
+        Loaders.Add(New LoaderDownload("下载 Cleanroom 主文件", New List(Of NetFile)) With {.ProgressWeight = 9})
+
+        '安装（Legacy 方式 1）
+        Loaders.Add(New LoaderTask(Of List(Of NetFile), Boolean)("安装 Cleanroom",
+        Sub(Task As LoaderTask(Of List(Of NetFile), Boolean))
+            Dim Installer As ZipArchive = Nothing
+            Try
+                Installer = FileUtils.OpenZip(InstallerAddress)
+                Task.Progress = 0.2
+                Dim Json As JObject = Installer.GetEntry("install_profile.json").Open().ReadString().DeserializeJson()
+                Task.Progress = 0.4
+                Dim JsonVersion As JObject = Installer.GetEntry(Json("json").ToString.TrimStart("/")).Open().ReadString().DeserializeJson()
+                DirectoryUtils.Create(VersionFolder)
+                Task.Progress = 0.5
+                JsonVersion("id") = NewInstanceName
+                FileUtils.Write(VersionFolder & NewInstanceName & ".json", JsonVersion.ToString)
+                Task.Progress = 0.6
+                '解压支持库文件：Cleanroom 将加载器本体放在安装器的 maven/ 内
+                Installer.Dispose()
+                Installer = Nothing
+                FileUtils.ExtractToDirectory(InstallerAddress, InstallerAddress & "_unrar\")
+                If DirectoryUtils.Exists(InstallerAddress & "_unrar\maven\") Then DirectoryUtils.Copy(InstallerAddress & "_unrar\maven\", McFolder & "libraries\")
+                DirectoryUtils.Delete(InstallerAddress & "_unrar\")
+            Catch ex As Exception
+                Throw New Exception("安装 Cleanroom 失败", ex)
+            Finally
+                Try
+                    If Installer IsNot Nothing Then Installer.Dispose()
+                    FileUtils.Delete(InstallerAddress)
+                    DirectoryUtils.Delete(InstallerAddress & "_unrar\")
+                Catch ex As Exception
+                    Logger.Warn(ex, "安装 Cleanroom 清理文件时出错")
+                End Try
+            End Try
+        End Sub) With {.ProgressWeight = 10})
+        Return Loaders
+    End Function
+
 #End Region
 
 #Region "Fabric 下载菜单"
@@ -1647,6 +1744,18 @@ Retry:
                 .Title = Entry("version").ToString.Replace("+build", ""), .SnapsToDevicePixels = True, .Height = 42, .Type = MyListItem.CheckType.Clickable, .Tag = Entry,
                 .Info = If(Entry("stable").ToObject(Of Boolean), "稳定版", "测试版"),
                 .Logo = PathImage & "Blocks/Fabric.png"
+            }
+            AddHandler NewItem.Click, OnClick
+            Return NewItem
+        End Function) With {.Height = 42}
+    End Function
+    Public Function CleanroomDownloadListItem(Entry As DlCleanroomListEntry, OnClick As MyListItem.ClickEventHandler) As MyVirtualizingElement(Of MyListItem)
+        Return New MyVirtualizingElement(Of MyListItem)(
+        Function()
+            Dim NewItem As New MyListItem With {
+                .Title = Entry.VersionName, .SnapsToDevicePixels = True, .Height = 42, .Type = MyListItem.CheckType.Clickable, .Tag = Entry,
+                .Info = If(Entry.IsBeta, "测试版", "稳定版"),
+                .Logo = PathImage & "Blocks/Anvil.png"
             }
             AddHandler NewItem.Click, OnClick
             Return NewItem
@@ -1746,6 +1855,12 @@ Retry:
         Dim LiteLoaderFolder = If(LiteLoaderVersion Is Nothing, Nothing, $"{TempMcFolder}versions\{Request.Components.MinecraftVersion}-LiteLoader")
         Dim FabricVersion = If(Request.Components.ModLoaderVersions.ContainsKey(ModLoaders.Fabric), Request.Components.ModLoaderVersions(ModLoaders.Fabric), Nothing)
         Dim FabricFolder = If(FabricVersion Is Nothing, Nothing, $"{TempMcFolder}versions\fabric-loader-{FabricVersion}-{Request.Components.MinecraftVersion}")
+        Dim QuiltVersion = If(Request.Components.ModLoaderVersions.ContainsKey(ModLoaders.Quilt), Request.Components.ModLoaderVersions(ModLoaders.Quilt), Nothing)
+        Dim QuiltFolder = If(QuiltVersion Is Nothing, Nothing, $"{TempMcFolder}versions\quilt-loader-{QuiltVersion}-{Request.Components.MinecraftVersion}")
+        Dim LegacyFabricVersion = If(Request.Components.ModLoaderVersions.ContainsKey(ModLoaders.LegacyFabric), Request.Components.ModLoaderVersions(ModLoaders.LegacyFabric), Nothing)
+        Dim LegacyFabricFolder = If(LegacyFabricVersion Is Nothing, Nothing, $"{TempMcFolder}versions\legacyfabric-loader-{LegacyFabricVersion}-{Request.Components.MinecraftVersion}")
+        Dim CleanroomVersion = If(Request.Components.ModLoaderVersions.ContainsKey(ModLoaders.Cleanroom), Request.Components.ModLoaderVersions(ModLoaders.Cleanroom), Nothing)
+        Dim CleanroomFolder = If(CleanroomVersion Is Nothing, Nothing, $"{TempMcFolder}versions\cleanroom-{CleanroomVersion}")
 
         '判断 OptiFine 是否作为 Mod 进行下载
         Dim Modable = Request.Components.ModLoaderVersions.Any
@@ -1765,6 +1880,9 @@ Retry:
         If ForgeFolder IsNot Nothing Then Logger.Info($"Forge 缓存：{ForgeFolder}")
         If NeoForgeFolder IsNot Nothing Then Logger.Info($"NeoForge 缓存：{NeoForgeFolder}")
         If FabricFolder IsNot Nothing Then Logger.Info($"Fabric 缓存：{FabricFolder}")
+        If QuiltFolder IsNot Nothing Then Logger.Info($"Quilt 缓存：{QuiltFolder}")
+        If LegacyFabricFolder IsNot Nothing Then Logger.Info($"Legacy Fabric 缓存：{LegacyFabricFolder}")
+        If CleanroomFolder IsNot Nothing Then Logger.Info($"Cleanroom 缓存：{CleanroomFolder}")
         If LiteLoaderFolder IsNot Nothing Then Logger.Info($"LiteLoader 缓存：{LiteLoaderFolder}")
         Logger.Info($"对应的原版版本：{Request.Components.MinecraftVersion}")
 
@@ -1831,13 +1949,31 @@ Retry:
                 McDownloadFabricLoader(FabricVersion, Request.Components.MinecraftVersion, TempMcFolder)) With {
                 .ProgressWeight = 2, .Show = False, .Block = True})
         End If
+        'Quilt
+        If QuiltVersion IsNot Nothing Then
+            LoaderList.Add(New LoaderCombo(Of String)("下载 Quilt " & QuiltVersion,
+                McDownloadQuiltLoader(QuiltVersion, Request.Components.MinecraftVersion, TempMcFolder)) With {
+                .ProgressWeight = 2, .Show = False, .Block = True})
+        End If
+        'Legacy Fabric
+        If LegacyFabricVersion IsNot Nothing Then
+            LoaderList.Add(New LoaderCombo(Of String)("下载 Legacy Fabric " & LegacyFabricVersion,
+                McDownloadLegacyFabricLoader(LegacyFabricVersion, Request.Components.MinecraftVersion, TempMcFolder)) With {
+                .ProgressWeight = 2, .Show = False, .Block = True})
+        End If
+        'Cleanroom
+        If CleanroomVersion IsNot Nothing Then
+            LoaderList.Add(New LoaderCombo(Of String)("下载 Cleanroom " & CleanroomVersion,
+                McDownloadCleanroomLoader(CleanroomVersion, Request.Components.MinecraftVersion, "cleanroom-" & CleanroomVersion, TempMcFolder)) With {
+                .ProgressWeight = 25, .Show = False, .Block = True})
+        End If
         '合并安装
         Dim MinecraftFolder = McFolderSelected
         Dim TargetFolder As String = Nothing
         LoaderList.Add(New LoaderTask(Of String, String)("安装游戏",
         Sub(Task As LoaderTask(Of String, String))
             '合并 JSON：将多个版本 JSON 进行合并，如果已存在则直接覆盖
-            MergeJson(VersionFolder, OptiFineFolder, OptiFineAsMod, ForgeFolder, NeoForgeFolder, FabricFolder, LiteLoaderFolder)
+            MergeJson(VersionFolder, OptiFineFolder, OptiFineAsMod, ForgeFolder, NeoForgeFolder, FabricFolder, LiteLoaderFolder, QuiltFolder, LegacyFabricFolder, CleanroomFolder)
             Task.Progress = 0.2
             '迁移文件
             DirectoryUtils.Copy(TempMcFolder & "libraries", MinecraftFolder & "libraries")
@@ -1890,17 +2026,36 @@ Retry:
         If Not Request.IsIntermediateOutput Then
             LoaderList.Add(New LoaderTask(Of Integer, Integer)("删除忽略标识", Sub() FileUtils.Delete(VersionFolder & ".pclignore")) With {.Show = False})
         End If
+        'Cleanroom 安装完成后询问是否立即补全首次启动准备
+        If CleanroomVersion IsNot Nothing AndAlso Not Request.IsIntermediateOutput Then
+            LoaderList.Add(New LoaderTask(Of Integer, Integer)("补全 Cleanroom 首次启动",
+            Sub(Task As LoaderTask(Of Integer, Integer))
+                If Not CleanroomShouldCompleteInstall() Then
+                    Logger.Info("Cleanroom 安装完成：用户选择暂不补全，首次启动时自动补全")
+                    Return
+                End If
+                Logger.Info("Cleanroom 安装完成：用户选择立即补全首次启动准备")
+                Dim CleanroomInstance As New McInstance(VersionFolder)
+                CleanroomInstance.Load()
+                CleanroomCompleteInstall(CleanroomInstance, Task.CreateCancellationToken, Task.CreateSyncProgressProvider)
+                Task.Progress = 1
+            End Sub) With {.Show = False, .ProgressWeight = 0.01})
+        End If
         '总加载器
         Return LoaderList
     End Function
     Private Sub MergeJson(VersionFolder As String, OptiFineFolder As String, OptiFineAsMod As Boolean,
-                          ForgeFolder As String, NeoForgeFolder As String, FabricFolder As String, LiteLoaderFolder As String)
+                          ForgeFolder As String, NeoForgeFolder As String, FabricFolder As String, LiteLoaderFolder As String,
+                          Optional QuiltFolder As String = Nothing, Optional LegacyFabricFolder As String = Nothing, Optional CleanroomFolder As String = Nothing)
         Dim ProfileSources As New List(Of (Name As String, Folder As String)) From {("Minecraft", VersionFolder)}
         If OptiFineFolder IsNot Nothing AndAlso Not OptiFineAsMod Then ProfileSources.Add(("OptiFine", OptiFineFolder))
         If ForgeFolder IsNot Nothing Then ProfileSources.Add(("Forge", ForgeFolder))
         If NeoForgeFolder IsNot Nothing Then ProfileSources.Add(("NeoForge", NeoForgeFolder))
+        If CleanroomFolder IsNot Nothing Then ProfileSources.Add(("Cleanroom", CleanroomFolder))
         If LiteLoaderFolder IsNot Nothing Then ProfileSources.Add(("LiteLoader", LiteLoaderFolder))
         If FabricFolder IsNot Nothing Then ProfileSources.Add(("Fabric", FabricFolder))
+        If QuiltFolder IsNot Nothing Then ProfileSources.Add(("Quilt", QuiltFolder))
+        If LegacyFabricFolder IsNot Nothing Then ProfileSources.Add(("Legacy Fabric", LegacyFabricFolder))
         Logger.Info($"开始进行版本合并，输出：{VersionFolder}，" & String.Join("，", ProfileSources.Select(Function(Source) $"{Source.Name}：{Source.Folder}")))
         '读取文件并检查文件是否合规
         Dim LoadedProfiles As New List(Of (Name As String, Json As JObject))
@@ -2108,6 +2263,17 @@ Retry:
             FileUtils.GetInfo(Path.Combine(TargetFolder, File.RelativePath)).LastWriteTimeUtc, File.Component)).ToList()
         Configs.McInstallManifest.Set(New McInstallManifest(NewManifest.SchemaVersion, NewManifest.Components, NewManifest.LastModifiedUtc, ManagedFiles), Instance.Config)
         Instance.Config.Save()
+        'Cleanroom：修改安装提交后同样准备好首次启动（幂等，仅写实例配置）
+        Try
+            If NewManifest.Components.ModLoaderVersions.ContainsKey(ModLoaders.Cleanroom) Then
+                Dim CommittedInstance As New McInstance(Instance.PathVersion)
+                CommittedInstance.Load()
+                CleanroomDisableSplash(CommittedInstance)
+                CleanroomApplyInstanceJava(CommittedInstance)
+            End If
+        Catch ex As Exception
+            Logger.Warn(ex, "Cleanroom 修改安装后准备首次启动失败")
+        End Try
     End Sub
 
     ''' <summary>

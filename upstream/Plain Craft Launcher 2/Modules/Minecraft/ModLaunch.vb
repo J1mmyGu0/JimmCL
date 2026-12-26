@@ -1256,6 +1256,11 @@ NextInstance:
         '重新分割字符串并去重
         Args = DeduplicateJavaArguments(SplitJavaArguments(Args.Join(" "c).Replace("McEmu= ", "McEmu=") & " " & CustomArg).ToList, True)
 
+        'LWJGL3（Cleanroom）从 classpath 的原生库 jar 中自行解压 DLL，使用独立目录避免与 LWJGL2 的同名 DLL 冲突
+        If McLibListGet(McInstanceSelected, False).Any(Function(e) e.OriginalName IsNot Nothing AndAlso e.OriginalName.StartsWith("org.lwjgl:", StringComparison.Ordinal)) Then
+            Args.Add("-Dorg.lwjgl.system.SharedLibraryExtractPath=""" & GetNativesFolder() & "lwjgl3""")
+        End If
+
         '统一通行证
         If McLoginLoader.Output.Type = "Nide" Then
             Args.Add("-javaagent:""${pure_directory}\nide8auth.jar""=""" & Settings.Get(Of String)("VersionServerNide", Instance:=McInstanceSelected) & """")
@@ -1552,18 +1557,48 @@ NextInstance:
         Yield ("${resolution_height}", Math.Round(TargetSize.Height))
 
         '支持库
-        Dim Cps As New List(Of String)
+        Yield ("${classpath}", McLaunchClasspathOrder(McLibListGet(McInstanceSelected, True)).Select(Function(c) PathUtils.ToShortPath(c)).Join(";"c))
+    End Function
+
+    ''' <summary>
+    ''' 生成启动 classpath 的库顺序：LWJGL3 主库与 natives → Cleanroom 的 lwjgly 兼容层 → 其它库。
+    ''' lwjgly 的 org.lwjgl.Sys/Display 等实现必须先于旧 LWJGL2 库取到，否则会加载 lwjgl64.dll 并与 LWJGL3 的原生方法发生同名 JNI 符号冲突。
+    ''' </summary>
+    Private Function McLaunchClasspathOrder(Libraries As IEnumerable(Of McLibEntry)) As List(Of String)
+        Dim Libs As List(Of McLibEntry) = Libraries.ToList()
+        Dim HasLwjgl3 As Boolean = Libs.Any(Function(e) e.OriginalName IsNot Nothing AndAlso e.OriginalName.StartsWith("org.lwjgl:", StringComparison.Ordinal))
+        Dim Lwjgl3Cps As New List(Of String)
+        Dim LwjglCompatCps As New List(Of String)
+        Dim OtherCps As New List(Of String)
         Dim OptiFineCp As String = Nothing
-        For Each Library As McLibEntry In McLibListGet(McInstanceSelected, True)
-            If Library.IsNatives Then Continue For
+        For Each Library As McLibEntry In Libs
+            Dim IsLwjgl3 As Boolean = Library.OriginalName IsNot Nothing AndAlso Library.OriginalName.StartsWith("org.lwjgl:", StringComparison.Ordinal)
+            Dim IsLwjgly As Boolean = Library.OriginalName IsNot Nothing AndAlso Library.OriginalName.StartsWith("com.cleanroommc:lwjgly:", StringComparison.OrdinalIgnoreCase)
+            If Library.IsNatives Then
+                'LWJGL3（Cleanroom）的原生库需要留在 classpath 中，由 LWJGL 自行从 jar 解压
+                If IsLwjgl3 Then Lwjgl3Cps.Add(Library.LocalPath)
+                Continue For
+            End If
             If Library.Name IsNot Nothing AndAlso Library.Name = "optifine:OptiFine" Then
                 OptiFineCp = Library.LocalPath
+            ElseIf IsLwjgl3 Then
+                Lwjgl3Cps.Add(Library.LocalPath)
+            ElseIf IsLwjgly AndAlso HasLwjgl3 Then
+                LwjglCompatCps.Add(Library.LocalPath)
             Else
-                Cps.Add(Library.LocalPath)
+                OtherCps.Add(Library.LocalPath)
             End If
         Next
-        If OptiFineCp IsNot Nothing Then Cps.Insert(Cps.Count - 2, OptiFineCp) 'OptiFine 的总是需要放到倒数第二位
-        Yield ("${classpath}", Cps.Select(Function(c) PathUtils.ToShortPath(c)).Join(";"c))
+        If OptiFineCp IsNot Nothing Then OtherCps.Insert(Math.Max(0, OtherCps.Count - 2), OptiFineCp) 'OptiFine 的总是需要放到倒数第二位
+        Dim Cps As New List(Of String)
+        If HasLwjgl3 Then
+            'LWJGL3（Cleanroom）的 org.lwjgl.PointerBuffer 与 LWJGL2 的同名类冲突，必须排在 LWJGL2 之前
+            Cps.AddRange(Lwjgl3Cps)
+            'lwjgly 的兼容类（Sys、Display 等）必须排在旧 LWJGL2 库之前，否则会加载 LWJGL2 的 lwjgl64.dll 并与 LWJGL3 的原生方法发生同名 JNI 符号冲突
+            Cps.AddRange(LwjglCompatCps)
+        End If
+        Cps.AddRange(OtherCps)
+        Return Cps
     End Function
 
     ''' <summary>
@@ -1726,9 +1761,103 @@ NextInstance:
 
 #End Region
 
+#Region "Cleanroom 安装补全"
+
+    ''' <summary>
+    ''' Cleanroom 使用 LWJGL3，与 Forge 1.12.2 的 SplashProgress 启动画面线程不兼容，关闭启动画面避免崩溃。
+    ''' 安装完成后补全阶段与启动前都会调用，可重复调用。
+    ''' </summary>
+    Public Sub CleanroomDisableSplash(Instance As McInstance)
+        Try
+            If Instance.Version Is Nothing OrElse Not Instance.Version.ModLoaders.HasFlagF(ModLoaders.Cleanroom) Then Return
+            Dim SplashFile As String = Instance.PathIndie & "config\splash.properties"
+            Dim SplashText As String = If(FileUtils.Exists(SplashFile), FileUtils.ReadAsString(SplashFile), "")
+            If SplashText = "" Then
+                DirectoryUtils.Create(IO.Path.GetDirectoryName(SplashFile))
+                FileUtils.Write(SplashFile, "enabled=false" & vbCrLf)
+            ElseIf System.Text.RegularExpressions.Regex.IsMatch(SplashText, "(?m)^\s*enabled\s*=\s*true\s*$") Then
+                FileUtils.Write(SplashFile, System.Text.RegularExpressions.Regex.Replace(SplashText, "(?m)^\s*enabled\s*=\s*true\s*$", "enabled=false"))
+            ElseIf Not System.Text.RegularExpressions.Regex.IsMatch(SplashText, "(?m)^\s*enabled\s*=") Then
+                FileUtils.Write(SplashFile, SplashText.TrimEnd & vbCrLf & "enabled=false" & vbCrLf)
+            End If
+            Logger.Info("已为 Cleanroom 关闭 Forge 启动画面")
+        Catch ex As Exception
+            Logger.Warn(ex, "关闭 Cleanroom 的 Forge 启动画面失败")
+        End Try
+    End Sub
+
+    ''' <summary>
+    ''' 为刚安装的 Cleanroom 实例记录 Java 25 以上的自动选择范围；用户已有的指定 Java、版本文件夹 Java 或自定义范围不会被覆盖。
+    ''' </summary>
+    Public Sub CleanroomApplyInstanceJava(Instance As McInstance)
+        Try
+            If Instance.Version Is Nothing OrElse Not Instance.Version.ModLoaders.HasFlagF(ModLoaders.Cleanroom) Then Return
+            '安装后首次调用时 PCL 的 Java 迁移会把新实例设为 0（自动选择）；此时补上显式的 Java 25+ 范围，其余已有设置不覆盖
+            If Settings.HasSaved("VersionArgumentJavaV2", Instance) AndAlso Settings.Get(Of Integer)("VersionArgumentJavaV2", Instance) <> 0 Then Return
+            Dim Requirement = GetJavaRequirement(Instance).Range
+            If Requirement Is Nothing OrElse Requirement.IsEmpty Then Return
+            Settings.Set("VersionArgumentJavaRange", Requirement.ToString.Replace("-∞", "").Replace("+∞", ""), Instance)
+            Settings.Set("VersionArgumentJavaV2", 1, Instance)
+            Logger.Info($"已为 Cleanroom 实例 {Instance.Name} 设置自动选择 Java 范围：{Requirement}")
+        Catch ex As Exception
+            Logger.Warn(ex, "记录 Cleanroom 的 Java 版本要求失败")
+        End Try
+    End Sub
+
+    ''' <summary>
+    ''' 安装完成后询问是否立即补全 Cleanroom 首次启动准备的提示内容。
+    ''' </summary>
+    Public Function CleanroomInstallPromptText() As String
+        Return "Cleanroom 已安装完成。" & vbCrLf & vbCrLf &
+               "是否现在补全首次启动准备？" & vbCrLf &
+               "将补全缺失的游戏文件、关闭 Forge 启动画面，并确认可用的 Java 25（需要时会自动下载）。" & vbCrLf & vbCrLf &
+               "如果不补全，首次启动时也会自动补全，但会拖慢启动速度。"
+    End Function
+
+    ''' <summary>
+    ''' 询问是否立即补全 Cleanroom 首次启动准备（复用启动器的 MyMsgBox 弹窗）。
+    ''' 仅点击「立即补全」返回 True；可在测试中传入 Ask 来模拟用户选择。
+    ''' </summary>
+    Public Function CleanroomShouldCompleteInstall(Optional Ask As Func(Of Integer) = Nothing) As Boolean
+        If Ask Is Nothing Then
+            Ask = Function() RunInUiWait(Function() MyMsgBox(CleanroomInstallPromptText(), "Cleanroom 安装完成", "立即补全", "暂不补全"))
+        End If
+        Return Ask() = 1
+    End Function
+
+    ''' <summary>
+    ''' 安装完成后补全 Cleanroom 的首次启动准备：补全缺失文件、关闭 Forge 启动画面、确认 Java 25。
+    ''' 与运行时自动补全使用同一套逻辑；任一步失败只记警告，不影响安装结果。
+    ''' </summary>
+    Public Sub CleanroomCompleteInstall(Instance As McInstance, c As Threading.CancellationToken, p As ProgressProvider)
+        '补全文件（与启动时的「补全文件」加载器相同：检查/下载缺失的支持库与资源文件）
+        Try
+            Dim FixLoaders As List(Of LoaderBase) = DlClientFix(Instance, False, True)
+            Dim FixLoader As New LoaderCombo(Of String)(Instance.Name & " 补全文件", FixLoaders)
+            FixLoader.WaitForExit(c:=c)
+        Catch ex As Exception
+            Logger.Warn(ex, "Cleanroom 安装后补全文件失败，首次启动时仍会重试")
+        End Try
+        CleanroomDisableSplash(Instance)
+        Try
+            SelectOrDownloadJava(Instance, True, c, p)
+        Catch ex As Exception
+            Logger.Warn(ex, "Cleanroom 安装后确认 Java 25 失败，首次启动时仍会重试")
+        End Try
+        '放在 SelectOrDownloadJava 之后：它内部的 Java 迁移会先把新实例的 Java 设置写成 0（自动选择）
+        CleanroomApplyInstanceJava(Instance)
+    End Sub
+
+#End Region
+
 #Region "启动与前后处理"
 
     Private Sub McLaunchPrerun()
+
+        'Cleanroom 使用 LWJGL3，与 Forge 1.12.2 的 SplashProgress 启动画面线程不兼容，关闭启动画面避免崩溃
+        If McInstanceSelected.Version.ModLoaders.HasFlagF(ModLoaders.Cleanroom) Then
+            CleanroomDisableSplash(McInstanceSelected)
+        End If
 
         '使用高性能显卡
         If Settings.Get(Of Boolean)("LaunchAdvanceGraphicCard") Then

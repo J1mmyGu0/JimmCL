@@ -1166,6 +1166,92 @@ Public Module ModDownload
 
 #End Region
 
+#Region "DlQuiltList | Quilt 列表"
+
+    ''' <summary>
+    ''' Quilt 官方版本列表（结构同 Fabric meta，包含 game 与 loader）。
+    ''' </summary>
+    Public DlQuiltListLoader As New LoaderTask(Of Integer, JObject)("DlQuiltList Main", AddressOf DlQuiltListMain)
+    Private Sub DlQuiltListMain(Loader As LoaderTask(Of Integer, JObject))
+        Dim Result As JObject = NetRequestByClientRetry("https://meta.quiltmc.org/v3/versions", RequireJson:=True).DeserializeJson()
+        If Result("game") Is Nothing OrElse Result("loader") Is Nothing Then Throw New Exception("获取到的列表缺乏必要项")
+        Loader.Output = Result
+    End Sub
+
+#End Region
+
+#Region "DlLegacyFabricList | Legacy Fabric 列表"
+
+    ''' <summary>
+    ''' Legacy Fabric 官方版本列表（格式与 Fabric meta 相同）。
+    ''' </summary>
+    Public DlLegacyFabricListLoader As New LoaderTask(Of Integer, JObject)("DlLegacyFabricList Main", AddressOf DlLegacyFabricListMain)
+    Private Sub DlLegacyFabricListMain(Loader As LoaderTask(Of Integer, JObject))
+        Dim Result As JObject = NetRequestByClientRetry("https://meta.legacyfabric.net/v2/versions", RequireJson:=True).DeserializeJson()
+        If Result("game") Is Nothing OrElse Result("loader") Is Nothing Then Throw New Exception("获取到的列表缺乏必要项")
+        Loader.Output = Result
+    End Sub
+
+#End Region
+
+#Region "DlCleanroomList | Cleanroom 列表"
+
+    ''' <summary>
+    ''' Cleanroom 加载器版本条目（来自 CleanroomMC 的 GitHub Releases 的 installer 附件）。
+    ''' </summary>
+    Public Class DlCleanroomListEntry
+        Public Tag As String
+        Public InstallerUrl As String
+        Public Size As Long
+        Public ReadOnly Property VersionName As String
+            Get
+                Return Tag
+            End Get
+        End Property
+        Public ReadOnly Property IsBeta As Boolean
+            Get
+                Return Tag.ContainsIgnoreCase("alpha") OrElse Tag.ContainsIgnoreCase("beta")
+            End Get
+        End Property
+    End Class
+
+    ''' <summary>
+    ''' Cleanroom 也仅支持 Minecraft 1.12.2（Forge 系加载器）。
+    ''' </summary>
+    Public Const CleanroomMinecraftVersion As String = "1.12.2"
+
+    Public DlCleanroomListLoader As New LoaderTask(Of Integer, List(Of DlCleanroomListEntry))("DlCleanroomList Main", AddressOf DlCleanroomListMain)
+    Private Sub DlCleanroomListMain(Loader As LoaderTask(Of Integer, List(Of DlCleanroomListEntry)))
+        Dim Result As JArray = NetRequestByClientRetry("https://api.github.com/repos/CleanroomMC/Cleanroom/releases?per_page=100", RequireJson:=True).DeserializeJson()
+        Dim Versions As New List(Of DlCleanroomListEntry)
+        For Each Release In Result.OfType(Of JObject)()
+            Dim Tag As String = Release("tag_name")?.ToString()
+            If String.IsNullOrEmpty(Tag) Then Continue For
+            If Release("draft") IsNot Nothing AndAlso Release("draft").ToObject(Of Boolean)() Then Continue For
+            Dim Assets = Release("assets")
+            If Assets Is Nothing Then Continue For
+            Dim Installer As JObject = Nothing
+            For Each Asset In Assets.OfType(Of JObject)()
+                Dim Name As String = Asset("name")?.ToString()
+                If Name IsNot Nothing AndAlso Name.EndsWith("-installer.jar", StringComparison.OrdinalIgnoreCase) Then
+                    Installer = Asset
+                    Exit For
+                End If
+            Next
+            If Installer Is Nothing Then Continue For
+            Versions.Add(New DlCleanroomListEntry With {
+                .Tag = Tag,
+                .InstallerUrl = Installer("browser_download_url").ToString(),
+                .Size = Installer("size").ToObject(Of Long)()
+            })
+        Next
+        If Not Versions.Any() Then Throw New Exception("Cleanroom 官方源中没有可用的安装器")
+        Versions.Sort(Function(A, B) McUtils.CompareVersion(B.Tag, A.Tag))
+        Loader.Output = Versions
+    End Sub
+
+#End Region
+
 #Region "DlMod | Mod 镜像源请求"
 
     ''' <summary>
