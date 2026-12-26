@@ -17,7 +17,7 @@ internal static class LayoutTests
 {
     private static int checks;
     [STAThread]
-    public static void Main()
+    public static void Main(string[] args)
     {
         Environment.SetEnvironmentVariable("PCL_MS_CLIENT_ID","test-client",EnvironmentVariableTarget.Process);
         Require(Accounts.Client == "6c7a72a2-eb07-4179-b567-bff878c9a4cb",
@@ -29,6 +29,9 @@ internal static class LayoutTests
             UseHeadlessDrawing = false, OverlayPopups = true, ShouldRenderOnUIThread = true
         }).SetupWithoutStarting();
         StartupSettingsChecks.Run(Require);
+        ProtocolChecks.Run(Require);
+        ProtocolChecks.RunWindow(Require);
+        if (args.Contains("--protocol-only")) { Console.WriteLine("JimmCL protocol checks passed."); return; }
         var diagnostic = StartupTrace.Describe(new Exception("outer-private",new IOException("path-private")));
         Require(diagnostic.Contains(nameof(IOException)) && !diagnostic.Contains("private"),"startup log must omit messages");
         var defaults = new DesktopSettings();

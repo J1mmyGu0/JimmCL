@@ -3,6 +3,7 @@ using Avalonia.Controls;
 using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Markup.Xaml;
 using Avalonia.Threading;
+using JimmCL.Desktop.Platform;
 
 namespace JimmCL.Desktop;
 
@@ -11,9 +12,12 @@ internal static class Program
     [STAThread]
     public static int Main(string[] args)
     {
+        if (args.Any(argument => argument.Equals("--unregister-protocol", StringComparison.OrdinalIgnoreCase)))
+            return JimmProtocolRegistration.Unregister() ? 0 : 1;
         using var instance = new Mutex(true, "JimmCL.Desktop." + Environment.UserName, out bool first);
         if (!first)
         {
+            if (JimmProtocolRuntime.TryForward(args)) return 0;
             Console.Error.WriteLine("JimmCL is already running.");
             return 0;
         }
@@ -32,9 +36,14 @@ internal static class Program
         if (OperatingSystem.IsMacOS())
             app.With(new MacOSPlatformOptions { ShowInDock = true });
         StartupTrace.Step("platform");
-        int status = app.StartWithClassicDesktopLifetime(args);
-        StartupTrace.Step("exit " + status);
-        return status;
+        JimmProtocolRuntime.StartHosting(args);
+        try
+        {
+            int status = app.StartWithClassicDesktopLifetime(args);
+            StartupTrace.Step("exit " + status);
+            return status;
+        }
+        finally { JimmProtocolRuntime.StopHosting(); }
     }
 }
 public partial class App : Application

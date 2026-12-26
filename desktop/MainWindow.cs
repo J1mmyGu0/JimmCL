@@ -11,6 +11,7 @@ using JimmCL.Desktop.Game;
 using JimmCL.Desktop.Maintenance;
 using JimmCL.Desktop.Multiplayer;
 using JimmCL.Desktop.Navigation;
+using JimmCL.Desktop.Platform;
 using JimmCL.Desktop.ResourcesUi;
 using JimmCL.Desktop.Skins;
 using JimmCL.Desktop.Updates;
@@ -72,6 +73,7 @@ public sealed partial class MainWindow : Window
                 if (!await AcceptTerms(false)) { Close(); return; }
                 accepted = true;
                 await Navigate("home");
+                await JimmProtocolRuntime.FlushPendingAsync(this);
                 _ = NotifyGameUpdates(closing.Token);
                 await updates.CheckOnStartupAsync(closing.Token);
             }
