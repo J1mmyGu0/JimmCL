@@ -296,22 +296,78 @@ static class MoreLoadersChecks
             var promptText = (string)promptTextMethod.Invoke(null, null);
             check(promptText.Contains("是否现在补全") && promptText.Contains("也会自动补全") && promptText.Contains("拖慢启动速度"), "the install-complete prompt reminds that skipping it defers automatic completion to launch and slows startup");
 
-            // 加载器互斥：先选 Quilt / Legacy Fabric / Cleanroom 后 Fabric 不能再被选中
+            // 加载器互斥：选择顺序不应影响结果；清除已选加载器后恢复正常的可用性检查
             var installPageType = asm.GetTypes().First(t => t.Name == "PageDownloadInstall");
             var installPage = System.Runtime.Serialization.FormatterServices.GetUninitializedObject(installPageType);
-            var fabricError = installPageType.GetMethod("LoadFabricGetError", BindingFlags.Public | BindingFlags.Instance);
-            var quiltField = installPageType.GetField("SelectedQuilt", BindingFlags.Public | BindingFlags.Instance);
-            var legacyField = installPageType.GetField("SelectedLegacyFabric", BindingFlags.Public | BindingFlags.Instance);
-            var cleanroomField = installPageType.GetField("SelectedCleanroom", BindingFlags.Public | BindingFlags.Instance);
-            quiltField.SetValue(installPage, "0.24.0");
-            check((string)fabricError.Invoke(installPage, null) == "与 Quilt 不兼容", "Fabric cannot be selected after Quilt (loader exclusion)");
-            quiltField.SetValue(installPage, null);
-            legacyField.SetValue(installPage, "0.20.1");
-            check((string)fabricError.Invoke(installPage, null) == "与 Legacy Fabric 不兼容", "Fabric cannot be selected after Legacy Fabric (loader exclusion)");
-            legacyField.SetValue(installPage, null);
+            const BindingFlags pageInstance = BindingFlags.Public | BindingFlags.Instance;
+            installPageType.GetField("VanillaName", pageInstance).SetValue(installPage, "1.12.2");
+            var fabricError = installPageType.GetMethod("LoadFabricGetError", pageInstance);
+            var forgeError = installPageType.GetMethod("LoadForgeGetError", pageInstance);
+            var neoForgeError = installPageType.GetMethod("LoadNeoForgeGetError", pageInstance);
+            var quiltError = installPageType.GetMethod("LoadQuiltGetError", pageInstance);
+            var legacyFabricError = installPageType.GetMethod("LoadLegacyFabricGetError", pageInstance);
+            var cleanroomError = installPageType.GetMethod("LoadCleanroomGetError", pageInstance);
+            var quiltField = installPageType.GetField("SelectedQuilt", pageInstance);
+            var legacyField = installPageType.GetField("SelectedLegacyFabric", pageInstance);
+            var cleanroomField = installPageType.GetField("SelectedCleanroom", pageInstance);
+            var fabricField = installPageType.GetField("SelectedFabric", pageInstance);
+            var forgeField = installPageType.GetField("SelectedForge", pageInstance);
+            var neoForgeField = installPageType.GetField("SelectedNeoForge", pageInstance);
             var cleanroomEntryType = asm.GetTypes().First(t => t.Name == "DlCleanroomListEntry");
-            cleanroomField.SetValue(installPage, System.Runtime.Serialization.FormatterServices.GetUninitializedObject(cleanroomEntryType));
-            check((string)fabricError.Invoke(installPage, null) == "与 Cleanroom 不兼容", "Fabric cannot be selected after Cleanroom (loader exclusion)");
+            var forgeEntryType = asm.GetTypes().First(t => t.Name == "DlForgeVersionEntry");
+            var neoForgeEntryType = asm.GetTypes().First(t => t.Name == "DlNeoForgeListEntry");
+            object Uninitialized(Type type) => System.Runtime.Serialization.FormatterServices.GetUninitializedObject(type);
+            string GetError(MethodInfo method) => (string)method.Invoke(installPage, null);
+            void ClearLoaders() { foreach (var field in new[] { quiltField, legacyField, cleanroomField, fabricField, forgeField, neoForgeField }) field.SetValue(installPage, null); }
+
+            // 新加载器先被选中：Fabric / Forge / NeoForge 三个入口都必须拒绝
+            var newLoaders = new[] {
+                new { Name = "Quilt", Field = quiltField, Value = (object)"0.24.0" },
+                new { Name = "Legacy Fabric", Field = legacyField, Value = (object)"0.20.1" },
+                new { Name = "Cleanroom", Field = cleanroomField, Value = Uninitialized(cleanroomEntryType) }
+            };
+            foreach (var loader in newLoaders) {
+                ClearLoaders();
+                loader.Field.SetValue(installPage, loader.Value);
+                check(GetError(fabricError) == "与 " + loader.Name + " 不兼容" &&
+                      GetError(forgeError) == "与 " + loader.Name + " 不兼容" &&
+                      GetError(neoForgeError) == "与 " + loader.Name + " 不兼容",
+                      "Fabric, Forge and NeoForge all reject " + loader.Name + " regardless of selection order");
+            }
+
+            // Forge / NeoForge / Fabric 已被选中：三个新加载器入口都必须拒绝
+            var oldLoaders = new[] {
+                new { Name = "Forge", Field = forgeField, Value = Uninitialized(forgeEntryType) },
+                new { Name = "NeoForge", Field = neoForgeField, Value = Uninitialized(neoForgeEntryType) },
+                new { Name = "Fabric", Field = fabricField, Value = (object)"0.16.0" }
+            };
+            foreach (var loader in oldLoaders) {
+                ClearLoaders();
+                loader.Field.SetValue(installPage, loader.Value);
+                check(GetError(quiltError) == "与 " + loader.Name + " 不兼容" &&
+                      GetError(legacyFabricError) == "与 " + loader.Name + " 不兼容" &&
+                      GetError(cleanroomError) == "与 " + loader.Name + " 不兼容",
+                      "Quilt, Legacy Fabric and Cleanroom all reject " + loader.Name + " regardless of selection order");
+            }
+
+            ClearLoaders();
+            forgeField.SetValue(installPage, Uninitialized(forgeEntryType));
+            check(GetError(fabricError) == "与 Forge 不兼容", "Fabric rejects Forge regardless of selection order");
+            ClearLoaders();
+            neoForgeField.SetValue(installPage, Uninitialized(neoForgeEntryType));
+            check(GetError(fabricError) == "与 NeoForge 不兼容", "Fabric rejects NeoForge regardless of selection order");
+
+            // 清除冲突加载器后不再被互斥规则挡住，可以改选其它加载器
+            ClearLoaders();
+            quiltField.SetValue(installPage, "0.24.0");
+            check(GetError(forgeError) == "与 Quilt 不兼容" && GetError(fabricError) == "与 Quilt 不兼容",
+                "Quilt blocks Forge and Fabric while selected");
+            ClearLoaders();
+            check(GetError(fabricError) == "获取中……" && GetError(forgeError) == "获取中……" && GetError(neoForgeError) == "获取中……",
+                "clearing the selected loader removes the mutual-exclusion block and resumes normal availability checks");
+            fabricField.SetValue(installPage, "0.16.0");
+            check(GetError(quiltError) == "与 Fabric 不兼容" && GetError(forgeError) == "与 Fabric 不兼容",
+                "after clearing Quilt a different loader can be selected and the reverse exclusion applies again");
 
             // Cleanroom 启动 classpath 顺序：LWJGL3 → lwjgly 兼容层 → 旧 LWJGL2（否则 lwjgl64.dll 的 JNI 同名符号会错绑 LWJGL3 原生方法）
             var libEntryType = asm.GetTypes().First(t => t.Name == "McLibEntry");
