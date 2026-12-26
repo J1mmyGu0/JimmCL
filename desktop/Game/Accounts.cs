@@ -1,5 +1,4 @@
 using System.Net.Http.Json;
-using System.Reflection;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json.Nodes;
@@ -9,15 +8,8 @@ namespace JimmCL.Desktop.Game;
 
 internal sealed class Accounts(DesktopContext context)
 {
-    // Match the public configuration contract of ModSecret.vb. Read it once so
-    // a change during device authorization cannot switch the client or cache key.
-    // Local JimmCL builds use the official public desktop client ID supplied
-    // for this port. Environment/assembly metadata can still override it.
-    const string DefaultPublicClientId = "00000000402b5328";
-    static readonly string ConfiguredClient = (Environment.GetEnvironmentVariable("PCL_MS_CLIENT_ID") ??
-        typeof(Accounts).Assembly.GetCustomAttributes<AssemblyMetadataAttribute>()
-            .FirstOrDefault(a => a.Key == "PCL_MS_CLIENT_ID")?.Value ?? "").Trim();
-    internal static readonly string Client = ConfiguredClient.Length > 0 ? ConfiguredClient : DefaultPublicClientId;
+    // JimmCL's public desktop registration also scopes the profile and refresh token.
+    internal static readonly string Client = "6c7a72a2-eb07-4179-b567-bff878c9a4cb";
     static readonly string Key = "msa-" + Client;
     const string Authority = "https://login.microsoftonline.com/consumers/oauth2/v2.0/";
     const string Scope = "XboxLive.signin offline_access";
@@ -26,7 +18,7 @@ internal sealed class Accounts(DesktopContext context)
     GameAccount? session;
     DateTimeOffset validUntil;
 
-    internal bool HasProfile => context.Settings.Microsoft && Client.Length > 0 &&
+    internal bool HasProfile => context.Settings.Microsoft &&
         string.Equals(context.Settings.ProfileIssuer, Client, StringComparison.Ordinal);
     bool Online => HasProfile && context.Settings.PreferMicrosoft != false;
     public GameAccount Current => session?.AuthServer != null ? session : Online
@@ -154,33 +146,9 @@ internal sealed class Accounts(DesktopContext context)
                 var refresh = await context.Vault.ReadAsync(Key);
                 if (string.IsNullOrEmpty(refresh)) throw new InvalidOperationException(context.T(
                     "请先登录微软账号。", "Please sign in with Microsoft.", "請先登入微軟帳號。"));
-                // WPF MsLoginStep1Refresh uses the live OAuth endpoint for
-                // refresh tokens, while device-code polling uses the v2 token
-                // endpoint (MyMsgLogin.xaml.vb:108-115).
-                using var refreshRequest = new HttpRequestMessage(HttpMethod.Post, "https://login.live.com/oauth20_token.srf")
-                {
-                    Content = new FormUrlEncodedContent(new Dictionary<string, string>
-                    {
-                        ["client_id"] = Client,
-                        ["refresh_token"] = refresh,
-                        ["grant_type"] = "refresh_token",
-                        ["scope"] = Scope
-                    })
-                };
-                refreshRequest.Headers.TryAddWithoutValidation("Accept-Language", "en-US,en;q=0.5");
-                refreshRequest.Headers.TryAddWithoutValidation("X-Requested-With", "XMLHttpRequest");
-                using var refreshResponse = await context.Http.SendAsync(refreshRequest, ct);
-                string body = await refreshResponse.Content.ReadAsStringAsync(ct);
-                if (!refreshResponse.IsSuccessStatusCode)
-                {
-                    bool expired = body.Contains("must sign in again", StringComparison.OrdinalIgnoreCase) ||
-                        body.Contains("is not valid", StringComparison.OrdinalIgnoreCase) ||
-                        body.Contains("expired", StringComparison.OrdinalIgnoreCase);
-                    throw new InvalidOperationException(expired
-                        ? context.T("登录已过期，请重新登录。", "Sign-in expired. Please sign in again.", "登入已過期，請重新登入。")
-                        : $"Microsoft OAuth · HTTP {(int)refreshResponse.StatusCode}");
-                }
-                tokens = JsonNode.Parse(body) ?? throw new InvalidDataException("Empty Microsoft OAuth response.");
+                tokens = await Form("token", new() {
+                    ["grant_type"] = "refresh_token", ["refresh_token"] = refresh, ["scope"] = Scope
+                }, ct);
             }
 
             var access = tokens["access_token"]!.GetValue<string>();
@@ -230,8 +198,15 @@ internal sealed class Accounts(DesktopContext context)
         using var content = new FormUrlEncodedContent(values);
         using var response = await context.Http.PostAsync(Authority + endpoint, content, ct);
         var body = await response.Content.ReadFromJsonAsync<JsonNode>(ct);
-        if (!response.IsSuccessStatusCode && body?["error"]?.ToString() is not ("authorization_pending" or "slow_down"))
-            throw new InvalidOperationException($"Microsoft · HTTP {(int)response.StatusCode} · {body?["error"]}");
+        if (!response.IsSuccessStatusCode)
+        {
+            var error = body?["error"]?.ToString();
+            if (values.ContainsKey("refresh_token") && error == "invalid_grant")
+                throw new InvalidOperationException(context.T("登录已过期，请重新登录。",
+                    "Sign-in expired. Please sign in again.", "登入已過期，請重新登入。"));
+            if (!values.ContainsKey("device_code") || error is not ("authorization_pending" or "slow_down"))
+                throw new InvalidOperationException($"Microsoft · HTTP {(int)response.StatusCode} · {error}");
+        }
         return body ?? throw new InvalidDataException("Microsoft");
     }
     async Task<JsonNode> Post(string url, object data, CancellationToken ct)

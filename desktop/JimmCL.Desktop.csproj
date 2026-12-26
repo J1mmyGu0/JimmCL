@@ -14,9 +14,6 @@
     <PublishTrimmed>false</PublishTrimmed>
     <AvaloniaUseCompiledBindingsByDefault>true</AvaloniaUseCompiledBindingsByDefault>
   </PropertyGroup>
-  <ItemGroup Condition="'$(PCL_MS_CLIENT_ID)' != ''">
-    <AssemblyMetadata Include="PCL_MS_CLIENT_ID" Value="$(PCL_MS_CLIENT_ID)" />
-  </ItemGroup>
   <ItemGroup>
     <PackageReference Include="Avalonia.Desktop" Version="12.2.1" />
     <PackageReference Include="Avalonia.Themes.Fluent" Version="12.2.1" />

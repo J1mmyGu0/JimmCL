@@ -20,6 +20,8 @@ internal static class LayoutTests
     public static void Main()
     {
         Environment.SetEnvironmentVariable("PCL_MS_CLIENT_ID","test-client",EnvironmentVariableTarget.Process);
+        Require(Accounts.Client == "6c7a72a2-eb07-4179-b567-bff878c9a4cb",
+            "a legacy override changed the JimmCL registration");
         Environment.SetEnvironmentVariable("JIMMCL_CURSEFORGE_API_KEY",null,EnvironmentVariableTarget.Process);
         Environment.SetEnvironmentVariable("JIMMCL_BUILDER_MOD_API_KEY",null,EnvironmentVariableTarget.Process);
         AppBuilder.Configure<App>().UseSkia().UseHeadless(new AvaloniaHeadlessPlatformOptions
@@ -140,7 +142,7 @@ internal static class LayoutTests
         settings.Microsoft = true;
         settings.PreferMicrosoft = true;
         settings.ProfileName = "Demo";
-        settings.ProfileIssuer = "test-client";
+        settings.ProfileIssuer = Accounts.Client;
         settings.Version = "Test-1";
         var directory = Directory.CreateDirectory(Path.Combine(settings.Root,"versions",settings.Version));
         File.WriteAllText(Path.Combine(directory.FullName,"Test-1.json"),"{\"id\":\"Test-1\",\"type\":\"release\",\"libraries\":[]}");
@@ -152,6 +154,15 @@ internal static class LayoutTests
         var captureDir = Environment.GetEnvironmentVariable("JIMMCL_CAPTURE_DIR");
         var frames = new Dictionary<string,Bitmap>();
         var w = new MainWindow(root.FullName);
+        using (var context = new DesktopContext(w, root.FullName, settings))
+        {
+            settings.ProfileIssuer = "test-client";
+            Require(!context.Accounts.HasProfile && context.Account.Name == settings.OfflineName,
+                "a different application's cached profile was accepted");
+            settings.ProfileIssuer = Accounts.Client;
+            Require(context.Accounts.HasProfile && context.Account.Name == "Demo",
+                "the JimmCL profile was not restored");
+        }
         w.SetRenderScaling(scale);
         w.Show();
         var pointerAway = new Point(w.Width-65,110);
