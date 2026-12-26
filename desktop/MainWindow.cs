@@ -52,14 +52,14 @@ public sealed partial class MainWindow : Window
 
     public MainWindow() : this(null) { }
 
-    internal MainWindow(string? dataDirectory)
+    internal MainWindow(string? dataDirectory, DesktopSettings? initial = null)
     {
         Title = "JimmCL";
         Width = 831; Height = 555; MinWidth = 810; MinHeight = 470;
         WindowStartupLocation = WindowStartupLocation.CenterScreen;
         var icon = Path.Combine(AppContext.BaseDirectory,"JimmCL.ico");
         if (File.Exists(icon)) Icon = new WindowIcon(icon);
-        ctx = new(this, dataDirectory);
+        ctx = new(this, dataDirectory, initial);
         resources = new(ctx); skins = new(ctx); clients = new(ctx); maintenance = new(ctx);
         network = new(ctx); updates = new(ctx); playlist = new(ctx);
         InitializeShell();

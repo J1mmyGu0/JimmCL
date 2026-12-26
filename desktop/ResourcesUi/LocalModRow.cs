@@ -15,6 +15,7 @@ namespace JimmCL.Desktop.ResourcesUi;
 // PCL-CE Views/Pages/Instance/MyLocalModItem.axaml's layered background/check.
 internal sealed class LocalModRow : Grid
 {
+    internal const double RowHeight = 44;
     private static readonly FluentEaseOut Out = new();
     private static readonly FluentEaseOut Rise = new(EasePower.Weak);
     private static readonly BackEaseWithPowerOut Bounce = new(EasePower.Weak);
@@ -40,7 +41,7 @@ internal sealed class LocalModRow : Grid
     private readonly Grid content = new()
     {
         ColumnDefinitions = new("6,34,7,*,4"), RowDefinitions = new("*,17,18,*"),
-        Height = 44, IsHitTestVisible = false
+        Height = RowHeight, IsHitTestVisible = false
     };
     private readonly TextBlock title;
     private readonly Button body;
@@ -55,7 +56,7 @@ internal sealed class LocalModRow : Grid
         Action details, Action location, Action<ModAction> change)
     {
         this.item = item;
-        Height = 44;
+        Height = RowHeight;
         back.RenderTransform = scale;
         var logo = new Border
         {

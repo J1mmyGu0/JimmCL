@@ -619,23 +619,35 @@ public sealed partial class MainWindow
         var entries = new List<SideEntry>();
         int revision = 0;
         host.DetachedFromVisualTree += (_,_) => revision++;
+        // PageInstanceLeft keeps the overview and settings alive across tab
+        // changes. Scope them to this instance, never to another game folder.
+        Control? overviewPage = null, settingsPage = null;
+        void ResetSettings()
+        {
+            // Reset replaces the profile object captured by both pages.
+            overviewPage = settingsPage = null;
+            if (active == settings) _ = host.Switch(active,Build,refresh:true);
+        }
         Control Build()
         {
             if (active == mods)
                 return horizon != null ? clients.InstalledHorizonMods() : lunar != null ? clients.LunarMods(lunar) : resources.Manage();
-            if (horizon != null) return HorizonOverview(horizon,updated =>
+            if (horizon != null) return overviewPage ??= HorizonOverview(horizon,updated =>
             {
                 horizon = updated;
                 ShowTitle(ClientPages.BuildTitle(updated.Name));
-                Refresh();
             });
             if (lunar != null) return LunarOverview(lunar);
-            if (active == settings) return JavaSettings(id,Refresh);
+            if (active == settings) return settingsPage ??= JavaSettings(id,ResetSettings);
             if (active == export) return ExportVersion(id);
             if (active == change) return InstanceModify(id);
-            return JavaOverview(id,Refresh);
+            return overviewPage ??= JavaOverview(id);
         }
-        void Refresh() => _ = host.Switch(active,Build(),refresh:true);
+        void Select(string label)
+        {
+            active = label;
+            foreach (var entry in entries) entry.Select(active,S.Animations);
+        }
         void Tab(string label, string path)
         {
             var icon = new PathIcon { Data = Geometry.Parse(path), Width = 19, Height = 19 };
@@ -646,13 +658,13 @@ public sealed partial class MainWindow
                 if (label != overview && label != settings && !await AcceptTerms(true)) return;
                 if (label == mods) await ctx.LoadCatalogKeysAsync();
                 if (request != revision || disposed || changingPage) return;
-                string previous = active;
-                active = label;
-                Control next;
-                try { next = Build(); }
-                catch { active = previous; throw; }
-                foreach (var entry in entries) entry.Select(active,S.Animations);
-                await host.Switch(active,next);
+                Select(label);
+                try { await host.Switch(label,Build); }
+                catch
+                {
+                    if (host.Mounted != null) Select(host.Mounted);
+                    throw;
+                }
             },entries,icon:icon));
         }
         Tab(overview,Icons.Overview);
@@ -660,7 +672,7 @@ public sealed partial class MainWindow
         Tab(mods,Icons.Mods);
         if (java) Tab(export,Icons.Export);
         foreach (var entry in entries) entry.Select(active,false);
-        Refresh();
+        _ = host.Switch(active,Build());
         int width = java ? new[] { overview,settings,change,mods,export }.Max(label => VersionLabelWidth(label,14)) + 79 :
             lunar == null ? 140 : 155;
         return VersionSplit(width,menu,host);
@@ -693,14 +705,20 @@ public sealed partial class MainWindow
         return button;
     }
 
-    MyCard VersionHeader(string name,string info,string icon)
-    {
-        var card = Card(VersionStrip(name,info,icon));
-        card.Padding = new Thickness(10,7);
-        return card;
-    }
+    static MyCard VersionHeader(Control strip) => new() { Child = strip, Padding = new Thickness(10,7) };
 
     string FavoriteCommand(bool marked) => marked ? T("从收藏夹中移除","Remove favorite","從收藏夾中移除") : T("加入收藏夹","Add favorite","加入收藏夾");
+
+    Button FavoriteButton(Func<bool> read, Action<bool> save)
+    {
+        Button? button = null;
+        button = Click(FavoriteCommand(read()),() =>
+        {
+            save(!read());
+            button!.Content = FavoriteCommand(read());
+        });
+        return button;
+    }
 
     async Task<bool> RemoveHorizon(HorizonBuild build)
     {
@@ -720,20 +738,20 @@ public sealed partial class MainWindow
     {
         var prefs = clients.Preferences;
         string tag = build.Tag;
-        var favorite = prefs.IsHorizonFavorite(tag);
+        Control Strip() => VersionStrip(ClientPages.BuildTitle(build.Name),"Horizon · Minecraft " + build.MinecraftVersion +
+            (tag == build.BuildTag ? "" : " · " + build.BuildTag),"Horizon");
+        var header = VersionHeader(Strip());
+        var favorite = FavoriteButton(() => prefs.IsHorizonFavorite(tag),value => prefs.SetHorizonFavorite(tag,value));
         var renameText = T("修改版本名","Rename version","修改版本名稱");
         var rename = ActionButton(renameText,async () =>
         {
             if (await AskInstanceText(renameText,build.Name,70) is not { Length: > 0 } value) return;
-            refresh(clients.Store.SetDisplayName(tag,value));
+            build = clients.Store.SetDisplayName(tag,value);
+            header.Child = Strip();
+            refresh(build);
         });
-        return Scroll(VersionHeader(ClientPages.BuildTitle(build.Name),"Horizon · Minecraft " + build.MinecraftVersion +
-                (tag == build.BuildTag ? "" : " · " + build.BuildTag),"Horizon"),
-            InstanceActions(T("个性化","Personalization","個人化"), InstanceButtons(rename,Click(FavoriteCommand(favorite),() =>
-            {
-                prefs.SetHorizonFavorite(tag,!favorite);
-                refresh(build);
-            }))),
+        return Scroll(header,
+            InstanceActions(T("个性化","Personalization","個人化"), InstanceButtons(rename,favorite)),
             InstanceActions(T("快捷方式","Shortcuts","捷徑"),InstanceButtons(
                 Click(T("版本文件夹","Version folder","版本資料夾"),() => ctx.Open(build.VersionDir)),
                 Click(T("打开游戏文件夹","Open game folder","開啟遊戲資料夾"),() => OpenFolder(build.GameDir)),
@@ -800,15 +818,21 @@ public sealed partial class MainWindow
     static ComboBox VersionSelect(int index, params string[] values) =>
         new() { ItemsSource = values, SelectedIndex = Math.Clamp(index,0,values.Length-1), MinHeight = 30 };
 
-    Control JavaOverview(string id,Action refresh)
+    Control JavaOverview(string id)
     {
         var path = Path.Combine(ctx.Root,"versions",id);
         var profile = ctx.For(id);
         var detail = VersionDisplay.Get(path);
         var (mc,loader) = ctx.Describe(id);
+        Control Strip() => VersionStrip(DisplayName(id,profile),
+            string.IsNullOrWhiteSpace(detail.Description) ? "Minecraft " + mc + (loader.Length == 0 ? "" : " · " + loader) : detail.Description,
+            string.IsNullOrWhiteSpace(detail.Icon) ? DefaultIcon(loader) : detail.Icon);
+        var header = VersionHeader(Strip());
+        var favorite = FavoriteButton(() => profile.Favorite,value => { profile.Favorite = value; ctx.Save(); });
         string auto = T("自动","Automatic","自動");
         string[] icons = ["","Custom","CobbleStone","CommandBlock","GoldBlock","Grass","GrassPath","Anvil","RedstoneBlock","RedstoneLampOn","RedstoneLampOff","Egg","Fabric","NeoForge"];
-        var image = VersionSelect(Path.IsPathFullyQualified(detail.Icon) ? 1 : Array.IndexOf(icons,detail.Icon),
+        int IconIndex() => Path.IsPathFullyQualified(detail.Icon) ? 1 : Math.Max(0,Array.IndexOf(icons,detail.Icon));
+        var image = VersionSelect(IconIndex(),
             auto,T("自定义…","Custom…","自訂…"),T("圆石","Cobblestone","鵝卵石"),T("命令方块","Command block","指令方塊"),
             T("金块","Gold block","金磚"),T("草方块","Grass","草地"),T("土径","Dirt path","土徑"),T("铁砧","Anvil","鐵砧"),
             T("红石块","Redstone block","紅石方塊"),T("红石灯（开）","Redstone lamp (lit)","紅石燈（開）"),
@@ -826,7 +850,7 @@ public sealed partial class MainWindow
         };
         image.SelectionChanged += async (_,_) =>
         {
-            if (image.SelectedIndex < 0) return;
+            if (image.SelectedIndex < 0 || image.SelectedIndex == IconIndex()) return;
             try
             {
                 var value = icons[image.SelectedIndex];
@@ -839,9 +863,10 @@ public sealed partial class MainWindow
                 }
                 detail.Icon = value;
                 VersionDisplay.Save();
+                header.Child = Strip();
             }
             catch (Exception ex) { Report(ex.Message, HintKind.Red); }
-            finally { refresh(); }
+            finally { image.SelectedIndex = IconIndex(); }
         };
         var renameText = T("修改版本名","Rename version","修改版本名稱");
         var descriptionText = T("修改版本描述","Change description","修改版本描述");
@@ -851,26 +876,24 @@ public sealed partial class MainWindow
             profile.Name = name == id ? "" : name;
             ctx.Save();
             ShowTitle(DisplayName(id,profile));
-            refresh();
+            header.Child = Strip();
         });
         var describe = ActionButton(descriptionText,async () =>
         {
             if (await AskInstanceText(descriptionText,detail.Description,220) is not { } desc) return;
             detail.Description = desc;
             VersionDisplay.Save();
-            refresh();
+            header.Child = Strip();
         });
-        string info = string.IsNullOrWhiteSpace(detail.Description) ? "Minecraft " + mc + (loader.Length == 0 ? "" : " · " + loader) : detail.Description;
-        var instance = ctx.Instance;
-        return Scroll(VersionHeader(DisplayName(id,profile),info,JavaIconName(id)),
+        return Scroll(header,
             InstanceActions(T("个性化","Personalization","個人化"),
                 VersionSetting(T("图标","Icon","圖示"),image,75),VersionSetting(T("分类","Category","分類"),type,75),
-                InstanceButtons(rename,describe,Click(FavoriteCommand(profile.Favorite),() => { profile.Favorite = !profile.Favorite; ctx.Save(); refresh(); }))),
+                InstanceButtons(rename,describe,favorite)),
             InstanceActions(T("快捷方式","Shortcuts","捷徑"),InstanceButtons(
                 Click(T("版本文件夹","Version folder","版本資料夾"),() => ctx.Open(path)),
-                Click(T("存档文件夹","Worlds","存檔資料夾"),() => OpenFolder(Path.Combine(instance,"saves"))),
-                Click(T("Mod 文件夹","Mods folder","Mod 資料夾"),() => OpenFolder(Path.Combine(instance,"mods"))),
-                Click(T("截图文件夹","Screenshots","螢幕截圖資料夾"),() => OpenFolder(Path.Combine(instance,"screenshots"))))),
+                Click(T("存档文件夹","Worlds","存檔資料夾"),() => OpenFolder(Path.Combine(ctx.Instance,"saves"))),
+                Click(T("Mod 文件夹","Mods folder","Mod 資料夾"),() => OpenFolder(Path.Combine(ctx.Instance,"mods"))),
+                Click(T("截图文件夹","Screenshots","螢幕截圖資料夾"),() => OpenFolder(Path.Combine(ctx.Instance,"screenshots"))))),
             InstanceActions(T("高级管理","Advanced","進階管理"),InstanceButtons(
                 ActionButton(T("补全文件","Repair files","補全檔案"),() => Run(async ct =>
                 {

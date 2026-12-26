@@ -1,3 +1,5 @@
+using System.Diagnostics;
+using System.Runtime.CompilerServices;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
@@ -67,40 +69,183 @@ public sealed partial class MainWindow
         }
     }
     // FormMain.BtnExtraBack / MyScrollViewer.PerformVerticalOffsetDelta
-    readonly TitleTrack scrollTrack = new();
-    ScrollViewer? movingScroll;
-    double scrollTarget;
-    void ScrollTo(ScrollViewer viewer, double target)
+    readonly ConditionalWeakTable<ScrollViewer, ScrollMotion> scrollMotions = new();
+    void ScrollBy(ScrollViewer viewer,double delta,bool absolute = false) =>
+        scrollMotions.GetValue(viewer,static v => new ScrollMotion(v)).Perform(delta,absolute,S.Animations);
+
+    // Each wheel impulse keeps its own WPF sixth-power easing. Accumulate the
+    // unapplied distance and write Offset only once per viewer per render frame.
+    sealed class ScrollMotion
     {
-        double from = viewer.Offset.Y;
-        movingScroll = viewer;
-        scrollTarget = Math.Clamp(target,0,Math.Max(0,viewer.Extent.Height-viewer.Viewport.Height));
-        scrollTrack.Run(viewer,S.Animations,300,ms =>
+        readonly ScrollViewer viewer;
+        readonly List<(double Delta,long Start)> active = new();
+        double target, last;
+        bool scheduled;
+        public ScrollMotion(ScrollViewer viewer)
         {
-            viewer.Offset = new Vector(viewer.Offset.X,TitleMix(from,scrollTarget,1-Math.Pow(1-ms/300,6)));
-            if (ms >= 300) movingScroll = null;
-        });
+            this.viewer = viewer;
+            viewer.DetachedFromVisualTree += (_,_) => active.Clear();
+        }
+
+        double Limit => Math.Max(0,viewer.Extent.Height-viewer.Viewport.Height);
+        public void Perform(double distance,bool absolute,bool animate)
+        {
+            double from = viewer.Offset.Y;
+            if (absolute || !animate || Math.Abs(from-last) > 1 ||
+                active.Count > 0 && Math.Sign(active[^1].Delta) != Math.Sign(distance))
+                active.Clear();
+            double origin = active.Count == 0 ? from : target;
+            target = Math.Clamp(absolute ? distance : origin + distance,0,Limit);
+            last = from;
+            if (!animate || TopLevel.GetTopLevel(viewer) is not { } window)
+            {
+                active.Clear();
+                viewer.Offset = new Vector(viewer.Offset.X,target);
+                return;
+            }
+            if (target == origin) return;
+            active.Add((target-origin,Stopwatch.GetTimestamp()));
+            if (scheduled) return;
+            scheduled = true;
+            window.RequestAnimationFrame(Frame);
+        }
+
+        void Frame(TimeSpan _)
+        {
+            scheduled = false;
+            if (active.Count == 0) return;
+            if (TopLevel.GetTopLevel(viewer) is not { } window || Math.Abs(viewer.Offset.Y-last) > 1)
+            {
+                active.Clear(); // Detached, thumb dragged or scrolled by the application.
+                return;
+            }
+            long now = Stopwatch.GetTimestamp();
+            double y = target;
+            int expired = 0;
+            foreach (var impulse in active)
+            {
+                double remaining = 1 - Stopwatch.GetElapsedTime(impulse.Start,now).TotalMilliseconds/300;
+                if (remaining <= 0) { expired++; continue; }
+                double cube = remaining*remaining*remaining;
+                y -= impulse.Delta*cube*cube;
+            }
+            if (expired > 0) active.RemoveRange(0,expired);
+            viewer.Offset = new Vector(viewer.Offset.X,Math.Clamp(y,0,Limit));
+            last = viewer.Offset.Y;
+            if (active.Count == 0) return;
+            scheduled = true;
+            window.RequestAnimationFrame(Frame);
+        }
     }
 
+    // FormMain.MyExtraButton and PCL-CE MyExtraButton.axaml: move the face
+    // independently of the hit target and clip the fill from the bottom up.
     sealed class ExtraButton : Button
     {
-        readonly TitleTrack reveal = new();
-        readonly ScaleTransform scale = new();
-        readonly Motion.BackEaseWithPowerOut back = new(Motion.EasePower.Weak);
-        bool shown;
+        // Avalonia's Button selectors match StyleKey, not derived CLR types.
+        protected override Type StyleKeyOverride => typeof(Button);
+        readonly TitleTrack reveal = new(), press = new(), ripple = new();
+        readonly ScaleTransform scale = new(0,0), push = new(), wave = new();
+        readonly RectangleGeometry fill = new();
+        readonly Border progress = new() { Name = "PanProgress", CornerRadius = new(20),
+            Background = Ink("#2FFFFFFF"), IsVisible = false };
+        readonly Border pulse = new() { Name = "Ribble", CornerRadius = new(20), IsVisible = false, IsHitTestVisible = false };
+        static readonly Motion.FluentEaseOut PressEase = new(Motion.EasePower.Strong);
+        static readonly Motion.FluentEaseIn HideEase = new(Motion.EasePower.Weak);
+        static readonly Motion.FluentEaseInOut WaveEase = new(Motion.EasePower.Strong, .3);
+        bool shown, rightHeld;
+        bool Animate => !this.TryFindResource("JimmMotion",out var motion) || motion is not false;
         public bool Shown => shown;
-        public ExtraButton()
+        public ExtraButton(Control icon, Action? rightClick)
         {
             Classes.Add("flat");
             Classes.Add("extra");
+            ToolTip.SetPlacement(this, PlacementMode.Left);
+            ToolTip.SetHorizontalOffset(this, -8);
+            ToolTip.SetVerticalOffset(this, 16);
             Width = 40;
             Height = 0;
+            Background = Brushes.Transparent;
             CornerRadius = new CornerRadius(20);
-            Margin = new Thickness(0,10,0,0);
+            HorizontalContentAlignment = HorizontalAlignment.Stretch;
+            VerticalContentAlignment = VerticalAlignment.Stretch;
             IsVisible = false;
             ClipToBounds = false;
             RenderTransform = scale;
             RenderTransformOrigin = RelativePoint.Center;
+            progress.Clip = fill;
+            pulse.RenderTransform = wave;
+            pulse.RenderTransformOrigin = RelativePoint.Center;
+            icon.HorizontalAlignment = HorizontalAlignment.Center;
+            Content = new Grid
+            {
+                Name = "PanScale", Margin = new(0,10,0,0), Background = Brushes.Transparent,
+                RenderTransform = push, RenderTransformOrigin = RelativePoint.Center,
+                Children = { pulse, new Border { Name = "PanColor", CornerRadius = new(20) }, progress, icon }
+            };
+            PropertyChanged += (_,e) =>
+            {
+                if (e.Property == IsPressedProperty && !rightHeld) Push(IsPressed);
+            };
+            PointerExited += (_,_) =>
+            {
+                rightHeld = false;
+                Push(false, true);
+            };
+            if (rightClick == null) return;
+            PointerPressed += (_,e) =>
+            {
+                if (!e.GetCurrentPoint(this).Properties.IsRightButtonPressed || IsPressed) return;
+                rightHeld = true;
+                e.Pointer.Capture(this);
+                Push(true);
+                e.Handled = true;
+            };
+            PointerReleased += (_,e) =>
+            {
+                if (!rightHeld || e.InitialPressMouseButton != MouseButton.Right) return;
+                rightHeld = false;
+                e.Pointer.Capture(null);
+                Push(false);
+                if (IsPointerOver) rightClick();
+                e.Handled = true;
+            };
+            PointerCaptureLost += (_,_) =>
+            {
+                if (!rightHeld) return;
+                rightHeld = false;
+                Push(false, true);
+            };
+        }
+
+        void Push(bool down, bool leave = false)
+        {
+            double from = push.ScaleX;
+            press.Run(this, Animate, down ? 800 : leave ? 500 : 300, ms =>
+            {
+                push.ScaleX = push.ScaleY = down
+                    ? from + (.85-from)*PressEase.Ease(ms/800) - .05*TabSlideEase.Ease(ms/60)
+                    : from + (1-from)*(leave ? TabSlideEase.Ease(ms/500) : TitleForward.Ease(ms/300));
+            });
+        }
+
+        public void SetProgress(double? fraction)
+        {
+            double value = fraction is double n && double.IsFinite(n) ? Math.Clamp(n,0,1) : 0;
+            progress.IsVisible = value >= .0001;
+            fill.Rect = new Rect(0,40*(1-value),40,40*value);
+        }
+
+        public void Ribble()
+        {
+            if (!shown || !Animate) return;
+            pulse.IsVisible = true;
+            ripple.Run(this,true,1000,ms =>
+            {
+                wave.ScaleX = wave.ScaleY = 1 + 13*WaveEase.Ease(ms/1000);
+                pulse.Opacity = .5*(1-ms/1000);
+                if (ms >= 1000) pulse.IsVisible = false;
+            });
         }
 
         public void Show(bool value,bool animate)
@@ -110,15 +255,16 @@ public sealed partial class MainWindow
             double from = IsVisible ? scale.ScaleX : 0, height = Height;
             IsVisible = true;
             IsHitTestVisible = value;
-            reveal.Run(this,animate,value ? 560 : 200,ms =>
+            if (!value) pulse.IsVisible = false;
+            reveal.Run(this,animate,value ? 560 : 500,ms =>
             {
                 double t = Math.Clamp((ms-60)/500,0,1);
                 scale.ScaleX = scale.ScaleY = value
-                    ? from + (.3-from)*(1-(1-t)*(1-t)) + .7*back.Ease(t)
-                    : from*(1-Math.Pow(Math.Min(1,ms/100),2));
-                double y = Math.Min(1,ms/200);
-                Height = value ? height+(40-height)*(1-(1-y)*(1-y)) : height*(1-y*y);
-                if (!value && ms >= 200) IsVisible = false;
+                    ? from + (.3-from)*TitleSoftOut.Ease(t) + .7*TitleBack.Ease(t)
+                    : from*(1-HideEase.Ease(ms/100));
+                Height = value ? height+(50-height)*TitleSoftOut.Ease(ms/200)
+                    : height*(1-TabSlideEase.Ease((ms-100)/400));
+                if (!value && ms >= 500) IsVisible = false;
             });
         }
     }
@@ -126,19 +272,26 @@ public sealed partial class MainWindow
     void InitializeExtras(Grid layout)
     {
         var buttons = new StackPanel { Margin = new Thickness(15), HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Bottom };
-        ExtraButton Extra(Control icon,Action action)
+        ExtraButton Extra(Control icon,Action action,Action? rightClick = null)
         {
-            var btn = new ExtraButton { Content = icon, Foreground = Brushes.White };
+            var btn = new ExtraButton(icon,rightClick);
             btn.Click += (_,_) => action();
             buttons.Children.Add(btn);
             return btn;
         }
-        ScrollViewer? CurrentScroll() => page.GetVisualDescendants().OfType<ScrollViewer>()
-            .FirstOrDefault(x => x.Name != "PanVersionLeft" && x.IsEffectivelyVisible && x.Viewport.Height > 220 &&
-                x.Extent.Height > x.Viewport.Height && x.Bounds.Width > 240);
+        ScrollViewer? knownScroll = null;
+        static bool Usable(ScrollViewer x) => x.Name != "PanVersionLeft" && x.IsEffectivelyVisible &&
+            x.Viewport.Height > 220 && x.Extent.Height > x.Viewport.Height && x.Bounds.Width > 240;
+        ScrollViewer? CurrentScroll()
+        {
+            if (page.Content is not { } content) return knownScroll = null;
+            if (content is ScrollViewer own && Usable(own)) return knownScroll = own;
+            if (knownScroll is { } known && Usable(known) && content.IsVisualAncestorOf(known)) return known;
+            return knownScroll = content.GetVisualDescendants().OfType<ScrollViewer>().FirstOrDefault(Usable);
+        }
         var top = Extra(Glyph("BtnExtraBack",16),() =>
         {
-            if (CurrentScroll() is { } viewer) ScrollTo(viewer,0);
+            if (CurrentScroll() is { } viewer) ScrollBy(viewer,0,absolute:true);
         });
         top.Name = "BtnExtraBack";
         void RefreshTop()
@@ -159,21 +312,16 @@ public sealed partial class MainWindow
                 bool left = scroller.Name == "PanVersionLeft";
                 if (!left && scroller != CurrentScroll()) return;
                 e.Handled = true;
-                ScrollTo(scroller,(movingScroll == scroller ? scrollTarget : scroller.Offset.Y) - e.Delta.Y*(left ? 84 : 120));
+                ScrollBy(scroller,-e.Delta.Y*(left ? 84 : 120));
                 break;
             }
         }, RoutingStrategies.Tunnel);
-        var tasks = Extra(Glyph("BtnExtraDownload",18),OpenTaskManager);
+        var tasks = Extra(Glyph("BtnExtraDownload",17.6),OpenTaskManager);
         tasks.Name = "BtnExtraDownload";
         taskExtraButton = tasks;
         var play = new PathIcon { Width = 14, Height = 14 };
-        var music = Extra(play,playlist.TogglePlayback);
-        music.PointerPressed += (_,e) =>
-        {
-            if (!e.GetCurrentPoint(music).Properties.IsRightButtonPressed) return;
-            playlist.NextTrack();
-            e.Handled = true;
-        };
+        var music = Extra(play,playlist.TogglePlayback,playlist.NextTrack);
+        music.Name = "BtnExtraMusic";
         var pauseShape = Geometry.Parse("M1,0 H6 V16 H1Z M10,0 H15 V16 H10Z");
         var playShape = Geometry.Parse("M1,0 L15,8 L1,16 Z");
         Cell(layout,buttons,1);

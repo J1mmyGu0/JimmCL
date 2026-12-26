@@ -18,6 +18,7 @@ public sealed partial class MainWindow
         "M2,0 L0,2 8,10 0,18 2,20 10,12 18,20 20,18 12,10 20,2 18,0 10,8 2,0Z";
 
     private ExtraButton? taskExtraButton;
+    private Game.TaskTransfer? extraTransfer;
     private Control? taskManagerView;
     private StackPanel? taskCards;
     private MyCard? taskNetworkCard;
@@ -48,6 +49,10 @@ public sealed partial class MainWindow
         var view = BuildTaskManager();
         taskManagerView = view;
         SyncTaskPage();
+        // Update the floating button when the page actually changes, even
+        // when no transfer reports arrive during the navigation animation.
+        view.AttachedToVisualTree += (_, _) => Dispatcher.UIThread.Post(RefreshTasks);
+        view.DetachedFromVisualTree += (_, _) => Dispatcher.UIThread.Post(RefreshTasks);
         ShowDetail(T("任务管理", "Tasks", "工作管理"),view);
     }
 
@@ -64,7 +69,17 @@ public sealed partial class MainWindow
 
         bool open = IsTaskManagerOpen();
         if (taskExtraButton != null)
-            taskExtraButton.Show(((operation != null && !quietOperation) || network.HasTasks) && !open,S.Animations);
+        {
+            bool active = operation != null && !quietOperation;
+            var transfer = active ? taskTransfer : null;
+            taskExtraButton.Show((active || network.HasTasks) && !open,S.Animations);
+            if (!open)
+            {
+                taskExtraButton.SetProgress(transfer?.Fraction);
+                if (transfer != null && transfer != extraTransfer) taskExtraButton.Ribble();
+            }
+            extraTransfer = transfer;
+        }
         if (!open)
         {
             if (taskManagerView != null && !changingPage) ClearTaskManager();

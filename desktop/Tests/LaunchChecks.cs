@@ -101,13 +101,26 @@ internal static class LaunchChecks
         require(title.Text == "已启动游戏" && Named<TextBlock>("LabLaunchingProgress").Opacity == 0 &&
             Math.Abs(bar.Width.Value - 1) < 1e-6, "waiting for the game should complete the bar");
         capture("launch-window");
-        click(cancel);
-        if (motion)
+        // The headless pointer helpers may process several render ticks before
+        // MouseUp returns. Observe the entire transition, including those ticks.
+        var fade = new List<double>();
+        void ObserveReturn(object? sender, AvaloniaPropertyChangedEventArgs e)
         {
-            Wait(() => input.Opacity > 0, "login layer did not return");
-            require(input.Opacity < 1, "login layer skipped fade-in");
-            capture("launch-exit");
+            if (e.Property != Visual.OpacityProperty || input.Opacity is <= 0 or >= 1) return;
+            fade.Add(input.Opacity);
+            if (input.Opacity >= .35) capture("launch-exit");
         }
+        input.PropertyChanged += ObserveReturn;
+        try
+        {
+            click(cancel);
+            if (motion)
+            {
+                Wait(() => input.Opacity == 1, "login layer did not return");
+                require(fade.Distinct().Count() >= 2 && fade.SequenceEqual(fade.Order()), "login layer skipped fade-in");
+            }
+        }
+        finally { input.PropertyChanged -= ObserveReturn; }
         Wait(() => busy.IsCompleted, "cancel did not finish");
         busy.GetAwaiter().GetResult();
         require(left.Child == input && input.IsVisible && input.Opacity == 1 && input.IsHitTestVisible &&

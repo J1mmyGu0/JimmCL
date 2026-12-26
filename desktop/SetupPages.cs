@@ -537,7 +537,12 @@ public sealed partial class MainWindow
         }
         Theme(1,0,T("原版蓝","Original Blue","原版藍"));
         Theme(2,42,T("星空蓝","Star Blue","星空藍"));
-        var general = SetupCard(T("基础","General","基礎"),new StackPanel { Children = { promo,themes } },
+        var splash = Check(T("打开启动器时显示 JimmCL 图标","Show the JimmCL icon on startup","開啟啟動器時顯示 JimmCL 圖示"),S.ShowStartupLogo);
+        splash.MinHeight = 0;
+        splash.Height = 22;
+        splash.Margin = new Thickness(-1,0,0,1);
+        splash.Click += (_,_) => { S.ShowStartupLogo = splash.IsChecked == true; ctx.Save(); };
+        var general = SetupCard(T("基础","General","基礎"),new StackPanel { Children = { promo,themes,splash } },
             new Thickness(25,40,25,17));
 
         var names = SetupFontNames();

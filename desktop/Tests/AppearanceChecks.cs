@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.IO.Compression;
 using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Text.RegularExpressions;
@@ -10,6 +11,7 @@ using Avalonia.Media.Imaging;
 using Avalonia.Platform;
 using Avalonia.VisualTree;
 using JimmCL.Desktop;
+using JimmCL.Desktop.Maintenance;
 
 internal static class AppearanceChecks
 {
@@ -73,6 +75,7 @@ internal static class AppearanceChecks
         }
         require(ctx.Settings.Theme == original, "the theme fixture must restore the initial choice");
         CheckWriteFailure(w,ctx.Data,motion,capture,pump,require);
+        CheckStartupLogoBackup(w,ctx.Data,require);
 
         w.OpenPage("about");
         Wait(() => Visible<TextBlock>().Any(t => t.Name == "LabAboutVersion"), "about page");
@@ -123,6 +126,57 @@ internal static class AppearanceChecks
             Math.Abs(dot.B-expected.B) < 5, $"theme dot did not render in the active color ({dot})");
         foreach (var (x,y) in new[] { (0,-1), (0,1), (-1,0), (1,0) })
             require(new[] { 7.5, 8, 8.5, 9 }.Any(r => Pixel(x*r,y*r).R < 200), "theme ring clipped");
+    }
+
+    private static void CheckStartupLogoBackup(MainWindow w, string parent, Action<bool,string> require)
+    {
+        var folder = Directory.CreateDirectory(Path.Combine(parent,"logo-" + Guid.NewGuid().ToString("N")));
+        try
+        {
+            using var profile = new DesktopContext(w,Path.Combine(folder.FullName,"target"));
+            profile.Http.Dispose();
+            var source = folder.CreateSubdirectory("legacy").FullName;
+            ImportedPreferences Scan(string ini)
+            {
+                File.WriteAllText(Path.Combine(source,"Setup.ini"),ini);
+                return LegacyMigration.Scan(source,profile).Preferences;
+            }
+            const string key = nameof(DesktopSettings.ShowStartupLogo);
+            require(profile.Settings.ShowStartupLogo && Scan("UiLauncherLogo:invalid").ShowStartupLogo == null,
+                "missing or invalid legacy logo settings should keep the default");
+            var off = Scan("UiLauncherLogo:False");
+            var preview = LegacyMigration.ApplyPreferences(profile,off,preserveExisting:true,apply:false);
+            require(preview.Applied.Contains(key) && !preview.SaveNeeded && profile.Settings.ShowStartupLogo,
+                "legacy logo preview mutated the profile");
+            require(LegacyMigration.ApplyPreferences(profile,off,true,true).SaveNeeded && !profile.Settings.ShowStartupLogo,
+                "legacy logo opt-out was lost");
+            var on = Scan("UiLauncherLogo=True");
+            require(LegacyMigration.ApplyPreferences(profile,on,true,true).Preserved.Contains(key) && !profile.Settings.ShowStartupLogo,
+                "preserve-existing overwrote the logo opt-out");
+            require(LegacyMigration.ApplyPreferences(profile,on,false,true).SaveNeeded && profile.Settings.ShowStartupLogo,
+                "explicit logo opt-in was ignored");
+            foreach (bool value in new[] { false, true })
+            {
+                profile.Settings.ShowStartupLogo = value;
+                var pack = BackupPacks.CreateBackup(profile,folder.FullName);
+                using (var archive = ZipFile.OpenRead(pack.Path))
+                using (var ini = new StreamReader(archive.GetEntry("JimmCL/Setup.ini")!.Open()))
+                    require(Scan(ini.ReadToEnd()).ShowStartupLogo == value, "backup INI lost the original launcher preference");
+                profile.Settings.ShowStartupLogo = !value;
+                profile.Save();
+                var plan = BackupPacks.Inspect(profile,pack.Path);
+                require(plan.Settings.ShowStartupLogo == value && BackupPacks.Restore(profile,plan).SettingsRestored &&
+                    LocalState.Load(profile.Data).ShowStartupLogo == value, "backup manifest lost the logo choice");
+            }
+            var legacy = Path.Combine(folder.FullName,"old.zip");
+            using (var archive = ZipFile.Open(legacy,ZipArchiveMode.Create))
+            using (var manifest = new StreamWriter(archive.CreateEntry("JimmCL-backup.json").Open()))
+                manifest.Write("""{"format":"jimmcl-desktop-maintenance","version":1,"kind":"backup","settings":{"Theme":42}}""");
+            profile.Settings.ShowStartupLogo = false;
+            BackupPacks.Restore(profile,BackupPacks.Inspect(profile,legacy));
+            require(!LocalState.Load(profile.Data).ShowStartupLogo, "a pre-logo backup re-enabled the startup logo");
+        }
+        finally { folder.Delete(true); }
     }
 
     private static void CheckWriteFailure(MainWindow w, string parent, bool motion, Action<string> capture,

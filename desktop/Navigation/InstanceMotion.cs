@@ -10,7 +10,7 @@ public sealed partial class MainWindow
     sealed class InstancePane : Grid
     {
         readonly MainWindow owner;
-        string? mounted;
+        internal string? Mounted { get; private set; }
         Task? exit;
         int generation;
 
@@ -37,13 +37,16 @@ public sealed partial class MainWindow
             Opacity = 1;
         }
 
-        // PageInstanceLeft.PageChange uses 130 ms for exit and 30 ms for layout.
-        // Repeated clicks share that exit. Only the most recent request may mount.
-        internal async Task Switch(string key, Control next, bool refresh = false)
+        internal Task Switch(string key, Control next, bool refresh = false) =>
+            Switch(key, () => next, refresh);
+
+        // Share PageInstanceLeft's 130 ms exit. Only the winning tab constructs
+        // its controls, and a reversal can keep the current page and scroll.
+        internal async Task Switch(string key, Func<Control> create, bool refresh = false)
         {
             int ticket = ++generation;
             bool animate = owner.S.Animations && !owner.changingPage && TopLevel.GetTopLevel(this) != null;
-            if (mounted == key && !refresh)
+            if (Mounted == key && !refresh)
             {
                 exit = null;
                 IsHitTestVisible = true;
@@ -67,15 +70,25 @@ public sealed partial class MainWindow
                 exit = null;
                 if (owner.disposed || owner.changingPage) return;
             }
+            Control next;
+            try { next = create(); }
+            catch
+            {
+                IsHitTestVisible = true;
+                Opacity = 1;
+                if (animate) PageMotion.Resume(this);
+                else PageMotion.Reset(this);
+                throw;
+            }
             PageMotion.Reset(this);
             Children.Clear();
-            mounted = key;
+            Mounted = key;
             Children.Add(next);
             if (animate && owner.S.Animations)
             {
                 IsHitTestVisible = false;
                 Opacity = 0;
-                await Task.Delay(30);
+                await PageMotion.AfterLayout(this);
                 if (ticket != generation) return;
                 Opacity = 1;
                 if (!owner.disposed && !owner.changingPage) PageMotion.Enter(this, false);

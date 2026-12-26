@@ -51,6 +51,13 @@ internal sealed class TaskTransfer(Action<string> post) : IProgress<string>
         if (bytes > 0) Interlocked.Add(ref received, bytes);
     }
 
+    // The floating button must not consume the task manager's speed sample.
+    internal double? Fraction
+    {
+        get { lock (gate) return CurrentFraction; }
+    }
+    private double? CurrentFraction => total == 0 ? null : singleProgress ?? (double)(total - remaining) / total;
+
     public (double? Fraction, double BytesPerSecond, int? Remaining) Snapshot()
     {
         lock (gate)
@@ -62,7 +69,7 @@ internal sealed class TaskTransfer(Action<string> post) : IProgress<string>
                 speed = Interlocked.Exchange(ref received, 0) / elapsed.TotalSeconds;
                 sampledAt = now;
             }
-            return total == 0 ? (null, speed, null) : (singleProgress ?? (double)(total - remaining) / total, speed, remaining);
+            return (CurrentFraction, speed, total == 0 ? null : remaining);
         }
     }
 }

@@ -31,6 +31,7 @@ public sealed class DesktopSettings
     public string MotdFont { get; set; } = "";
     public int Theme { get; set; } = 42;
     public bool Animations { get; set; } = true;
+    public bool ShowStartupLogo { get; set; } = true;
     public bool Compact { get; set; }
     public string LinkPlayerName { get; set; } = "";
     public bool? PreferMicrosoft { get; set; }

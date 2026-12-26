@@ -97,6 +97,31 @@ internal static class InstanceMotionChecks
         var indicator = settings.GetVisualDescendants().OfType<Border>().Single(c => c.Name == "RectCheck");
         var old = host.Children.Single();
         capture("instance-overview");
+        var favorite = Button("加入收藏夹");
+        Press(favorite);
+        require(Ready(host) && favorite.Content as string == "从收藏夹中移除", "favorite started a page transition");
+        Press(favorite);
+        require(Ready(host) && favorite.Content as string == "加入收藏夹", "favorite toggle did not update in place");
+        var icon = old.GetVisualDescendants().OfType<ComboBox>().Single(c => c.Items.Contains("圆石"));
+        var original = icon.SelectedIndex;
+        icon.SelectedItem = "圆石";
+        require(Ready(host) && icon.SelectedItem as string == "圆石", "icon switch started a transition");
+        icon.SelectedIndex = original;
+        require(ReferenceEquals(old,host.Children.Single()) && Ready(host), "overview edits replaced the root");
+        if (motion)
+        {
+            // Interrupt the first request before it can even create the settings controls.
+            int created = 0;
+            using var track = ComboBox.ItemsSourceProperty.Changed.AddClassHandler<ComboBox>((_,e) =>
+            {
+                if (e.NewValue != null) created++;
+            });
+            Press(settings);
+            Press(overview);
+            Settle();
+            require(created == 0 && Ready(host) && ReferenceEquals(old,host.Children.Single()),
+                "abandoned tab built controls or replaced the overview");
+        }
         Press(settings);
         if (motion)
         {
@@ -130,6 +155,13 @@ internal static class InstanceMotionChecks
         Settle();
         require(Ready(host) && Has("启动选项") && !Has("高级管理"), "fast reversal left a stale pane");
         if (motion) require(ReferenceEquals(scroll,host.Children.Single()), "reversal discarded the settings scroll");
+        Press(overview);
+        Settle();
+        require(Ready(host) && ReferenceEquals(old,host.Children.Single()), "overview was rebuilt on return");
+        Press(settings);
+        Settle();
+        require(Ready(host) && ReferenceEquals(scroll,host.Children.Single()) && scroll.Offset.Y > 0,
+            "same instance lost its settings page or scroll position");
         Press(overview);
         w.Back();
         Wait(() => Has("启动游戏"), "back during child exit");

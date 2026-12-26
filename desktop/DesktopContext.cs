@@ -77,11 +77,11 @@ public sealed class DesktopContext : IDisposable
     public GameAccount Account => Accounts.Current;
     public Task<GameAccount> GetAccountAsync(CancellationToken ct) => Accounts.ResolveAsync(ct);
     public string Loader => Describe(Version).Loader;
-    public DesktopContext(MainWindow window, string? dataDirectory = null)
+    public DesktopContext(MainWindow window, string? dataDirectory = null, DesktopSettings? initial = null)
     {
         owner = window;
         Data = dataDirectory == null ? LocalState.DataFolder() : Directory.CreateDirectory(dataDirectory).FullName;
-        Settings = LocalState.Load(Data);
+        Settings = initial ?? LocalState.Load(Data);
         Vault = new(Data);
         Accounts = new(this);
         Directory.CreateDirectory(Root);

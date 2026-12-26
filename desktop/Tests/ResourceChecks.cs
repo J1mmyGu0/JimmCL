@@ -174,6 +174,33 @@ internal static class ResourceChecks
             require(File.Exists(Path.Combine(folder, "a.jar")) && File.Exists(Path.Combine(folder, "a.jar.disabled")) &&
                 !Has("取消选择"), "collision lost a mod or left stale selection");
 
+            // All Amber copies sort before Birch. Select across unrealized rows,
+            // jump to the end and verify that the last row reflects the model.
+            for (int i = 0; i < 517; i++)
+                File.Copy(Path.Combine(folder, "a.jar"), Path.Combine(folder, $"large-{i:D3}.jar"));
+            page = pages.Manage();
+            w.ReplaceDetail("Mod 管理", page);
+            Wait(() => Has("全部 (520)") && Has("Amber"), "large list mounting");
+            Settle();
+            require(Visible<LocalModRow>().Count() is > 0 and < 40 && !Has("Birch"),
+                "large list should only materialize the viewport");
+            Press(Button("全选"));
+            require(Has("已选择 520 个文件"), "select-all skipped offscreen mods");
+            var outer = Visible<ScrollViewer>().Single(viewer => viewer.Content is StackPanel);
+            outer.Offset = new Vector(0, outer.Extent.Height);
+            Wait(() => Has("Birch") && outer.Offset.Y > 21000, "last row or scroll extent");
+            require(Visible<LocalModRow>().Count() < 40 && Visible<LocalModRow>().All(row => row.Selected),
+                "selection not retained when scrolling through virtualized rows");
+            Press(Button("取消选择"));
+            var largeSearch = Visible<TextBox>().Single(t => t.Name == "SearchBox");
+            largeSearch.Text = "large-246";
+            Wait(() => Has("搜索结果 (1)") && Has("large-246: Local Amber test") && outer.Offset.Y == 0,
+                "filtered list did not reset its viewport");
+            largeSearch.Clear();
+            Wait(() => Has("全部 (520)") && Visible<LocalModRow>().Count() is > 1 and < 40,
+                "clearing the filter disabled virtualization");
+            require(Selected() == 0, "offscreen selections survived clearing");
+
             // Supplying a profile bypasses discovery of the user's Lunar installation.
             var profile = new LunarProfile(Guid.NewGuid(), "Local fixture", "1.21.1", "fabric", Path.Combine(root.FullName, "lunar"));
             string lunarFolder = Path.Combine(profile.ModsRoot, "fabric-1.21.1");

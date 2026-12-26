@@ -8,6 +8,7 @@ using Avalonia.Controls;
 using Avalonia.Data;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Avalonia.Threading;
 using Avalonia.VisualTree;
 using JimmCL.Desktop.Motion;
 
@@ -83,7 +84,23 @@ internal sealed class MyCard : Grid
         CornerRadius = new CornerRadius(5), ShadowBlur = 3, Opacity = DropShadowIdleOpacity,
         Color = Color.FromRgb(47,50,59), IsHitTestVisible = false
     };
-    readonly Border surface = new()
+    // As in CE's MyCard.MeasureOverride, measure the contents at their natural
+    // height during a reveal. Keep that same slot for arrange too. Only the
+    // visible border and its clip change every frame, not the list behind it.
+    sealed class CardSurface : Border
+    {
+        protected override Size MeasureOverride(Size availableSize) =>
+            base.MeasureOverride(ClipToBounds ? new Size(availableSize.Width, double.PositiveInfinity) : availableSize);
+
+        protected override Size ArrangeOverride(Size finalSize)
+        {
+            if (!ClipToBounds || Child == null) return base.ArrangeOverride(finalSize);
+            base.ArrangeOverride(new Size(finalSize.Width, Child.DesiredSize.Height + Padding.Top + Padding.Bottom));
+            return finalSize;
+        }
+    }
+
+    readonly CardSurface surface = new()
     {
         CornerRadius = new CornerRadius(5), Background = new SolidColorBrush(Color.FromArgb(245,255,255,255))
     };
@@ -97,6 +114,8 @@ internal sealed class MyCard : Grid
     bool motion = true;
     bool canExpand = true;
     bool heightAnimating;
+    int descendantAnimations;
+    MyCard[]? ancestors;
     double restoreHeight = SwappedHeight;
     double? settledHeight;
 
@@ -178,7 +197,7 @@ internal sealed class MyCard : Grid
     }
     void OnCardSizeChanged(object? sender, SizeChangedEventArgs e)
     {
-        if (!motion || !IsExpanded || heightAnimating) return;
+        if (!motion || !IsExpanded || heightAnimating || descendantAnimations != 0) return;
         var settled = settledHeight;
         settledHeight = null;
         if (e.PreviousSize.Height <= 0 || e.NewSize.Height <= 0) return;
@@ -194,27 +213,66 @@ internal sealed class MyCard : Grid
 
     void AnimateHeight(TopLevel clock, double start, double end, int ticket)
     {
-        var track = new HeightTrack(start, end);
+        // A parent card follows the child's changing size in the same layout
+        // pass. Starting its own SizeChanged animation here would fight the child.
+        if (!heightAnimating)
+        {
+            ancestors = this.GetVisualAncestors().OfType<MyCard>().ToArray();
+            foreach (var parent in ancestors) parent.descendantAnimations++;
+        }
+        bool measuring = double.IsNaN(end);
+        var track = measuring ? default : new HeightTrack(start, end);
         heightAnimating = true;
         surface.ClipToBounds = true;
         Height = start;
         long previous = Stopwatch.GetTimestamp();
         double ms = 0;
-        clock.RequestAnimationFrame(NextFrame);
+        Action<TimeSpan> next = null!;
+        next = NextFrame;
+        clock.RequestAnimationFrame(next);
         void NextFrame(TimeSpan _)
         {
             if (generation != ticket) return;
             long now = Stopwatch.GetTimestamp();
-            ms += Math.Min(40, Stopwatch.GetElapsedTime(previous, now).TotalMilliseconds);
+            double elapsed = Stopwatch.GetElapsedTime(previous, now).TotalMilliseconds;
             previous = now;
-            if (ms >= track.Duration)
+            if (IsExpanded && swapControl != null && double.IsNaN(restoreHeight))
+            {
+                if (measuring && !swapControl.IsMeasureValid)
+                {
+                    if (!IsEffectivelyVisible) { FinishSwap(); return; }
+                    clock.RequestAnimationFrame(next);
+                    return;
+                }
+                double target = SwappedHeight + swapControl.DesiredSize.Height;
+                if (measuring || swapControl.IsMeasureValid && Math.Abs(target - end) > 1.5)
+                {
+                    // Content can finish loading during the animation. Retarget
+                    // from the last displayed frame, never flash the full list.
+                    measuring = false;
+                    end = target;
+                    start = Bounds.Height;
+                    if (Math.Abs(end-start) < .5) { FinishSwap(); return; }
+                    track = new HeightTrack(start, end);
+                    ms = 0;
+                }
+            }
+            // A delayed first layout must not consume the steep leading part
+            // of the WPF easing before the user sees any intermediate frame.
+            ms += Math.Min(ms == 0 ? 8 : 32, elapsed);
+            double value = track.At(ms);
+            double scale = clock.RenderScaling;
+            // Once the rendered pixel reaches its destination there is no
+            // geometry change left to wake an otherwise idle compositor.
+            if (ms >= track.Duration || UseLayoutRounding && Math.Round(value * scale) == Math.Round(end * scale))
             {
                 settledHeight = end;
                 FinishSwap();
                 return;
             }
-            Height = track.At(ms);
-            clock.RequestAnimationFrame(NextFrame);
+            if (!UseLayoutRounding || Math.Round(value * scale) != Math.Round(Height * scale)) Height = value;
+            else InvalidateVisual();
+            clock.RequestAnimationFrame(next);
         }
     }
     // Adapted from PCL-Community/PCL-CE InstallLoaderCard.axaml(.cs): the 30x30
@@ -300,6 +358,7 @@ internal sealed class MyCard : Grid
         }
         IsExpanded = expanded;
         ExpansionChanged?.Invoke(expanded);
+        if (IsExpanded != expanded) return;
         int ticket = ++generation;
         settledHeight = null;
         restoreHeight = expanded ? double.NaN : SwappedHeight;
@@ -313,21 +372,10 @@ internal sealed class MyCard : Grid
 
         double start = Bounds.Height;
         swapControl.IsVisible = true;
-        double end = SwappedHeight;
-        if (expanded)
-        {
-            // The outer surface can still have a valid *collapsed* measure on
-            // this input tick. Measure the now-visible body itself unconstrained.
-            swapControl.InvalidateMeasure();
-            swapControl.Measure(new Size(Bounds.Width,double.PositiveInfinity));
-            end = SwappedHeight + swapControl.DesiredSize.Height;
-        }
-        if (expanded && end <= SwappedHeight)
-        {
-            surface.InvalidateMeasure();
-            surface.Measure(new Size(Bounds.Width,double.PositiveInfinity));
-            end = Math.Max(end,surface.DesiredSize.Height);
-        }
+        // Let the regular layout pass measure the newly visible body once.
+        // A reversal can reuse the measurement from the in-flight animation.
+        double end = !expanded ? SwappedHeight : swapControl.IsMeasureValid
+            ? SwappedHeight + swapControl.DesiredSize.Height : double.NaN;
         if (Math.Abs(end-start) < .5) { FinishSwap(); return; }
         AnimateHeight(clock, start, end, ticket);
     }
@@ -337,5 +385,13 @@ internal sealed class MyCard : Grid
         if (swapControl != null) swapControl.IsVisible = IsExpanded;
         surface.ClipToBounds = false;
         Height = restoreHeight;
+        // Cover the final layout pass, including the switch back to Auto. A
+        // detached or minimized top level may no longer deliver a render frame.
+        if (ancestors is { Length: > 0 } parents)
+            Dispatcher.UIThread.Post(() =>
+            {
+                foreach (var parent in parents) parent.descendantAnimations--;
+            }, DispatcherPriority.Loaded);
+        ancestors = null;
     }
 }

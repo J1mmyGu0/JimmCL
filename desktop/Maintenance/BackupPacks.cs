@@ -34,6 +34,7 @@ internal sealed class RestoreSettings
     public string? Root { get; set; }
     public string? Background { get; set; }
     public int? Theme { get; set; }
+    public bool? ShowStartupLogo { get; set; }
     public int? MemoryMb { get; set; }
     public bool? Isolate { get; set; }
 }
@@ -231,6 +232,7 @@ internal static class BackupPacks
                 ["Font"] = CleanIni(settings.Font, 128),
                 ["MotdFont"] = CleanIni(settings.MotdFont, 128),
                 ["Theme"] = settings.Theme == 0 ? 0 : 42,
+                ["ShowStartupLogo"] = settings.ShowStartupLogo,
                 ["MemoryMb"] = Math.Clamp(settings.MemoryMb, 512, 1048576),
                 ["Isolate"] = settings.Isolate
             }
@@ -268,6 +270,7 @@ internal static class BackupPacks
         builder.Append("UiGlobalFont:").Append(font).Append('\n');
         builder.Append("UiMotdFont:").Append(motdFont).Append('\n');
         builder.Append("UiLauncherTheme:").Append(settings.Theme == 0 ? 0 : 42).Append('\n');
+        builder.Append("UiLauncherLogo:").Append(settings.ShowStartupLogo).Append('\n');
         builder.Append("LaunchRamType:1\n");
         builder.Append("LaunchRamCustom:").Append(slider).Append('\n');
         builder.Append("LaunchArgumentIndieV2:").Append(settings.Isolate ? 4 : 0).Append('\n');
@@ -563,6 +566,8 @@ internal static class BackupPacks
         result.Background = CleanPath(Text("Background", 2048));
         if (node["Theme"] is JsonValue theme && theme.TryGetValue<int>(out int themeValue))
             result.Theme = themeValue is 0 or 42 ? themeValue : 42;
+        if (node["ShowStartupLogo"] is JsonValue logo && logo.TryGetValue<bool>(out bool showLogo))
+            result.ShowStartupLogo = showLogo;
         if (node["MemoryMb"] is JsonValue memory && memory.TryGetValue<int>(out int memoryValue))
             result.MemoryMb = Math.Clamp(memoryValue, 512, 1048576);
         if (node["Isolate"] is JsonValue isolate && isolate.TryGetValue<bool>(out bool isolateValue))
@@ -707,6 +712,11 @@ internal static class BackupPacks
         {
             settings.Theme = 42;
             settingsRestored = true;
+        }
+        if (restoredSettings.ShowStartupLogo is bool showLogo)
+        {
+            settingsRestored = true;
+            settings.ShowStartupLogo = showLogo;
         }
         if (restoredSettings.MemoryMb is int memory)
         {

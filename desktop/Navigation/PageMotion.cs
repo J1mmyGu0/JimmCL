@@ -7,6 +7,7 @@ using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Media;
 using Avalonia.VisualTree;
+using Avalonia.Threading;
 using JimmCL.Desktop.Motion;
 
 namespace JimmCL.Desktop.Navigation;
@@ -18,6 +19,14 @@ internal static class PageMotion
     static readonly BackEaseWithPowerOut Back = new();
     static readonly BackEaseWithPowerOut LeftBack = new(EasePower.Weak);
     static readonly ConditionalWeakTable<Control, Animation> Active = new();
+
+    // The render pass runs before Loaded. Avoid an extra fixed blank interval
+    // and never wait for a LayoutUpdated event from an already detached page.
+    internal static async Task AfterLayout(Control root)
+    {
+        if (!root.IsArrangeValid && root.IsAttachedToVisualTree())
+            await Dispatcher.UIThread.InvokeAsync(static () => { }, DispatcherPriority.Loaded);
+    }
 
     public static void Enter(Control root, bool sidebar, bool scalePanel = false) => Start(root, sidebar, true, scalePanel);
     public static void Exit(Control root, bool sidebar, bool scalePanel = false) => Start(root, sidebar, false, scalePanel);
@@ -168,8 +177,12 @@ internal static class PageMotion
             if (!Scrollbar) target.SetCurrentValue(Visual.OpacityProperty,baseOpacity);
         }
 
+        bool initialized;
         public bool Update(double elapsed,bool sidebar,bool enter)
         {
+            // Set up a delayed item once, then leave it alone until its cue.
+            if (initialized && elapsed <= delay) return true;
+            initialized = true;
             double t = Math.Max(0,elapsed-delay);
             ITransform transform = (ITransform?)scale ?? offset;
             // FluentTheme gives native buttons an identity TransformOperations
@@ -182,16 +195,18 @@ internal static class PageMotion
                 // MyPageLeft without AnimatedControl (launch, link and tasks).
                 double from = enter && !reversing ? .96 : startScale;
                 double progress = enter ? LeftBack.Ease(t/400) : Math.Pow(Math.Min(t/110,1),2);
-                scale.ScaleX = scale.ScaleY = from + ((enter ? 1 : .95)-from)*progress;
-                target.SetCurrentValue(Visual.OpacityProperty,enter
+                double value = from + ((enter ? 1 : .95)-from)*progress;
+                if (scale.ScaleX != value) scale.ScaleX = value;
+                if (scale.ScaleY != value) scale.ScaleY = value;
+                SetOpacity(enter
                     ? initial + (baseOpacity-initial)*Math.Min(1,t/100)
                     : initial*(1-Math.Clamp((t-30)/80,0,1)));
                 return t < (enter ? 400 : 110);
             }
             if (Scrollbar)
             {
-                offset.X = enter ? (reversing ? startX : 10)*(1-Move.Ease(t/350))
-                    : startX + (10-startX)*Math.Pow(Math.Min(1,t/90),3);
+                SetX(enter ? (reversing ? startX : 10)*(1-Move.Ease(t/350))
+                    : startX + (10-startX)*Math.Pow(Math.Min(1,t/90),3));
                 return t < (enter ? 350 : 90);
             }
             if (!enter)
@@ -199,15 +214,30 @@ internal static class PageMotion
                 // WPF starts an interrupted entry from its current opacity and
                 // translation, not from the restored baseline.
                 double progress = Math.Min(1,t/(sidebar ? 50 : 70));
-                target.SetCurrentValue(Visual.OpacityProperty,startOpacity*(1-progress));
-                if (sidebar) offset.X = startX - 6*progress;
-                else offset.Y = startY - 6*progress;
+                SetOpacity(startOpacity*(1-progress));
+                if (sidebar) SetX(startX - 6*progress);
+                else SetY(startY - 6*progress);
                 return progress < 1;
             }
-            target.SetCurrentValue(Visual.OpacityProperty,initial+(baseOpacity-initial)*Fade.Ease(t/100));
-            if (sidebar) offset.X = (reversing ? startX : -25)*(1-.2*Move.Ease(t/200)-.8*LeftBack.Ease(t/300));
-            else offset.Y = (reversing ? startY : -16)*(1-(5*Move.Ease(t/250)+11*Back.Ease(t/350))/16);
+            SetOpacity(initial+(baseOpacity-initial)*Fade.Ease(t/100));
+            if (sidebar) SetX((reversing ? startX : -25)*(1-.2*Move.Ease(t/200)-.8*LeftBack.Ease(t/300)));
+            else SetY((reversing ? startY : -16)*(1-(5*Move.Ease(t/250)+11*Back.Ease(t/350))/16));
             return t < (sidebar ? 300 : 350);
+        }
+
+        void SetOpacity(double value)
+        {
+            if (target.Opacity != value) target.SetCurrentValue(Visual.OpacityProperty,value);
+        }
+
+        void SetX(double value)
+        {
+            if (offset.X != value) offset.X = value;
+        }
+
+        void SetY(double value)
+        {
+            if (offset.Y != value) offset.Y = value;
         }
     }
 
@@ -218,6 +248,8 @@ internal static class PageMotion
         readonly bool sidebar;
         readonly bool enter;
         public readonly List<Item> Items = [];
+        readonly List<Item> pending = [];
+        bool pendingReady;
         long previous = Stopwatch.GetTimestamp();
         double elapsed;
         public bool Entering { get; }
@@ -237,9 +269,16 @@ internal static class PageMotion
             // Don't lose the whole fade to the first layout pass on a cold page.
             elapsed += Math.Min(40,Stopwatch.GetElapsedTime(previous,now).TotalMilliseconds);
             previous = now;
-            bool more = false;
-            foreach (var item in Items) more |= item.Update(elapsed,sidebar,enter);
-            if (more) clock.RequestAnimationFrame(Frame);
+            if (!pendingReady)
+            {
+                pendingReady = true;
+                pending.AddRange(Items);
+            }
+            int alive = 0;
+            for (int i = 0; i < pending.Count; i++)
+                if (pending[i].Update(elapsed,sidebar,enter)) pending[alive++] = pending[i];
+            if (alive < pending.Count) pending.RemoveRange(alive,pending.Count-alive);
+            if (alive > 0) clock.RequestAnimationFrame(Frame);
             else if (enter) Reset(root);
             // Leave the exiting page transparent until the host actually swaps.
         }

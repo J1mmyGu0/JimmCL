@@ -38,12 +38,24 @@ public sealed partial class MainWindow
         ToolTip.SetTip(button,name);
         return button;
     }
-    static Shape Wordmark(string key,double width) => new()
+    static Shape Wordmark(string key,double width,double lastX)
     {
-        Data = Geometry.Parse(shapes[key]), Width = width - 2.7, Height = 20, Stretch = Stretch.Uniform,
-        Stroke = Brushes.White, StrokeThickness = 2.7, StrokeLineCap = PenLineCap.Round,
-        StrokeJoin = PenLineJoin.Round, VerticalAlignment = VerticalAlignment.Center
-    };
+        // WPF reserves half the pen on each side. Avalonia's Path measures
+        // the centreline, which otherwise clips the ends and joins "-" to "J".
+        const double pen = 2.7;
+        var data = Geometry.Parse(shapes[key]);
+        // Both original paths begin at x=3 and share a baseline. Geometry.Bounds
+        // can omit the zero-height final dash, so use its actual endpoint (94).
+        double scale = (width-pen)/(lastX-3);
+        data.Transform = new MatrixTransform(new Matrix(scale,0,0,scale,
+            pen/2-3*scale,10-15.5*scale));
+        return new Shape
+        {
+            Name = key, Data = data, Width = width, Height = 20, Stretch = Stretch.None,
+            Stroke = Brushes.White, StrokeThickness = pen, StrokeLineCap = PenLineCap.Round,
+            StrokeJoin = PenLineJoin.Round, IsHitTestVisible = false, UseLayoutRounding = false
+        };
+    }
 
     // Separate tracks let a pointer reversal start from the current frame without
     // cancelling the independent transition between the two title layers.
@@ -81,26 +93,39 @@ public sealed partial class MainWindow
     static Color NavigationColor(string key,Color fallback) =>
         Application.Current!.TryFindResource(key,out var value) && value is Color color ? color : fallback;
 
-    Control Brand()
+    Control Brand(Grid layer)
     {
-        var prefix = new Border { ClipToBounds = true, Width = 0, Opacity = 0, Child = Wordmark("ShapeTitlePrefix",50) };
-        var logo = Line(0, prefix, Wordmark("ShapeTitleLogo",78));
-        logo.Margin = new Thickness(17.35,7.33,0,0);
-        logo.Height = 34;
-        logo.Background = Brushes.Transparent;
-        logo.HorizontalAlignment = HorizontalAlignment.Left;
+        // Keep both shapes rigid, with the original three-DIP gap. Slide the
+        // pair behind the left clip instead of re-measuring the paths per tick.
+        const double extension = 53;
+        var prefix = Wordmark("ShapeTitlePrefix",50,94);
+        prefix.Opacity = 0;
+        var word = Wordmark("ShapeTitleLogo",78,149);
+        Canvas.SetLeft(word,extension);
+        var shift = new TranslateTransform(-extension,0);
+        var pair = new Canvas { Width = 131,Height = 20,RenderTransform = shift,
+            HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Center,
+            Children = { prefix,word }, IsHitTestVisible = false, UseLayoutRounding = false };
+        var logo = new Grid { Name = "PanTitleBrand", Margin = new Thickness(16,0,0,0), Height = 34,
+            Width = 78, ClipToBounds = true, Background = Brushes.Transparent, UseLayoutRounding = false,
+            HorizontalAlignment = HorizontalAlignment.Left,VerticalAlignment = VerticalAlignment.Center, Children = { pair } };
         var track = new TitleTrack();
-        void SetPrefix(bool open)
+        void SetPrefix(bool open,bool animate)
         {
-            double width = prefix.Width, alpha = prefix.Opacity, duration = open ? 270 : 220;
-            track.Run(prefix,S.Animations,duration,ms =>
+            double start = shift.X, alpha = prefix.Opacity, duration = open ? 270 : 220;
+            track.Run(logo,animate,duration,ms =>
             {
-                prefix.Width = TitleMix(width,open ? 53 : 0,BrandEase.Ease(ms/duration));
+                shift.X = TitleMix(start,open ? 0 : -extension,BrandEase.Ease(ms/duration));
+                logo.Width = 131 + shift.X;
                 prefix.Opacity = TitleMix(alpha,open ? 1 : 0,open ? (ms-40)/165 : ms/105);
             });
         }
-        logo.PointerEntered += (_,_) => SetPrefix(true);
-        logo.PointerExited += (_,_) => SetPrefix(false);
+        logo.PointerEntered += (_,_) => SetPrefix(true,S.Animations);
+        logo.PointerExited += (_,_) => SetPrefix(false,S.Animations);
+        layer.PropertyChanged += (_,e) =>
+        {
+            if (e.Property == IsVisibleProperty && !layer.IsVisible) SetPrefix(false,false);
+        };
         return logo;
     }
 
@@ -230,7 +255,9 @@ public sealed partial class MainWindow
         titleGroups = groups;
         var bar = new Grid { Background = Brushes.Transparent, ClipToBounds = true };
         if (S.Theme == 42) bar.Children.Add(new TitleSnow(S.Animations));
-        outerBar = new Grid { RenderTransform = new TranslateTransform(), Children = { Brand(),TabStrip() } };
+        outerBar = new Grid { RenderTransform = new TranslateTransform() };
+        outerBar.Children.Add(Brand(outerBar));
+        outerBar.Children.Add(TabStrip());
         innerCaption = Text("",15);
         innerCaption.TextTrimming = TextTrimming.CharacterEllipsis;
         innerCaption.TextWrapping = TextWrapping.NoWrap;

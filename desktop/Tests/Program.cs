@@ -3,6 +3,7 @@ using System.Text.Json;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Headless;
 using Avalonia.Input;
 using Avalonia.Media;
@@ -27,6 +28,7 @@ internal static class LayoutTests
         var defaults = new DesktopSettings();
         Require(defaults.LaunchWidth == 854 && defaults.LaunchHeight == 480,
             "fresh game window defaults should match WPF 854x480");
+        CheckStartup();
         Inspect(1.0,false);
         Inspect(1.5,true);
         InstanceEditChecks.Run(Require);
@@ -55,6 +57,61 @@ internal static class LayoutTests
     {
         if (!ok) throw new InvalidOperationException(message);
         checks++;
+    }
+
+    private static void CheckStartup()
+    {
+        Require(StartupLogo.TryCreate(new() { ShowStartupLogo = false }) == null,"startup opt-out");
+        foreach (var animate in new[]{false,true})
+        {
+            var splash = StartupLogo.TryCreate(new()) ?? throw new InvalidOperationException("missing original startup PNG");
+            splash.Show();
+            splash.UpdateLayout();
+            AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+            var image = (Image)splash.Content!;
+            Require(splash.Topmost && !splash.ShowInTaskbar && !splash.ShowActivated &&
+                splash.WindowDecorations == WindowDecorations.None && image.Source is Bitmap { PixelSize: { Width: 256, Height: 256 } },
+                "startup logo chrome or source");
+            if (Environment.GetEnvironmentVariable("JIMMCL_CAPTURE_DIR") is { Length: > 0 } folder && animate)
+            {
+                Directory.CreateDirectory(folder);
+                using var snapshot = splash.CaptureRenderedFrame();
+                using var file = File.Create(Path.Combine(folder,"startup-logo.png"));
+                snapshot!.Save(file,new PngBitmapEncoderOptions());
+            }
+            splash.FadeOut(animate);
+            var timer = Stopwatch.StartNew();
+            bool intermediate = false;
+            while (splash.IsVisible && timer.ElapsedMilliseconds < 1600)
+            {
+                Dispatcher.UIThread.RunJobs();
+                AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+                intermediate |= image.Opacity is > 0 and < 1;
+                Thread.Sleep(4);
+            }
+            Require(!splash.IsVisible && intermediate == animate && (!animate || timer.ElapsedMilliseconds >= 390),
+                "startup fade and close");
+        }
+
+        // Exercise the real handoff with a clean profile, including an early
+        // main-window close while the topmost splash is fading.
+        var root = Directory.CreateTempSubdirectory("jimmcl-boot-");
+        using var lifetime = new ClassicDesktopStyleApplicationLifetime { ShutdownMode = ShutdownMode.OnExplicitShutdown };
+        try
+        {
+            App.StartDesktop(lifetime,root.FullName);
+            Require(lifetime.MainWindow == null,"startup PNG should render before constructing the launcher");
+            Dispatcher.UIThread.RunJobs();
+            Require(lifetime.MainWindow is MainWindow { IsVisible: true },"startup handoff to main window");
+            lifetime.MainWindow!.Close();
+            Dispatcher.UIThread.RunJobs();
+            Require(!lifetime.Windows.Any(w => w is StartupLogo && w.IsVisible),"startup window outlived the launcher");
+        }
+        finally
+        {
+            if (lifetime.MainWindow?.IsVisible == true) lifetime.MainWindow.Close();
+            root.Delete(true);
+        }
     }
 
     private static void Inspect(double scale,bool motion)
@@ -160,6 +217,24 @@ internal static class LayoutTests
             Require(Math.Abs(position.X-x) <= 1 && Math.Abs(position.Y-y) <= 1 &&
                     Math.Abs(button.Bounds.Width-width) <= 1 && Math.Abs(button.Bounds.Height-height) <= 1,
                 $"{name} misaligned at {scale}x: {position} {button.Bounds.Size}");
+        }
+
+        void CheckBrand()
+        {
+            var brand = Visible<Grid>().Single(c => c.Name == "PanTitleBrand");
+            var prefix = Visible<Avalonia.Controls.Shapes.Path>().Single(c => c.Name == "ShapeTitlePrefix");
+            var mark = Visible<Avalonia.Controls.Shapes.Path>().Single(c => c.Name == "ShapeTitleLogo");
+            Require(brand.Width == 78 && prefix.Opacity == 0,"title should show only JimmCL at rest");
+            w.MouseMove(Center(brand));
+            if (motion) WaitFor(() => brand.Width is > 78 and < 131,"prefix slides");
+            WaitFor(() => brand.Width > 130.99 && prefix.Opacity > .999,"title prefix reveal");
+            Pump(28);
+            var a = prefix.TranslatePoint(new Point(50,10),w)!.Value;
+            var b = mark.TranslatePoint(new Point(0,10),w)!.Value;
+            Require(Math.Abs(b.X-a.X-3)<.01 && Math.Abs(b.Y-a.Y)<.01,"title wordmark separation");
+            Capture("brand-expanded");
+            w.MouseMove(pointerAway);
+            WaitFor(() => Math.Abs(brand.Width-78)<.01 && prefix.Opacity == 0,"title prefix retract");
         }
 
         void CheckHover()
@@ -572,6 +647,22 @@ internal static class LayoutTests
             if (motion) WaitFor(() => viewer.Offset.Y is > 0 and < 240,"wheel motion");
             WaitFor(() => Math.Abs(viewer.Offset.Y-240)<.8,"wheel deltas accumulate");
             Pump(motion ? 320 : 24);
+            var pointer = new Pointer(77,PointerType.Mouse,true);
+            void Wheel(double delta) => viewer.RaiseEvent(new PointerWheelEventArgs(viewer,pointer,w,center,0,
+                new PointerPointProperties(),KeyModifiers.None,new Vector(0,delta)));
+            for (int i=0; i<24; i++) Wheel(-.1);
+            WaitFor(() => Math.Abs(viewer.Offset.Y-528)<.8,"fractional impulses retain their full distance");
+            Pump(motion ? 325 : 16);
+            Wheel(-1);
+            if (motion) WaitFor(() => viewer.Offset.Y is > 529 and < 647,"wheel starts before reversal");
+            double reverseFrom = viewer.Offset.Y;
+            Wheel(1);
+            WaitFor(() => Math.Abs(viewer.Offset.Y-(reverseFrom-120))<.8,"reverse without stale momentum");
+            Pump(motion ? 325 : 16);
+            Wheel(-1);
+            viewer.Offset = new Vector(0,355);
+            Pump(motion ? 330 : 16);
+            Require(Math.Abs(viewer.Offset.Y-355)<.8,"explicit thumb positioning must interrupt the wheel");
             viewer.Offset = new Vector(0,w.Bounds.Height+680);
             Pump(50);
             Require(!back.IsVisible,"back-to-top appeared too soon");
@@ -805,8 +896,11 @@ internal static class LayoutTests
             CheckButton("启动",w.Width/2 - 100,20.5,32,27);
             Require(Visible<Image>().Any(i=>Math.Abs(i.Bounds.Width-56)<.01),"avatar overlay missing");
             Capture("home");
+            CheckBrand();
+            ExtraChecks.Run(w,scale,motion,Capture,Pump,Click,Require);
             CheckHints();
             CheckScroll();
+            CardMotionChecks.Run(w,scale,motion,Capture,Pump,Click,Require);
             CheckLoadingAnimation();
             LaunchChecks.Run(w,scale,motion,Capture,Pump,Click,Require);
             CheckHover();

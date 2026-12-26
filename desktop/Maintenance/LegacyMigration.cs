@@ -24,6 +24,7 @@ internal sealed class ImportedPreferences
     public string? Font { get; set; }
     public string? MotdFont { get; set; }
     public int? ThemeValue { get; set; }
+    public bool? ShowStartupLogo { get; set; }
     public int? MemoryMb { get; set; }
     public bool? Isolate { get; set; }
     public string? Root { get; set; }
@@ -358,6 +359,7 @@ internal static class LegacyMigration
         if (region is "zh-CN" or "zh-TW" or "en-US" or "en-GB") prefs.Region = region;
         if (Get("UiGlobalFont") is { } font) prefs.Font = font;
         if (Get("UiMotdFont") is { } motdFont) prefs.MotdFont = motdFont;
+        if (bool.TryParse(Get("UiLauncherLogo"), out bool showLogo)) prefs.ShowStartupLogo = showLogo;
 
         if (Get("UiLauncherTheme") is { } themeText &&
             int.TryParse(themeText, NumberStyles.Integer, CultureInfo.InvariantCulture, out int theme))
@@ -464,6 +466,22 @@ internal static class LegacyMigration
             settings.Theme = 42;
             changes.SaveNeeded = true;
             changes.Applied.Add("Theme");
+        }
+
+        if (imported.ShowStartupLogo is bool showLogo)
+        {
+            const string key = nameof(DesktopSettings.ShowStartupLogo);
+            if (preserveExisting && !settings.ShowStartupLogo)
+                changes.Preserved.Add(key);
+            else
+            {
+                if (apply && settings.ShowStartupLogo != showLogo)
+                {
+                    settings.ShowStartupLogo = showLogo;
+                    changes.SaveNeeded = true;
+                }
+                changes.Applied.Add(key);
+            }
         }
 
         if (imported.MemoryMb is int memory)

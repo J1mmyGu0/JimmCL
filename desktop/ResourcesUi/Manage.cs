@@ -1,6 +1,7 @@
 using Avalonia;
 using Avalonia.Animation;
 using Avalonia.Controls;
+using Avalonia.Controls.Templates;
 using Avalonia.Layout;
 using Avalonia.Input;
 using Avalonia.Interactivity;
@@ -14,6 +15,22 @@ namespace JimmCL.Desktop.ResourcesUi;
 public sealed partial class ResourcePages
 {
     private string? searchForInstance;
+
+    // EnumerateMods reports once per file on the scan thread. Coalesce before
+    // dispatching, so the UI queue never has to drain hundreds of callbacks.
+    private sealed class ModScanProgress(Action<double> publish) : IProgress<double>
+    {
+        private readonly IProgress<double> dispatcher = new Progress<double>(publish);
+        private long last = Environment.TickCount64 - 100;
+
+        public void Report(double value)
+        {
+            long now = Environment.TickCount64;
+            if (value < 1 && now - last < 100) return;
+            last = now;
+            dispatcher.Report(value);
+        }
+    }
 
     internal string FileFailure(string name, Exception error)
     {
@@ -84,7 +101,13 @@ public sealed partial class ResourcePages
         clear.CornerRadius = new(12);
         if (context.Settings.Animations) clear.Transitions = [new DoubleTransition
             { Property = Visual.OpacityProperty, Duration = TimeSpan.FromMilliseconds(90) }];
-        var list = new StackPanel { Name = "PanList" };
+        // PCL-CE VirtualizedRows.Configure: keep the page's single scroll
+        // viewer and materialize only the viewport inside the existing card.
+        var list = new ItemsControl
+        {
+            Name = "PanList",
+            ItemsPanel = new FuncTemplate<Panel?>(static () => new VirtualizingStackPanel())
+        };
         var rows = new Dictionary<LocalMod, LocalModRow>();
         var main = D.Sheet();
         main.Margin = new Thickness(25, 25, 25, 25);
@@ -122,6 +145,33 @@ public sealed partial class ResourcePages
         int refreshVersion = 0;
         int first = -1, last = -1;
         bool dragged = false, toSelected = false;
+        list.ItemTemplate = new FuncDataTemplate<LocalMod>((item, _) => item is null ? null : CreateRow(item));
+
+        void SelectItem(LocalMod item, bool selected)
+        {
+            if (rows.TryGetValue(item, out var row)) row.SetSelected(selected);
+            else item.Selected = selected;
+        }
+
+        LocalModRow CreateRow(LocalMod item)
+        {
+            var row = new LocalModRow(item, T, () =>
+            {
+                if (dragged || work.Activity.IsVisible) return;
+                SelectItem(item, !item.Selected);
+                SelectionChanged();
+            }, () => Info(item), () =>
+            {
+                try { context.RevealFile(ResourceFiles.Resolve(folder, item.Name)); }
+                catch (Exception ex) { context.Status(FileFailure(item.Name, ex), HintKind.Red); }
+            }, action => Change([item], action));
+            row.AttachedToVisualTree += (_, _) => rows[item] = row;
+            row.DetachedFromVisualTree += (_, _) =>
+            {
+                if (rows.TryGetValue(item, out var current) && ReferenceEquals(current, row)) rows.Remove(item);
+            };
+            return row;
+        }
 
         void UpdateViewState()
         {
@@ -183,7 +233,7 @@ public sealed partial class ResourcePages
             EndSwipe();
             string query = search.Text?.Trim() ?? "";
             if (reset) scroll.Offset = default;
-            var matches = all.Where(x => $"{x.Name} {x.ModId} {x.Caption} {x.Description}"
+            var matches = query.Length == 0 ? all : all.Where(x => $"{x.Name} {x.ModId} {x.Caption} {x.Description}"
                 .Contains(query, StringComparison.OrdinalIgnoreCase)).ToList();
             int enabled = matches.Count(x => x.Enabled);
             int[] counts = [matches.Count, enabled, matches.Count - enabled, matches.Count(x => x.Update != null)];
@@ -202,26 +252,11 @@ public sealed partial class ResourcePages
             var showing = visible.ToHashSet();
             foreach (var item in all)
                 if (!showing.Contains(item)) item.Selected = false;
-            list.Children.Clear();
+            // Keep the full scroll extent stable while MyCard animates and the
+            // panel measures the first few rows. Swipe positions use this same pitch.
+            list.Height = visible.Count * LocalModRow.RowHeight;
+            list.ItemsSource = visible;
             list.IsVisible = visible.Count != 0;
-            foreach (var item in visible)
-            {
-                if (!rows.TryGetValue(item, out var row))
-                {
-                    row = new LocalModRow(item, T, () =>
-                    {
-                        if (dragged || work.Activity.IsVisible) return;
-                        rows[item].SetSelected(!item.Selected);
-                        SelectionChanged();
-                    }, () => Info(item), () =>
-                    {
-                        try { context.RevealFile(ResourceFiles.Resolve(folder, item.Name)); }
-                        catch (Exception ex) { context.Status(FileFailure(item.Name, ex), HintKind.Red); }
-                    }, action => Change([item], action));
-                    rows.Add(item, row);
-                }
-                list.Children.Add(row);
-            }
             SelectionChanged();
         }
 
@@ -238,7 +273,7 @@ public sealed partial class ResourcePages
             if (work.Activity.IsVisible || !e.GetCurrentPoint(list).Properties.IsLeftButtonPressed ||
                 e.Source is not Visual target ||
                 target.GetSelfAndVisualAncestors().OfType<Button>().FirstOrDefault()?.Name != "ModEntry") return;
-            int index = (int)Math.Floor(e.GetPosition(list).Y / 44);
+            int index = (int)Math.Floor(e.GetPosition(list).Y / LocalModRow.RowHeight);
             if ((uint)index >= visible.Count) return;
             first = last = index;
             toSelected = !visible[index].Selected;
@@ -248,14 +283,14 @@ public sealed partial class ResourcePages
         {
             if (first < 0 || visible.Count == 0) return;
             if (!e.GetCurrentPoint(list).Properties.IsLeftButtonPressed) { EndSwipe(); return; }
-            int index = Math.Clamp((int)Math.Floor(e.GetPosition(list).Y / 44), 0, visible.Count - 1);
+            int index = Math.Clamp((int)Math.Floor(e.GetPosition(list).Y / LocalModRow.RowHeight), 0, visible.Count - 1);
             if (first <= index && index <= last) return;
             int start = dragged && index > last ? last + 1 : Math.Min(first, index);
             int end = dragged && index < first ? first - 1 : Math.Max(last, index);
             dragged = true;
             first = Math.Min(first, index);
             last = Math.Max(last, index);
-            for (int i = start; i <= end; i++) rows[visible[i]].SetSelected(toSelected);
+            for (int i = start; i <= end; i++) SelectItem(visible[i], toSelected);
             SelectionChanged();
             selection.Card.IsHitTestVisible = false;
         }, RoutingStrategies.Tunnel);
@@ -281,13 +316,9 @@ public sealed partial class ResourcePages
                 }
                 folder = ResourceFiles.DirectoryFor(targetInstance, "mods");
                 string currentFolder = folder;
-                long lastProgress = Environment.TickCount64 - 100;
-                var progress = new Progress<double>(value =>
+                var progress = new ModScanProgress(value =>
                 {
                     if (version != refreshVersion || !refreshing || targetInstance != context.Instance) return;
-                    long now = Environment.TickCount64;
-                    if (value < 1 && now - lastProgress < 100) return;
-                    lastProgress = now;
                     loader.Progress = value;
                 });
                 var result = await Task.Run(() => ResourceFiles.EnumerateMods(currentFolder, ct, progress), ct);
@@ -299,7 +330,6 @@ public sealed partial class ResourcePages
                     Render(true);
                     return;
                 }
-                rows.Clear();
                 all = result;
                 Render();
             }
@@ -423,7 +453,6 @@ public sealed partial class ResourcePages
             }
             ct.ThrowIfCancellationRequested();
             foreach (var mod in snapshot) mod.Update = updates.GetValueOrDefault(mod.Hash);
-            rows.Clear();
             Render();
             context.Status(T($"发现 {updates.Count} 项更新", $"{updates.Count} updates available", $"找到 {updates.Count} 項更新"));
             foreach (var error in errors) context.Status(error, HintKind.Red);
@@ -501,7 +530,7 @@ public sealed partial class ResourcePages
         }
         void SelectVisible(bool selected)
         {
-            foreach (var item in visible) rows[item].SetSelected(selected);
+            foreach (var item in visible) SelectItem(item, selected);
             SelectionChanged();
         }
         string open = T("打开文件夹", "Open folder", "開啟資料夾");

@@ -328,6 +328,7 @@ public sealed partial class MainWindow
     {
         if (!changingPage) return;
         ++transitionGeneration;
+        pendingExit = null;
         changingPage = false;
         var panes = GetPanes(page.Content);
         bool waiting = page.Opacity == 0;
@@ -351,6 +352,7 @@ public sealed partial class MainWindow
     // during its exit. Only the newest request may mount a page or update history.
     int transitionGeneration;
     bool changingPage;
+    Task? pendingExit;
     internal async Task SwitchPage(Control next, bool animateLeft, Action mount)
     {
         int generation = ++transitionGeneration;
@@ -361,7 +363,7 @@ public sealed partial class MainWindow
         bool animate = S.Animations && old != null && old != next && TopLevel.GetTopLevel(page) != null;
         try
         {
-            if (animate)
+            if (animate && page.Opacity != 0)
             {
                 page.IsHitTestVisible = false;
                 if (outgoing.Right != null) PageMotion.Exit(outgoing.Right,false);
@@ -377,9 +379,13 @@ public sealed partial class MainWindow
                 }
                 // Same-group subpage switches use the WPF Page*Left 130 ms exit;
                 // top-level/cross-group switches keep FormMain's 110 ms exit.
-                await Task.Delay(animateLeft ? 110 : 130,closing.Token);
+                // Another click during the same exit changes the destination,
+                // without restarting the timer on a fading or transparent page.
+                pendingExit ??= Task.Delay(animateLeft ? 110 : 130,closing.Token);
+                await pendingExit;
                 if (generation != transitionGeneration || disposed) return;
             }
+            pendingExit = null;
             if (outgoing.Right != null) PageMotion.Reset(outgoing.Right);
             if (animateLeft && outgoing.Left != null) PageMotion.Reset(outgoing.Left);
             page.Opacity = 1;
@@ -398,7 +404,7 @@ public sealed partial class MainWindow
             {
                 page.Opacity = 0;
                 if (animateLeft) sidebar.Opacity = 0;
-                await Task.Delay(30,closing.Token);
+                await PageMotion.AfterLayout(page);
                 if (generation != transitionGeneration || disposed) return;
                 page.Opacity = sidebar.Opacity = 1;
                 var incoming = GetPanes(next);

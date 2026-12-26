@@ -1,6 +1,7 @@
 using Avalonia;
 using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Markup.Xaml;
+using Avalonia.Threading;
 
 namespace JimmCL.Desktop;
 
@@ -32,7 +33,37 @@ public partial class App : Application
     public override void OnFrameworkInitializationCompleted()
     {
         if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
-            desktop.MainWindow = new MainWindow();
+            StartDesktop(desktop,LocalState.DataFolder());
         base.OnFrameworkInitializationCompleted();
+    }
+
+    internal static void StartDesktop(IClassicDesktopStyleApplicationLifetime desktop,string data)
+    {
+        var settings = LocalState.Load(data);
+        var splash = StartupLogo.TryCreate(settings);
+        if (splash == null) desktop.MainWindow = new MainWindow(data,settings);
+        else
+        {
+            // Give the transparent window its first render before building the
+            // launcher. No artificial minimum display time or second settings read.
+            splash.Show();
+            Dispatcher.UIThread.Post(() =>
+            {
+                if (!splash.IsVisible) return;
+                try
+                {
+                    var main = new MainWindow(data,settings);
+                    desktop.MainWindow = main;
+                    main.Closed += (_,_) => splash.Dismiss();
+                    main.Show();
+                    if (main.IsVisible) splash.FadeOut(settings.Animations);
+                }
+                catch
+                {
+                    splash.Dismiss();
+                    throw;
+                }
+            }, DispatcherPriority.Loaded);
+        }
     }
 }
