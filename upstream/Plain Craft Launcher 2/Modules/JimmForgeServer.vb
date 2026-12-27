@@ -13,6 +13,11 @@ Public NotInheritable Class JimmForgeServer
     Private Const NeoMaven As String = "https://maven.neoforged.net/releases/"
     Private Const NeoVersions As String = "https://maven.neoforged.net/api/maven/versions/releases/net/neoforged/"
     Private Const Receipt As String = ".jimm-forge.json"
+#If DESKTOP_PORT Then
+    Private Shared ReadOnly ArgumentFile As String = If(OperatingSystem.IsWindows(), "win_args.txt", "unix_args.txt")
+#Else
+    Private Const ArgumentFile As String = "win_args.txt"
+#End If
     Private Shared ReadOnly Client As New HttpClient(New HttpClientHandler With {
         .AllowAutoRedirect = False, .UseCookies = False
     }) With {.Timeout = TimeSpan.FromSeconds(90), .MaxResponseContentBufferSize = 32 * 1024 * 1024}
@@ -137,7 +142,7 @@ Public NotInheritable Class JimmForgeServer
             File.Delete(installerPath)
         End Try
         cancellation.ThrowIfCancellationRequested()
-        Dim argsPath = Path.Combine(folder, "libraries", coordinatePath, "win_args.txt")
+        Dim argsPath = Path.Combine(folder, "libraries", coordinatePath, ArgumentFile)
         If Not File.Exists(argsPath) OrElse New FileInfo(argsPath).Length = 0 Then Throw New InvalidDataException(T($"{core} 安装器未生成启动参数。", $"The {core} installer did not generate launch arguments."))
         Dim info As New JObject From {{"build", build}, {"sha256", Digest(File.ReadAllBytes(argsPath))}}
         File.WriteAllText(Path.Combine(folder, Receipt), info.ToString(), New UTF8Encoding(False))
@@ -197,7 +202,7 @@ Public NotInheritable Class JimmForgeServer
 
     Public Shared Function Arguments(core As String, version As String, folder As String) As String
         Dim info = JObject.Parse(File.ReadAllText(Path.Combine(folder, Receipt)))
-        Dim relative = "libraries/" & Coordinate(core, version, CStr(info("build"))) & "/win_args.txt"
+        Dim relative = "libraries/" & Coordinate(core, version, CStr(info("build"))) & "/" & ArgumentFile
         If Digest(File.ReadAllBytes(Path.Combine(folder, relative))) <> CStr(info("sha256")) Then
             Throw New InvalidDataException(T($"{core} 启动参数文件与安装时不一致。", $"The {core} launch arguments have changed since installation."))
         End If

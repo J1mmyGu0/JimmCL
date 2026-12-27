@@ -1,0 +1,951 @@
+using System.Diagnostics;
+using System.Globalization;
+using System.IO.Compression;
+using System.Net.Http;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json.Nodes;
+using System.Text.RegularExpressions;
+
+namespace JimmCL.Desktop.Updates;
+
+internal sealed class StagedUpdate
+{
+    public string Directory { get; init; } = "";
+    public string ArchivePath { get; init; } = "";
+    public string ArchiveName { get; init; } = "";
+    public string PayloadRoot { get; init; } = "";
+    public string LauncherRelative { get; init; } = "";
+    public string TargetPath { get; init; } = "";
+    public string TargetRoot { get; init; } = "";
+    public string OldAssemblyHash { get; init; } = "";
+    public string PlanHash { get; init; } = "";
+    public long OldTargetSize { get; init; }
+    public string OldTargetHash { get; init; } = "";
+    public long NewTargetSize { get; init; }
+    public string NewTargetHash { get; init; } = "";
+    public string ArchiveSha256 { get; init; } = "";
+    public long ArchiveSize { get; init; }
+    public string Tag { get; init; } = "";
+    public string Version { get; init; } = "";
+    public string ReleasePage { get; init; } = "";
+    public bool UserApproved { get; init; }
+}
+
+internal static class UpdateInstaller
+{
+    private const long MaxPayloadSize = 2L * 1024 * 1024 * 1024;
+    private const int MaxMetadataBytes = 4096;
+    private static readonly Regex ReservedName = new(@"^(CON|PRN|AUX|NUL|COM[0-9]|LPT[0-9])(\.|$)",
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+
+    public static async Task<StagedUpdate> StageAsync(DesktopContext context, UpdateReleaseInfo release,
+        UpdateCandidate candidate, bool userApproved, CancellationToken ct)
+    {
+        string updates = Path.Combine(context.Data, "Updates");
+        Directory.CreateDirectory(updates);
+        string directory = Path.Combine(updates, Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(directory);
+        string archivePath = Path.Combine(directory, candidate.Archive.Name);
+        string payloadDirectory = Path.Combine(directory, "payload");
+        try
+        {
+            string targetPath = ResolveTargetPath();
+            if (!File.Exists(targetPath)) throw new FileNotFoundException("Launcher executable was not found");
+            string targetRoot = TargetRoot(targetPath);
+            string oldAssembly = Path.Combine(Path.GetDirectoryName(targetPath)!, "JimmCL.dll");
+            string oldAssemblyHash = File.Exists(oldAssembly)
+                ? await HashFileAsync(oldAssembly, ct).ConfigureAwait(false) : "-";
+            string oldHash = await HashFileAsync(targetPath, ct).ConfigureAwait(false);
+            long oldSize = new FileInfo(targetPath).Length;
+
+            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            timeout.CancelAfter(TimeSpan.FromMinutes(5));
+            var token = timeout.Token;
+            string expectedHash = await DownloadChecksumAsync(context, candidate, token).ConfigureAwait(false);
+            if (candidate.Sha256.Length > 0 &&
+                !candidate.Sha256.Equals(expectedHash, StringComparison.OrdinalIgnoreCase))
+                throw new InvalidDataException("Update SHA-256 metadata does not match the checksum file");
+            await DownloadArchiveAsync(context, candidate, archivePath, expectedHash, token).ConfigureAwait(false);
+            token.ThrowIfCancellationRequested();
+            var extracted = await ExtractAsync(archivePath, payloadDirectory, targetPath, token).ConfigureAwait(false);
+            string launcherPath = Path.Combine(extracted.PayloadRoot,
+                extracted.LauncherRelative.Replace('/', Path.DirectorySeparatorChar));
+            if (!File.Exists(launcherPath)) throw new InvalidDataException("Update archive has no launcher payload");
+            long newSize = new FileInfo(launcherPath).Length;
+            if (newSize <= 0) throw new InvalidDataException("Update launcher is empty");
+            string newHash = await HashFileAsync(launcherPath, token).ConfigureAwait(false);
+
+            string planHash = await WritePlanAsync(directory, extracted.PayloadRoot, extracted.LauncherRelative,
+                targetRoot, targetPath, oldAssemblyHash, oldHash, token).ConfigureAwait(false);
+            var staged = new StagedUpdate
+            {
+                Directory = directory,
+                ArchivePath = archivePath,
+                ArchiveName = candidate.Archive.Name,
+                PayloadRoot = extracted.PayloadRoot,
+                LauncherRelative = extracted.LauncherRelative,
+                TargetPath = targetPath,
+                TargetRoot = targetRoot,
+                OldAssemblyHash = oldAssemblyHash,
+                PlanHash = planHash,
+                OldTargetSize = oldSize,
+                OldTargetHash = oldHash,
+                NewTargetSize = newSize,
+                NewTargetHash = newHash,
+                ArchiveSha256 = expectedHash,
+                ArchiveSize = candidate.Archive.Size,
+                Tag = release.Tag,
+                Version = release.Version,
+                ReleasePage = release.PageUrl,
+                UserApproved = userApproved
+            };
+            await WriteManifestAsync(staged, token).ConfigureAwait(false);
+            return staged;
+        }
+        catch
+        {
+            TryDeleteDirectory(directory);
+            throw;
+        }
+    }
+
+    private static string TargetRoot(string executable)
+    {
+        var directory = new DirectoryInfo(Path.GetDirectoryName(executable)!);
+        string host = OperatingSystem.IsWindows() ? "JimmCL.exe" : "JimmCL";
+        if (!string.Equals(Path.GetFileName(executable), host, OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal))
+            return directory.FullName;
+        if (!OperatingSystem.IsMacOS()) return directory.FullName;
+        if (directory.Name == "MacOS" && directory.Parent?.Name == "Contents" &&
+            directory.Parent.Parent is { } bundle && bundle.Name.EndsWith(".app", StringComparison.OrdinalIgnoreCase) &&
+            File.Exists(Path.Combine(bundle.FullName, "Contents", "Info.plist")))
+            return bundle.FullName;
+        return directory.FullName;
+    }
+
+    private static bool IsPackagedTarget(string executable)
+    {
+        string directory = Path.GetDirectoryName(executable)!;
+        string host = OperatingSystem.IsWindows() ? "JimmCL.exe" : "JimmCL";
+        if (!string.Equals(Path.GetFileName(executable), host,
+                OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal))
+            return false;
+        if (!OperatingSystem.IsMacOS()) return true;
+        var info = new DirectoryInfo(directory);
+        return info.Name == "MacOS" && info.Parent?.Name == "Contents" &&
+            info.Parent.Parent is { } bundle && bundle.Name.EndsWith(".app", StringComparison.OrdinalIgnoreCase) &&
+            File.Exists(Path.Combine(bundle.FullName, "Contents", "Info.plist"));
+    }
+
+    // The native apphost often has the same SHA across releases. Record the managed assembly
+    // and every destination too, so another update during download or shutdown is detected.
+    private static async Task<string> WritePlanAsync(string directory, string payloadRoot, string launcher,
+        string targetRoot, string targetPath, string oldAssembly, string oldHost, CancellationToken ct)
+    {
+        var lines = new StringBuilder();
+        string assembly = OperatingSystem.IsMacOS() ? "Contents/MacOS/JimmCL.dll" : "JimmCL.dll";
+        string fullTarget = Path.GetFullPath(targetPath);
+        var files = Directory.EnumerateFiles(payloadRoot, "*", SearchOption.AllDirectories)
+            .Select(file => Path.GetRelativePath(payloadRoot, file).Replace('\\', '/'))
+            .OrderBy(relative => relative == launcher ? 2 : relative == assembly ? 1 : 0);
+        foreach (string relative in files)
+        {
+            ct.ThrowIfCancellationRequested();
+            string local = targetRoot;
+            foreach (string part in relative.Split('/'))
+            {
+                local = Path.Combine(local, part);
+                if (File.Exists(local) || Directory.Exists(local))
+                {
+                    FileSystemInfo info = Directory.Exists(local)
+                        ? new DirectoryInfo(local) : new FileInfo(local);
+                    if (info.LinkTarget is not null)
+                        throw new InvalidDataException($"Cannot update a linked file or directory: {relative}");
+                }
+            }
+            if (Directory.Exists(local)) throw new InvalidDataException($"Expected a file at {relative}");
+            string previous = File.Exists(local) ? await HashFileAsync(local, ct).ConfigureAwait(false) : "-";
+            bool isTarget = string.Equals(Path.GetFullPath(local), fullTarget,
+                OperatingSystem.IsWindows() || OperatingSystem.IsMacOS()
+                    ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal);
+            if ((isTarget && previous != oldHost) ||
+                (relative == assembly && previous != oldAssembly))
+                throw new InvalidDataException("Launcher changed during update download.");
+            string source = Path.Combine(payloadRoot, relative);
+            string incoming = await HashFileAsync(source, ct).ConfigureAwait(false);
+            bool executable = !OperatingSystem.IsWindows() &&
+                File.GetUnixFileMode(source).HasFlag(UnixFileMode.UserExecute);
+            lines.Append(incoming).Append('|').Append(previous).Append('|')
+                .Append(executable ? "755" : "644").Append('|').Append(relative).Append('\n');
+        }
+        byte[] plan = Encoding.UTF8.GetBytes(lines.ToString());
+        await File.WriteAllBytesAsync(Path.Combine(directory, "files.txt"), plan, ct).ConfigureAwait(false);
+        return Convert.ToHexStringLower(SHA256.HashData(plan));
+    }
+
+    private static string ResolveTargetPath()
+    {
+        string? process = Environment.ProcessPath;
+        string candidate = !string.IsNullOrWhiteSpace(process) ? process :
+            Path.Combine(AppContext.BaseDirectory, OperatingSystem.IsWindows() ? "JimmCL.exe" : "JimmCL");
+        try
+        {
+            var info = new FileInfo(candidate);
+            if (info.Exists && info.LinkTarget is not null &&
+                info.ResolveLinkTarget(true) is FileInfo resolved)
+                candidate = resolved.FullName;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+        return Path.GetFullPath(candidate);
+    }
+
+    private static async Task<string> DownloadChecksumAsync(DesktopContext context, UpdateCandidate candidate,
+        CancellationToken ct)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Get, candidate.Checksum.Url);
+        AddHeaders(request);
+        using var response = await context.Http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct)
+            .ConfigureAwait(false);
+        response.EnsureSuccessStatusCode();
+        if (response.Content.Headers.ContentLength is long declared && declared > MaxMetadataBytes)
+            throw new InvalidDataException("SHA-256 file is too large");
+        byte[] bytes = await ReadLimitedAsync(response, MaxMetadataBytes, ct).ConfigureAwait(false);
+        if (candidate.Checksum.Size > 0 && bytes.LongLength != candidate.Checksum.Size)
+            throw new InvalidDataException("SHA-256 file size mismatch");
+        string text;
+        try { text = new UTF8Encoding(false, true).GetString(bytes); }
+        catch (DecoderFallbackException) { throw new InvalidDataException("Invalid SHA-256 file encoding"); }
+        return UpdateReleaseParser.ParseChecksum(text, candidate.Archive.Name);
+    }
+
+    private static async Task DownloadArchiveAsync(DesktopContext context, UpdateCandidate candidate,
+        string destination, string expectedHash, CancellationToken ct)
+    {
+        bool created = false;
+        try
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Get, candidate.Archive.Url);
+            AddHeaders(request);
+            using var response = await context.Http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct)
+                .ConfigureAwait(false);
+            response.EnsureSuccessStatusCode();
+            if (response.Content.Headers.ContentLength is long declared && declared != candidate.Archive.Size)
+                throw new InvalidDataException("Update size mismatch");
+            using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+            await using var input = await response.Content.ReadAsStreamAsync(ct).ConfigureAwait(false);
+            await using (var output = new FileStream(destination, FileMode.CreateNew, FileAccess.Write,
+                             FileShare.None, 81920, true))
+            {
+                created = true;
+                byte[] buffer = new byte[81920];
+                long total = 0;
+                int read;
+                while ((read = await input.ReadAsync(buffer.AsMemory(0, buffer.Length), ct).ConfigureAwait(false)) > 0)
+                {
+                    total += read;
+                    if (total > candidate.Archive.Size)
+                        throw new InvalidDataException("Update is larger than advertised");
+                    hash.AppendData(buffer, 0, read);
+                    await output.WriteAsync(buffer.AsMemory(0, read), ct).ConfigureAwait(false);
+                }
+                if (total != candidate.Archive.Size)
+                    throw new InvalidDataException("Update is incomplete");
+            }
+            if (new FileInfo(destination).Length != candidate.Archive.Size)
+                throw new InvalidDataException("Update size mismatch");
+            string actualHash = Convert.ToHexString(hash.GetHashAndReset()).ToLowerInvariant();
+            if (!actualHash.Equals(expectedHash, StringComparison.OrdinalIgnoreCase))
+                throw new InvalidDataException("Update SHA-256 mismatch");
+        }
+        catch
+        {
+            if (created && File.Exists(destination))
+            {
+                try { File.Delete(destination); } catch { }
+            }
+            throw;
+        }
+    }
+
+    private static void AddHeaders(HttpRequestMessage request)
+    {
+        request.Headers.TryAddWithoutValidation("User-Agent",
+            "JimmCL-Desktop-Updater/" + UpdateReleaseParser.CurrentVersion());
+        request.Headers.TryAddWithoutValidation("Accept", "application/octet-stream");
+    }
+
+    private static async Task<byte[]> ReadLimitedAsync(HttpResponseMessage response, int maximum,
+        CancellationToken ct)
+    {
+        using var input = await response.Content.ReadAsStreamAsync(ct).ConfigureAwait(false);
+        using var memory = new MemoryStream();
+        byte[] buffer = new byte[4096];
+        int read;
+        while ((read = await input.ReadAsync(buffer.AsMemory(0, buffer.Length), ct).ConfigureAwait(false)) > 0)
+        {
+            if (memory.Length + read > maximum) throw new InvalidDataException("Response is too large");
+            memory.Write(buffer, 0, read);
+        }
+        return memory.ToArray();
+    }
+
+    private static async Task<(string PayloadRoot, string LauncherRelative)> ExtractAsync(string archivePath,
+        string payloadDirectory, string targetPath, CancellationToken ct)
+    {
+        Directory.CreateDirectory(payloadDirectory);
+        string rootFull = Path.GetFullPath(payloadDirectory)
+            .TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar) + Path.DirectorySeparatorChar;
+        var files = new List<string>();
+        using var archive = ZipFile.OpenRead(archivePath);
+        if (archive.Entries.Count is 0 or > 100000)
+            throw new InvalidDataException("Invalid update archive");
+        long declaredTotal = 0;
+        foreach (var entry in archive.Entries)
+        {
+            ct.ThrowIfCancellationRequested();
+            string normalized = SafeEntryPath(entry.FullName, out bool isDirectory);
+            if (entry.Length < 0 || entry.Length > MaxPayloadSize)
+                throw new InvalidDataException("Invalid update archive entry size");
+            declaredTotal = checked(declaredTotal + entry.Length);
+            if (declaredTotal > MaxPayloadSize)
+                throw new InvalidDataException("Update archive is too large");
+            int fileType = (entry.ExternalAttributes >> 16) & 0xF000;
+            if (fileType == 0xA000 ||
+                (entry.ExternalAttributes & (int)FileAttributes.ReparsePoint) != 0)
+                throw new InvalidDataException("Update archive contains a link");
+            string relativeOs = normalized.TrimEnd('/').Replace('/', Path.DirectorySeparatorChar);
+            string destination = Path.GetFullPath(Path.Combine(payloadDirectory, relativeOs));
+            if (!destination.StartsWith(rootFull, StringComparison.Ordinal))
+                throw new InvalidDataException("Invalid update archive path");
+            if (isDirectory)
+            {
+                Directory.CreateDirectory(destination);
+                continue;
+            }
+            Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
+            if (File.Exists(destination) || Directory.Exists(destination))
+                throw new InvalidDataException("Duplicate update archive entry");
+            await using (var input = entry.Open())
+            await using (var output = new FileStream(destination, FileMode.CreateNew, FileAccess.Write,
+                             FileShare.None, 81920, true))
+            {
+                byte[] buffer = new byte[81920];
+                long written = 0;
+                int read;
+                while ((read = await input.ReadAsync(buffer.AsMemory(0, buffer.Length), ct).ConfigureAwait(false)) > 0)
+                {
+                    written += read;
+                    if (written > entry.Length || written > MaxPayloadSize)
+                        throw new InvalidDataException("Invalid update archive entry");
+                    await output.WriteAsync(buffer.AsMemory(0, read), ct).ConfigureAwait(false);
+                }
+                if (written != entry.Length)
+                    throw new InvalidDataException("Update archive entry is incomplete");
+            }
+            int permissions = (entry.ExternalAttributes >> 16) & 0x1FF;
+            if (!OperatingSystem.IsWindows() && permissions != 0)
+                File.SetUnixFileMode(destination, (UnixFileMode)permissions);
+            files.Add(normalized);
+        }
+        if (files.Count == 0) throw new InvalidDataException("Update archive contains no files");
+
+        bool packaged = IsPackagedTarget(targetPath);
+        string fullLauncher = FindLauncher(files, Path.GetFileName(targetPath));
+        string prefix = "";
+        if (packaged && OperatingSystem.IsMacOS())
+        {
+            if (!files.All(file => file.StartsWith("JimmCL.app/", StringComparison.Ordinal)))
+                throw new InvalidDataException("Unexpected macOS bundle directory.");
+            prefix = "JimmCL.app/";
+        }
+        else if (PathEndsWithRelative(targetPath, fullLauncher))
+        {
+            prefix = "";
+        }
+        else
+        {
+            bool matched = false;
+            for (int slash = fullLauncher.IndexOf('/'); slash >= 0;
+                 slash = fullLauncher.IndexOf('/', slash + 1))
+            {
+                string candidate = fullLauncher[(slash + 1)..];
+                if (candidate.Length == 0 || !PathEndsWithRelative(targetPath, candidate)) continue;
+                prefix = fullLauncher[..(slash + 1)];
+                matched = true;
+                break;
+            }
+            if (!matched)
+            {
+                var firstSegments = files.Select(file =>
+                {
+                    int slash = file.IndexOf('/');
+                    return slash > 0 ? file[..slash] : null;
+                }).ToArray();
+                if (firstSegments.All(segment => segment is not null) &&
+                    firstSegments.Distinct(StringComparer.Ordinal).Count() == 1 &&
+                    !firstSegments[0]!.EndsWith(".app", StringComparison.OrdinalIgnoreCase))
+                {
+                    string candidateRoot = Path.Combine(payloadDirectory,
+                        firstSegments[0]!.Replace('/', Path.DirectorySeparatorChar));
+                    if (Directory.Exists(candidateRoot)) prefix = firstSegments[0]! + "/";
+                }
+            }
+        }
+        string payloadRoot = prefix.Length == 0 ? payloadDirectory :
+            Path.Combine(payloadDirectory, prefix.TrimEnd('/').Replace('/', Path.DirectorySeparatorChar));
+        var relativeFiles = files
+            .Where(file => prefix.Length == 0 || file.StartsWith(prefix, StringComparison.Ordinal))
+            .Select(file => prefix.Length == 0 ? file : file[prefix.Length..])
+            .Where(file => file.Length > 0)
+            .ToList();
+        if (relativeFiles.Count == 0) throw new InvalidDataException("Update archive contains no launcher payload");
+        string launcher = fullLauncher.StartsWith(prefix, StringComparison.Ordinal)
+            ? fullLauncher[prefix.Length..] : fullLauncher;
+        if (packaged)
+        {
+            string expectedLauncher = OperatingSystem.IsMacOS() ? "Contents/MacOS/JimmCL" :
+                OperatingSystem.IsWindows() ? "JimmCL.exe" : "JimmCL";
+            string assembly = OperatingSystem.IsMacOS() ? "Contents/MacOS/JimmCL.dll" : "JimmCL.dll";
+            if (!string.Equals(launcher, expectedLauncher, StringComparison.Ordinal) ||
+                !relativeFiles.Contains(launcher) || !relativeFiles.Contains(assembly) ||
+                (OperatingSystem.IsMacOS() && !relativeFiles.Contains("Contents/Info.plist")))
+                throw new InvalidDataException("The update is missing the expected JimmCL package layout.");
+        }
+        if (!OperatingSystem.IsWindows())
+        {
+            string launcherPath = Path.Combine(payloadRoot,
+                launcher.Replace('/', Path.DirectorySeparatorChar));
+            if (File.Exists(launcherPath))
+            {
+                var mode = File.GetUnixFileMode(launcherPath);
+                File.SetUnixFileMode(launcherPath,
+                    mode | UnixFileMode.UserExecute | UnixFileMode.GroupExecute | UnixFileMode.OtherExecute);
+            }
+        }
+        return (payloadRoot, launcher);
+    }
+
+    private static string FindLauncher(List<string> files, string targetFileName)
+    {
+        var ordered = files
+            .OrderBy(file => file.Count(character => character == '/'))
+            .ThenBy(file => file, StringComparer.Ordinal)
+            .ToList();
+        string? exact = ordered.FirstOrDefault(file =>
+            string.Equals(Path.GetFileName(file), targetFileName, StringComparison.OrdinalIgnoreCase));
+        if (exact is not null) return exact;
+        string[] known = ["JimmCL.exe", "JimmCL", "JimmCL.Desktop.exe", "JimmCL.Desktop"];
+        foreach (string name in known)
+        {
+            string? match = ordered.FirstOrDefault(file =>
+                string.Equals(Path.GetFileName(file), name, StringComparison.OrdinalIgnoreCase));
+            if (match is not null) return match;
+        }
+        string? prefixed = ordered.FirstOrDefault(file =>
+            Path.GetFileName(file).StartsWith("JimmCL", StringComparison.OrdinalIgnoreCase));
+        if (prefixed is not null) return prefixed;
+        if (OperatingSystem.IsWindows())
+        {
+            string? executable = ordered.FirstOrDefault(file =>
+                file.EndsWith(".exe", StringComparison.OrdinalIgnoreCase));
+            if (executable is not null) return executable;
+        }
+        return ordered[0];
+    }
+
+    private static bool PathEndsWithRelative(string targetPath, string relative)
+    {
+        if (string.IsNullOrEmpty(relative)) return false;
+        string target = Path.GetFullPath(targetPath);
+        string suffix = relative.Replace('/', Path.DirectorySeparatorChar);
+        if (!target.EndsWith(suffix, StringComparison.OrdinalIgnoreCase)) return false;
+        int start = target.Length - suffix.Length;
+        return start == 0 || target[start - 1] == Path.DirectorySeparatorChar ||
+            target[start - 1] == Path.AltDirectorySeparatorChar;
+    }
+
+    private static string SafeEntryPath(string raw, out bool isDirectory)
+    {
+        if (string.IsNullOrEmpty(raw)) throw new InvalidDataException("Invalid update archive path");
+        string normalized = raw.Replace('\\', '/');
+        if (normalized.IndexOf('\0') >= 0) throw new InvalidDataException("Invalid update archive path");
+        isDirectory = normalized.EndsWith('/');
+        normalized = normalized.TrimEnd('/');
+        if (normalized.Length == 0 || normalized.StartsWith('/')) throw new InvalidDataException("Invalid update archive path");
+        foreach (string part in normalized.Split('/'))
+        {
+            if (part.Length == 0 || part is "." or ".." ||
+                part != part.TrimEnd(' ', '.') ||
+                part.IndexOfAny(['<', '>', ':', '"', '|', '?', '*']) >= 0 ||
+                part.Any(char.IsControl) || ReservedName.IsMatch(part))
+                throw new InvalidDataException("Invalid update archive path");
+        }
+        return normalized + (isDirectory ? "/" : "");
+    }
+
+    private static async Task WriteManifestAsync(StagedUpdate update, CancellationToken ct)
+    {
+        var manifest = new JsonObject
+        {
+            ["version"] = update.Version,
+            ["tag"] = update.Tag,
+            ["archive"] = update.ArchiveName,
+            ["sha256"] = update.ArchiveSha256,
+            ["size"] = update.ArchiveSize,
+            ["target"] = update.TargetPath,
+            ["targetRoot"] = update.TargetRoot,
+            ["planHash"] = update.PlanHash,
+            ["oldAssemblyHash"] = update.OldAssemblyHash,
+            ["oldTargetHash"] = update.OldTargetHash,
+            ["oldTargetSize"] = update.OldTargetSize,
+            ["newTargetHash"] = update.NewTargetHash,
+            ["newTargetSize"] = update.NewTargetSize,
+            ["launcher"] = update.LauncherRelative,
+            ["releasePage"] = update.ReleasePage
+        };
+        await File.WriteAllTextAsync(Path.Combine(update.Directory, "update.json"),
+            manifest.ToJsonString(), ct).ConfigureAwait(false);
+    }
+
+    public static bool VerifyStaged(StagedUpdate update, out string reason)
+    {
+        try
+        {
+            string currentAssembly = Path.Combine(Path.GetDirectoryName(update.TargetPath)!, "JimmCL.dll");
+            bool assemblyMatches = update.OldAssemblyHash == "-"
+                ? !File.Exists(currentAssembly)
+                : File.Exists(currentAssembly) && HashFile(currentAssembly) == update.OldAssemblyHash;
+            if (TargetRoot(ResolveTargetPath()) != update.TargetRoot || !assemblyMatches ||
+                HashFile(Path.Combine(update.Directory, "files.txt")) != update.PlanHash)
+            {
+                reason = "Launcher or update file list changed.";
+                return false;
+            }
+            if (!File.Exists(update.ArchivePath))
+            {
+                reason = "Staged update is missing";
+                return false;
+            }
+            if (new FileInfo(update.ArchivePath).Length != update.ArchiveSize)
+            {
+                reason = "Staged update size changed";
+                return false;
+            }
+            if (!HashFile(update.ArchivePath).Equals(update.ArchiveSha256, StringComparison.OrdinalIgnoreCase))
+            {
+                reason = "Staged update hash changed";
+                return false;
+            }
+            string launcher = LauncherSourcePath(update);
+            if (!File.Exists(launcher))
+            {
+                reason = "Staged launcher is missing";
+                return false;
+            }
+            if (new FileInfo(launcher).Length != update.NewTargetSize ||
+                !HashFile(launcher).Equals(update.NewTargetHash, StringComparison.OrdinalIgnoreCase))
+            {
+                reason = "Staged launcher hash changed";
+                return false;
+            }
+            string payloadFull = Path.GetFullPath(update.PayloadRoot)
+                .TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar) + Path.DirectorySeparatorChar;
+            foreach (string line in File.ReadAllLines(Path.Combine(update.Directory, "files.txt"), Encoding.UTF8))
+            {
+                string[] parts = line.Split('|');
+                if (parts.Length != 4 || parts[0].Length != 64 || parts[3].Length == 0)
+                {
+                    reason = "Staged file list is invalid";
+                    return false;
+                }
+                string source = Path.GetFullPath(Path.Combine(update.PayloadRoot,
+                    parts[3].Replace('/', Path.DirectorySeparatorChar)));
+                if (!source.StartsWith(payloadFull, StringComparison.Ordinal) ||
+                    !File.Exists(source) || !HashFile(source).Equals(parts[0], StringComparison.OrdinalIgnoreCase))
+                {
+                    reason = "Staged payload changed";
+                    return false;
+                }
+            }
+            if (!File.Exists(update.TargetPath))
+            {
+                reason = "Target launcher is missing";
+                return false;
+            }
+            if (new FileInfo(update.TargetPath).Length != update.OldTargetSize ||
+                !HashFile(update.TargetPath).Equals(update.OldTargetHash, StringComparison.OrdinalIgnoreCase))
+            {
+                reason = "Launcher changed while waiting; refusing replacement";
+                return false;
+            }
+            reason = "";
+            return true;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            reason = ex.Message;
+            return false;
+        }
+    }
+
+    public static string LauncherSourcePath(StagedUpdate update) =>
+        Path.Combine(update.PayloadRoot, update.LauncherRelative.Replace('/', Path.DirectorySeparatorChar));
+
+    public static bool LaunchInstaller(StagedUpdate update, out string? error)
+    {
+        try
+        {
+            ProcessStartInfo info;
+            if (OperatingSystem.IsWindows())
+            {
+                string helper = Path.Combine(update.Directory, "install-after-exit.ps1");
+                using var owner = Process.GetCurrentProcess();
+                string script = BuildPowerShellInstaller(update, owner.Id,
+                    owner.StartTime.ToUniversalTime().Ticks, helper);
+                File.WriteAllText(helper, script, new UTF8Encoding(true));
+                string system = Environment.GetFolderPath(Environment.SpecialFolder.System);
+                string powershell = Path.Combine(system, @"WindowsPowerShell\v1.0\powershell.exe");
+                if (!File.Exists(powershell)) powershell = "powershell.exe";
+                info = new ProcessStartInfo
+                {
+                    FileName = powershell,
+                    UseShellExecute = false,
+                    CreateNoWindow = true,
+                    WindowStyle = ProcessWindowStyle.Hidden,
+                    WorkingDirectory = update.Directory
+                };
+                info.ArgumentList.Add("-NoProfile");
+                info.ArgumentList.Add("-NonInteractive");
+                info.ArgumentList.Add("-WindowStyle");
+                info.ArgumentList.Add("Hidden");
+                info.ArgumentList.Add("-ExecutionPolicy");
+                info.ArgumentList.Add("Bypass");
+                info.ArgumentList.Add("-File");
+                info.ArgumentList.Add(helper);
+            }
+            else
+            {
+                string helper = Path.Combine(update.Directory, "install-after-exit.sh");
+                string script = BuildPosixInstaller(update, Environment.ProcessId, helper);
+                File.WriteAllText(helper, script.Replace("\r\n", "\n"), new UTF8Encoding(false));
+                File.SetUnixFileMode(helper,
+                    UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+                info = new ProcessStartInfo
+                {
+                    FileName = "/bin/sh",
+                    UseShellExecute = false,
+                    CreateNoWindow = true,
+                    WorkingDirectory = update.Directory
+                };
+                info.ArgumentList.Add(helper);
+            }
+            using var child = Process.Start(info);
+            if (child is null)
+            {
+                error = "The installer process could not be started";
+                return false;
+            }
+            error = null;
+            return true;
+        }
+        catch (Exception ex)
+        {
+            error = ex.Message;
+            return false;
+        }
+    }
+
+    private static string BuildPowerShellInstaller(StagedUpdate update, int ownerId, long ownerTicks, string helper)
+    {
+        string Q(string value) => "'" + value.Replace("'", "''") + "'";
+        string backupDirectory = Path.Combine(update.Directory, "backup");
+        string launcherSource = LauncherSourcePath(update);
+        string backupExecutable = Path.Combine(update.Directory, "previous-" + Path.GetFileName(update.TargetPath));
+        string targetDirectory = update.TargetRoot;
+        return $$"""
+$ErrorActionPreference='Stop'
+function Digest([string]$file) {
+    $stream=[IO.File]::OpenRead($file)
+    $sha=[Security.Cryptography.SHA256]::Create()
+    try { return [BitConverter]::ToString($sha.ComputeHash($stream)).Replace('-','').ToLowerInvariant() }
+    finally { $sha.Dispose(); $stream.Dispose() }
+}
+$staged = {{Q(update.ArchivePath)}}
+$stagedDir = {{Q(update.Directory)}}
+$payloadRoot = {{Q(update.PayloadRoot)}}
+$launcherSource = {{Q(launcherSource)}}
+$target = {{Q(update.TargetPath)}}
+$targetDir = {{Q(targetDirectory)}}
+$backupExe = {{Q(backupExecutable)}}
+$backupDir = {{Q(backupDirectory)}}
+$oldHash = {{Q(update.OldTargetHash)}}
+$newHash = {{Q(update.NewTargetHash)}}
+$oldSize = {{update.OldTargetSize.ToString(CultureInfo.InvariantCulture)}}
+$newSize = {{update.NewTargetSize.ToString(CultureInfo.InvariantCulture)}}
+$archiveHash = {{Q(update.ArchiveSha256)}}
+$archiveSize = {{update.ArchiveSize.ToString(CultureInfo.InvariantCulture)}}
+$ownerId = {{ownerId.ToString(CultureInfo.InvariantCulture)}}
+$ownerTicks = {{ownerTicks.ToString(CultureInfo.InvariantCulture)}}
+$helper = {{Q(helper)}}
+$planPath = Join-Path $stagedDir 'files.txt'
+$planHash = {{Q(update.PlanHash)}}
+$backupMap = [Collections.Generic.List[object]]::new()
+$updateLock = $null
+$temp = $null
+function Assert-JimmTarget([string]$destination,[string]$expected) {
+    if ($expected -eq '-') {
+        if (Test-Path -LiteralPath $destination) { throw 'An update target appeared after staging.' }
+    } elseif (-not [IO.File]::Exists($destination) -or (Digest $destination) -ne $expected) {
+        throw 'An update target changed after staging.'
+    }
+}
+try {
+    $owner = Get-Process -Id $ownerId -ErrorAction SilentlyContinue
+    if ($owner -and $owner.StartTime.ToUniversalTime().Ticks -eq $ownerTicks) { $owner.WaitForExit() }
+    $lockPath = Join-Path $targetDir '.jimmcl-update.lock'
+    $updateLock = [IO.File]::Open($lockPath,[IO.FileMode]::OpenOrCreate,[IO.FileAccess]::ReadWrite,[IO.FileShare]::None)
+    if ((Get-Item -LiteralPath $staged).Length -ne $archiveSize -or (Digest $staged) -ne $archiveHash) { throw 'Staged archive changed' }
+    if ((Get-Item -LiteralPath $target).Length -ne $oldSize -or (Digest $target) -ne $oldHash) { throw 'Launcher changed while waiting' }
+    if ((Get-Item -LiteralPath $launcherSource).Length -ne $newSize -or (Digest $launcherSource) -ne $newHash) { throw 'Staged launcher changed' }
+    if ((Digest $planPath) -ne $planHash) { throw 'Staged file list changed' }
+    $plan = foreach ($line in [IO.File]::ReadAllLines($planPath,[Text.Encoding]::UTF8)) {
+        $incoming, $previous, $mode, $relative = $line.Split('|')
+        $source = [IO.Path]::Combine($payloadRoot,$relative)
+        $destination = [IO.Path]::Combine($targetDir,$relative)
+        Assert-JimmTarget $destination $previous
+        if ((Digest $source) -ne $incoming) { throw 'Update payload changed.' }
+        [pscustomobject]@{ Source=$source; Destination=$destination; Backup=[IO.Path]::Combine($backupDir,$relative);
+            Previous=$previous; Incoming=$incoming }
+    }
+    [IO.File]::Copy($target,$backupExe,$true)
+    if ((Digest $backupExe) -ne $oldHash) { throw 'Rollback copy verification failed' }
+    foreach ($entry in $plan) {
+        $destination = $entry.Destination
+        Assert-JimmTarget $destination $entry.Previous
+        if ($entry.Incoming -eq $entry.Previous) { continue }
+        [IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($destination)) | Out-Null
+        $temp = $destination + '.jimmcl-update-' + [Guid]::NewGuid().ToString('N')
+        [IO.File]::Copy($entry.Source,$temp,$false)
+        if ((Digest $temp) -ne $entry.Incoming) { throw 'Replacement copy hash mismatch' }
+        if ($entry.Previous -ne '-') {
+            [IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($entry.Backup)) | Out-Null
+            [IO.File]::Copy($destination,$entry.Backup,$false)
+            if ((Digest $entry.Backup) -ne $entry.Previous) { throw 'An update target changed while backing up' }
+            Assert-JimmTarget $destination $entry.Previous
+            [IO.File]::Replace($temp,$destination,$null,$true)
+        } else {
+            [IO.File]::Move($temp,$destination)
+        }
+        $backupMap.Add($entry)
+        $temp = $null
+    }
+    foreach ($entry in $plan) { Assert-JimmTarget $entry.Destination $entry.Incoming }
+    Remove-Item -LiteralPath $payloadRoot -Recurse -Force -ErrorAction SilentlyContinue
+    Remove-Item -LiteralPath $staged -Force -ErrorAction SilentlyContinue
+    Remove-Item -LiteralPath $helper -Force -ErrorAction SilentlyContinue
+} catch {
+    $message = $_.Exception.Message
+    for ($i = $backupMap.Count - 1; $i -ge 0; $i--) {
+        $entry = $backupMap[$i]
+        try {
+            # A separate writer owns any destination that no longer matches our replacement.
+            if (-not [IO.File]::Exists($entry.Destination) -or (Digest $entry.Destination) -ne $entry.Incoming) { continue }
+            if ($entry.Previous -eq '-') {
+                [IO.File]::Delete($entry.Destination)
+            } elseif ([IO.File]::Exists($entry.Backup) -and (Digest $entry.Backup) -eq $entry.Previous) {
+                [IO.File]::Copy($entry.Backup,$entry.Destination,$true)
+            }
+        } catch { $message += " Rollback failed for " + $entry.Destination }
+    }
+    [IO.File]::WriteAllText((Join-Path $stagedDir 'update-error.txt'), $message, [Text.Encoding]::UTF8)
+    exit 1
+} finally {
+    if ($temp) { Remove-Item -LiteralPath $temp -Force -ErrorAction SilentlyContinue }
+    if ($updateLock) { $updateLock.Dispose() }
+}
+exit 0
+""";
+    }
+
+    private static string BuildPosixInstaller(StagedUpdate update, int ownerId, string helper)
+    {
+        string Q(string value) => "'" + value.Replace("'", "'\\''") + "'";
+        string backupDirectory = Path.Combine(update.Directory, "backup");
+        string launcherSource = LauncherSourcePath(update);
+        string backupExecutable = Path.Combine(update.Directory, "previous-" + Path.GetFileName(update.TargetPath));
+        string targetDirectory = update.TargetRoot;
+        return $$"""
+#!/bin/sh
+staged={{Q(update.ArchivePath)}}
+stagedDir={{Q(update.Directory)}}
+payloadRoot={{Q(update.PayloadRoot)}}
+launcherSource={{Q(launcherSource)}}
+target={{Q(update.TargetPath)}}
+targetDir={{Q(targetDirectory)}}
+backupExe={{Q(backupExecutable)}}
+backupDir={{Q(backupDirectory)}}
+oldHash={{Q(update.OldTargetHash)}}
+newHash={{Q(update.NewTargetHash)}}
+oldSize={{Q(update.OldTargetSize.ToString(CultureInfo.InvariantCulture))}}
+newSize={{Q(update.NewTargetSize.ToString(CultureInfo.InvariantCulture))}}
+archiveHash={{Q(update.ArchiveSha256)}}
+archiveSize={{Q(update.ArchiveSize.ToString(CultureInfo.InvariantCulture))}}
+ownerId={{Q(ownerId.ToString(CultureInfo.InvariantCulture))}}
+helper={{Q(helper)}}
+currentTemp=''
+hash_file() {
+    if command -v sha256sum >/dev/null 2>&1; then
+        sha256sum "$1" | awk '{print $1}'
+    elif command -v shasum >/dev/null 2>&1; then
+        shasum -a 256 "$1" | awk '{print $1}'
+    elif command -v openssl >/dev/null 2>&1; then
+        openssl dgst -sha256 "$1" | awk '{print $NF}'
+    else
+        return 1
+    fi
+}
+size_file() {
+    wc -c < "$1" | tr -d '[:space:]'
+}
+plan="$stagedDir/files.txt"
+planHash={{Q(update.PlanHash)}}
+macBundle={{(OperatingSystem.IsMacOS() ? "yes" : "no")}}
+lock="$targetDir.jimmcl-update-lock"
+if [ "$macBundle" = no ]; then lock="$targetDir/.jimmcl-update-lock"; fi
+locked=no
+journal="$stagedDir/installed.txt"
+newBundle=''
+oldBundle=''
+bundleMoved=no
+matches() {
+    if [ "$2" = - ]; then
+        [ ! -e "$1" ] && [ ! -L "$1" ]
+    else
+        [ -f "$1" ] && [ ! -L "$1" ] && [ "$(hash_file "$1")" = "$2" ]
+    fi
+}
+rollback() {
+    if [ "$macBundle" = yes ]; then
+        if [ "$bundleMoved" = yes ] && [ -d "$oldBundle" ]; then
+            if [ -d "$targetDir" ] && matches "$target" "$newHash"; then
+                mv "$targetDir" "$newBundle" || return
+            fi
+            if [ ! -e "$targetDir" ]; then mv "$oldBundle" "$targetDir"; fi
+        fi
+    elif [ -f "$journal" ]; then
+        while IFS='|' read -r incoming previous mode rel; do
+            dest="$targetDir/$rel"
+            backup="$backupDir/$rel"
+            matches "$dest" "$incoming" || continue
+            if [ "$previous" = - ]; then
+                rm -f "$dest"
+            elif matches "$backup" "$previous"; then
+                cp -p "$backup" "$dest"
+            fi
+        done < "$journal"
+    fi
+}
+cleanup() {
+    if [ -n "$currentTemp" ]; then rm -f "$currentTemp"; fi
+    if [ "$locked" = yes ]; then rmdir "$lock" 2>/dev/null || true; fi
+}
+fail() {
+    message=$1
+    trap '' HUP INT TERM
+    if [ "$locked" = yes ]; then rollback; fi
+    cleanup
+    printf '%s\n' "$message" > "$stagedDir/update-error.txt"
+    exit 1
+}
+trap 'fail "Update interrupted"' HUP INT TERM
+n=0
+while kill -0 "$ownerId" 2>/dev/null; do
+    [ "$n" -lt 3600 ] || fail 'Owner process remained active'
+    n=$((n + 1))
+    sleep 1
+done
+mkdir "$lock" || fail 'Another update is active or the installation is read-only'
+locked=yes
+matches "$plan" "$planHash" || fail 'Staged file list changed'
+matches "$staged" "$archiveHash" && [ "$(size_file "$staged")" = "$archiveSize" ] || fail 'Staged update changed'
+matches "$target" "$oldHash" && [ "$(size_file "$target")" = "$oldSize" ] || fail 'Launcher changed while waiting'
+matches "$launcherSource" "$newHash" && [ "$(size_file "$launcherSource")" = "$newSize" ] || fail 'Staged launcher changed'
+while IFS='|' read -r incoming previous mode rel; do
+    matches "$targetDir/$rel" "$previous" || fail 'An update target changed after staging'
+    matches "$payloadRoot/$rel" "$incoming" || fail 'Update payload changed'
+done < "$plan"
+cp -p "$target" "$backupExe" && matches "$backupExe" "$oldHash" || fail 'Cannot preserve rollback launcher'
+if [ "$macBundle" = yes ]; then
+    # Construct a complete signed bundle on the destination volume before swapping.
+    work=$(mktemp -d "$targetDir.jimmcl-update.XXXXXX") || fail 'Cannot prepare bundle'
+    newBundle="$work/next.app"
+    oldBundle="$work/previous.app"
+    mkdir "$newBundle" || fail 'Cannot prepare new bundle'
+    while IFS='|' read -r incoming previous mode rel; do
+        dest="$newBundle/$rel"
+        mkdir -p "$(dirname "$dest")" || fail 'Cannot create bundle directory'
+        cp -p "$payloadRoot/$rel" "$dest" && chmod "$mode" "$dest" || fail 'Cannot copy bundle file'
+        matches "$dest" "$incoming" || fail 'Replacement copy hash mismatch'
+    done < "$plan"
+    while IFS='|' read -r incoming previous mode rel; do
+        matches "$targetDir/$rel" "$previous" || fail 'App bundle changed during update'
+    done < "$plan"
+    printf '%s\n' "$oldBundle" > "$stagedDir/previous-bundle.txt" || fail 'Cannot record rollback path'
+    bundleMoved=yes
+    mv "$targetDir" "$oldBundle" || fail 'Cannot preserve prior app bundle'
+    mv "$newBundle" "$targetDir" || fail 'Cannot install app bundle'
+else
+    mkdir "$backupDir" || fail 'Cannot create backup directory'
+    : > "$journal" || fail 'Cannot create rollback list'
+    while IFS='|' read -r incoming previous mode rel; do
+        dest="$targetDir/$rel"
+        backup="$backupDir/$rel"
+        matches "$dest" "$previous" || fail 'An update target changed during installation'
+        mkdir -p "$(dirname "$dest")" || fail 'Cannot create target directory'
+        if [ "$previous" != - ]; then
+            mkdir -p "$(dirname "$backup")" || fail 'Cannot create backup directory'
+            cp -p "$dest" "$backup" && matches "$backup" "$previous" || fail 'Cannot back up existing file'
+        fi
+        currentTemp=$(mktemp "$dest.jimmcl-update.XXXXXX") || fail 'Cannot prepare replacement file'
+        cp -p "$payloadRoot/$rel" "$currentTemp" && chmod "$mode" "$currentTemp" || fail 'Cannot copy replacement'
+        matches "$currentTemp" "$incoming" || fail 'Replacement copy hash mismatch'
+        matches "$dest" "$previous" || fail 'Target changed before replacement'
+        printf '%s|%s|%s|%s\n' "$incoming" "$previous" "$mode" "$rel" >> "$journal" || fail 'Cannot write rollback list'
+        mv -f "$currentTemp" "$dest" || fail 'Cannot replace target file'
+        currentTemp=''
+    done < "$plan"
+fi
+matches "$target" "$newHash" && [ "$(size_file "$target")" = "$newSize" ] && [ -x "$target" ] || fail 'Installed launcher verification failed'
+trap '' HUP INT TERM
+cleanup
+rm -rf "$payloadRoot"
+rm -f "$staged" "$helper"
+exit 0
+""";
+    }
+
+    internal static async Task<string> HashFileAsync(string path, CancellationToken ct)
+    {
+        await using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read,
+            81920, true);
+        byte[] hash = await SHA256.HashDataAsync(stream, ct).ConfigureAwait(false);
+        return Convert.ToHexString(hash).ToLowerInvariant();
+    }
+
+    internal static string HashFile(string path)
+    {
+        using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read,
+            81920, FileOptions.SequentialScan);
+        return Convert.ToHexString(SHA256.HashData(stream)).ToLowerInvariant();
+    }
+
+    internal static void TryDeleteDirectory(string path)
+    {
+        try
+        {
+            if (Directory.Exists(path)) Directory.Delete(path, true);
+        }
+        catch { }
+    }
+}

@@ -1,0 +1,352 @@
+using System.IO.Compression;
+using System.Net.Http;
+using System.Security.Cryptography;
+using System.Text.Json.Nodes;
+using System.Text.RegularExpressions;
+
+namespace JimmCL.Desktop.ResourcesUi;
+
+internal static class ResourceFiles
+{
+    public static readonly StringComparison IgnoreCase = StringComparison.OrdinalIgnoreCase;
+    private const long MaxDownload = 4L * 1024 * 1024 * 1024;
+
+    public static string Leaf(string name)
+    {
+        if (string.IsNullOrWhiteSpace(name) || name.Length > 240 || name.EndsWith('.') || name.EndsWith(' ') ||
+            name.IndexOfAny(['/', '\\', ':', '"', '<', '>', '?', '*', '|']) >= 0 || name.Any(char.IsControl) ||
+            Regex.IsMatch(name, @"^(CON|PRN|AUX|NUL|COM[0-9]|LPT[0-9])(\.|$)", RegexOptions.IgnoreCase))
+            throw new InvalidDataException("Invalid resource filename: " + name);
+        return name;
+    }
+
+    public static string Resolve(string folder, string path)
+    {
+        var root = Path.GetFullPath(folder);
+        var absolute = root;
+        CheckLink(absolute);
+        foreach (string part in path.Replace('\\', '/').Split('/'))
+        {
+            absolute = Path.Combine(absolute, Leaf(part));
+            CheckLink(absolute);
+        }
+        return absolute;
+    }
+
+    private static void CheckLink(string path)
+    {
+        if ((File.Exists(path) || Directory.Exists(path)) && (File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0)
+            throw new IOException("Symbolic link: " + path);
+    }
+
+    public static string DirectoryFor(string root, string path)
+    {
+        string target = Resolve(root, path);
+        Directory.CreateDirectory(target);
+        return target;
+    }
+
+    public static string TempIn(string folder) => Path.Combine(folder, ".jimmcl-" + Guid.NewGuid().ToString("N"));
+    public static bool IsMod(string filename) => Path.GetExtension(filename).ToLowerInvariant() is ".jar" or ".zip" or ".litemod";
+
+    public static void VerifyArchive(string filename, Kind kind)
+    {
+        using var archive = ZipFile.OpenRead(filename);
+        if (archive.Entries.Count is 0 or > 100000) throw new InvalidDataException("Invalid archive");
+        if (kind == Kind.Plugin)
+        {
+            var descriptor = archive.GetEntry("paper-plugin.yml") ?? archive.GetEntry("plugin.yml");
+            if (descriptor is null || descriptor.Length is 0 or > 131072)
+                throw new InvalidDataException("Missing plugin.yml or paper-plugin.yml");
+        }
+    }
+
+    public static async Task Fetch(HttpClient client, ResourceFile file, string target, CancellationToken ct, Game.TaskTransfer? transfer = null)
+    {
+        if (!Uri.TryCreate(file.Url, UriKind.Absolute, out var link) || link.Scheme != Uri.UriSchemeHttps ||
+            !link.IsDefaultPort || link.UserInfo.Length > 0 || link.IsLoopback)
+            throw new InvalidDataException("No HTTPS download: " + file.Name);
+        if (file.Hash.Length is not (40 or 128) || !file.Hash.All(Uri.IsHexDigit))
+            throw new InvalidDataException("Missing file checksum: " + file.Name);
+        if (file.Size > MaxDownload || file.Size < 0) throw new InvalidDataException(file.Name);
+        using var response = await client.GetAsync(link, HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false);
+        response.EnsureSuccessStatusCode();
+        if (response.Content.Headers.ContentLength > MaxDownload) throw new InvalidDataException(file.Name);
+        using var hash = IncrementalHash.CreateHash(file.Hash.Length == 40 ? HashAlgorithmName.SHA1 : HashAlgorithmName.SHA512);
+        await using var input = await response.Content.ReadAsStreamAsync(ct).ConfigureAwait(false);
+        await using var output = new FileStream(target, FileMode.CreateNew, FileAccess.Write, FileShare.None, 81920, true);
+        byte[] buffer = new byte[81920];
+        long size = 0;
+        int read;
+        while ((read = await input.ReadAsync(buffer, ct).ConfigureAwait(false)) > 0)
+        {
+            transfer?.RecordDownload(read);
+            size += read;
+            transfer?.FileProgress(size, file.Size > 0 ? file.Size : response.Content.Headers.ContentLength ?? 0);
+            if (size > MaxDownload || (file.Size > 0 && size > file.Size)) throw new InvalidDataException(file.Name);
+            hash.AppendData(buffer, 0, read);
+            await output.WriteAsync(buffer.AsMemory(0, read), ct).ConfigureAwait(false);
+        }
+        if (size == 0 || (file.Size > 0 && size != file.Size) || !Convert.ToHexString(hash.GetHashAndReset()).Equals(file.Hash, IgnoreCase))
+            throw new InvalidDataException("File verification failed: " + file.Name);
+    }
+
+    public static async Task<string> Download(HttpClient client, ResourceFile file, string dest, Kind kind, CancellationToken ct, Game.TaskTransfer? transfer = null)
+    {
+        string name = Leaf(file.Name);
+        bool allowed = kind switch
+        {
+            Kind.Mod => IsMod(name),
+            Kind.Plugin => name.EndsWith(".jar", IgnoreCase),
+            Kind.Modpack => name.EndsWith(".mrpack", IgnoreCase) || name.EndsWith(".zip", IgnoreCase),
+            _ => name.EndsWith(".zip", IgnoreCase)
+        };
+        if (!allowed) throw new InvalidDataException(name);
+        string path = Resolve(dest, name);
+        if (File.Exists(path)) throw new IOException("File exists: " + path);
+        string temp = TempIn(dest);
+        try
+        {
+            transfer?.BeginBatch(1);
+            await Fetch(client, file, temp, ct, transfer);
+            VerifyArchive(temp, kind);
+            ct.ThrowIfCancellationRequested();
+            File.Move(temp, path);
+            transfer?.CompleteFile();
+            return path;
+        }
+        finally { File.Delete(temp); }
+    }
+
+    public static async Task<string> Sha1(string path, CancellationToken ct)
+    {
+        await using var stream = File.OpenRead(path);
+        return Convert.ToHexString(await SHA1.HashDataAsync(stream, ct).ConfigureAwait(false)).ToLowerInvariant();
+    }
+
+    // PCL LocalResourceFile.CurseForgeHash: CurseForge fingerprints use MurmurHash2
+    // over the file without whitespace. Count first to keep memory bounded for large mods.
+    public static uint CurseFingerprint(string path, CancellationToken ct)
+    {
+        const uint multiplier = 0x5bd1e995;
+        using var input = File.OpenRead(path);
+        byte[] buffer = new byte[81920];
+        uint length = 0;
+        int count;
+        while ((count = input.Read(buffer)) > 0)
+        {
+            ct.ThrowIfCancellationRequested();
+            for (int i = 0; i < count; i++) if (buffer[i] is not (9 or 10 or 13 or 32)) length++;
+        }
+        input.Position = 0;
+        uint state = 1 ^ length, block = 0;
+        int bits = 0;
+        unchecked
+        {
+            while ((count = input.Read(buffer)) > 0)
+            {
+                ct.ThrowIfCancellationRequested();
+                for (int i = 0; i < count; i++)
+                {
+                    byte value = buffer[i];
+                    if (value is 9 or 10 or 13 or 32) continue;
+                    block |= (uint)value << bits;
+                    bits += 8;
+                    if (bits < 32) continue;
+                    block *= multiplier;
+                    state = state * multiplier ^ (block ^ (block >> 24)) * multiplier;
+                    bits = 0;
+                    block = 0;
+                }
+            }
+            if (bits != 0) state = (state ^ block) * multiplier;
+            state = (state ^ (state >> 13)) * multiplier;
+            return state ^ (state >> 15);
+        }
+    }
+
+    public static async Task ImportMod(string source, string folder, CancellationToken ct)
+    {
+        string name = Leaf(Path.GetFileName(source));
+        if (!IsMod(name)) throw new InvalidDataException(name);
+        string temp = TempIn(folder);
+        try
+        {
+            await using (var input = File.OpenRead(source))
+            await using (var output = new FileStream(temp, FileMode.CreateNew, FileAccess.Write))
+                await input.CopyToAsync(output, ct);
+            VerifyArchive(temp, Kind.Mod);
+            ct.ThrowIfCancellationRequested();
+            File.Move(temp, Resolve(folder, name));
+        }
+        finally { File.Delete(temp); }
+    }
+
+    public static async Task ReplaceMod(HttpClient client, string folder, LocalMod mod, CancellationToken ct)
+    {
+        var file = mod.Update ?? throw new InvalidOperationException(mod.Name);
+        if (!IsMod(file.Name)) throw new InvalidDataException(file.Name);
+        string target = Resolve(folder, Leaf(file.Name) + (mod.Enabled ? "" : ".disabled"));
+        string original = Resolve(folder, mod.Name);
+        var temp = TempIn(folder);
+        try
+        {
+            await Fetch(client, file, temp, ct);
+            VerifyArchive(temp, Kind.Mod);
+            if (!mod.Hash.Equals(await Sha1(original, ct), IgnoreCase)) throw new IOException("Mod changed: " + original);
+            ct.ThrowIfCancellationRequested();
+            var backup = Path.Combine(DirectoryFor(folder, ".jimmcl-backups"), Guid.NewGuid().ToString("N") + "-" + mod.Name);
+            File.Move(original, backup);
+            try { File.Move(temp, target); }
+            catch
+            {
+                if (!File.Exists(original)) File.Move(backup, original);
+                throw;
+            }
+        }
+        finally { File.Delete(temp); }
+    }
+
+    public static string ReadText(ZipArchiveEntry entry, int limit = 1 << 20)
+    {
+        if (entry.Length > limit) throw new InvalidDataException(entry.FullName);
+        using var reader = new StreamReader(entry.Open());
+        return reader.ReadToEnd();
+    }
+
+    internal sealed record ModSnapshot(string Folder, Dictionary<string, (long Size, DateTime Modified)> Files,
+        List<LocalMod> Items);
+
+    public static List<LocalMod> EnumerateMods(string folder, CancellationToken ct, IProgress<double>? progress = null) =>
+        ScanMods(folder, ct, progress, null).Items;
+
+    // PageInstanceMod.ReloadModList skips parsing unchanged jars on tab re-entry.
+    // Check files individually because an in-place write need not touch the directory timestamp.
+    internal static ModSnapshot ScanMods(string folder, CancellationToken ct, IProgress<double>? progress, ModSnapshot? previous)
+    {
+        var stamps = new Dictionary<string, (long, DateTime)>(StringComparer.Ordinal);
+        var files = new List<(FileInfo File, string Name, string ActiveName)>();
+        foreach (var diskFile in new DirectoryInfo(folder).EnumerateFiles())
+        {
+            ct.ThrowIfCancellationRequested();
+            if ((diskFile.Attributes & FileAttributes.ReparsePoint) != 0) continue;
+            string name = diskFile.Name;
+            string activeName = name.EndsWith(".old", IgnoreCase) || name.EndsWith(".disabled", IgnoreCase)
+                ? Path.GetFileNameWithoutExtension(name) : name;
+            if (!IsMod(activeName)) continue;
+            files.Add((diskFile, name, activeName));
+            stamps.Add(name, (diskFile.Length, diskFile.LastWriteTimeUtc));
+        }
+        ct.ThrowIfCancellationRequested();
+        if (previous != null && previous.Folder == folder && previous.Files.Count == stamps.Count &&
+            previous.Items.Count == stamps.Count && stamps.All(p => previous.Files.TryGetValue(p.Key, out var stamp) && p.Value == stamp))
+            return previous;
+        var items = new List<LocalMod>(files.Count);
+        for (int i = 0; i < files.Count; i++)
+        {
+            ct.ThrowIfCancellationRequested();
+            var (diskFile, name, activeName) = files[i];
+            var item = new LocalMod(name, activeName);
+            try
+            {
+                using var zip = ZipFile.OpenRead(diskFile.FullName);
+                item.ReadMetadata(zip);
+            }
+            catch (Exception e) when (e is IOException or InvalidDataException or UnauthorizedAccessException
+                or NotSupportedException or System.Text.Json.JsonException or InvalidOperationException or ArgumentException)
+            {
+                item.Description = e.Message;
+                stamps.Remove(name); // Retry locked or incomplete downloads on the next visit.
+            }
+            items.Add(item);
+            progress?.Report((i + 1d) / files.Count);
+        }
+        return new ModSnapshot(folder, stamps, items.OrderBy(x => x.Title, StringComparer.CurrentCultureIgnoreCase).ToList());
+    }
+
+    public static (string Game, string Loader, string LoaderVersion) Profile(DesktopContext context)
+    {
+        string current = context.Version;
+        string loader = context.Loader ?? "", loaderVersion = "", game = current;
+        try
+        {
+            var visited = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            while (current.Length != 0 && visited.Add(current) && visited.Count <= 12)
+            {
+                var id = Leaf(current);
+                string path = Resolve(context.Root, $"versions/{id}/{id}.json");
+                if (!File.Exists(path)) break;
+                var root = JsonNode.Parse(File.ReadAllText(path));
+                foreach (var item in root?["libraries"].Rows() ?? [])
+                {
+                    var coords = item.Field("name").Split(':');
+                    if (coords.Length < 3) continue;
+                    var kind = coords[1] switch
+                    {
+                        "fabric-loader" => "fabric", "quilt-loader" => "quilt", "forge" => "forge",
+                        "neoforge" => "neoforge", _ => ""
+                    };
+                    if (kind.Length == 0 || loaderVersion.Length != 0) continue;
+                    loader = kind;
+                    loaderVersion = kind == "forge" && coords[2].Contains('-') ? coords[2].Split('-', 2)[1] : coords[2];
+                }
+                string parent = root.Field("inheritsFrom");
+                game = parent.Length > 0 ? parent : root.Field("clientVersion") is { Length: > 0 } client ? client : current;
+                current = parent;
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Text.Json.JsonException or InvalidDataException) { }
+        return (game, loader.ToLowerInvariant(), loaderVersion);
+    }
+}
+
+internal sealed class LocalMod(string name, string activeName)
+{
+    public string Name => name;
+    public string ActiveName => activeName;
+    public bool Enabled => name == activeName;
+    public string Title { get; private set; } = Path.GetFileNameWithoutExtension(activeName);
+    public string Version { get; private set; } = "";
+    public string Description { get; set; } = "";
+    public string Authors { get; private set; } = "";
+    public string ModId { get; private set; } = "";
+    public string Hash { get; set; } = "";
+    public uint Fingerprint { get; set; }
+    public ResourceFile? Update { get; set; }
+    public bool Selected { get; set; }
+    public string Caption => string.Join(" · ", new[] { Title, Version, Authors }.Where(x => !string.IsNullOrEmpty(x)));
+
+    public void ReadMetadata(ZipArchive zip)
+    {
+        if ((zip.GetEntry("fabric.mod.json") ?? zip.GetEntry("quilt.mod.json") ??
+            zip.GetEntry("mcmod.info") ?? zip.GetEntry("litemod.json")) is { } json)
+        {
+            var root = JsonNode.Parse(ResourceFiles.ReadText(json), documentOptions: new() {
+                AllowTrailingCommas = true, CommentHandling = System.Text.Json.JsonCommentHandling.Skip });
+            if (root is JsonArray) root = root.Rows().FirstOrDefault();
+            if (root?["modList"] is JsonArray items) root = items.Rows().FirstOrDefault();
+            var body = root?["quilt_loader"] ?? root;
+            var meta = body?["metadata"] ?? body;
+            if (meta.Field("name").Length > 0) Title = meta.Field("name");
+            ModId = body.Field("id").Length > 0 ? body.Field("id") : body.Field("modid");
+            Version = body.Field("version");
+            Description = meta.Field("description");
+            Authors = string.Join(", ", (meta?["authors"] ?? meta?["authorList"]).Rows()
+                .Select(a => a is JsonObject ? a.Field("name") : a.ToString()));
+            if (Authors.Length == 0 && meta?["contributors"] is JsonObject team)
+                Authors = string.Join(", ", team.Select(x => x.Key));
+        }
+        else if ((zip.GetEntry("META-INF/neoforge.mods.toml") ?? zip.GetEntry("META-INF/mods.toml")) is { } toml)
+        {
+            var text = ResourceFiles.ReadText(toml);
+            string Value(string field) => Regex.Match(text, "(?m)^\\s*" + field + """\s*=\s*['"]+([^'"\r\n]+)""").Groups[1].Value.Trim();
+            if (Value("displayName") is { Length: > 0 } title) Title = title;
+            ModId = Value("modId");
+            Authors = Value("authors");
+            Version = Value("version");
+            Description = Value("description");
+            if (Version.Contains("file.jarVersion") && zip.GetEntry("META-INF/MANIFEST.MF") is { } manifest)
+                Version = Regex.Match(ResourceFiles.ReadText(manifest), @"(?m)^Implementation-Version: (.+)$").Groups[1].Value.Trim();
+        }
+    }
+}

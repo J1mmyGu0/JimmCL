@@ -1,0 +1,87 @@
+<!-- PCL-CE UI/Styles/Global.axaml, Apache-2.0. JimmCL palette and native MenuItem. -->
+<Styles xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <Styles.Resources>
+        <ControlTheme x:Key="JimmMenuItem"
+                      TargetType="MenuItem">
+            <Setter Property="Foreground"
+                    Value="#2F323B" />
+            <Setter Property="Background"
+                    Value="Transparent" />
+            <Setter Property="Height"
+                    Value="26" />
+            <Setter Property="MinHeight"
+                    Value="26" />
+            <Setter Property="Padding"
+                    Value="8,0,40,0" />
+            <Setter Property="Template">
+                <ControlTemplate>
+                    <Border x:Name="PART_MenuItemBorder"
+                            Height="26"
+                            Padding="{TemplateBinding Padding}"
+                            Background="{TemplateBinding Background}">
+                        <Border.Transitions>
+                            <Transitions>
+                                <BrushTransition Property="Background" Duration="0:0:0.10"/>
+                            </Transitions>
+                        </Border.Transitions>
+                        <Grid ColumnDefinitions="Auto,*">
+                            <ContentControl Grid.Column="0"
+                                            Margin="0,0,8,0"
+                                            HorizontalAlignment="Left"
+                                            VerticalAlignment="Center"
+                                            Content="{TemplateBinding Icon}"
+                                            IsHitTestVisible="False" />
+                            <TextBlock Grid.Column="1"
+                                       VerticalAlignment="Center"
+                                       Text="{TemplateBinding Header}"
+                                       Foreground="{TemplateBinding Foreground}"
+                                       TextTrimming="CharacterEllipsis" />
+                        </Grid>
+                    </Border>
+                </ControlTemplate>
+            </Setter>
+            <Style Selector="^:pointerover /template/ Border#PART_MenuItemBorder, ^:selected /template/ Border#PART_MenuItemBorder">
+                <Setter Property="Background"
+                        Value="#EAF2FE" />
+            </Style>
+            <Style Selector="^:disabled">
+                <Setter Property="Opacity"
+                        Value="0.45" />
+            </Style>
+        </ControlTheme>
+    </Styles.Resources>
+
+        <Style Selector=":is(Control)">
+                <Setter Property="ToolTip.ShowDelay"
+                        Value="100" />
+        </Style>
+
+    <Style Selector="ContextMenu">
+        <Setter Property="Background"
+                Value="{DynamicResource ColorBrushWhite}" />
+        <Setter Property="BorderBrush"
+                Value="#2F323B" />
+        <Setter Property="BorderThickness"
+                Value="1" />
+        <Setter Property="CornerRadius"
+                Value="3" />
+        <Setter Property="Padding"
+                Value="0" />
+        <Setter Property="Margin"
+                Value="0,0,4,4" />
+    </Style>
+
+    <Style Selector="ContextMenu MenuItem">
+        <Setter Property="Theme" Value="{StaticResource JimmMenuItem}"/>
+        <Setter Property="Height"
+                Value="26" />
+        <Setter Property="MinHeight"
+                Value="26" />
+        <Setter Property="Padding"
+                Value="8,0,40,0" />
+        <Setter Property="FontSize"
+                Value="13" />
+    </Style>
+
+</Styles>
