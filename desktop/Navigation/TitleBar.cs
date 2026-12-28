@@ -214,7 +214,10 @@ public sealed partial class MainWindow
             text.Margin = new Thickness(0,0,10,0);
             text.Opacity = 0;
             text.RenderTransform = offset;
-            var symbol = new Grid { Width = 32, Children = { Glyph("BtnTitleSelect" + index,size) } };
+            var glyph = Glyph("BtnTitleSelect" + index,size);
+            // The play triangle carries more visual weight near its left edge.
+            if (id == "home") glyph.RenderTransform = new TranslateTransform(2.5,0);
+            var symbol = new Grid { Width = 32, Children = { glyph } };
             var tab = Bare("chrome",group.Label,Line(0,symbol,text));
             tab.IsVisible = !Hidden("top-" + group.Key);
             tab.Width = 32;
