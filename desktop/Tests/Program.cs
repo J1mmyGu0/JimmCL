@@ -20,7 +20,7 @@ internal static class LayoutTests
     public static void Main()
     {
         Environment.SetEnvironmentVariable("PCL_MS_CLIENT_ID","test-client",EnvironmentVariableTarget.Process);
-        Require(Accounts.Client == "6c7a72a2-eb07-4179-b567-bff878c9a4cb",
+        Require(Accounts.Client == "fe72edc2-3a6f-4280-90e8-e2beb64ce7e1",
             "a legacy override changed the JimmCL registration");
         Environment.SetEnvironmentVariable("JIMMCL_CURSEFORGE_API_KEY",null,EnvironmentVariableTarget.Process);
         Environment.SetEnvironmentVariable("JIMMCL_BUILDER_MOD_API_KEY",null,EnvironmentVariableTarget.Process);

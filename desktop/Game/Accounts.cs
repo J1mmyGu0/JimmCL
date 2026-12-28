@@ -9,7 +9,7 @@ namespace JimmCL.Desktop.Game;
 internal sealed class Accounts(DesktopContext context)
 {
     // JimmCL's public desktop registration also scopes the profile and refresh token.
-    internal static readonly string Client = "6c7a72a2-eb07-4179-b567-bff878c9a4cb";
+    internal static readonly string Client = "fe72edc2-3a6f-4280-90e8-e2beb64ce7e1";
     static readonly string Key = "msa-" + Client;
     const string Authority = "https://login.microsoftonline.com/consumers/oauth2/v2.0/";
     const string Scope = "XboxLive.signin offline_access";
