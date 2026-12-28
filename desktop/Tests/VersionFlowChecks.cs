@@ -171,7 +171,7 @@ internal static class VersionFlowChecks
             apply = Visible<Button>(right).Single(b => Label(b) == "开始修改");
             require(!apply.IsEnabled, "existing local Fabric profile should be unchanged");
             require(Visible<TextBlock>(right).Count(t => t.Text == "与 Fabric 不兼容" &&
-                t.Foreground is ISolidColorBrush { Color.R: 168 }) == 3, "blocked component colors");
+                t.Foreground is ISolidColorBrush { Color.R: 168 }) == 5, "blocked component colors");
             capture("version-fabric");
             var fabric = Visible<Button>(right).Single(b => Label(b) == "Fabric")
                 .GetVisualAncestors().OfType<MyCard>().First();

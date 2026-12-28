@@ -38,7 +38,14 @@ public sealed partial class GameEngine
         {
             string url = LoaderApi(loader) + "/" + Uri.EscapeDataString(FileName(mcId));
             var list = (await JsonFromAsync(url, ct).ConfigureAwait(false)).AsArray();
-            return list.Select(entry => entry!["loader"]!["version"]!.ToString()).Distinct().ToList();
+            var entries = list.Select(entry =>
+            {
+                var loaderInfo = entry?["loader"];
+                string version = loaderInfo?["version"]?.ToString() ?? "";
+                bool? stable = loaderInfo?["stable"] is JsonValue flag && flag.TryGetValue<bool>(out bool value) ? value : null;
+                return (Version: version, Stable: stable);
+            }).Where(entry => entry.Version.Length > 0);
+            return SortLoaderVersions(entries);
         }
         if (kind == "cleanroom")
         {
@@ -142,6 +149,21 @@ public sealed partial class GameEngine
             }
         }
         return result.OrderByDescending(x => ReleaseKey(x.Tag)).ThenByDescending(x => x.Tag, StringComparer.Ordinal).ToList();
+    }
+
+    internal static List<string> SortLoaderVersions(IEnumerable<(string Version, bool? Stable)> entries)
+    {
+        static bool Stable(string version, bool? declared)
+        {
+            if (declared is { } flag) return flag;
+            string lower = version.ToLowerInvariant();
+            return !(lower.Contains("alpha") || lower.Contains("beta") || lower.Contains("rc"));
+        }
+        return entries.GroupBy(entry => entry.Version, StringComparer.OrdinalIgnoreCase).Select(group => group.First())
+            .OrderBy(entry => Stable(entry.Version, entry.Stable) ? 0 : 1)
+            .ThenByDescending(entry => Version.TryParse(entry.Version.TrimStart('v', 'V').Split('-', '+')[0], out var version) ? version : new Version())
+            .ThenByDescending(entry => entry.Version, StringComparer.Ordinal)
+            .Select(entry => entry.Version).ToList();
     }
 
     private static Version ReleaseKey(string tag)

@@ -663,6 +663,7 @@ public sealed partial class MainWindow
                     if (group.Key == "2" && group.Select(x => x.Loader).Distinct().Count() == 1)
                     {
                         string loader = group.First().Loader;
+                        if (loader == "LegacyFabric") loader = "Legacy Fabric";
                         if (loader != "") title = loader + T(" 版本"," versions"," 版本");
                     }
                     if (view == "java") title += " (" + group.Count() + ")";

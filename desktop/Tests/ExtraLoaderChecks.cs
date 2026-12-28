@@ -30,6 +30,15 @@ internal static class ExtraLoaderChecks
                 !LoaderOptions.MatchesExclusive(["cleanroom", "forge"], "Forge") &&
                 !LoaderOptions.MatchesExclusive([], "Quilt"),
                 "strict loader validation requires an exact singleton loader set");
+        require(GameEngine.SortLoaderVersions([
+                    ("0.20.0-beta.9", null), ("0.19.0", null), ("0.21.0", true), ("0.20.0", null)
+                ]).SequenceEqual(["0.21.0", "0.20.0", "0.19.0", "0.20.0-beta.9"]),
+                "Quilt/Legacy Fabric versions put stable builds first, then descending version order");
+        var legacyFile = new ResourceFile("id", "1.0", "Legacy Mod", "https://example.invalid/mod.jar", 1, "",
+            ["1.8.9"], ["legacy-fabric"], "2024-01-01", "", []);
+        require(legacyFile.Supports("1.8.9", "LegacyFabric") && legacyFile.Supports("1.8.9", "legacy-fabric") &&
+                LoaderOptions.LoaderTags(["Fabric", "neoforge", "optimization"]).SequenceEqual(["fabric", "neoforge"]),
+                "resource file filters canonicalize LegacyFabric and ignore non-loader categories");
 
         var dir = Directory.CreateTempSubdirectory("jimmcl-extra-loaders-");
         try

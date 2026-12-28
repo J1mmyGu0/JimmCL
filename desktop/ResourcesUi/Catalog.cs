@@ -42,6 +42,7 @@ internal static class JsonValues
 internal sealed class Catalog(DesktopContext context)
 {
     private const int PageSize = 20;
+    private static int ResultPageSize(Query query) => query.StrictLoader && query.Loader.Length > 0 ? 100 : PageSize;
     private const string BuilderHost = "www.ddmine.qd.je";
     private static readonly HttpClient Api = new(new HttpClientHandler { AllowAutoRedirect = false, UseCookies = false })
     {
@@ -108,7 +109,8 @@ internal sealed class Catalog(DesktopContext context)
         // have an equivalent. Do not mix unrelated results into a filtered page.
         if (query.Category.EndsWith('/') && query.Category.Length > 1)
         {
-            yield return Source.CurseForge;
+            if (query.Loader.Length == 0 || LoaderOptions.CurseForgeId(query.Loader) is not null)
+                yield return Source.CurseForge;
             yield break;
         }
         if (query.Kind != Kind.World) yield return Source.Modrinth;
@@ -131,7 +133,7 @@ internal sealed class Catalog(DesktopContext context)
                         throw new InvalidOperationException(context.T("此站点不提供该资源", "Resource type not available here", "此網站不提供該資源"));
                     if (source == Source.CurseForge ? query.Category.StartsWith('/') : query.Category.EndsWith('/'))
                         throw new InvalidOperationException(context.T("此来源没有对应的类型", "This category is unavailable here", "此來源沒有對應的類型"));
-                    return await SearchOne(source, query, page * PageSize, ct);
+                    return await SearchOne(source, query, page * ResultPageSize(query), ct);
                 }
                 catch (Exception ex) when (!ct.IsCancellationRequested)
                 {
@@ -158,13 +160,14 @@ internal sealed class Catalog(DesktopContext context)
         string search = await Task.Run(() => WikiAliases.Search(source, q), ct);
         if (source == Source.CurseForge)
         {
+            int size = ResultPageSize(q);
             int classId = q.Kind switch
             {
                 Kind.Mod => 6, Kind.Modpack => 4471, Kind.Datapack => 6945, Kind.Shader => 6552,
                 Kind.Resourcepack => 12, Kind.World => 17, Kind.Plugin => 5, _ => throw new ArgumentOutOfRangeException()
             };
             int loaderId = LoaderOptions.CurseForgeId(q.Loader) ?? 0;
-            string uri = $"mods/search?gameId=432&sortField=2&sortOrder=desc&classId={classId}&pageSize={PageSize}&index={offset}&searchFilter={Escape(search)}";
+            string uri = $"mods/search?gameId=432&sortField=2&sortOrder=desc&classId={classId}&pageSize={size}&index={offset}&searchFilter={Escape(search)}";
             if (loaderId > 0 && q.Kind is Kind.Mod or Kind.Modpack) uri += "&modLoaderType=" + loaderId;
             if (q.Game.Length > 0) uri += "&gameVersion=" + Escape(q.Game);
             if (int.TryParse(q.Category.Split('/')[0], out int category)) uri += "&categoryId=" + category;
@@ -189,7 +192,7 @@ internal sealed class Catalog(DesktopContext context)
             facets.Add(["categories:" + LoaderOptions.Category(q.Loader)]);
         string tag = q.Category.Split('/')[^1];
         if (tag.Length > 0 && !int.TryParse(tag, out _)) facets.Add(["categories:" + tag]);
-        var result = await Request(source, $"search?limit={PageSize}&offset={offset}&query={Escape(search)}&facets={Escape(JsonSerializer.Serialize(facets))}", ct).ConfigureAwait(false);
+        var result = await Request(source, $"search?limit={ResultPageSize(q)}&offset={offset}&query={Escape(search)}&facets={Escape(JsonSerializer.Serialize(facets))}", ct).ConfigureAwait(false);
         var rawHits = result["hits"].Rows().Select(hit => (row: hit, loaders: LoaderOptions.LoaderTags(hit["categories"].Strings()))).ToList();
         bool modrinthHasMore = rawHits.Count > 0 && offset + rawHits.Count < result.Number("total_hits");
         var hits = q.StrictLoader && q.Loader.Length > 0
