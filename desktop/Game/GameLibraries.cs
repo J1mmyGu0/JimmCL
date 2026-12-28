@@ -116,7 +116,10 @@ public sealed partial class GameEngine
             }
         }
         // Cleanroom ships a modern ICU4J; the legacy Forge 1.12.2 ICU overlay clashes with it.
-        if (result.ContainsKey("com.ibm.icu:icu4j")) result.Remove("com.ibm.icu:icu4j-core-mojang");
+        if (result.Values.Any(library => library.Coordinate.StartsWith("com.ibm.icu:icu4j:", StringComparison.OrdinalIgnoreCase)) ||
+            result.ContainsKey("com.ibm.icu:icu4j"))
+            foreach (string key in result.Keys.Where(key => key.StartsWith("com.ibm.icu:icu4j-core-mojang", StringComparison.OrdinalIgnoreCase)).ToList())
+                result.Remove(key);
         return result.Values.ToList();
     }
 

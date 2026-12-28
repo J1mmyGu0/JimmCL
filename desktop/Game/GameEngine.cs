@@ -106,7 +106,7 @@ public sealed partial class GameEngine(string root)
             if (profile["libraries"] is JsonArray libraries)
             {
                 var names = libraries.OfType<JsonObject>().Select(x => x["name"]?.ToString() ?? "").ToArray();
-                bool Has(string name) => names.Any(value => value.StartsWith(name + ":", StringComparison.Ordinal));
+                bool Has(string name) => names.Any(value => value.StartsWith(name + ":", StringComparison.OrdinalIgnoreCase));
                 bool legacyFabric = names.Any(value => value.StartsWith("net.legacyfabric:", StringComparison.OrdinalIgnoreCase)) ||
                                     id.StartsWith("legacyfabric-", StringComparison.OrdinalIgnoreCase);
                 bool cleanroom = names.Any(value => value.Contains("cleanroommc", StringComparison.OrdinalIgnoreCase)) ||
