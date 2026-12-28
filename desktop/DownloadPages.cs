@@ -575,6 +575,12 @@ public sealed partial class MainWindow
         Button? download = null;
         string Incompatible(string name) =>
             T($"与 {name} 不兼容", $"Incompatible with {name}", $"與 {name} 不相容");
+        static string Label(string kind) => kind == "LegacyFabric" ? "Legacy Fabric" : kind;
+        static string? LoaderKind(string value) => value.ToLowerInvariant() switch
+        {
+            "fabric" => "Fabric", "forge" => "Forge", "neoforge" => "NeoForge", "quilt" => "Quilt",
+            "legacy-fabric" or "legacyfabric" => "LegacyFabric", "cleanroom" => "Cleanroom", _ => null
+        };
         string? NameError()
         {
             string raw = name.Text ?? "";
@@ -646,6 +652,23 @@ public sealed partial class MainWindow
                     return empty;
                 return null;
             }
+            if (kind is "Quilt" or "LegacyFabric")
+            {
+                if (components?.Opt != null) return Incompatible("OptiFine");
+                if (selectedLoader != null && selectedLoader != kind) return Incompatible(Label(selectedLoader));
+                if (loaderLoaded.Contains(kind) && loaderItems.TryGetValue(kind, out var items) && items.Count == 0)
+                    return empty;
+                return null;
+            }
+            if (kind == "Cleanroom")
+            {
+                if (mc != "1.12.2") return T("仅支持 1.12.2", "Minecraft 1.12.2 only", "僅支援 1.12.2");
+                if (components?.Opt != null) return Incompatible("OptiFine");
+                if (selectedLoader != null && selectedLoader != kind) return Incompatible(Label(selectedLoader));
+                if (loaderLoaded.Contains(kind) && loaderItems.TryGetValue(kind, out var cleanroomItems) && cleanroomItems.Count == 0)
+                    return empty;
+                return null;
+            }
             return null;
         }
         void Update()
@@ -670,6 +693,9 @@ public sealed partial class MainWindow
             // the normalized lowercase id returned by InstallLoaderAsync.
             string next = mc;
             if (selectedLoader == "Fabric") next += "-Fabric " + BeforeBuild(selectedBuild);
+            else if (selectedLoader == "Quilt") next += "-Quilt_" + BeforeBuild(selectedBuild);
+            else if (selectedLoader == "LegacyFabric") next += "-LegacyFabric_" + BeforeBuild(selectedBuild);
+            else if (selectedLoader == "Cleanroom") next += "-Cleanroom_" + BeforeBuild(selectedBuild);
             else if (selectedLoader == "Forge") next += "-Forge_" + selectedBuild;
             else if (selectedLoader == "NeoForge") next += "-NeoForge_" + BeforeBuild(selectedBuild);
             next += components.Suffix;
@@ -685,6 +711,8 @@ public sealed partial class MainWindow
                 updatingName = false;
             }
             string logoPath = selectedLoader == "Fabric" ? "Blocks/Fabric"
+                : selectedLoader is "Quilt" or "LegacyFabric" ? "Blocks/Fabric"
+                : selectedLoader == "Cleanroom" ? "Blocks/Anvil"
                 : selectedLoader == "Forge" ? "Blocks/Anvil"
                 : selectedLoader == "NeoForge" ? "Blocks/NeoForge"
                 : components.Lite != null ? "Blocks/Egg"
@@ -851,7 +879,7 @@ public sealed partial class MainWindow
             if (loaders.TryGetValue(kind, out var card)) card.Expand(false);
             Update();
         }
-        void AddLoader(string kind, string icon)
+        void AddLoader(string kind, string icon, string? label = null)
         {
             async Task Load(StackPanel body)
             {
@@ -895,7 +923,7 @@ public sealed partial class MainWindow
                 }
                 finally { loaderBusy.Remove(kind); }
             }
-            var card = new D.Fold(kind, body => _ = Load(body), icon, () => ClearLoader(kind),
+            var card = new D.Fold(label ?? kind, body => _ = Load(body), icon, () => ClearLoader(kind),
                 T("取消安装", "Clear selection", "取消安裝"), editing);
             loaders.Add(kind, card);
             sheet.Children.Add(card.View);
@@ -927,11 +955,18 @@ public sealed partial class MainWindow
         if (game.ReleaseTime == default ? Version.TryParse(mc, out var parsed) && parsed >= new Version(1, 20, 1)
             : game.ReleaseTime.UtcDateTime >= new DateTime(2023, 7, 11))
             AddLoader("NeoForge", "Blocks/NeoForge");
-        if (Version.TryParse(mc, out var mcVersion) ? mcVersion >= new Version(1, 14) : game.ReleaseTime.Year >= 2018)
+        bool fabricAvailable = Version.TryParse(mc, out var mcVersion) ? mcVersion >= new Version(1, 14) : game.ReleaseTime.Year >= 2018;
+        if (fabricAvailable)
         {
             AddLoader("Fabric", "Blocks/Fabric");
-            sheet.Children.Add(addApi.View);
         }
+        if (Version.TryParse(mc, out _))
+        {
+            AddLoader("Quilt", "Blocks/Fabric", "Quilt");
+            AddLoader("LegacyFabric", "Blocks/Fabric", "Legacy Fabric");
+        }
+        if (mc == "1.12.2") AddLoader("Cleanroom", "Blocks/Anvil", "Cleanroom");
+        if (fabricAvailable) sheet.Children.Add(addApi.View);
         components.AddTo(sheet);
         foreach (var item in sheet.Children)
             if (item != nameCard && item != nameHint)
@@ -1110,6 +1145,8 @@ public sealed partial class MainWindow
                             ctx.Save();
                         }
                     }
+                    if (loader == "Cleanroom")
+                        GameEngine.DisableCleanroomSplash(ResourceFiles.DirectoryFor(root, $"versions/{id}"));
                     Report(T("安装完成", "Installed", "安裝完成") + " · " + id, HintKind.Green);
                 });
                 await Task.WhenAny(started.Task, job);
@@ -1152,13 +1189,12 @@ public sealed partial class MainWindow
         if (sourceId != null && sourceId == ctx.Version)
         {
             var configured = ResourceFiles.Profile(ctx);
-            var loader = loaders.Keys.FirstOrDefault(k => k.Equals(configured.Loader, StringComparison.OrdinalIgnoreCase));
+            var loader = LoaderKind(configured.Loader);
+            if (loader != null && !loaders.ContainsKey(loader)) loader = null;
             if (changedGame)
             {
-                initialLoader = configured.Loader switch
-                {
-                    "fabric" => "Fabric", "forge" => "Forge", "neoforge" => "NeoForge", _ => null
-                };
+                initialLoader = LoaderKind(configured.Loader);
+                if (initialLoader != null && !loaders.ContainsKey(initialLoader)) initialLoader = null;
                 initialBuild = initialLoader == null ? null : configured.LoaderVersion;
                 if (initialLoader == "Fabric") initialApi = edit?.FabricApi;
             }

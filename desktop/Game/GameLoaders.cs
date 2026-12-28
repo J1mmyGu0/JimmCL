@@ -12,6 +12,7 @@ public sealed partial class GameEngine
     {
         "fabric" => "https://meta.fabricmc.net/v2/versions/loader",
         "quilt" => "https://meta.quiltmc.org/v3/versions/loader",
+        "legacyfabric" => "https://meta.legacyfabric.net/v2/versions/loader",
         "forge" => "https://maven.minecraftforge.net/net/minecraftforge/forge",
         "neoforge" => "https://maven.neoforged.net/releases/net/neoforged/neoforge",
         _ => throw new ArgumentException($"Unknown loader: {loader}")
@@ -32,11 +33,17 @@ public sealed partial class GameEngine
 
     public async Task<IReadOnlyList<string>> LoadersAsync(string mcId, string loader, CancellationToken ct)
     {
-        if (loader.ToLowerInvariant() is "fabric" or "quilt")
+        string kind = loader.ToLowerInvariant();
+        if (kind is "fabric" or "quilt" or "legacyfabric")
         {
             string url = LoaderApi(loader) + "/" + Uri.EscapeDataString(FileName(mcId));
             var list = (await JsonFromAsync(url, ct).ConfigureAwait(false)).AsArray();
             return list.Select(entry => entry!["loader"]!["version"]!.ToString()).Distinct().ToList();
+        }
+        if (kind == "cleanroom")
+        {
+            if (mcId != "1.12.2") return [];
+            return (await CleanroomReleasesAsync(ct).ConfigureAwait(false)).Select(release => release.Tag).ToList();
         }
         string repo = ForgeRepository(loader, mcId);
         string prefix = ForgePrefix(loader, mcId);
@@ -54,8 +61,9 @@ public sealed partial class GameEngine
         string kind = loader.ToLowerInvariant();
         FileName(mcId);
         FileName(loaderVersion);
-        if (kind is not ("fabric" or "quilt" or "forge" or "neoforge"))
+        if (kind is not ("fabric" or "quilt" or "legacyfabric" or "forge" or "neoforge" or "cleanroom"))
             throw new ArgumentException($"Unknown loader: {loader}");
+        if (kind == "cleanroom" && mcId != "1.12.2") throw new InvalidDataException("Cleanroom only supports Minecraft 1.12.2.");
         string id = $"{mcId}-{kind}-{loaderVersion}";
         if (File.Exists(Metadata(id)))
         {
@@ -76,16 +84,22 @@ public sealed partial class GameEngine
         FileName(mcId);
         FileName(loaderVersion);
         FileName(id);
-        if (kind is not ("fabric" or "quilt" or "forge" or "neoforge"))
+        if (kind is not ("fabric" or "quilt" or "legacyfabric" or "forge" or "neoforge" or "cleanroom"))
             throw new ArgumentException($"Unknown loader: {loader}");
         var vanilla = await PrepareAsync(mcId, true, progress, ct).ConfigureAwait(false);
-        string java = await SelectJavaAsync(vanilla.Major, vanilla.Component, progress, ct).ConfigureAwait(false);
+        string java = kind == "cleanroom"
+            ? await SelectJavaAsync(25, null, progress, ct).ConfigureAwait(false)
+            : await SelectJavaAsync(vanilla.Major, vanilla.Component, progress, ct).ConfigureAwait(false);
         progress.Report($"{loader} · {loaderVersion}");
         JsonObject profile;
-        if (kind is "fabric" or "quilt")
+        if (kind is "fabric" or "quilt" or "legacyfabric")
         {
             string url = $"{LoaderApi(loader)}/{Uri.EscapeDataString(mcId)}/{Uri.EscapeDataString(loaderVersion)}/profile/json";
             profile = (await JsonFromAsync(url, ct).ConfigureAwait(false)).AsObject();
+        }
+        else if (kind == "cleanroom")
+        {
+            profile = await CleanroomProfileAsync(mcId, kind, loaderVersion, id, progress, ct).ConfigureAwait(false);
         }
         else
         {
@@ -98,6 +112,102 @@ public sealed partial class GameEngine
         await FetchAllAsync(SelectLibraries([profile]).Select(l => l.File), true, loader, progress, ct)
             .ConfigureAwait(false);
         return profile;
+    }
+
+    internal sealed record CleanroomRelease(string Tag, string InstallerUrl, long Size);
+
+    private static List<CleanroomRelease>? cleanroomReleases;
+    private static readonly SemaphoreSlim CleanroomGate = new(1, 1);
+
+    /// <summary>Parse the GitHub Releases response without requiring a network call (used by tests).</summary>
+    internal static IReadOnlyList<CleanroomRelease> ParseCleanroomReleases(string json)
+    {
+        var result = new List<CleanroomRelease>();
+        var releases = JsonNode.Parse(json) as JsonArray ?? throw new InvalidDataException("Invalid Cleanroom releases response.");
+        foreach (var release in releases.OfType<JsonObject>())
+        {
+            if (release["draft"]?.GetValue<bool>() == true) continue;
+            string tag = release["tag_name"]?.ToString() ?? "";
+            if (tag.Length == 0 || release["assets"] is not JsonArray assets) continue;
+            foreach (var asset in assets.OfType<JsonObject>())
+            {
+                string name = asset["name"]?.ToString() ?? "", url = asset["browser_download_url"]?.ToString() ?? "";
+                if (!name.EndsWith("-installer.jar", StringComparison.OrdinalIgnoreCase) || url.Length == 0) continue;
+                if (!Uri.TryCreate(url, UriKind.Absolute, out var uri) || uri.Scheme != Uri.UriSchemeHttps ||
+                    !uri.Host.Equals("github.com", StringComparison.OrdinalIgnoreCase) ||
+                    !uri.AbsolutePath.StartsWith("/CleanroomMC/Cleanroom/releases/download/", StringComparison.Ordinal))
+                    continue;
+                result.Add(new(tag, url, asset["size"]?.GetValue<long>() ?? 0));
+                break;
+            }
+        }
+        return result.OrderByDescending(x => ReleaseKey(x.Tag)).ThenByDescending(x => x.Tag, StringComparer.Ordinal).ToList();
+    }
+
+    private static Version ReleaseKey(string tag)
+    {
+        string text = tag.TrimStart('v', 'V').Split('-', '+')[0];
+        return Version.TryParse(text, out var version) ? version : new Version();
+    }
+
+    private async Task<IReadOnlyList<CleanroomRelease>> CleanroomReleasesAsync(CancellationToken ct)
+    {
+        if (cleanroomReleases is { } cached) return cached;
+        await CleanroomGate.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            if (cleanroomReleases is { } ready) return ready;
+            var json = (await JsonFromAsync("https://api.github.com/repos/CleanroomMC/Cleanroom/releases?per_page=100", ct)
+                .ConfigureAwait(false)).ToJsonString();
+            var parsed = ParseCleanroomReleases(json);
+            if (parsed.Count == 0) throw new InvalidDataException("No Cleanroom installer builds are available.");
+            return cleanroomReleases = parsed.ToList();
+        }
+        finally { CleanroomGate.Release(); }
+    }
+
+    // Cleanroom installers use the legacy Forge profile layout: install_profile.json points at a
+    // version JSON inside the JAR and the loader itself is shipped under the installer's maven/ tree.
+    private async Task<JsonObject> CleanroomProfileAsync(string mcId, string kind, string version, string id,
+        IProgress<string> progress, CancellationToken ct)
+    {
+        var release = (await CleanroomReleasesAsync(ct).ConfigureAwait(false))
+            .FirstOrDefault(item => item.Tag.Equals(version, StringComparison.Ordinal))
+            ?? throw new InvalidDataException($"Cleanroom {version} is not an available installer build.");
+        string temp = Directory.CreateDirectory(Path.Combine(home, "bin", "JimmCL-" + Guid.NewGuid().ToString("N"))).FullName;
+        try
+        {
+            string installerPath = Path.Combine(temp, "cleanroom-installer.jar");
+            var transfer = progress as TaskTransfer;
+            await FetchStandaloneAsync(new Artifact(installerPath, release.InstallerUrl, null,
+                release.Size > 0 ? release.Size : 0), ct, transfer).ConfigureAwait(false);
+            using var zip = ZipFile.OpenRead(installerPath);
+            async Task<JsonObject> ReadZipJson(string name)
+            {
+                var entry = zip.GetEntry(name.TrimStart('/')) ?? throw new InvalidDataException("Missing " + name);
+                await using var stream = entry.Open();
+                return (await JsonNode.ParseAsync(stream, documentOptions: ReadOptions, cancellationToken: ct)
+                    .ConfigureAwait(false))?.AsObject() ?? throw new InvalidDataException("Empty " + name);
+            }
+            var install = await ReadZipJson("install_profile.json").ConfigureAwait(false);
+            if (install["minecraft"] is { } baseGame && baseGame.ToString() != mcId)
+                throw new InvalidDataException($"Cleanroom installer requires Minecraft {baseGame}.");
+            var profile = install["versionInfo"] as JsonObject ??
+                await ReadZipJson(install["json"]?.ToString() ?? "version.json").ConfigureAwait(false);
+            profile = profile.DeepClone().AsObject();
+            profile["id"] = id;
+            profile["inheritsFrom"] = mcId;
+            foreach (var entry in zip.Entries.Where(entry => entry.Name.Length > 0 && entry.FullName.StartsWith("maven/", StringComparison.OrdinalIgnoreCase)))
+            {
+                ct.ThrowIfCancellationRequested();
+                string path = RelativeFile(Libraries, entry.FullName[6..]);
+                if (File.Exists(path)) continue;
+                Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+                entry.ExtractToFile(path);
+            }
+            return profile;
+        }
+        finally { try { Directory.Delete(temp, true); } catch (IOException) { } catch (UnauthorizedAccessException) { } }
     }
 
     private string LibraryPath(string name) => RelativeFile(Libraries, MavenPath(name));

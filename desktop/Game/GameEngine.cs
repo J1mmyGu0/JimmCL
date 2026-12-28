@@ -107,10 +107,15 @@ public sealed partial class GameEngine(string root)
             {
                 var names = libraries.OfType<JsonObject>().Select(x => x["name"]?.ToString() ?? "").ToArray();
                 bool Has(string name) => names.Any(value => value.StartsWith(name + ":", StringComparison.Ordinal));
-                loader = Has("net.neoforged:neoforge") || Has("net.neoforged:forge") ? "NeoForge" :
+                bool legacyFabric = names.Any(value => value.StartsWith("net.legacyfabric:", StringComparison.OrdinalIgnoreCase)) ||
+                                    id.StartsWith("legacyfabric-", StringComparison.OrdinalIgnoreCase);
+                bool cleanroom = names.Any(value => value.Contains("cleanroommc", StringComparison.OrdinalIgnoreCase)) ||
+                                 id.StartsWith("cleanroom-", StringComparison.OrdinalIgnoreCase);
+                loader = Has("org.quiltmc:quilt-loader") ? "Quilt" :
+                    Has("net.fabricmc:fabric-loader") ? (legacyFabric ? "LegacyFabric" : "Fabric") :
+                    cleanroom ? "Cleanroom" :
+                    Has("net.neoforged:neoforge") || Has("net.neoforged:forge") ? "NeoForge" :
                     Has("net.minecraftforge:forge") || Has("net.minecraftforge:fmlloader") ? "Forge" :
-                    Has("org.quiltmc:quilt-loader") ? "Quilt" :
-                    Has("net.fabricmc:fabric-loader") ? "Fabric" :
                     Has("com.mumfrey:liteloader") ? "LiteLoader" :
                     Has("optifine:OptiFine") ? "OptiFine" : "";
                 // PCL also writes merged profiles without an inheritsFrom property.
@@ -310,10 +315,12 @@ public sealed partial class GameEngine(string root)
         }
         var runtime = Last(chain, "javaVersion");
         int major = runtime?["majorVersion"]?.GetValue<int>() ?? 8;
+        bool cleanroom = Describe(id).Loader == "Cleanroom";
+        if (cleanroom) major = Math.Max(major, 25);
         var assetIndex = Last(chain, "assetIndex");
         string assetId = FileName(assetIndex?["id"]?.ToString() ?? Last(chain, "assets")?.ToString() ?? "legacy");
         return new PreparedPlan(new Prepared(chain, client.Path, libraries, assetId, logFile, major,
-            runtime?["component"]?.ToString()), files);
+            cleanroom ? null : runtime?["component"]?.ToString()), files);
     }
 
     private async Task DownloadPreparedAsync(PreparedPlan plan, bool verify, IProgress<string> progress,

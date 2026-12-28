@@ -76,20 +76,33 @@ public sealed partial class ResourcePages
         header.HorizontalAlignment = HorizontalAlignment.Left;
         header.VerticalAlignment = VerticalAlignment.Top;
         var search = new TextBox { MinHeight = 28, FontSize = 13 };
-        var sources = new List<Source> { Source.All, Source.CurseForge, Source.Modrinth };
-        if (kind == Kind.Mod) sources.Add(Source.Builder);
-        var source = Options(sources.Select(x => x switch
+        var sourceChoices = new List<(Source Source, string? Loader, string Label)>
         {
-            Source.All => all, Source.Builder => T("构筑者", "Builder", "構築者"), _ => x.ToString()
-        }).ToArray());
+            (Source.All, null, all), (Source.CurseForge, null, "CurseForge"), (Source.Modrinth, null, "Modrinth")
+        };
+        if (kind == Kind.Mod) sourceChoices.Add((Source.Builder, null, T("构筑者", "Builder", "構築者")));
+        if (kind is Kind.Mod or Kind.Modpack)
+            foreach (var option in LoaderOptions.New) sourceChoices.Add((Source.All, option.Key, option.Label));
+        var source = Options(sourceChoices.Select(choice => choice.Label).ToArray());
         if (kind == Kind.World) { source.SelectedIndex = 1; source.IsEnabled = false; }
         string anyVersion = T("全部 (也可自行输入)", "All (or enter a version)", "全部 (也可自行輸入)");
         var game = Options([anyVersion, "26.2", "26.1", "1.21.11", "1.21.8", "1.21.4", "1.21.1", "1.20.1",
             "1.19.2", "1.18.2", "1.16.5", "1.12.2", "1.7.10"], true);
-        string[] loaders = [T("任意 Mod 加载器", "Any mod loader", "任意 Mod 載入器"), "Forge", "NeoForge", "Fabric", "LiteLoader"];
-        var loader = Options(loaders);
+        string[] loaderKeys = ["", "Forge", "NeoForge", "Fabric", "Quilt", "LegacyFabric", "Cleanroom", "LiteLoader"];
+        string[] loaderLabels = [T("任意 Mod 加载器", "Any mod loader", "任意 Mod 載入器"), "Forge", "NeoForge", "Fabric",
+            "Quilt", "Legacy Fabric", "Cleanroom", "LiteLoader"];
+        var loader = Options(loaderLabels);
         loader.IsVisible = false;
         loader.Margin = new Thickness(10, 0, 0, 0);
+        var strict = new CheckBox
+        {
+            Content = T("使用严格校验", "Strict loader validation", "使用嚴格驗證"),
+            IsVisible = kind is Kind.Mod or Kind.Modpack,
+            Margin = new Thickness(0, 0, 14, 0)
+        };
+        ToolTip.SetTip(strict, T("只显示完全属于所选加载器的 Mod，不会展示其他来源的兼容 Mod。",
+            "Show only mods whose loader set exactly matches the selected loader; compatibility tags from other loaders are excluded.",
+            "只顯示完全屬於所選載入器的 Mod，不會展示其他來源的相容 Mod。"));
         var categories = Categories(kind);
         var category = Options([all, .. categories.Select(c => c.Name)]);
         var filters = new Grid
@@ -116,7 +129,7 @@ public sealed partial class ResourcePages
         Field(source, 5, 0);
         Field(Label(T("版本", "Version", "版本"), 13), 0, 2);
         Field(game, 1, 2, 2);
-        if (kind == Kind.Mod) Field(loader, 2, 2);
+        if (kind is Kind.Mod or Kind.Modpack) Field(loader, 2, 2);
         string GameVersion()
         {
             var version = game.Text?.Trim() ?? "";
@@ -124,7 +137,7 @@ public sealed partial class ResourcePages
         }
         void UpdateLoader()
         {
-            if (kind != Kind.Mod || game.IsDropDownOpen) return;
+            if (kind is not (Kind.Mod or Kind.Modpack) || game.IsDropDownOpen) return;
             loader.IsVisible = GameVersion().Length > 0;
             Grid.SetColumnSpan(game, loader.IsVisible ? 1 : 2);
             if (!loader.IsVisible) loader.SelectedIndex = 0;
@@ -189,14 +202,19 @@ public sealed partial class ResourcePages
             var profile = ResourceFiles.Profile(context);
             game.Text = profile.Game;
             UpdateLoader();
-            loader.SelectedIndex = Math.Max(0, Array.FindIndex(loaders, x => x.Equals(profile.Loader, StringComparison.OrdinalIgnoreCase)));
+            string? auto = LoaderOptions.AutoFilter(profile.Loader);
+            loader.SelectedIndex = auto is null ? 0 : Math.Max(0,
+                Array.FindIndex(loaderKeys, key => key.Length > 0 && key.Equals(auto, StringComparison.OrdinalIgnoreCase)));
         }
 
         Query ReadQuery()
         {
-            return new Query(kind, sources[Math.Max(0, source.SelectedIndex)], search.Text?.Trim() ?? "",
-                GameVersion(), loader.IsVisible && loader.SelectedIndex > 0 ? loaders[loader.SelectedIndex] : "",
-                category.SelectedIndex > 0 ? categories[category.SelectedIndex - 1].Tag : "");
+            var chosenSource = sourceChoices[Math.Max(0, source.SelectedIndex)];
+            string chosenLoader = chosenSource.Loader ??
+                (loader.IsVisible && loader.SelectedIndex > 0 ? loaderKeys[loader.SelectedIndex] : "");
+            return new Query(kind, chosenSource.Source, search.Text?.Trim() ?? "", GameVersion(), chosenLoader,
+                category.SelectedIndex > 0 ? categories[category.SelectedIndex - 1].Tag : "",
+                strict.IsChecked == true && chosenLoader.Length > 0);
         }
 
         void Search(int page, bool reuse = false) => work.Run(async ct =>
@@ -283,9 +301,11 @@ public sealed partial class ResourcePages
             search.Text = "";
             source.SelectedIndex = kind == Kind.World ? 1 : 0;
             game.SelectedIndex = loader.SelectedIndex = category.SelectedIndex = 0;
+            strict.IsChecked = false;
             game.Text = anyVersion;
             UpdateLoader();
         }
+        buttons.Children.Add(strict);
         buttons.Children.Add(Command(T("搜索", "Search", "搜尋"), () => Search(0), true));
         buttons.Children.Add(Command(T("重置条件", "Reset filters", "重設條件"), Reset));
         if (kind == Kind.Modpack)

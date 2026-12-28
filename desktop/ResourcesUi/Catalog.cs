@@ -9,9 +9,12 @@ namespace JimmCL.Desktop.ResourcesUi;
 internal enum Kind { Mod, Modpack, Resourcepack, Shader, Datapack, World, Plugin }
 internal enum Source { All, Modrinth, CurseForge, Builder }
 
-internal sealed record Query(Kind Kind, Source Source, string Text, string Game, string Loader, string Category);
+internal sealed record Query(Kind Kind, Source Source, string Text, string Game, string Loader, string Category, bool StrictLoader = false);
 internal sealed record Project(Kind Kind, Source Source, string Id, string Name, string Author, string Description,
-    long Downloads, string Url, string Icon, int WikiId = 0);
+    long Downloads, string Url, string Icon, int WikiId = 0)
+{
+    public string[] Loaders { get; init; } = [];
+}
 internal sealed record HitPage(List<Project> Projects, bool HasMore, List<string> Errors);
 internal sealed record ResourceFile(string Id, string Version, string Name, string Url, long Size, string Hash,
     string[] Games, string[] Loaders, string Published, string Channel, string[] Required)
@@ -21,7 +24,8 @@ internal sealed record ResourceFile(string Id, string Version, string Name, stri
     public string Display { get; init; } = "";
     public bool Supports(string game, string loader) =>
         (game.Length == 0 || Games.Contains(game, StringComparer.OrdinalIgnoreCase)) &&
-        (loader.Length == 0 || Loaders.Contains(loader, StringComparer.OrdinalIgnoreCase));
+        (loader.Length == 0 || Loaders.Any(value =>
+            LoaderOptions.Category(value).Equals(LoaderOptions.Category(loader), StringComparison.OrdinalIgnoreCase)));
 }
 
 internal static class JsonValues
@@ -95,6 +99,8 @@ internal sealed class Catalog(DesktopContext context)
     {
         if (query.Source != Source.All)
         {
+            if (query.Source == Source.CurseForge && query.Loader.Length > 0 && LoaderOptions.CurseForgeId(query.Loader) is null)
+                yield break;
             yield return query.Source;
             yield break;
         }
@@ -106,7 +112,8 @@ internal sealed class Catalog(DesktopContext context)
             yield break;
         }
         if (query.Kind != Kind.World) yield return Source.Modrinth;
-        if (query.Kind == Kind.World || !query.Category.StartsWith('/') && !string.IsNullOrWhiteSpace(context.CurseForgeKey))
+        if ((query.Kind == Kind.World || !query.Category.StartsWith('/') && !string.IsNullOrWhiteSpace(context.CurseForgeKey)) &&
+            (query.Loader.Length == 0 || LoaderOptions.CurseForgeId(query.Loader) is not null))
             yield return Source.CurseForge;
         if (query.Kind == Kind.Mod && BuilderKey.Length > 0) yield return Source.Builder;
     }
@@ -156,7 +163,7 @@ internal sealed class Catalog(DesktopContext context)
                 Kind.Mod => 6, Kind.Modpack => 4471, Kind.Datapack => 6945, Kind.Shader => 6552,
                 Kind.Resourcepack => 12, Kind.World => 17, Kind.Plugin => 5, _ => throw new ArgumentOutOfRangeException()
             };
-            int loaderId = q.Loader.ToLowerInvariant() switch { "forge" => 1, "liteloader" => 3, "fabric" => 4, "quilt" => 5, "neoforge" => 6, _ => 0 };
+            int loaderId = LoaderOptions.CurseForgeId(q.Loader) ?? 0;
             string uri = $"mods/search?gameId=432&sortField=2&sortOrder=desc&classId={classId}&pageSize={PageSize}&index={offset}&searchFilter={Escape(search)}";
             if (loaderId > 0 && q.Kind is Kind.Mod or Kind.Modpack) uri += "&modLoaderType=" + loaderId;
             if (q.Game.Length > 0) uri += "&gameVersion=" + Escape(q.Game);
@@ -164,23 +171,36 @@ internal sealed class Catalog(DesktopContext context)
             var root = await Request(source, uri, ct).ConfigureAwait(false);
             var rows = root["data"].Rows().Select(row => WikiAliases.Identify(new Project(q.Kind, source, Id(row.Field("id")),
                 row.Field("name"), string.Join(", ", row["authors"].Rows().Select(a => a.Field("name"))), row.Field("summary"),
-                row.Number("downloadCount"), row["links"].Field("websiteUrl"), row["logo"].Field("thumbnailUrl")), row.Field("slug"), language)).ToList();
-            return new(rows, rows.Count > 0 && offset + rows.Count < root["pagination"].Number("totalCount"), []);
+                row.Number("downloadCount"), row["links"].Field("websiteUrl"), row["logo"].Field("thumbnailUrl"))
+            {
+                Loaders = LoaderOptions.LoaderTags(row["latestFilesIndexes"].Rows()
+                    .Select(file => LoaderOptions.FromCurseForgeId((int)file.Number("modLoader")) ?? ""))
+            }, row.Field("slug"), language)).ToList();
+            bool hasMore = rows.Count > 0 && offset + rows.Count < root["pagination"].Number("totalCount");
+            if (q.StrictLoader && q.Loader.Length > 0)
+                rows = rows.Where(row => LoaderOptions.MatchesExclusive(row.Loaders, q.Loader)).ToList();
+            return new(rows, hasMore, []);
         }
         string type = q.Kind == Kind.Plugin ? "mod" : q.Kind.ToString().ToLowerInvariant();
         List<string[]> facets = [["project_type:" + type]];
         if (q.Kind == Kind.Plugin) facets.Add(["categories:paper", "categories:spigot", "categories:bukkit", "categories:purpur", "categories:folia"]);
         if (q.Game.Length > 0) facets.Add(["versions:" + q.Game]);
         if (q.Loader.Length > 0 && q.Kind is Kind.Mod or Kind.Modpack or Kind.Plugin)
-            facets.Add(["categories:" + q.Loader.ToLowerInvariant()]);
+            facets.Add(["categories:" + LoaderOptions.Category(q.Loader)]);
         string tag = q.Category.Split('/')[^1];
         if (tag.Length > 0 && !int.TryParse(tag, out _)) facets.Add(["categories:" + tag]);
         var result = await Request(source, $"search?limit={PageSize}&offset={offset}&query={Escape(search)}&facets={Escape(JsonSerializer.Serialize(facets))}", ct).ConfigureAwait(false);
-        var projects = result["hits"].Rows().Select(hit => WikiAliases.Identify(new Project(q.Kind, source,
-            Id(hit.Field("project_id").Length == 0 ? hit.Field("id") : hit.Field("project_id")), hit.Field("title"),
-            hit.Field("author"), hit.Field("description"), hit.Number("downloads"),
-            source == Source.Builder ? $"https://{BuilderHost}/" : $"https://modrinth.com/{type}/{Escape(hit.Field("slug"))}", hit.Field("icon_url")), hit.Field("slug"), language)).ToList();
-        return new(projects, projects.Count > 0 && offset + projects.Count < result.Number("total_hits"), []);
+        var rawHits = result["hits"].Rows().Select(hit => (row: hit, loaders: LoaderOptions.LoaderTags(hit["categories"].Strings()))).ToList();
+        bool modrinthHasMore = rawHits.Count > 0 && offset + rawHits.Count < result.Number("total_hits");
+        var hits = q.StrictLoader && q.Loader.Length > 0
+            ? rawHits.Where(hit => LoaderOptions.MatchesExclusive(hit.loaders, q.Loader)).ToList()
+            : rawHits;
+        var projects = hits.Select(hit => WikiAliases.Identify(new Project(q.Kind, source,
+            Id(hit.row.Field("project_id").Length == 0 ? hit.row.Field("id") : hit.row.Field("project_id")), hit.row.Field("title"),
+            hit.row.Field("author"), hit.row.Field("description"), hit.row.Number("downloads"),
+            source == Source.Builder ? $"https://{BuilderHost}/" : $"https://modrinth.com/{type}/{Escape(hit.row.Field("slug"))}", hit.row.Field("icon_url"))
+            { Loaders = hit.loaders }, hit.row.Field("slug"), language)).ToList();
+        return new(projects, modrinthHasMore, []);
     }
 
     public async Task<Project> GetProject(Source source, string id, CancellationToken ct)
@@ -225,7 +245,7 @@ internal sealed class Catalog(DesktopContext context)
                 if (loaders.Count > 0)
                 {
                     bool plugin = loaders.Overlaps(["paper", "purpur", "folia", "bukkit", "spigot", "velocity", "sponge", "waterfall", "bungeecord"]);
-                    bool mod = loaders.Overlaps(["fabric", "forge", "liteloader", "neoforge", "quilt", "rift"]);
+                    bool mod = loaders.Overlaps(["fabric", "forge", "liteloader", "neoforge", "quilt", "legacy-fabric", "cleanroom", "rift"]);
                     if (p.Kind == Kind.Mod && !mod && (plugin || loaders.Contains("datapack"))) continue;
                     if (p.Kind == Kind.Plugin && !plugin) continue;
                     if (p.Kind == Kind.Datapack && !loaders.Contains("datapack") && (mod || plugin)) continue;
@@ -294,7 +314,7 @@ internal sealed class Catalog(DesktopContext context)
             if (known.Length == 0) continue;
             var answer = await Request(Source.Modrinth, "version_files/update", ct, new
             {
-                hashes = known, algorithm = "sha1", loaders = new[] { loader.ToLowerInvariant() }, game_versions = new[] { game }
+                hashes = known, algorithm = "sha1", loaders = new[] { LoaderOptions.Category(loader) }, game_versions = new[] { game }
             });
             foreach (var (hash, row) in answer.AsObject())
             {
@@ -311,7 +331,7 @@ internal sealed class Catalog(DesktopContext context)
     public async Task<Dictionary<string, ResourceFile>> CurseUpdates(LocalMod[] local, string game, string loader, CancellationToken ct)
     {
         var found = new Dictionary<string, ResourceFile>(StringComparer.OrdinalIgnoreCase);
-        int loaderId = loader.ToLowerInvariant() switch { "forge" => 1, "fabric" => 4, "quilt" => 5, "neoforge" => 6, _ => 0 };
+        int loaderId = LoaderOptions.CurseForgeId(loader) ?? 0;
         if (loaderId == 0) return found;
         foreach (var batch in local.Chunk(50))
         {

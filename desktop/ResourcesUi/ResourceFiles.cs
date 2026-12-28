@@ -268,6 +268,7 @@ internal static class ResourceFiles
     {
         string current = context.Version;
         string loader = context.Loader ?? "", loaderVersion = "", game = current;
+        int bestRank = 99;
         try
         {
             var visited = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -277,17 +278,28 @@ internal static class ResourceFiles
                 string path = Resolve(context.Root, $"versions/{id}/{id}.json");
                 if (!File.Exists(path)) break;
                 var root = JsonNode.Parse(File.ReadAllText(path));
-                foreach (var item in root?["libraries"].Rows() ?? [])
+                var libraries = (root?["libraries"].Rows() ?? []).ToArray();
+                bool legacyFabric = libraries.Any(item => item.Field("name").Split(':') is { Length: >= 2 } legacy &&
+                    legacy[0].Equals("net.legacyfabric", StringComparison.OrdinalIgnoreCase));
+                foreach (var item in libraries)
                 {
                     var coords = item.Field("name").Split(':');
                     if (coords.Length < 3) continue;
-                    var kind = coords[1] switch
+                    string group = coords[0], artifact = coords[1];
+                    var kind = artifact switch
                     {
-                        "fabric-loader" => "fabric", "quilt-loader" => "quilt", "forge" => "forge",
-                        "neoforge" => "neoforge", _ => ""
+                        "fabric-loader" => legacyFabric || id.StartsWith("legacyfabric-", StringComparison.OrdinalIgnoreCase)
+                            ? "legacy-fabric" : "fabric",
+                        "quilt-loader" => "quilt",
+                        "forge" when group.Equals("net.minecraftforge", StringComparison.OrdinalIgnoreCase) => "forge",
+                        "neoforge" or "forge" when group.Equals("net.neoforged", StringComparison.OrdinalIgnoreCase) => "neoforge",
+                        "cleanroom" when group.Equals("com.cleanroommc", StringComparison.OrdinalIgnoreCase) => "cleanroom",
+                        _ => ""
                     };
-                    if (kind.Length == 0 || loaderVersion.Length != 0) continue;
+                    int rank = kind switch { "quilt" => 1, "fabric" => 2, "legacy-fabric" => 2, "cleanroom" => 3, "neoforge" => 4, "forge" => 5, _ => 99 };
+                    if (kind.Length == 0 || rank >= bestRank) continue;
                     loader = kind;
+                    bestRank = rank;
                     loaderVersion = kind == "forge" && coords[2].Contains('-') ? coords[2].Split('-', 2)[1] : coords[2];
                 }
                 string parent = root.Field("inheritsFrom");

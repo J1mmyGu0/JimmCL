@@ -60,7 +60,7 @@ public sealed partial class MainWindow
 
     static string DefaultIcon(string loader) => loader switch
     {
-        "Fabric" or "Quilt" => "Fabric", "Forge" => "Anvil", "NeoForge" => "NeoForge", _ => "Grass"
+        "Fabric" or "Quilt" or "LegacyFabric" => "Fabric", "Forge" or "Cleanroom" => "Anvil", "NeoForge" => "NeoForge", _ => "Grass"
     };
 
     internal string JavaIconName(string id)
@@ -689,7 +689,7 @@ public sealed partial class MainWindow
         if (!entry.HasMainClass) return ("RedstoneBlock",T("版本 JSON 中没有 mainClass 项！",
             "The version JSON has no mainClass.", "版本 JSON 中沒有 mainClass 項！"),6);
         string info = "Minecraft " + entry.Minecraft;
-        if (entry.Loader.Length > 0) return (DefaultIcon(entry.Loader),info + " · " + entry.Loader,2);
+        if (entry.Loader.Length > 0) return (DefaultIcon(entry.Loader),info + " · " + (entry.Loader == "LegacyFabric" ? "Legacy Fabric" : entry.Loader),2);
         if (entry.Type is "snapshot" or "special" or "old_beta" or "old_alpha")
         {
             var version = new GameVersion(entry.Minecraft,entry.Type);
