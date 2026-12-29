@@ -4,10 +4,10 @@
     "tag": "v2.0.0",
     "expectedName": "v2.0.0",
     "name": "v2.0.0",
-    "body": "Friends (Beta) shows who’s online and which game version they’re playing.\nYou can send encrypted messages, create multiple group chats and invite friends to play.\nDesktop notifications appear when friends come online, start playing or send a message.\nThe launcher recognizes existing game folders and per-version settings, so you can keep using your worlds, mods and saved skins.\nYou can switch between Microsoft accounts and search for and download CurseForge content in the launcher.\nDialogs have a fresh look and smoother opening and closing animations.\n\n简体：\n新增好友功能（测试中），可以看到谁在线、谁在玩哪个版本。\n支持加密私聊、创建多个群聊，还能邀请好友一起玩。\n好友上线、开始游戏或发来消息时，桌面右下角会弹出提醒。\n新版能识别旧版游戏目录和版本隔离设置，原来的存档、模组和衣柜都能继续用。\n可以切换多个微软账号，也能在启动器里搜索和下载 CurseForge 资源。\n统一了弹窗样式，打开和关闭时的动画更自然了。\n\n繁體：\n新增好友功能（測試中），可以看到誰在線上、誰在玩哪個版本。\n支援加密私聊、建立多個群組，還能邀請好友一起玩。\n好友上線、開始遊戲或傳來訊息時，桌面右下角會跳出通知。\n新版能辨識舊版遊戲目錄和版本隔離設定，原本的存檔、模組和衣櫃都能繼續用。\n可以切換多個 Microsoft 帳號，也能在啟動器裡搜尋和下載 CurseForge 資源。\n統一了對話方塊的樣式，開啟和關閉時的動畫更自然了。\n\nRemoved Herobrine.",
+    "body": "JimmCL 2.0 has been ported to Avalonia.\nThe main window and dialogs have been rebuilt to keep their familiar look.\nMultiplayer is now called Social and includes the new Friends beta.\nFriends on the same Radmin LAN network can exchange encrypted messages, create multiple group chats and invite each other to play.\nThe friends list can open in its own window. Blue means online, while green shows who’s playing and which version they’re running.\nDesktop notifications appear when friends come online, start playing or send a message or invitation.\n\n简体：\nJimmCL 2.0 终于移植到 Avalonia 啦喵！\n从主界面到常用的弹窗，都照着大家熟悉的样子重新做了一遍。\n原来的「联机」变成了「社交」，还多了正在测试的好友功能喵\n在同一个小蓝盾网络里，可以和好友加密私聊、建多个群聊，还能互相邀请进游戏。\n好友列表可以单独开窗啦！蓝色表示在线，绿色表示正在玩，还能看到对方玩的版本。\n好友上线、开始游戏、发来消息或邀请时，桌面右下角就会冒出一条提醒喵\n\n繁體：\nJimmCL 2.0 終於移植到 Avalonia 啦喵！\n從主畫面到常用的對話方塊，都照著大家熟悉的樣子重新做了一遍。\n原本的「連線」變成了「社交」，還多了正在測試的好友功能喵\n在同一個小藍盾網路裡，可以和好友加密私聊、建立多個群組，還能互相邀請加入遊戲。\n好友清單可以獨立開窗啦！藍色表示在線上，綠色表示遊戲中，還能看到對方玩的版本。\n好友上線、開始遊戲、傳來訊息或邀請時，桌面右下角就會冒出一則通知喵\n\nRemoved Herobrine.",
     "expectedDraft": false,
     "expectedPrerelease": false,
-    "expectedBodySha256": "5d50fd214f1bdfb9ee9cedd850327856f5e6eee74050e3bac0ace97b83f5a4c3",
+    "expectedBodySha256": "b52984777379dd0da8887cbe22811b85524fd51cd3d8059dbee8140c0d398a95",
     "assets": [
       {
         "id": 965386284,
