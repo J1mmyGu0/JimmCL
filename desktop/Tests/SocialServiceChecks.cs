@@ -79,6 +79,9 @@ internal static class SocialServiceChecks
             using (var local = new TestFriendNetwork(loopback:true))
             using (var host = new DesktopContext(owner,root.CreateSubdirectory("host").FullName))
                 CheckWorldMonitor(host,require);
+            using (var networkOnly = new TestFriendNetwork())
+            using (var observer = new DesktopContext(owner,root.CreateSubdirectory("presence").FullName))
+                CheckMemberPresence(observer,networkOnly,require);
             using var links = new TestFriendNetwork();
             using var first = new DesktopContext(owner,root.CreateSubdirectory("alice").FullName);
             using var second = new DesktopContext(owner,root.CreateSubdirectory("bob").FullName);
@@ -133,6 +136,90 @@ internal static class SocialServiceChecks
         listener.Stop();
         Wait(() => service.HostedWorld == Guid.Empty && !service.CanHost,"silently closing a port withdraws availability");
         require(service.Game == "Fabric 26.3","revoking the offer preserves playing status");
+    }
+
+    // Restore a known contact with no second launcher. Drive the link events
+    // individually so a real peer cannot automatically send its initial status.
+    static void CheckMemberPresence(DesktopContext context,TestFriendNetwork network,Action<bool,string> require)
+    {
+        var peer = new FriendCode(new string('A',64),"Oak",1,"26.1.2.2");
+        using (var store = SocialStorage.OpenAsync(context).GetAwaiter().GetResult())
+            store.Save(new SocialProfile("Observer",0,false,[new Contact(peer)])
+                { Network = new(Guid.NewGuid(),"Presence",peer.Pin) });
+        using var service = new SocialService(context);
+        int notices = 0, games = 0;
+        service.Notice += (pin,message) => { if (pin == peer.Pin && !message) notices++; };
+        service.GameNotice += (_,_) => games++;
+        var setup = service.OpenAsync("",0,false,true);
+        var watch = Stopwatch.StartNew();
+        while (!setup.IsCompleted && watch.Elapsed < TimeSpan.FromSeconds(10))
+        {
+            Dispatcher.UIThread.RunJobs();
+            Thread.Sleep(5);
+        }
+        require(setup.IsCompleted,"restore the isolated observer");
+        setup.GetAwaiter().GetResult();
+        var link = network.Device(service.Pin);
+        var chat = service.Chats[peer.Pin];
+        void Presence(string label) => link.Frame(peer.Pin,"presence",label);
+        void Offline(int expected,string reason)
+        {
+            Dispatcher.UIThread.RunJobs();
+            require(service.Online && !chat.Online && !service.Group.Online && !chat.Joinable &&
+                chat.Game == "" && notices == expected,reason);
+        }
+        Offline(0,"the virtual adapter alone does not sign in a saved contact");
+        Presence("Fabric 26.3");
+        Offline(0,"a presence frame without a peer connection is ignored");
+        link.Peer(peer.Pin,true);
+        Offline(0,"the transport handshake alone does not signal launcher presence");
+        link.Frame(peer.Pin,"chat","hello",Guid.NewGuid());
+        link.Frame(peer.Pin,"join-policy","1",Guid.NewGuid());
+        Presence("Private profile name");
+        link.Frame(peer.Pin,"presence","Fabric 26.3",Guid.NewGuid());
+        link.Frame(peer.Pin,"presence","",members:[]);
+        Offline(0,"ordinary frames and invalid presence cannot make a contact online");
+        require(chat.Lines.Count == 0,"chat is not delivered before launcher presence");
+
+        // Do not pump the dispatcher between the old status and the adapter
+        // rebind. Neither a transient online toast nor a game notice may escape.
+        Presence("Fabric 26.3");
+        link.Rebind();
+        Offline(0,"a queued status from the old adapter cannot signal a sign-in");
+        require(games == 0,"an obsolete connection cannot announce a game");
+        link.Peer(peer.Pin,true);
+        Presence("");
+        Dispatcher.UIThread.RunJobs();
+        var first = chat.ConnectionId;
+        require(service.SameConnection(peer.Pin,first) && service.Group.Online && chat.Game == "" && notices == 1,
+            "empty game status confirms a launcher even when game sharing is off");
+        chat.LastNotice = default; // A notification cooldown must not mask duplicate sign-ins.
+        Presence("");
+        Presence("Fabric 26.3");
+        link.Frame(peer.Pin,"join-policy","1",Guid.NewGuid());
+        Dispatcher.UIThread.RunJobs();
+        require(service.SameConnection(peer.Pin,first) && chat.Joinable && notices == 1 && games == 1,
+            "repeat presence and game updates preserve the confirmed connection");
+
+        link.Rebind();
+        Offline(1,"a rapid rebind without a peer disconnect clears confirmed presence and its game");
+        require(!service.SameConnection(peer.Pin,first),"a rebound adapter cannot retain the old authorization");
+        Presence("Fabric 26.3");
+        Offline(1,"a delayed status cannot resurrect an old adapter connection");
+        link.Peer(peer.Pin,true);
+        Presence("Fabric 26.3");
+        link.Peer(peer.Pin,false);
+        Presence("Minecraft 1.21.4");
+        link.Peer(peer.Pin,true);
+        Offline(1,"reconnecting the same member cannot adopt a queued or delayed status from its old connection");
+        Presence("Minecraft 1.21.4");
+        Dispatcher.UIThread.RunJobs();
+        require(chat.Online && service.Group.Online && chat.ConnectionId != first &&
+            chat.Game == "Minecraft 1.21.4" && notices == 2 && games == 2,
+            "fresh launcher presence signs in once on the new connection");
+        link.Peer(peer.Pin,false);
+        Presence("");
+        Offline(2,"a late empty status cannot restore a disconnected launcher");
     }
 
     static void Exercise(DesktopContext first, DesktopContext second, DesktopContext third, Action<bool,string> require)
@@ -584,7 +671,9 @@ internal sealed class TestFriendNetwork : IDisposable
         foreach (var link in devices.Values.ToArray()) link.Dispose();
     }
 
-    sealed class Link(Dictionary<string,Link> devices,string identity,Guid networkId,IPAddress address) : IFriendLink
+    internal Link Device(string pin) => devices[pin];
+
+    internal sealed class Link(Dictionary<string,Link> devices,string identity,Guid networkId,IPAddress address) : IFriendLink
     {
         readonly HashSet<string> active = new(StringComparer.Ordinal);
         FriendCode[] contacts = [];
@@ -608,6 +697,18 @@ internal sealed class TestFriendNetwork : IDisposable
         public event Action? AvailabilityChanged;
         public event Action<string,bool>? ConnectionChanged;
         public event Action<string,string>? Received;
+
+        internal void Peer(string pin,bool connected) => ConnectionChanged?.Invoke(pin,connected);
+        internal void Frame(string pin,string kind,string text,Guid id = default,string[]? members = null) =>
+            Received?.Invoke(pin,JsonSerializer.Serialize(new { Kind = kind, Id = id, Text = text, Members = members }));
+        internal void Rebind()
+        {
+            // A replaced Radmin transport drops its per-peer disconnect callbacks.
+            Online = false;
+            AvailabilityChanged?.Invoke();
+            Online = true;
+            AvailabilityChanged?.Invoke();
+        }
 
         public void Start()
         {

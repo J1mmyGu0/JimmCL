@@ -263,7 +263,9 @@ internal sealed partial class DirectTransport : IDisposable
         long since = Environment.TickCount64;
         while (!token.IsCancellationRequested)
         {
-            deadline.CancelAfter(TimeSpan.FromSeconds(40));
+            // Bound stale presence after a silent drop. Older launchers still
+            // send an idle heartbeat every 12 seconds.
+            deadline.CancelAfter(TimeSpan.FromSeconds(20));
             await tls.ReadExactlyAsync(header, deadline.Token);
             int length = BinaryPrimitives.ReadUInt16BigEndian(header);
             if (Environment.TickCount64 - since >= 1000) { burst = 0; since = Environment.TickCount64; }
@@ -291,7 +293,7 @@ internal sealed partial class DirectTransport : IDisposable
             byte[] frame;
             using (var idle = CancellationTokenSource.CreateLinkedTokenSource(token))
             {
-                idle.CancelAfter(TimeSpan.FromSeconds(12));
+                idle.CancelAfter(TimeSpan.FromSeconds(6));
                 try { frame = await session.Outbox.Reader.ReadAsync(idle.Token); }
                 catch (OperationCanceledException) when (!token.IsCancellationRequested) { frame = heartbeat; }
             }
