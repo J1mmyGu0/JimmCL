@@ -11,6 +11,7 @@ internal sealed class RadminFriendLink(DesktopContext ctx,X509Certificate2 ident
 {
     readonly CancellationTokenSource stop = new();
     Func<string,string,FriendCode,Task<bool>>? enrollment;
+    readonly object events = new();
     DirectTransport? transport;
     FriendCode[] contacts = [];
     public IPAddress? Address { get; private set; }
@@ -62,14 +63,14 @@ internal sealed class RadminFriendLink(DesktopContext ctx,X509Certificate2 ident
         if (enrollment != null) next.SetEnrollment(enrollment);
         next.ConnectionChanged += (pin,value) =>
         {
-            if (transport == next) ConnectionChanged?.Invoke(pin,value);
+            lock (events) if (transport == next) ConnectionChanged?.Invoke(pin,value);
         };
         next.Received += (pin,body) =>
         {
-            if (transport == next) Received?.Invoke(pin,body);
+            lock (events) if (transport == next) Received?.Invoke(pin,body);
         };
         Address = ip;
-        transport = next;
+        lock (events) transport = next;
         Apply();
         next.Start();
         Problem = "";
@@ -80,7 +81,8 @@ internal sealed class RadminFriendLink(DesktopContext ctx,X509Certificate2 ident
     {
         if (transport == null && message == Problem) return;
         var old = transport;
-        transport = null;
+        // Finish queueing events from the retiring transport before its reset.
+        lock (events) transport = null;
         Address = null;
         old?.Dispose();
         Problem = message;

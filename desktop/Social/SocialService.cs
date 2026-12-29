@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Text.Json;
 using System.Security.Cryptography;
 using System.Text;
@@ -154,19 +155,57 @@ internal sealed partial class SocialService(DesktopContext ctx) : IDisposable
         connection = new RadminFriendLink(ctx,storage!.Identity,networkId);
         try
         {
-            connection.AvailabilityChanged += () => Dispatch(connection,() =>
+            // Transport events may arrive faster than the UI can process them.
+            // In particular, a rebind can go offline and back online in one turn.
+            var sessions = new ConcurrentDictionary<string,Guid>(StringComparer.Ordinal);
+            connection.AvailabilityChanged += () =>
             {
-                if (!connection.Online)
+                bool available = connection.Online;
+                if (!available) sessions.Clear();
+                Dispatch(connection,() =>
                 {
-                    ResetWorld();
-                    foreach (var chat in chats.Values) chat.Disconnect();
-                    Group.Disconnect();
-                    invitation = null;
+                    if (!available)
+                    {
+                        ResetWorld();
+                        foreach (var chat in chats.Values) chat.Disconnect();
+                        Group.Disconnect();
+                        invitation = null;
+                        FaceChanged?.Invoke();
+                    }
+                    Changed?.Invoke();
+                });
+            };
+            connection.ConnectionChanged += (pin,connected) =>
+            {
+                if (connected)
+                {
+                    var id = Guid.NewGuid();
+                    if (!sessions.TryAdd(pin,id)) return;
+                    Dispatch(connection,() =>
+                    {
+                        if (sessions.GetValueOrDefault(pin) == id) Connected(pin,id);
+                    });
                 }
-                Changed?.Invoke();
-            });
-            connection.ConnectionChanged += (pin,online) => Dispatch(connection, () => Connected(pin,online));
-            connection.Received += (pin,data) => Dispatch(connection, () => Receive(pin,data),true);
+                else if (sessions.TryRemove(pin,out var id))
+                    Dispatch(connection,() =>
+                    {
+                        if (chats.TryGetValue(pin,out var chat) && chat.ConnectionId == id)
+                        {
+                            chat.Disconnect();
+                            Group.Online = chats.Values.Any(c => c.Online);
+                            FaceChanged?.Invoke();
+                            Changed?.Invoke();
+                        }
+                    });
+            };
+            connection.Received += (pin,data) =>
+            {
+                if (!sessions.TryGetValue(pin,out var id)) return;
+                Dispatch(connection,() =>
+                {
+                    if (sessions.GetValueOrDefault(pin) == id) Receive(pin,id,data);
+                },true);
+            };
             wire = connection;
             connection.SetEnrollment((pin,secret,contact) => AcceptEnrollmentAsync(connection,pin,secret,contact));
             ApplyPeers();
@@ -285,30 +324,16 @@ internal sealed partial class SocialService(DesktopContext ctx) : IDisposable
 
     void ApplyPeers() => wire?.SetPeers(Profile!.Contacts.Select(x => x.Code));
 
-    void Connected(string pin,bool online)
+    void Connected(string pin,Guid id)
     {
-        if (!chats.TryGetValue(pin,out var chat) || chat.Online == online) return;
-        if (online)
-        {
-            chat.ConnectionId = Guid.NewGuid();
-            chat.Online = Group.Online = true;
-            if (ActiveNetwork?.Owner == Pin) SendRoster(pin);
-            SendPresence(pin);
-            SendFace(pin);
-            SendFrame(pin,new("name",Guid.Empty,Profile!.Name));
-            if ((DateTime.UtcNow-chat.LastNotice).TotalSeconds > 30)
-            {
-                Notice?.Invoke(pin,false);
-                chat.LastNotice = DateTime.UtcNow;
-            }
-        }
-        else
-        {
-            chat.Disconnect();
-            Group.Online = chats.Values.Any(c => c.Online);
-        }
-        FaceChanged?.Invoke();
-        Changed?.Invoke();
+        if (!Online || !chats.TryGetValue(pin,out var chat)) return;
+        // An authenticated link can exchange initial state. Only a valid
+        // presence from the remote launcher makes this member visible online.
+        chat.ConnectionId = id;
+        SendPresence(pin);
+        if (ActiveNetwork?.Owner == Pin) SendRoster(pin);
+        SendFace(pin);
+        SendFrame(pin,new("name",Guid.Empty,Profile!.Name));
     }
 
     void Broadcast()
@@ -449,9 +474,9 @@ internal sealed partial class SocialService(DesktopContext ctx) : IDisposable
         return true;
     }
 
-    void Receive(string pin,string payload)
+    void Receive(string pin,Guid connectionId,string payload)
     {
-        if (!chats.TryGetValue(pin,out var chat) || !chat.Online) return;
+        if (!Online || !chats.TryGetValue(pin,out var chat) || chat.ConnectionId != connectionId) return;
         var now = Environment.TickCount64;
         if (now-chat.Window >= 1000) { chat.Window = now; chat.Frames = 0; }
         if (++chat.Frames > 40) return;
@@ -459,6 +484,8 @@ internal sealed partial class SocialService(DesktopContext ctx) : IDisposable
         try { message = JsonSerializer.Deserialize<Frame>(payload,Options); }
         catch (JsonException) { return; }
         if (message?.Text == null) return;
+        // Older hosts send their authenticated membership list before presence.
+        if (!chat.Online && message.Kind is not ("presence" or "roster")) return;
         if (message.Kind is "chat" or "group")
         {
             if (message.Text.Length > 2000) return;
@@ -491,12 +518,23 @@ internal sealed partial class SocialService(DesktopContext ctx) : IDisposable
                 chat.Name = message.Text;
                 UpdateRemoteIdentity(pin,c => c.Name == message.Text ? c : c with { Name = message.Text });
                 break;
-            case "presence" when message.Id == Guid.Empty && GamePresence.IsValid(message.Text):
-                if (chat.Game == message.Text) return;
+            case "presence" when message.Id == Guid.Empty && message.Members == null && GamePresence.IsValid(message.Text):
+                if (chat.Online && chat.Game == message.Text) return;
+                bool arrived = !chat.Online;
+                chat.Online = Group.Online = true;
                 chat.GameInvite = chat.Joining = Guid.Empty;
                 chat.RemoteJoin = FriendJoin.Closed;
                 chat.RemoteWorld = Guid.Empty;
                 chat.Game = message.Text;
+                if (arrived)
+                {
+                    FaceChanged?.Invoke();
+                    if ((DateTime.UtcNow-chat.LastNotice).TotalSeconds > 30)
+                    {
+                        chat.LastNotice = DateTime.UtcNow;
+                        Notice?.Invoke(pin,false);
+                    }
+                }
                 if (chat.Game.Length > 0) GameNotice?.Invoke(pin,chat.Game);
                 break;
             case "join-policy" when message.Text is "0" or "1" or "2":
