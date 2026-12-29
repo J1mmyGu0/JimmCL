@@ -30,13 +30,18 @@ internal static class FriendWindowChecks
         var heading = window.GetVisualDescendants().OfType<TextBlock>().SingleOrDefault(t => t.IsEffectivelyVisible && t.Text == title);
         check(heading != null && !BetaSaved(home),"first Friends visit awaits explicit Beta acknowledgement " + locale);
         var dialog = heading!.GetVisualAncestors().OfType<Grid>().First();
+        var message = dialog.GetVisualDescendants().OfType<SelectableTextBlock>().Single().Text ?? "";
+        check(message.Contains("bug",StringComparison.OrdinalIgnoreCase) &&
+            message.Contains(locale == "en-US" ? "feature" : "功能") &&
+            (locale == "en-US" ? !message.Contains('喵') : message.EndsWith('喵')),
+            "Beta notice invites bug reports and suggestions in the selected language " + locale);
         var buttons = dialog.GetVisualDescendants().OfType<Button>()
             .Where(b => b.IsEffectivelyVisible && b.Content is string).ToArray();
-        var ok = buttons.SingleOrDefault(b => b.Classes.Contains("primary") && b.Content as string == confirm);
-        check(buttons.Length == 2 && ok?.IsEffectivelyEnabled == true &&
+        var ok = buttons.Single(b => b.Classes.Contains("primary") && b.Content as string == confirm);
+        check(buttons.Length == 2 && ok.IsEffectivelyEnabled &&
             buttons.Any(b => b.Classes.Contains("link") && b.Content as string == feedback && b.IsEffectivelyEnabled),
             "Beta prompt has one acknowledgement and a feedback link " + locale);
-        var point = ok!.TranslatePoint(new Point(ok.Bounds.Width/2,ok.Bounds.Height/2),window)!.Value;
+        var point = ok.TranslatePoint(new Point(ok.Bounds.Width/2,ok.Bounds.Height/2),window)!.Value;
         window.MouseMove(point);
         window.MouseDown(point,MouseButton.Left);
         window.MouseUp(point,MouseButton.Left);
