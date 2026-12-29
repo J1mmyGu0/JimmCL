@@ -1,8 +1,12 @@
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.ApplicationLifetimes;
+using Avalonia.Controls.Primitives;
+using Avalonia.Input;
+using Avalonia.Interactivity;
 using Avalonia.Markup.Xaml;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
 
 namespace JimmCL.Desktop;
 
@@ -39,7 +43,23 @@ internal static class Program
 }
 public partial class App : Application
 {
-    static App() => ButtonMotion.Install();
+    static App()
+    {
+        ButtonMotion.Install();
+        Window.PointerPressedEvent.AddClassHandler<Window>(ReleaseTextFocus,RoutingStrategies.Bubble,true);
+    }
+
+    static void ReleaseTextFocus(Window window,PointerPressedEventArgs e)
+    {
+        // Let Avalonia transfer focus to buttons and other editors first. A press
+        // on a non-focusable surface otherwise leaves the previous editor active.
+        if (window.FocusManager?.GetFocusedElement() is not TextBox field ||
+            e.Source is not Visual target || TopLevel.GetTopLevel(field) != window ||
+            e.GetCurrentPoint(window).Properties.PointerUpdateKind != PointerUpdateKind.LeftButtonPressed) return;
+        if (target.GetSelfAndVisualAncestors().Any(v => v is TextBox or ScrollBar or MenuBase or OverlayPopupHost)) return;
+        window.FocusManager.Focus(null,NavigationMethod.Pointer,e.KeyModifiers);
+    }
+
     public override void Initialize() => AvaloniaXamlLoader.Load(this);
     public override void OnFrameworkInitializationCompleted()
     {

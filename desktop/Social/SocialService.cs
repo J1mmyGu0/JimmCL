@@ -18,6 +18,12 @@ internal sealed class Conversation
     internal int? FaceOverride;
     internal int Unread;
     internal FriendJoin RemoteJoin;
+    // A room rename keeps the link. Reconnecting the same member invalidates
+    // work in flight, even if the game and the virtual address are unchanged.
+    internal Guid ConnectionId;
+    internal Guid RemoteWorld;
+    internal bool Joinable => Online && Game.Length > 0 && RemoteWorld != Guid.Empty &&
+        RemoteJoin is FriendJoin.Ask or FriendJoin.Open;
     internal Guid JoinRequest, Joining, GameInvite, LastGameInvite;
     internal DateTimeOffset InviteExpires, InvitedUntil;
     internal bool Invited => GameInvite != Guid.Empty && InviteExpires > DateTimeOffset.UtcNow;
@@ -40,6 +46,7 @@ internal sealed class Conversation
         FacePixels = RemoteSkin = "";
         FaceOverride = null;
         RemoteJoin = FriendJoin.Closed;
+        ConnectionId = RemoteWorld = Guid.Empty;
         JoinRequest = Joining = GameInvite = LastGameInvite = Guid.Empty;
         JoinRequestExpiry = JoinExpiry = InviteExpires = InvitedUntil = default;
         for (var i = 0; i < Lines.Count; i++)
@@ -151,6 +158,7 @@ internal sealed partial class SocialService(DesktopContext ctx) : IDisposable
             {
                 if (!connection.Online)
                 {
+                    ResetWorld();
                     foreach (var chat in chats.Values) chat.Disconnect();
                     Group.Disconnect();
                     invitation = null;
@@ -204,6 +212,7 @@ internal sealed partial class SocialService(DesktopContext ctx) : IDisposable
 
     void Stop()
     {
+        ResetWorld();
         invitation = null;
         gameInviteTimer?.Dispose();
         gameInviteTimer = null;
@@ -233,7 +242,11 @@ internal sealed partial class SocialService(DesktopContext ctx) : IDisposable
                 if (chat.Online) SendFrame(pin,new("name",Guid.Empty,name));
         }
         RefreshFace(current.Face != face || current.FollowProfile != Profile!.FollowProfile);
-        if (share != current.ShareGame || current.Join != Profile!.Join) Broadcast();
+        if (share != current.ShareGame || current.Join != Profile!.Join)
+        {
+            ResetWorld();
+            Broadcast();
+        }
         Changed?.Invoke();
     }
 
@@ -277,6 +290,7 @@ internal sealed partial class SocialService(DesktopContext ctx) : IDisposable
         if (!chats.TryGetValue(pin,out var chat) || chat.Online == online) return;
         if (online)
         {
+            chat.ConnectionId = Guid.NewGuid();
             chat.Online = Group.Online = true;
             if (ActiveNetwork?.Owner == Pin) SendRoster(pin);
             SendPresence(pin);
@@ -297,16 +311,6 @@ internal sealed partial class SocialService(DesktopContext ctx) : IDisposable
         Changed?.Invoke();
     }
 
-    internal void SetGame(string label)
-    {
-        if (!GamePresence.IsValid(label) || label == game) return;
-        game = label;
-        if (Profile?.ShareGame == true && Online)
-        {
-            Broadcast();
-            Changed?.Invoke();
-        }
-    }
     void Broadcast()
     {
         foreach (var (pin,chat) in chats)
@@ -317,15 +321,17 @@ internal sealed partial class SocialService(DesktopContext ctx) : IDisposable
     {
         var label = Game;
         SendFrame(pin,new("presence",Guid.Empty,label));
-        var rule = label.Length == 0 ? FriendJoin.Closed : Profile!.Join;
-        SendFrame(pin,new("join-policy",Guid.Empty,((int)rule).ToString(System.Globalization.CultureInfo.InvariantCulture)));
+        // A nonempty ID proves the host advertised a specific LAN session, not just its preferences.
+        var world = CanHost ? HostedWorld : Guid.Empty;
+        var rule = world != Guid.Empty ? Profile!.Join : FriendJoin.Closed;
+        SendFrame(pin,new("join-policy",world,((int)rule).ToString(CultureInfo.InvariantCulture)));
     }
 
     // An invitation carries only the game label already shared over this link.
     // It grants no access. Accepting still requires the normal join handshake.
     internal bool InviteToGame(string pin)
     {
-        if (Game.Length == 0 || Profile?.Join is not (FriendJoin.Ask or FriendJoin.Open) ||
+        if (!CanHost ||
             !chats.TryGetValue(pin,out var chat) || !chat.Online || chat.InvitedUntil > DateTimeOffset.UtcNow ||
             !SendFrame(pin,new("game-invite",Guid.NewGuid(),Game))) return false;
         chat.InvitedUntil = DateTimeOffset.UtcNow.AddMinutes(1);
@@ -362,7 +368,18 @@ internal sealed partial class SocialService(DesktopContext ctx) : IDisposable
                     chat.InvitedUntil = default;
                     changed = true;
                 }
-                pending |= chat.GameInvite != Guid.Empty || chat.InvitedUntil != default;
+                if (chat.Joining != Guid.Empty && chat.JoinExpiry <= now)
+                {
+                    chat.Joining = Guid.Empty;
+                    changed = true;
+                }
+                if (chat.JoinRequest != Guid.Empty && chat.JoinRequestExpiry <= now)
+                {
+                    chat.JoinRequest = Guid.Empty;
+                    changed = true;
+                }
+                pending |= chat.GameInvite != Guid.Empty || chat.InvitedUntil != default ||
+                    chat.Joining != Guid.Empty || chat.JoinRequest != Guid.Empty;
             }
             if (!pending) gameInviteTimer = null;
             if (changed) Changed?.Invoke();
@@ -372,11 +389,12 @@ internal sealed partial class SocialService(DesktopContext ctx) : IDisposable
 
     internal bool RequestJoin(string pin)
     {
-        if (!chats.TryGetValue(pin,out var chat) || !chat.Online || chat.Game.Length == 0 ||
-            chat.RemoteJoin == FriendJoin.Closed || chat.Joining != Guid.Empty && chat.JoinExpiry > DateTimeOffset.UtcNow)
+        if (!chats.TryGetValue(pin,out var chat) || !chat.Joinable ||
+            chat.Joining != Guid.Empty && chat.JoinExpiry > DateTimeOffset.UtcNow)
             return false;
         var id = Guid.NewGuid();
-        if (!SendFrame(pin,new("join-request",id,""))) return false;
+        if (!SendFrame(pin,new("join-request",id,chat.RemoteWorld.ToString("N")))) return false;
+        WatchGameInvites();
         chat.Joining = id;
         chat.JoinExpiry = DateTimeOffset.UtcNow.AddSeconds(90);
         chat.GameInvite = Guid.Empty;
@@ -388,16 +406,19 @@ internal sealed partial class SocialService(DesktopContext ctx) : IDisposable
     {
         if (!chats.TryGetValue(pin,out var chat) || !chat.Online || id == Guid.Empty || chat.JoinRequest != id)
             return false;
-        bool active = chat.JoinRequestExpiry > DateTimeOffset.UtcNow && Game.Length > 0 && Profile!.Join != FriendJoin.Closed;
+        bool active = chat.JoinRequestExpiry > DateTimeOffset.UtcNow && CanHost;
         chat.JoinRequest = Guid.Empty;
         chat.JoinRequestExpiry = default;
         Changed?.Invoke();
         return active;
     }
 
+    internal bool SameConnection(string pin,Guid connection) => Online && connection != Guid.Empty &&
+        chats.TryGetValue(pin,out var chat) && chat.Online && chat.ConnectionId == connection;
+
     internal IPEndPoint? GameEndpoint(string pin,int port)
     {
-        if (!Online || !chats.TryGetValue(pin,out var chat) || !chat.Online || chat.Game.Length == 0 ||
+        if (!Online || !chats.TryGetValue(pin,out var chat) || !chat.Joinable ||
             port == RadminNetwork.Port || Profile?.Contacts.FirstOrDefault(m => m.Code.Pin == pin) is not { } member)
             return null;
         return RadminNetwork.Endpoint(LocalAddress,member.Code,port);
@@ -406,17 +427,19 @@ internal sealed partial class SocialService(DesktopContext ctx) : IDisposable
     internal void JoinReply(string pin,Guid id,int port)
     {
         if (chats.TryGetValue(pin,out var chat) && chat.Online && id != Guid.Empty)
-            SendFrame(pin,new("join-result",id,port is > 0 and <= 65535 ? port.ToString(CultureInfo.InvariantCulture) : ""));
+            SendFrame(pin,new("join-result",id,CanHost && port == sharedPort ? port.ToString(CultureInfo.InvariantCulture) : ""));
     }
 
     sealed record Frame(string Kind,Guid Id,string Text,string[]? Members = null);
     static readonly JsonSerializerOptions Options = new() { MaxDepth = 3 };
     bool SendFrame(string pin, Frame frame) => wire?.TrySend(pin,JsonSerializer.Serialize(frame,Options)) == true;
+    internal static string SingleLine(string value) => value.ReplaceLineEndings(" ").Replace('\v',' ');
     static bool ValidText(string? value) => value is { Length: > 0 and <= 2000 } && !string.IsNullOrWhiteSpace(value)
         && !value.Any(c => (char.IsControl(c) && c is not ('\n' or '\r' or '\t')) || c is >= '\u202a' and <= '\u202e' or >= '\u2066' and <= '\u2069');
 
     internal bool Send(string pin,string text)
     {
+        text = SingleLine(text).Trim();
         if (!chats.TryGetValue(pin,out var chat) || !chat.Online || !ValidText(text)) return false;
         var id = Guid.NewGuid();
         if (!SendFrame(pin,new("chat",id,text))) return false;
@@ -436,6 +459,11 @@ internal sealed partial class SocialService(DesktopContext ctx) : IDisposable
         try { message = JsonSerializer.Deserialize<Frame>(payload,Options); }
         catch (JsonException) { return; }
         if (message?.Text == null) return;
+        if (message.Kind is "chat" or "group")
+        {
+            if (message.Text.Length > 2000) return;
+            message = message with { Text = SingleLine(message.Text).Trim() };
+        }
         switch (message.Kind)
         {
             case "avatar" when message.Id == Guid.Empty && message.Text.Length is 1 or 257 &&
@@ -467,15 +495,25 @@ internal sealed partial class SocialService(DesktopContext ctx) : IDisposable
                 if (chat.Game == message.Text) return;
                 chat.GameInvite = chat.Joining = Guid.Empty;
                 chat.RemoteJoin = FriendJoin.Closed;
+                chat.RemoteWorld = Guid.Empty;
                 chat.Game = message.Text;
                 if (chat.Game.Length > 0) GameNotice?.Invoke(pin,chat.Game);
                 break;
-            case "join-policy" when message.Id == Guid.Empty && message.Text is "0" or "1" or "2":
-                chat.RemoteJoin = (FriendJoin)(message.Text[0]-'0');
-                if (chat.RemoteJoin == FriendJoin.Closed) chat.GameInvite = chat.Joining = Guid.Empty;
+            case "join-policy" when message.Text is "0" or "1" or "2":
+                // Older peers sent a preference even when no world was open.
+                var rule = chat.Game.Length > 0 && message.Id != Guid.Empty
+                    ? (FriendJoin)(message.Text[0]-'0') : FriendJoin.Closed;
+                var world = rule == FriendJoin.Closed ? Guid.Empty : message.Id;
+                if (world != chat.RemoteWorld || rule != chat.RemoteJoin)
+                {
+                    chat.GameInvite = chat.Joining = Guid.Empty;
+                    chat.InviteExpires = chat.JoinExpiry = default;
+                }
+                chat.RemoteWorld = world;
+                chat.RemoteJoin = rule;
                 break;
             case "game-invite" when message.Id != Guid.Empty && message.Members == null &&
-                chat.RemoteJoin != FriendJoin.Closed && chat.Game.Length > 0 && message.Text == chat.Game:
+                chat.Joinable && message.Text == chat.Game:
                 if (message.Id == chat.LastGameInvite || chat.InviteExpires > DateTimeOffset.UtcNow ||
                     chat.Joining != Guid.Empty && chat.JoinExpiry > DateTimeOffset.UtcNow) return;
                 chat.GameInvite = chat.LastGameInvite = message.Id;
@@ -483,8 +521,8 @@ internal sealed partial class SocialService(DesktopContext ctx) : IDisposable
                 WatchGameInvites();
                 GameInvitation?.Invoke(pin);
                 break;
-            case "join-request" when message.Id != Guid.Empty && message.Text == "":
-                if (Game.Length == 0 || Profile!.Join == FriendJoin.Closed)
+            case "join-request" when message.Id != Guid.Empty:
+                if (!CanHost || !Guid.TryParseExact(message.Text,"N",out var requested) || requested != HostedWorld)
                 {
                     JoinReply(pin,message.Id,0);
                     return;
@@ -492,12 +530,13 @@ internal sealed partial class SocialService(DesktopContext ctx) : IDisposable
                 if (chat.JoinRequestExpiry > DateTimeOffset.UtcNow) return;
                 chat.JoinRequest = message.Id;
                 chat.JoinRequestExpiry = DateTimeOffset.UtcNow.AddSeconds(60);
-                if (Profile.Join == FriendJoin.Open) DirectJoin?.Invoke(pin,message.Id);
+                WatchGameInvites();
+                if (Profile!.Join == FriendJoin.Open) DirectJoin?.Invoke(pin,message.Id);
                 else IncomingJoin?.Invoke(pin);
                 break;
-            case "join-result" when message.Id != Guid.Empty && message.Id == chat.Joining:
+            case "join-result" when message.Id != Guid.Empty && message.Id == chat.Joining && chat.Joinable:
                 chat.Joining = Guid.Empty;
-                if (chat.JoinExpiry <= DateTimeOffset.UtcNow) return;
+                if (chat.JoinExpiry <= DateTimeOffset.UtcNow) break;
                 if (message.Text.Length == 0) JoinDeclined?.Invoke(pin);
                 else if (ushort.TryParse(message.Text,NumberStyles.None,CultureInfo.InvariantCulture,out var port) &&
                          GameEndpoint(pin,port) != null)
@@ -557,6 +596,7 @@ internal sealed partial class SocialService(DesktopContext ctx) : IDisposable
     public void Dispose()
     {
         disposed = true;
+        worldTimer?.Dispose();
         portraits.Dispose();
         Stop();
         chats.Clear();

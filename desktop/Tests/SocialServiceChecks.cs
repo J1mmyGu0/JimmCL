@@ -71,12 +71,15 @@ internal static class SocialServiceChecks
         // Windows stores the DPAPI vault in the isolated folder. Do not touch
         // the desktop user's system Keychain or Secret Service in CI.
         if (!OperatingSystem.IsWindows()) return;
-        using var links = new TestFriendNetwork();
         var root = Directory.CreateTempSubdirectory("jimmcl-social-");
         MainWindow? owner = null;
         try
         {
             owner = new MainWindow(root.CreateSubdirectory("ui").FullName);
+            using (var local = new TestFriendNetwork(loopback:true))
+            using (var host = new DesktopContext(owner,root.CreateSubdirectory("host").FullName))
+                CheckWorldMonitor(host,require);
+            using var links = new TestFriendNetwork();
             using var first = new DesktopContext(owner,root.CreateSubdirectory("alice").FullName);
             using var second = new DesktopContext(owner,root.CreateSubdirectory("bob").FullName);
             using var third = new DesktopContext(owner,root.CreateSubdirectory("carol").FullName);
@@ -88,6 +91,48 @@ internal static class SocialServiceChecks
             Dispatcher.UIThread.RunJobs();
             root.Delete(true);
         }
+    }
+
+    // Drive the real async poller against an ephemeral, loopback-only socket.
+    // The in-memory adapter has no peers and never sends anything to the LAN.
+    static void CheckWorldMonitor(DesktopContext context,Action<bool,string> require)
+    {
+        void Wait(Func<bool> ready,string message)
+        {
+            // Run the timer queue as well as posted jobs, just like the desktop.
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+            using var tick = DispatcherTimer.Run(() =>
+            {
+                if (!ready()) return true;
+                timeout.Cancel();
+                return false;
+            },TimeSpan.FromMilliseconds(20));
+            Dispatcher.UIThread.MainLoop(timeout.Token);
+            require(ready(),message);
+        }
+        using var service = new SocialService(context);
+        var setup = service.OpenAsync("Host",1,true,false,join:FriendJoin.Ask,groupName:"Test");
+        Wait(() => setup.IsCompleted,"prepare the local host");
+        setup.GetAwaiter().GetResult();
+        using var process = Process.GetCurrentProcess();
+        using var listener = new System.Net.Sockets.TcpListener(IPAddress.Loopback,0);
+        listener.Start();
+        int port = ((IPEndPoint)listener.LocalEndpoint).Port;
+        var world = new LanWorld(process);
+        service.SetGame("Fabric 26.3",world);
+        require(service.LocalAddress?.Equals(IPAddress.Loopback) == true && service.Game == "Fabric 26.3" &&
+            service.Profile?.Join == FriendJoin.Ask && !service.CanHost,"a local port alone never enables sharing");
+        world.Observe($"[12:00:00] [Render thread/INFO]: Started serving on {port}");
+        Wait(() => service.CanHost,"the poller discovers a newly shared LAN world");
+        var session = service.HostedWorld;
+        var next = new LanWorld(process);
+        service.SetGame("Fabric 26.3",next);
+        require(!service.CanHost,"an identical game version cannot inherit the other world's session");
+        next.Observe($"Local game hosted on port [{port}]");
+        Wait(() => service.CanHost && session != service.HostedWorld,"monitor follows the new launch");
+        listener.Stop();
+        Wait(() => service.HostedWorld == Guid.Empty && !service.CanHost,"silently closing a port withdraws availability");
+        require(service.Game == "Fabric 26.3","revoking the offer preserves playing status");
     }
 
     static void Exercise(DesktopContext first, DesktopContext second, DesktopContext third, Action<bool,string> require)
@@ -192,7 +237,10 @@ internal static class SocialServiceChecks
             require(!bob.RequestJoin(a.Pin) && !alice.InviteToGame(b.Pin) && !bob.InviteToGame(a.Pin),
                 "closed and unshared games cannot be joined or advertised by invitation");
             alice.UpdateProfile(a.Name,a.Face,true,join:FriendJoin.Ask);
-            Until(() => toAlice.RemoteJoin == FriendJoin.Ask,"ask policy sent with presence");
+            require(!alice.CanHost && !bob.RequestJoin(a.Pin) && !alice.InviteToGame(b.Pin),
+                "playing without a shared world does not permit joining or inviting");
+            alice.SimulateWorld(51735);
+            Until(() => toAlice.Joinable && toAlice.RemoteJoin == FriendJoin.Ask,"ask policy sent with a world");
             var invitations = new List<string>();
             bob.GameInvitation += invitations.Add;
             require(alice.InviteToGame(b.Pin) && !alice.InviteToGame(b.Pin) && !alice.InviteToGame(a.Pin),
@@ -242,10 +290,41 @@ internal static class SocialServiceChecks
             Until(() => toAlice.RemoteJoin == FriendJoin.Closed,"closing the game policy revokes the invitation");
             require(!bob.RespondToGameInvite(a.Pin,withdrawn,true) && !toAlice.Invited &&
                 toBob.JoinRequest == Guid.Empty && offers == 1,"no join after the host revokes permission");
+            // These independent scenarios run back-to-back in under a second.
+            // Advance the fixture's rate-limit window instead of sleeping.
+            toAlice.Window -= 1000;
+            alice.UpdateProfile(a.Name,a.Face,true,join:FriendJoin.Ask);
+            alice.SimulateWorld(51735);
+            Until(() => toAlice.Joinable,"reopen world");
+            var oldWorld = toAlice.RemoteWorld;
+            require(bob.RequestJoin(a.Pin) && !bob.RequestJoin(a.Pin),"one outstanding request");
+            Until(() => toBob.JoinRequest != Guid.Empty,"pending approval");
+            var staleRequest = toBob.JoinRequest;
+            alice.SimulateWorld(0);
+            Until(() => !toAlice.Joinable && toAlice.Joining == Guid.Empty,"stop sharing while playing");
+            require(toAlice.Game == "Fabric 26.3" && !alice.TakeJoinRequest(b.Pin,staleRequest) &&
+                bob.GameEndpoint(a.Pin,51735) == null,"a closed world revokes pending approvals and its endpoint");
+            alice.SimulateWorld(51735);
+            Until(() => toAlice.Joinable && toAlice.RemoteWorld != oldWorld,"new session on same port");
+            var declined = 0;
+            bob.JoinDeclined += _ => declined++;
+            require(bob.RequestJoin(a.Pin),"request again");
+            Until(() => toBob.JoinRequest != Guid.Empty,"new request pending");
+            var denied = toBob.JoinRequest;
+            require(alice.TakeJoinRequest(b.Pin,denied),"deny current request");
+            alice.JoinReply(b.Pin,denied,0);
+            Until(() => declined == 1 && toAlice.Joining == Guid.Empty,"declined request released");
+            alice.UpdateProfile(a.Name,a.Face,true,join:FriendJoin.Open);
+            alice.SimulateWorld(51735);
+            alice.DirectJoin += (pin,id) => { if (alice.TakeJoinRequest(pin,id)) alice.JoinReply(pin,id,51735); };
+            Until(() => toAlice.RemoteJoin == FriendJoin.Open,"direct joining enabled");
+            require(bob.RequestJoin(a.Pin),"direct join");
+            Until(() => offers == 2 && toBob.JoinRequest == Guid.Empty,"direct access without a manual approval");
             alice.SetGame("");
             Until(() => toAlice.Game == "","stop game without disconnecting");
             require(bob.GameEndpoint(a.Pin,51735) == null,"the stopped game cannot be joined");
 
+            toAlice.Window -= 1000;
             require(!alice.Profile!.FollowProfile && alice.FacePixels == "" && toAlice.FacePixels == "",
                 "cached Microsoft portrait stays private by default");
             alice.UpdateProfile(a.Name,6,true,true);
@@ -256,8 +335,9 @@ internal static class SocialServiceChecks
                 "only the opted-in public Java name and short revision are sent");
             first.Accounts.UseOffline("OfflineFixture");
             alice.RefreshFace();
-            Until(() => alice.FacePixels == "" && toAlice.FacePixels == "" && toAlice.FaceOverride == 6,
-                "offline account clears portrait and restores chosen face");
+            Until(() => alice.FacePixels == "","offline account clears portrait");
+            Until(() => toAlice.FacePixels == "","offline account clears the remote portrait");
+            Until(() => toAlice.FaceOverride == 6,"offline account restores chosen face");
             first.Accounts.SelectMode(true);
             alice.RefreshFace();
             Until(() => alice.FacePixels == portrait && toAlice.FacePixels == portrait,"return to Microsoft profile restores portrait");
@@ -267,11 +347,11 @@ internal static class SocialServiceChecks
 
             var filesA = Files(first);
             var filesB = Files(second);
-            const string chat = "private-chat-6ebaa1\n你好";
+            const string chat = "private-chat-6ebaa1 你好";
             toBob.Draft = chat;
             require(!alice.Send(b.Pin,"   ") && !alice.Send(b.Pin,"x\u202ey") &&
                 !alice.Send(b.Pin,new string('x',2001)) && toBob.Draft == chat,"reject invalid messages without losing draft");
-            require(alice.Send(b.Pin,chat) && toBob.Draft == "" && toBob.Lines.Single().Receipt == Receipt.Pending,
+            require(alice.Send(b.Pin,chat.Replace(" ","\r\n")) && toBob.Draft == "" && toBob.Lines.Single().Receipt == Receipt.Pending,
                 "pending outgoing chat");
             Until(() => toBob.Lines.Single().Receipt == Receipt.Delivered,"message receipt");
             require(toAlice.Lines.Single() is { Text: chat, Receipt: Receipt.Incoming } received &&
@@ -312,7 +392,7 @@ internal static class SocialServiceChecks
                 carol.Group.Draft = groupText;
                 var saved = new[] { Saved(first), Saved(second), Saved(third) };
                 require(!carol.SendGroup("  ") && !carol.SendGroup("x\u202ey") && carol.Group.Draft == groupText &&
-                    carol.SendGroup(groupText) && carol.Group.Draft == "","only a sent group message clears the draft");
+                    carol.SendGroup(groupText.Replace(" ","\u2028")) && carol.Group.Draft == "","only a sent group message clears the draft");
                 Until(() => alice.Group.Lines.Count == 1 && bob.Group.Lines.Count == 1,"both members receive the group frame");
                 var line = carol.Group.Lines.Single();
                 require(line is { Text:groupText, Receipt:Receipt.Delivered, AuthorName:"CarolNew" } &&
@@ -337,6 +417,7 @@ internal static class SocialServiceChecks
                 bob.Group.Draft = "saved draft";
                 alice.Group.Draft = "owner draft";
                 toBob.Draft = "private draft";
+                var previousConnection = toBob.ConnectionId;
                 var renamed = original with { Name = "树屋 联机社" };
                 alice.RenameNetwork(renamed.Name);
                 Until(() => alice.ActiveNetwork == renamed && bob.ActiveNetwork == renamed && carol.ActiveNetwork == renamed,
@@ -347,6 +428,7 @@ internal static class SocialServiceChecks
                     alice.Profile!.Contacts.Contains(new Contact(b,true)) && alice.Group.Draft == "owner draft" &&
                     alice.Chats[b.Pin].Draft == "private draft" && bob.Group.Draft == "saved draft",
                     "renaming preserves membership, pins, online conversations and drafts");
+                require(alice.SameConnection(b.Pin,previousConnection),"renaming does not invalidate an active game join");
                 var revised = alice.Invitation()!;
                 require(revised.Network == renamed && revised.Code != offer.Code &&
                     FriendInvitation.Open(revised.Code,DateTimeOffset.UtcNow) == revised &&
@@ -360,6 +442,7 @@ internal static class SocialServiceChecks
 
                 carol.UpdateProfile("CarolNew",4,true,join:FriendJoin.Open);
                 carol.SetGame("Minecraft 1.21.4");
+                carol.SimulateWorld(51735);
                 var fromCarol = bob.Chats[c.Pin];
                 Until(() => fromCarol.RemoteJoin == FriendJoin.Open,"direct join policy visible");
                 require(carol.InviteToGame(b.Pin),"a member can invite another member");
@@ -392,6 +475,7 @@ internal static class SocialServiceChecks
                 bob.SwitchNetwork(original.Id);
                 Until(() => toBob.Online && bob.Chats[a.Pin].Online && bob.Chats[c.Pin].Online &&
                     carol.Chats[b.Pin].Online,"switching back reconnects known members");
+                require(!alice.SameConnection(b.Pin,previousConnection),"a reconnect invalidates prior game approvals");
                 require(!bob.RespondToGameInvite(c.Pin,oldGroupInvite,true) && !bob.Chats[c.Pin].Invited,
                     "reconnecting to a room cannot restore a previous game invitation");
                 require(bob.ActiveNetwork == original && bob.Invitation() == null &&
@@ -470,7 +554,7 @@ internal sealed class TestFriendNetwork : IDisposable
     readonly Dictionary<string,Link> devices = new(StringComparer.Ordinal);
     readonly Dictionary<string,IPAddress> addresses = new(StringComparer.Ordinal);
 
-    public TestFriendNetwork()
+    public TestFriendNetwork(bool loopback = false)
     {
         if (SocialService.TestLinkFactory != null)
             throw new InvalidOperationException("A friend fixture is already active.");
@@ -479,7 +563,7 @@ internal sealed class TestFriendNetwork : IDisposable
         {
             if (!addresses.TryGetValue(pin,out var address))
             {
-                address = IPAddress.Parse($"26.1.2.{addresses.Count+1}");
+                address = loopback ? IPAddress.Loopback : IPAddress.Parse($"26.1.2.{addresses.Count+1}");
                 addresses.Add(pin,address);
             }
             return new Link(devices,pin,networkId,address);

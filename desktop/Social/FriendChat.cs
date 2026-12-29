@@ -1,9 +1,13 @@
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.Presenters;
 using Avalonia.Input;
+using Avalonia.Input.Platform;
+using Avalonia.Interactivity;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
 using JimmCL.Desktop.Social;
 using D = JimmCL.Desktop.ResourcesUi.DownloadStyle;
 
@@ -14,6 +18,43 @@ public sealed partial class MainWindow
     Control ChatPage(Contact member) => ConversationPage(Friends.Chats[member.Code.Pin],member.Code);
 
     Control GroupPage() => ConversationPage(Friends.Group,null);
+
+    static void BindChatInput(TextBox input,Action send)
+    {
+        // A multiline TextBox consumes Enter before a regular KeyDown handler runs.
+        input.AcceptsReturn = false;
+        input.TextWrapping = TextWrapping.NoWrap;
+        bool enterDown = false;
+        input.KeyDown += (_,e) =>
+        {
+            if (e.Key != Key.Enter) return;
+            bool repeat = enterDown;
+            enterDown = true;
+            if (input.FindDescendantOfType<TextPresenter>()?.PreeditText is { Length: > 0 }) return;
+            e.Handled = true;
+            if (!repeat && e.KeyModifiers == KeyModifiers.None) send();
+        };
+        input.KeyUp += (_,e) => { if (e.Key == Key.Enter) enterDown = false; };
+        input.LostFocus += (_,_) => enterDown = false;
+
+        // Avalonia truncates single-line input at the first newline, including on paste.
+        input.AddHandler(InputElement.TextInputEvent,(_,e) =>
+        {
+            if (e.Text is "\r" or "\n" or "\r\n") e.Handled = true;
+            else if (e.Text != null) e.Text = SocialService.SingleLine(e.Text);
+        },RoutingStrategies.Tunnel);
+        input.PastingFromClipboard += async (_,e) =>
+        {
+            e.Handled = true;
+            var owner = TopLevel.GetTopLevel(input);
+            if (owner?.Clipboard is not { } clipboard) return;
+            string? text;
+            try { text = await clipboard.TryGetTextAsync(); }
+            catch (Exception ex) when (ex is not OutOfMemoryException) { return; }
+            if (text is { Length: > 0 } && TopLevel.GetTopLevel(input) == owner)
+                input.SelectedText = SocialService.SingleLine(text);
+        };
+    }
 
     Control ConversationPage(Conversation chat,FriendCode? peer)
     {
@@ -45,14 +86,11 @@ public sealed partial class MainWindow
         privacy.Margin = new Thickness(15,12,15,0);
         var lines = new StackPanel { Spacing = 13, Margin = new Thickness(16,12,16,16) };
         var scroll = new ScrollViewer { Name = peer == null ? "GroupTranscript" : "FriendTranscript", Content = lines };
-        var input = Field(chat.Draft);
+        var input = Field(SocialService.SingleLine(chat.Draft));
         input.Name = peer == null ? "GroupMessageInput" : "FriendMessageInput";
         input.MaxLength = 2000;
-        input.AcceptsReturn = true;
         input.MinWidth = 0;
-        input.MinHeight = 34;
-        input.MaxHeight = 96;
-        input.TextWrapping = TextWrapping.Wrap;
+        input.Height = 34;
         input.VerticalContentAlignment = VerticalAlignment.Center;
         input.Margin = new Thickness(0,0,9,0);
         bool AtBottom() => scroll.Offset.Y >= scroll.Extent.Height-scroll.Viewport.Height-10;
@@ -75,17 +113,12 @@ public sealed partial class MainWindow
         send.Classes.Add("primary");
         send.Height = 34;
         send.VerticalAlignment = VerticalAlignment.Bottom;
-        input.KeyDown += (_,e) =>
-        {
-            if (e.Key == Key.Enter && e.KeyModifiers == KeyModifiers.None)
-            {
-                e.Handled = true;
-                Send();
-            }
-        };
+        BindChatInput(input,Send);
         input.TextChanging += (_,_) =>
         {
-            chat.Draft = input.Text ?? "";
+            var value = input.Text ?? "";
+            chat.Draft = SocialService.SingleLine(value);
+            if (chat.Draft != value) input.Text = chat.Draft;
             send.IsEnabled = chat.Online && !string.IsNullOrWhiteSpace(chat.Draft);
         };
 
@@ -129,7 +162,7 @@ public sealed partial class MainWindow
                         "請確認雙方已上線並加入同一網路。");
             }
             input.PlaceholderText = chat.Online ?
-                T("输入消息，Shift + Enter 换行","Message · Shift + Enter for a new line","輸入訊息，Shift + Enter 換行")
+                T("输入消息，按 Enter 发送","Message · Enter to send","輸入訊息，按 Enter 傳送")
                 : T("离线时可保留草稿","Write a draft while offline","離線時可保留草稿");
             send.IsEnabled = chat.Online && !string.IsNullOrWhiteSpace(input.Text);
             if (rendered.SequenceEqual(chat.Lines)) return;
@@ -162,7 +195,11 @@ public sealed partial class MainWindow
         controls.AttachedToVisualTree += (_,_) =>
         {
             chat.Unread = 0;
-            Dispatcher.UIThread.Post(scroll.ScrollToEnd,DispatcherPriority.Loaded);
+            Dispatcher.UIThread.Post(() =>
+            {
+                scroll.ScrollToEnd();
+                if (input.IsEffectivelyVisible) input.Focus();
+            },DispatcherPriority.Loaded);
         };
         return FriendSurface(headerRow,controls);
     }

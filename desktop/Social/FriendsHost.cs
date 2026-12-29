@@ -119,7 +119,7 @@ public sealed partial class MainWindow
         strip.Show(kind,S.Animations);
     }
 
-    partial void OnSocialGameChanged() => Friends.SetGame(SocialGame);
+    partial void OnSocialGameChanged() => Friends.SetGame(SocialGame,gamePresence.CurrentRun?.World);
 
     bool GroupVisible() => friendScreen == FriendScreen.Group &&
         TopLevel.GetTopLevel(friendContent) is Window { IsVisible:true, IsActive:true, WindowState: not WindowState.Minimized } &&
