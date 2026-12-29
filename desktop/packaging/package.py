@@ -26,7 +26,9 @@ import shutil
 import stat
 import struct
 import subprocess
+import sys
 import tempfile
+import zlib
 from urllib.request import urlopen
 from xml.etree import ElementTree
 from zipfile import ZipFile, ZipInfo, ZIP_DEFLATED
@@ -249,7 +251,7 @@ def runtime_prompt_flags(rid: str) -> list[str]:
     return []
 
 
-def windows_single(rid: str, output: Path, version: str, label: str) -> None:
+def windows_single(rid: str, output: Path, version: str, label: str, *, catalog_stdin: bool = False) -> None:
     """One Windows GUI executable. Requires the matching .NET 10 Runtime."""
     with tempfile.TemporaryDirectory(prefix="jimmcl-", dir=output) as work:
         temp = Path(work)
@@ -257,7 +259,19 @@ def windows_single(rid: str, output: Path, version: str, label: str) -> None:
         flags = ["-c", "Release", "-r", rid, "--self-contained", "false",
                  "--artifacts-path", str(temp / "obj"), "-p:PublishTrimmed=false",
                  "-p:DebugType=None", "-p:DebugSymbols=false"]
-        subprocess.run(["dotnet", "publish", str(PROJECT), *flags, "--output", str(tree),
+        desktop_flags = []
+        if catalog_stdin:
+            # Opt in for distributable client keys only. Compression is not secrecy.
+            # Keep the value out of arguments, MSBuild properties, logs and source files.
+            if sys.stdin.isatty():
+                raise ValueError("Provide the distribution key through a pipe")
+            key = sys.stdin.buffer.read(1027).rstrip(b"\r\n")
+            if not re.fullmatch(rb"[!-~]{1,1024}", key):
+                raise ValueError("Invalid CurseForge distribution key input")
+            resource = temp / "catalog.zlib"
+            resource.write_bytes(zlib.compress(key, level=9))
+            desktop_flags.append(f"-p:JimmCLCatalogResource={resource}")
+        subprocess.run(["dotnet", "publish", str(PROJECT), *flags, *desktop_flags, "--output", str(tree),
                         "-p:PublishSingleFile=false", "-p:UseAppHost=false"], check=True)
         include_pcl_help(tree)
         # The SDK's normal framework-dependent apphost cannot read compressed
@@ -299,11 +313,15 @@ def windows_single(rid: str, output: Path, version: str, label: str) -> None:
 def main() -> None:
     parser = argparse.ArgumentParser(description="Package local JimmCL desktop build(s)")
     parser.add_argument("--windows-single", action="store_true", help="Windows EXE requiring .NET 10 Runtime")
+    parser.add_argument("--curseforge-key-stdin", action="store_true",
+                        help="Embed a redistributable CurseForge key from a pipe in the Windows EXE (extractable)")
     parser.add_argument("--framework-dependent", action="store_true", help="Lite ZIP requiring .NET 10 Runtime")
     parser.add_argument("--rid", action="append", choices=["native", "all", *RIDS])
     parser.add_argument("--output", type=Path, default=PROJECT.parent / "bin" / "packages")
     args = parser.parse_args()
     output = args.output.resolve()
+    if args.curseforge_key_stdin and output.is_relative_to(HERE.parent.parent):
+        parser.error("Select an --output directory outside the source tree for a keyed build")
     output.mkdir(parents=True, exist_ok=True)
     project = ElementTree.parse(PROJECT)
     version = project.findtext("PropertyGroup/Version", "")
@@ -314,8 +332,10 @@ def main() -> None:
         targets = args.rid or ["win-x64"]
         if len(targets) != 1 or targets[0] not in {"win-x64", "win-arm64"}:
             parser.error("--windows-single requires a single Windows RID")
-        windows_single(targets[0], output, version, label)
+        windows_single(targets[0], output, version, label, catalog_stdin=args.curseforge_key_stdin)
         return
+    if args.curseforge_key_stdin:
+        parser.error("--curseforge-key-stdin requires --windows-single")
     requested = args.rid or ["native"]
     targets = RIDS if "all" in requested else [host_rid() if r == "native" else r for r in requested]
     for target in dict.fromkeys(targets):

@@ -9,7 +9,7 @@
     <RootNamespace>JimmCL.Desktop</RootNamespace>
     <ApplicationIcon>../upstream/Plain Craft Launcher 2/Images/Branding/JimmCL.ico</ApplicationIcon>
     <Version>2.0.0</Version>
-    <InformationalVersion>2.0.0-pre.3</InformationalVersion>
+    <InformationalVersion>2.0.0-pre.4</InformationalVersion>
     <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
     <Authors>叶满径</Authors>
     <PublishTrimmed>false</PublishTrimmed>
@@ -32,6 +32,8 @@
     <Content Include="../upstream/Plain Craft Launcher 2/Resources/Help.zip" Condition="Exists('../upstream/Plain Craft Launcher 2/Resources/Help.zip')" Link="Resources/Help.zip" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="../upstream/Plain Craft Launcher 2/Images/Branding/JimmCL.ico" Link="JimmCL.ico" CopyToOutputDirectory="PreserveNewest" />
     <AvaloniaResource Include="../upstream/Plain Craft Launcher 2/Resources/Font.ttf" Link="Fonts/Font.ttf" />
+    <EmbeddedResource Include="$(JimmCLCatalogResource)" LogicalName="JimmCL.CurseForge.zlib"
+        Condition="'$(JimmCLCatalogResource)' != '' and '$(Configuration)' == 'Release' and ('$(RuntimeIdentifier)' == 'win-x64' or '$(RuntimeIdentifier)' == 'win-arm64')" />
     <EmbeddedResource Include="Navigation/OriginalPaths.json" LogicalName="JimmCL.OriginalPaths.json" />
     <Content Include="../upstream/Plain Craft Launcher 2/Images/Blocks/*.*" Link="Images/Blocks/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="../upstream/Plain Craft Launcher 2/Images/Heads/*.*" Link="Images/Heads/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
