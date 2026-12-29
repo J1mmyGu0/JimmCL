@@ -1,17 +1,19 @@
 using System.Diagnostics;
 using Avalonia.Controls;
 using Avalonia.Headless;
-using Avalonia.Interactivity;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using JimmCL.Desktop;
 using JimmCL.Desktop.Game;
+using JimmCL.Desktop.Maintenance;
 using JimmCL.Desktop.Updates;
 
 internal static class OnlineEditionChecks
 {
     internal static void CheckChannels(Action<bool,string> check)
     {
+        check((typeof(Accounts).GetMethod("SignInServiceAsync") == null) == LaunchPolicy.OnlineOnly,
+            "unexpected third-party sign-in availability");
         foreach (var parse in new Func<string,string,UpdateReleaseInfo?>[]
                  { UpdateReleaseParser.ParseLatest, UpdateReleaseParser.ParseGitCodeLatest })
         {
@@ -59,6 +61,11 @@ internal static class OnlineEditionChecks
             var http = new OfflineHandler();
             using var context = new DesktopContext(window,root,settings,http);
             var accounts = context.Accounts;
+            var help = HelpCatalog.Load(context);
+            if (help.BundledArchiveAvailable)
+                check(help.BuiltInCount > 20 && !help.Items.Any(item => item.BuiltIn &&
+                    item.RelativePath.Replace('\\','/') is "启动器/LittleSkin 外置登录使用教程.json" or "启动器/指定登录方式.json"),
+                    "unsupported sign-in tutorials were offered");
             check(accounts.Current.Type == "signed-out", "stale offline profile was selected");
             Blocked(() => accounts.UseOffline("Player"), "offline profile creation");
             Blocked(() => accounts.SelectMode(false), "offline selection");
@@ -77,10 +84,9 @@ internal static class OnlineEditionChecks
             var msa = new GameAccount("Player",Guid.NewGuid().ToString("N"),"fixture");
             var provider = msa with { Type = "mojang", AuthServer = "https://provider.invalid/" };
             LaunchPolicy.RequireOnline(msa);
-            LaunchPolicy.RequireOnline(provider);
             foreach (var invalid in new[] { msa with { AccessToken = "" }, msa with { AccessToken = "0" },
                          msa with { Type = "legacy" }, msa with { Type = "signed-out" }, msa with { Uuid = "" },
-                         provider with { AuthServer = null }, provider with { AuthServer = "http://provider.invalid/" } })
+                         provider, provider with { AuthServer = null }, provider with { Type = "msa" } })
                 Blocked(() => LaunchPolicy.RequireOnline(invalid), "invalid session reached launch");
 
             // A local-only game fixture reaches the shared Login step without Java or network I/O.
@@ -93,6 +99,7 @@ internal static class OnlineEditionChecks
             var progress = new Progress<string>();
             var requested = false;
             Blocked(() => engine.LaunchAsync("Fixture",legacy,opts,progress,default).GetAwaiter().GetResult(), "direct launch");
+            Blocked(() => engine.LaunchAsync("Fixture",provider,opts,progress,default).GetAwaiter().GetResult(), "provider launch");
             Blocked(() => engine.LaunchAsync("Fixture",opts,_ => { requested = true; return Task.FromResult(legacy); },
                 progress,new LaunchRun(),default).GetAwaiter().GetResult(), "resolved launch");
             check(requested && !Directory.Exists(Path.Combine(root,"bin")), "did not stop during login");
@@ -132,10 +139,13 @@ internal static class OnlineEditionChecks
             }
             Wait(() => Visible<Button>().Any(b => b.Name == "BtnLogin"), "Microsoft sign-in missing");
             check(!Visible<ComboBox>().Any(b => b.Name == "ComboName") &&
-                !Visible<TextBlock>().Any(t => t.Text == "离线"), "offline tab or player name entry");
-            Visible<Button>().Single(b => b.Name == "BtnProviderLogin").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-            Wait(() => Visible<TextBlock>().Any(b => b.Text == "Yggdrasil API"), "provider login missing");
-            check(!Visible<TextBlock>().Any(t => t.Text == "离线账号"), "offline card present");
+                !Visible<Button>().Any(b => b.Name == "BtnProviderLogin") &&
+                !Visible<TextBlock>().Any(t => t.Text is "离线" or "外置登录" or "第三方登录"),
+                "unexpected sign-in option on the home page");
+            window.OpenPage("accounts");
+            Wait(() => Visible<TextBlock>().Any(b => b.Text == "Microsoft · Minecraft"), "Microsoft card missing");
+            check(!Visible<TextBox>().Any() && !Visible<TextBlock>().Any(t =>
+                t.Text is "离线账号" or "外置登录" or "Yggdrasil API"), "alternative sign-in card present");
             window.OpenPage("updates");
             Wait(() => Visible<Control>().Any(c => c.Name == "OnlineOnlyUpdateNotice"), "independent channel notice");
             check(!Visible<ComboBox>().Any(), "enabled shared update settings");

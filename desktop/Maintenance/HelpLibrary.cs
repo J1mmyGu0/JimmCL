@@ -533,6 +533,8 @@ internal sealed class HelpCatalog
                          .OrderBy(k => k, StringComparer.OrdinalIgnoreCase))
             {
                 if (IsIgnored(jsonPath, ignores)) continue;
+                if (Game.LaunchPolicy.OnlineOnly && jsonPath is
+                    "启动器/LittleSkin 外置登录使用教程.json" or "启动器/指定登录方式.json") continue;
                 try
                 {
                     if (!TryParseMetadata(texts[jsonPath], out var metadata))

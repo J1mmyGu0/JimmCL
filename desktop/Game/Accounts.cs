@@ -40,8 +40,10 @@ internal sealed class Accounts(DesktopContext context)
     internal IEnumerable<SavedMicrosoftProfile> SavedProfiles => context.Settings.MicrosoftProfiles
         .Where(profile => KnownIssuer(profile.Issuer)).DistinctBy(profile => (profile.Issuer,profile.Credential));
     bool Online => HasProfile && (LaunchPolicy.OnlineOnly || context.Settings.PreferMicrosoft != false);
-    public GameAccount Current => session?.AuthServer != null ? session : Online
-        ? session ?? new GameAccount(context.Settings.ProfileName, context.Settings.ProfileUuid, "") { ClientId = context.Settings.ProfileIssuer }
+    GameAccount? ActiveSession => !LaunchPolicy.OnlineOnly || session is { Type: "msa", AuthServer: null }
+        ? session : null;
+    public GameAccount Current => ActiveSession is { AuthServer: not null } provider ? provider : Online
+        ? ActiveSession ?? new GameAccount(context.Settings.ProfileName, context.Settings.ProfileUuid, "") { ClientId = context.Settings.ProfileIssuer }
         : LaunchPolicy.OnlineOnly ? new GameAccount("", "", "", "signed-out") : Offline(context.Settings.OfflineName);
 
     static GameAccount Offline(string name)
@@ -137,6 +139,7 @@ internal sealed class Accounts(DesktopContext context)
         ProfileChanged?.Invoke();
     }
 
+#if !JIMMCL_ONLINE_ONLY
     public async Task SignInServiceAsync(Uri server, string username, string password, CancellationToken ct)
     {
         if (!server.IsAbsoluteUri || server.Scheme != "https" || server.UserInfo != "" || server.Query != "" || server.Fragment != "")
@@ -157,8 +160,7 @@ internal sealed class Accounts(DesktopContext context)
             var authenticated = new GameAccount(profile["name"]!.GetValue<string>(),profile["id"]!.GetValue<string>(),
                 json!["accessToken"]!.GetValue<string>(), "mojang")
                 { AuthServer = server.AbsoluteUri, ClientId = "", ServiceUsername = username };
-            LaunchPolicy.RequireOnline(authenticated);
-            if (!LaunchPolicy.OnlineOnly) context.Settings.PreferMicrosoft = null;
+            context.Settings.PreferMicrosoft = null;
             session = authenticated;
             context.Save();
             ProfileChanged?.Invoke();
@@ -166,6 +168,7 @@ internal sealed class Accounts(DesktopContext context)
         finally { gate.Release(); }
     }
 
+#endif
     sealed class MicrosoftSignInExpiredException(string message) : InvalidOperationException(message);
 
     public async Task<GameAccount> ResolveAsync(CancellationToken ct, Func<Uri,string,Task>? present = null,
@@ -177,7 +180,8 @@ internal sealed class Accounts(DesktopContext context)
             progress?.Invoke(5);
             if (present == null)
             {
-                if (session?.AuthServer != null) return session;
+                var activeSession = ActiveSession;
+                if (activeSession?.AuthServer != null) return activeSession;
                 if (!Online)
                 {
                     if (LaunchPolicy.OnlineOnly) throw new InvalidOperationException(LaunchPolicy.Notice(context));
@@ -187,7 +191,7 @@ internal sealed class Accounts(DesktopContext context)
                             "Use 1–16 letters, digits or underscores for the player name.", "遊戲名需為 1 至 16 位字母、數字或底線。"));
                     return account;
                 }
-                if (session != null && validUntil > DateTimeOffset.UtcNow.AddMinutes(3)) return session;
+                if (activeSession != null && validUntil > DateTimeOffset.UtcNow.AddMinutes(3)) return activeSession;
             }
 
             JsonNode? tokens = null;

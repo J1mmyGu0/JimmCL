@@ -58,7 +58,9 @@ public sealed partial class GameEngine
             LaunchPolicy.RequireOnline(account);
             if (string.IsNullOrWhiteSpace(account.Name) || string.IsNullOrWhiteSpace(account.Uuid))
                 throw new ArgumentException("Select a player profile.", nameof(resolveAccount));
+#if !JIMMCL_ONLINE_ONLY
             var authentication = await AuthenticationArgumentsAsync(account, ct).ConfigureAwait(false);
+#endif
             run.Complete(LaunchStepId.Login);
 
             Begin(LaunchStepId.Files);
@@ -81,7 +83,9 @@ public sealed partial class GameEngine
             }
             options = options with { GameInfo = LaunchText(options.GameInfo, id, minecraft, account.Name, DateTime.Now) };
             var args = BuildArguments(game, id, folder, natives, account, options);
+#if !JIMMCL_ONLINE_ONLY
             args.InsertRange(0, authentication);
+#endif
             // A single long Windows command line can exceed CreateProcess' limit with modded classpaths.
             if (OperatingSystem.IsWindows() && game.Major >= 9 && args.Sum(item => item.Length + 3) > 30000)
             {

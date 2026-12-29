@@ -42,6 +42,16 @@ public sealed partial class MainWindow
     }
     Control AccountPage()
     {
+        var microsoft = Card(Text("Microsoft · " + (!ctx.Accounts.HasProfile || S.ProfileName.Length == 0 ? "Minecraft" : S.ProfileName),19),
+                Text(T("登录后可使用已购买的 Minecraft Java 版。","Sign in with a Microsoft account that owns Java Edition.","登入後可使用已購買的 Minecraft Java 版。")),
+                Row(ActionButton(T("微软登录","Sign in with Microsoft","微軟登入"),() => LoginMicrosoftAsync(),true),
+                    ActionButton(T("退出账号","Sign out","登出帳號"),async () =>
+                    {
+                        await ctx.Accounts.SignOut(); cached.Clear(); RefreshPage();
+                    })));
+#if JIMMCL_ONLINE_ONLY
+        return Scroll(microsoft);
+#else
         var server = Field("https://littleskin.cn/api/yggdrasil/");
         var username = Field("",T("外置账号","Provider account","外部帳號"));
         var password = Field("",T("外置账号密码","Provider password","外部帳號密碼"));
@@ -58,16 +68,8 @@ public sealed partial class MainWindow
             finally { password.Text = ""; }
             ShowHome();
         }
-        var microsoft = Card(Text("Microsoft · " + (!ctx.Accounts.HasProfile || S.ProfileName.Length == 0 ? "Minecraft" : S.ProfileName),19),
-                Text(T("登录后可使用已购买的 Minecraft Java 版。","Sign in with a Microsoft account that owns Java Edition.","登入後可使用已購買的 Minecraft Java 版。")),
-                Row(ActionButton(T("微软登录","Sign in with Microsoft","微軟登入"),() => LoginMicrosoftAsync(),true),
-                    ActionButton(T("退出账号","Sign out","登出帳號"),async () =>
-                    {
-                        await ctx.Accounts.SignOut(); cached.Clear(); RefreshPage();
-                    })));
         var provider = Card(Text(T("外置登录","Third-party sign-in","外部登入"),18),Text("Yggdrasil API"),server,username,password,
             ActionButton(T("登录","Sign in","登入"),() => Run(ThirdParty)));
-        if (LaunchPolicy.OnlineOnly) return Scroll(microsoft,provider);
         var name = Field(S.OfflineName,"Player");
         var offline = Card(Text(T("离线账号","Offline profile","離線帳號"),18),
             Row(name,Click(T("使用离线账号","Use offline profile","使用離線帳號"),() =>
@@ -76,6 +78,7 @@ public sealed partial class MainWindow
                 ShowHome();
             })));
         return Scroll(microsoft,offline,provider);
+#endif
     }
 
     Control About() => AboutPage();
