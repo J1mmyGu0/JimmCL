@@ -36,9 +36,10 @@ public sealed partial class MainWindow
         public override double Ease(double progress) => inner.Ease(progress);
     }
 
-    private sealed class LoginOverlayHandle(Action dispose) : IDisposable
+    internal sealed class LoginOverlayHandle(Action dispose, Task closed) : IDisposable
     {
         private int disposed;
+        public Task Closed { get; } = closed;
 
         public void Dispose()
         {
@@ -51,11 +52,12 @@ public sealed partial class MainWindow
     /// Shows the device-code login overlay without blocking. Cancelling from the overlay invokes
     /// <paramref name="cancel"/> once; disposing the returned handle only removes the overlay.
     /// </summary>
-    internal IDisposable ShowLoginOverlay(Uri url, string code, Action cancel)
+    internal LoginOverlayHandle ShowLoginOverlay(Uri url, string code, Action cancel)
     {
         if (disposed || closing.IsCancellationRequested)
-            return new LoginOverlayHandle(() => { });
+            return new LoginOverlayHandle(() => { }, Task.CompletedTask);
 
+        var closed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         int revision = ++loginRevision;
         dismissLogin?.Invoke();
         var website = url.AbsoluteUri;
@@ -271,14 +273,18 @@ public sealed partial class MainWindow
             async Task CompleteExitAsync()
             {
                 await Task.Delay(180);
-                if (!disposed) CleanupUi();
+                CleanupUi();
             }
         }
 
         void CleanupUi()
         {
             if (revision == loginRevision) dismissLogin = null;
-            if (!OverlayHost.Children.Contains(veil)) return;
+            if (!OverlayHost.Children.Contains(veil))
+            {
+                closed.TrySetResult();
+                return;
+            }
             try
             {
                 if (previous != null) previous.IsEnabled = true;
@@ -286,6 +292,7 @@ public sealed partial class MainWindow
             finally
             {
                 OverlayHost.Children.Remove(veil);
+                closed.TrySetResult();
                 if (!disposed && revision == loginRevision)
                     try { previousFocus?.Focus(); }
                     catch (Exception ex) { Debug.WriteLine(ex.GetType().Name); }
@@ -392,14 +399,14 @@ public sealed partial class MainWindow
             if (Volatile.Read(ref finished) != 0)
             {
                 closingRegistration.Unregister();
-                return new LoginOverlayHandle(() => { });
+                return new LoginOverlayHandle(() => { }, closed.Task);
             }
             if (Volatile.Read(ref finished) == 0)
             {
                 if (interactive) _ = copy.StartAsync(2000);
                 reopenButton.Focus();
             }
-            return new LoginOverlayHandle(() => Finish(false));
+            return new LoginOverlayHandle(() => Finish(false), closed.Task);
         }
         catch
         {

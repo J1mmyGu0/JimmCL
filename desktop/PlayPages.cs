@@ -4,6 +4,7 @@ using Avalonia.Layout;
 using Avalonia.Media;
 using JimmCL.Desktop.Game;
 using JimmCL.Desktop.Clients;
+using JimmCL.Desktop.Social;
 
 namespace JimmCL.Desktop;
 
@@ -82,7 +83,10 @@ public sealed partial class MainWindow
         return T("已移动到 ","Moved to ","已移動至 ") + target;
     }
 
-    int runningGames;
+    readonly GamePresence gamePresence = new();
+    int runningGames => gamePresence.Count;
+    internal string SocialGame => gamePresence.Current;
+    partial void OnSocialGameChanged();
     // ModLaunch.vb, resolution_width / resolution_height. PanForm excludes
     // the launcher's outer shadow. Minecraft consumes pixels, not Avalonia DIP.
     internal static GameOptions LaunchOptions(DesktopSettings settings, InstanceSettings instance,
@@ -112,14 +116,15 @@ public sealed partial class MainWindow
     }
 
     async Task Launch(CancellationToken token) => await Launch(token, new LaunchRun());
-    async Task Launch(CancellationToken token, LaunchRun run)
+    async Task Launch(CancellationToken token, LaunchRun run,string? launchId = null,System.Net.IPEndPoint? friendRoom = null)
     {
         var engine = Game;
-        string id = ctx.Version;
+        string id = launchId ?? ctx.Version;
         var instance = ctx.For(id);
         string? address = null;
         int port = 25565;
-        if (instance.Server.Trim() is { Length: > 0 } server)
+        if (friendRoom != null) { address = friendRoom.Address.ToString(); port = friendRoom.Port; }
+        else if (instance.Server.Trim() is { Length: > 0 } server)
         {
             var uri = new Uri("minecraft://" + server);
             address = uri.Host; port = uri.Port > 0 ? uri.Port : 25565;
@@ -131,7 +136,7 @@ public sealed partial class MainWindow
         Report(T("正在准备游戏…","Preparing Minecraft…","正在準備遊戲…"));
         var process = await engine.LaunchAsync(id, options, ctx.GetAccountAsync,
             TaskProgress(), run, token);
-        runningGames++;
+        if (gamePresence.Started(run)) OnSocialGameChanged();
         playlist.OnGameStarted();
         Report(T("游戏已启动","Minecraft started","遊戲已啟動") + " · " + id, HintKind.Green);
         var visibility = S.VisibilityMode ?? (S.HideDuringPlay ? 2 : 4);
@@ -145,7 +150,7 @@ public sealed partial class MainWindow
             {
                 await process.WaitForExitAsync(closing.Token);
                 if (disposed) return;
-                runningGames--;
+                if (gamePresence.Exited(run)) OnSocialGameChanged();
                 playlist.OnGameExited();
                 if (visibility == 1 && runningGames == 0) { Close(); return; }
                 if (!IsVisible && runningGames == 0) Show();

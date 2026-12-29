@@ -124,6 +124,7 @@ public sealed partial class MainWindow
         Grid.SetRow(middle,1); all.Children.Add(middle);
         all.Children.Add(header);
         Grid.SetRowSpan(hints,2); all.Children.Add(hints);
+        Grid.SetRowSpan(friendToasts,2); all.Children.Add(friendToasts);
         InitializeExtras(all);
         OverlayHost.Children.Add(all);
         frame.Child = OverlayHost;
@@ -169,6 +170,11 @@ public sealed partial class MainWindow
         {
             if (OverlayHost.Children.Count == 1 && e.GetCurrentPoint(this).Properties.PointerUpdateKind == PointerUpdateKind.XButton1Pressed) Back();
         };
+        AddResizeGrips(this,root);
+        Closed += (_,_) => { ClearHints(); foreach (var bitmap in icons.Values) bitmap.Dispose(); };
+    }
+    static void AddResizeGrips(Window window,Grid root)
+    {
         foreach (WindowEdge edge in Enum.GetValues<WindowEdge>())
         {
             var dir = edge.ToString();
@@ -185,10 +191,9 @@ public sealed partial class MainWindow
             };
             if (grip.HorizontalAlignment != HorizontalAlignment.Stretch) grip.Width = grip.VerticalAlignment == VerticalAlignment.Stretch ? 10 : 13;
             if (grip.VerticalAlignment != VerticalAlignment.Stretch) grip.Height = grip.HorizontalAlignment == HorizontalAlignment.Stretch ? 10 : 13;
-            grip.PointerPressed += (_,e) => { if (WindowState == WindowState.Normal && e.GetCurrentPoint(this).Properties.IsLeftButtonPressed) BeginResizeDrag(edge,e); };
+            grip.PointerPressed += (_,e) => { if (window.WindowState == WindowState.Normal && e.GetCurrentPoint(window).Properties.IsLeftButtonPressed) window.BeginResizeDrag(edge,e); };
             root.Children.Add(grip);
         }
-        Closed += (_,_) => { ClearHints(); foreach (var bitmap in icons.Values) bitmap.Dispose(); };
     }
     static Border Divider() => new() { Width = 4, HorizontalAlignment = HorizontalAlignment.Left,
         IsHitTestVisible = false, Background = new LinearGradientBrush { EndPoint = new RelativePoint(1,.5,RelativeUnit.Relative),
@@ -201,17 +206,25 @@ public sealed partial class MainWindow
             : ["#2F323B","#203981","#2B4BAD","#3D62CF","#9AADE6","#D6DEF5","#ECEFFA","#F3F6FC"];
         var accent = Color.Parse(palette[2]);
         var res = Application.Current!.Resources;
+        // Code-created controls (including an open chat) hold the actual brush.
+        // Recolor it in place so they update along with DynamicResource users.
+        void SetBrush(string key,Color color)
+        {
+            if (res.TryGetValue(key,out var value) && value is SolidColorBrush brush)
+                brush.Color = color;
+            else res[key] = new SolidColorBrush(color);
+        }
         for (int i = 0; i < palette.Length; i++)
         {
             var color = Color.Parse(palette[i]);
             res[$"ColorObject{i+1}"] = color;
-            res[$"ColorBrush{i+1}"] = new SolidColorBrush(color);
+            SetBrush($"ColorBrush{i+1}",color);
         }
         var background = Color.Parse("#BE" + palette[6][1..]);
         res["ColorObjectBg1"] = background;
-        res["ColorBrushBg1"] = new SolidColorBrush(background);
+        SetBrush("ColorBrushBg1",background);
         res["SystemAccentColor"] = accent;
-        res["JimmBlue"] = new SolidColorBrush(accent);
+        SetBrush("JimmBlue",accent);
         res["JimmMotion"] = S.Animations;
         Classes.Set("motion",S.Animations);
         res["JimmCardGlow"] = Color.FromRgb((byte)((accent.R + 255) / 2),(byte)((accent.G + 255) / 2),(byte)((accent.B + 255) / 2));
@@ -221,6 +234,7 @@ public sealed partial class MainWindow
             StartPoint = new RelativePoint(0,.5,RelativeUnit.Relative), EndPoint = new RelativePoint(1,.5,RelativeUnit.Relative),
             GradientStops = [new(edge,0),new(Color.Parse(S.Theme == 0 ? "#1277DD" : "#2A4AA8"),.5),new(edge,1)]
         };
+        UpdateSocialHeader();
     }
     void ApplyPresentation()
     {
@@ -269,7 +283,8 @@ public sealed partial class MainWindow
                 new("world",T("世界","Worlds","世界"),resources.Worlds,true),
                 new("plugin",T("服务端插件","Plugins","伺服器外掛"),resources.Plugins,true),
                 new("skins",T("皮肤","Skins","皮膚"),skins.Browse)]),
-            new(T("联机","Multiplayer","連線"), [
+            new(T("社交","Social","社交"), [
+                new("friends",T("网络","Networks","網路"),FriendsPage),
                 new("rooms",T("联机","Multiplayer","連線"),network.Rooms,true),
                 new("servers",T("服务器","Servers","伺服器"),network.Servers,true)]),
             new(T("设置","Settings","設定"), [
@@ -286,9 +301,10 @@ public sealed partial class MainWindow
                 new("migration",T("数据迁移","Migration","資料移轉"),maintenance.Migration)])
         ];
         foreach (var group in groups) group.Key = group.Pages[0].Id;
+        groups[2].Key = "rooms"; // Preserve the existing tab position and top-rooms preference.
         if (!revealHidden)
         {
-            groups[2].Pages.RemoveAll(i => i.Id == "rooms" ? S.HideRooms : S.HideServers);
+            groups[2].Pages.RemoveAll(i => (i.Id == "rooms" && S.HideRooms) || (i.Id == "servers" && S.HideServers));
             groups[3].Pages.RemoveAll(i => Hidden(i.Id));
             groups[4].Pages.RemoveAll(i => Hidden(i.Id));
         }
@@ -296,6 +312,7 @@ public sealed partial class MainWindow
         groups.RemoveAll(g => g.Pages.Count == 0);
         ShowTitle("");
         refreshExtraLabels?.Invoke();
+        RefreshSocialPresentation();
     }
     void SetSurface(bool home)
     {
@@ -303,6 +320,28 @@ public sealed partial class MainWindow
             : Ink("#F5F5F5");
     }
     int Where(string id) => groups.FindIndex(g => g.Pages.Any(p => p.Id == id));
+    bool SectionShown(Section section) => section.Id != "friends" || FriendsWindow == null;
+    string FriendsFallback => Where("rooms") >= 0 ? "rooms" : Where("servers") >= 0 ? "servers" : "home";
+
+    // Keep the configured sections and their cached views intact while the
+    // floating window owns Friends. A reload applies the same visibility rule.
+    void RefreshFriendNavigation()
+    {
+        var social = groups[Where("friends")];
+        if (sideGroup?.Key == social.Key)
+        {
+            sideGroup = null;
+            BuildSide(social);
+        }
+        if (social.Pages.Count == 1)
+        {
+            // No rooms or servers available, so hide the empty title tab too.
+            titleGroups = null;
+            ShowTitle(innerTitle);
+        }
+        if (FriendsWindow != null) OpenPage(FriendsFallback);
+        else lastPage.Remove("friends");
+    }
     internal void OpenPage(string id) => _ = Navigate(id);
     internal void ShowHome() => OpenPage("home");
     internal bool IsCurrentDetail(Control body, out bool transitioning)
@@ -351,7 +390,7 @@ public sealed partial class MainWindow
     {
         if (body is SplitPage split) return new(split.Left,split.Right,split.ScaleLeft);
         if (!sidebar.IsVisible) return new(null,body,false);
-        bool scale = sideGroup?.Pages[0].Id is "rooms" or "servers";
+        bool scale = sideGroup?.Key == "rooms";
         return new(scale ? sidebar.Child : side,body,scale);
     }
 
@@ -462,6 +501,7 @@ public sealed partial class MainWindow
         bool handedOff = false;
         try
         {
+            if (id == "friends" && FriendsWindow != null) id = FriendsFallback;
             if (Where(id) < 0) id = "home";
             if (id == current && changingPage && details.Count == 0)
             {

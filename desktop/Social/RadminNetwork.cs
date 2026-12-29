@@ -1,0 +1,71 @@
+using System.Net;
+using System.Net.NetworkInformation;
+using System.Net.Sockets;
+
+namespace JimmCL.Desktop.Social;
+
+internal static class RadminNetwork
+{
+    internal const int Port = 45457;
+
+    internal static IPAddress? Parse(string? value)
+    {
+        if (value is not { Length: >= 8 and <= 15 } || !IPAddress.TryParse(value,out var ip) ||
+            ip.ToString() != value || ip.AddressFamily != AddressFamily.InterNetwork) return null;
+        var bytes = ip.GetAddressBytes();
+        return bytes[0] == 26 && bytes is not [26,0,0,0] and not [26,255,255,255] ? ip : null;
+    }
+
+    internal static IPEndPoint? Endpoint(IPAddress? local,FriendCode peer,int port = Port)
+    {
+        if (local == null || Parse(local.ToString()) == null || port is < 1 or > 65535 ||
+            Parse(peer.LanAddress) is not { } ip || local.Equals(ip)) return null;
+        return new IPEndPoint(ip,port);
+    }
+
+    internal static bool IsAdapter(string name,string description) =>
+        name.Contains("Radmin LAN",StringComparison.OrdinalIgnoreCase) ||
+        description.Contains("Radmin LAN",StringComparison.OrdinalIgnoreCase) ||
+        name.Contains("Radmin VPN",StringComparison.OrdinalIgnoreCase) ||
+        description.Contains("Radmin VPN",StringComparison.OrdinalIgnoreCase);
+
+#if SOCIAL_HEADLESS_TESTS
+    internal static Func<IPAddress?>? TestAdapter { get; set; }
+#endif
+
+    internal static IPAddress? Current()
+    {
+#if SOCIAL_HEADLESS_TESTS
+        if (TestAdapter != null) return TestAdapter();
+#endif
+        if (!OperatingSystem.IsWindows()) return null;
+        try
+        {
+            foreach (var adapter in NetworkInterface.GetAllNetworkInterfaces())
+            {
+                if (adapter.OperationalStatus != OperationalStatus.Up ||
+                    !IsAdapter(adapter.Name,adapter.Description)) continue;
+                foreach (var entry in adapter.GetIPProperties().UnicastAddresses)
+                    if (entry.Address.AddressFamily == AddressFamily.InterNetwork &&
+                        Parse(entry.Address.ToString()) is { } ip) return ip;
+            }
+        }
+        catch (Exception ex) when (ex is NetworkInformationException or SocketException or UnauthorizedAccessException) { }
+        return null;
+    }
+}
+
+internal interface IFriendLink : IDisposable
+{
+    bool Online { get; }
+    IPAddress? Address { get; }
+    string Problem => "";
+    event Action? AvailabilityChanged;
+    event Action<string,bool>? ConnectionChanged;
+    event Action<string,string>? Received;
+    void Start();
+    void SetPeers(IEnumerable<FriendCode> contacts);
+    bool TrySend(string pin,string data);
+    void SetEnrollment(Func<string,string,FriendCode,Task<bool>> accept);
+    Task<bool> EnrollAsync(FriendCode peer,string action,FriendCode own,CancellationToken token);
+}

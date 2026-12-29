@@ -15,35 +15,106 @@ public sealed partial class MainWindow
     {
         root.RenderTransformOrigin = RelativePoint.Center;
         if (!S.Animations) return;
-        root.Opacity = 0;
         openingWindow = true;
-        var tilt = new RotateTransform(-4);
-        var shift = new TranslateTransform(0, 60);
-        root.RenderTransform = new TransformGroup { Children = { tilt, shift } };
+        var enter = WindowEntrance(root);
         Opened += async (_, _) =>
         {
-            // A fully transparent first frame can leave the compositor idle.
-            // Start the fade from the UI dispatcher after the splash handoff.
+            // Wait for the splash handoff on the primary window only.
             await Task.Delay(100);
             if (disposed) return;
-            windowTrack.Run(root, S.Animations, 600, ms =>
+            windowTrack.Run(root,S.Animations,600,ms =>
             {
-                if (!openingWindow) return;
-                root.Opacity = Math.Clamp(ms / 250, .001, 1);
-                shift.Y = 60 * (1 - TitleBack.Ease(ms / 600));
-                tilt.Angle = -4 * (1 - TitleBack.Ease(ms / 500));
-                if (ms >= 600) Finish();
+                enter(ms);
+                if (ms >= 600) openingWindow = false;
             });
-            // Minimized and occluded windows can stop receiving render ticks.
             await Task.Delay(600);
-            if (!disposed && openingWindow) Finish();
-            void Finish()
+            if (!disposed && openingWindow)
             {
-                root.Opacity = 1;
-                root.RenderTransform = null;
+                enter(600);
                 openingWindow = false;
             }
         };
+    }
+
+    // Both windows use the launcher's original motion curves. A stale frame
+    // must never restore opacity after the user has already started closing.
+    static Action<double> WindowEntrance(Grid root)
+    {
+        root.RenderTransformOrigin = RelativePoint.Center;
+        root.Opacity = 0;
+        var tilt = new RotateTransform(-4);
+        var shift = new TranslateTransform(0,60);
+        var pose = new TransformGroup { Children = { tilt,shift } };
+        root.RenderTransform = pose;
+        return ms =>
+        {
+            if (root.RenderTransform != pose) return;
+            root.Opacity = Math.Clamp(ms / 250,.001,1);
+            shift.Y = 60 * (1 - TitleBack.Ease(ms / 600));
+            tilt.Angle = -4 * (1 - TitleBack.Ease(ms / 500));
+            if (ms >= 600) root.RenderTransform = null;
+        };
+    }
+
+    static void PlayWindowExit(Grid root,TitleTrack track)
+    {
+        root.IsHitTestVisible = false;
+        double opacity = root.Opacity;
+        double angle = 0, offset = 0;
+        if (root.RenderTransform is TransformGroup { Children: [RotateTransform rotation, TranslateTransform translation] })
+        {
+            angle = rotation.Angle;
+            offset = translation.Y;
+        }
+        var tilt = new RotateTransform(angle);
+        var shift = new TranslateTransform(0,offset);
+        var zoom = new ScaleTransform(1,1);
+        root.RenderTransform = new TransformGroup { Children = { tilt,shift,zoom } };
+        track.Run(root,true,180,ms =>
+        {
+            double t = ms / 180;
+            zoom.ScaleX = zoom.ScaleY = 1 - .12 * t;
+            shift.Y = TitleMix(offset,20,TitleSoftOut.Ease(t));
+            tilt.Angle = TitleMix(angle,.6,TabFadeEase.Ease(t));
+            root.Opacity = opacity * (1 - TitleSoftOut.Ease((ms - 40) / 140));
+        });
+    }
+
+    void PrepareNetworkWindowMotion(Window window,Grid root)
+    {
+        var track = new TitleTrack();
+        bool exiting = false, completed = false;
+        if (S.Animations)
+        {
+            var enter = WindowEntrance(root);
+            window.Opened += async (_,_) =>
+            {
+                if (exiting) return;
+                track.Run(root,S.Animations,600,enter);
+                // Minimized or occluded windows may stop receiving frames.
+                await Task.Delay(600);
+                if (!exiting && FriendsWindow == window) enter(600);
+            };
+        }
+        window.Closing += (_,e) =>
+        {
+            if (disposed || completed || e.Cancel || !window.IsVisible || window.WindowState == WindowState.Minimized ||
+                e.CloseReason is WindowCloseReason.OSShutdown or WindowCloseReason.ApplicationShutdown or
+                    WindowCloseReason.OwnerWindowClosing) return;
+            if (exiting) { e.Cancel = true; return; }
+            if (!S.Animations) return;
+            exiting = e.Cancel = true;
+            PlayWindowExit(root,track);
+            _ = FinishAsync();
+        };
+        async Task FinishAsync()
+        {
+            await Task.Delay(230);
+            if (disposed || FriendsWindow != window) return;
+            completed = true;
+            root.Opacity = 0;
+            window.Close();
+        }
     }
 
     protected override void OnClosing(WindowClosingEventArgs e)
@@ -62,19 +133,7 @@ public sealed partial class MainWindow
         if (e.Cancel || openingWindow || !S.Animations || Content is not Grid root) return;
         e.Cancel = true;
         exitingWindow = true;
-        root.IsHitTestVisible = false;
-        var tilt = new RotateTransform();
-        var shift = new TranslateTransform();
-        var zoom = new ScaleTransform(1, 1);
-        root.RenderTransform = new TransformGroup { Children = { tilt, shift, zoom } };
-        windowTrack.Run(root, true, 180, ms =>
-        {
-            double t = ms / 180;
-            zoom.ScaleX = zoom.ScaleY = 1 - .12 * t;
-            shift.Y = 20 * TitleSoftOut.Ease(t);
-            tilt.Angle = .6 * TabFadeEase.Ease(t);
-            root.Opacity = 1 - TitleSoftOut.Ease((ms - 40) / 140);
-        });
+        PlayWindowExit(root,windowTrack);
         // EndProgram leaves a short tail after the last frame. The timer also
         // completes the close if the compositor stops producing frames.
         _ = CompleteWindowExit(root);

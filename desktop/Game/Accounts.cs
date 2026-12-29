@@ -1,28 +1,43 @@
 using System.Net.Http.Json;
+using System.Reflection;
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
+using JimmCL.Desktop.Skins;
 
 namespace JimmCL.Desktop.Game;
 
 internal sealed class Accounts(DesktopContext context)
 {
     // JimmCL's public desktop registration also scopes the profile and refresh token.
-    internal static readonly string Client = "6c7a72a2-eb07-4179-b567-bff878c9a4cb";
+    internal static readonly string Client = ReadClient();
+    private static string ReadClient()
+    {
+        var registration = typeof(Accounts).Assembly.GetCustomAttributes<AssemblyMetadataAttribute>()
+            .SingleOrDefault(a => a.Key == "JimmCL.PreviewRegistration")?.Value;
+        if (registration != null) return Guid.ParseExact(registration, "D").ToString("D");
+        return "6c7a72a2-eb07-4179-b567-bff878c9a4cb";
+    }
     static readonly string Key = "msa-" + Client;
+    static string CredentialKey(string slot) => slot.Length == 0 ? Key : Key + "-" + Guid.ParseExact(slot, "N").ToString("N");
     const string Authority = "https://login.microsoftonline.com/consumers/oauth2/v2.0/";
     const string Scope = "XboxLive.signin offline_access";
     const string Minecraft = "https://api.minecraftservices.com/";
+    static readonly JsonSerializerOptions ServiceJson = new(JsonSerializerDefaults.Web) { PropertyNamingPolicy = null };
     readonly SemaphoreSlim gate = new(1);
     GameAccount? session;
     DateTimeOffset validUntil;
+    internal event Action? ProfileChanged;
 
     internal bool HasProfile => context.Settings.Microsoft &&
         string.Equals(context.Settings.ProfileIssuer, Client, StringComparison.Ordinal);
+    internal IEnumerable<SavedMicrosoftProfile> SavedProfiles => context.Settings.MicrosoftProfiles
+        .Where(profile => profile.Issuer == Client).DistinctBy(profile => profile.Credential);
     bool Online => HasProfile && context.Settings.PreferMicrosoft != false;
     public GameAccount Current => session?.AuthServer != null ? session : Online
-        ? session ?? new GameAccount(context.Settings.ProfileName, "", "")
+        ? session ?? new GameAccount(context.Settings.ProfileName, context.Settings.ProfileUuid, "") { ClientId = Client }
         : Offline(context.Settings.OfflineName);
 
     static GameAccount Offline(string name)
@@ -39,6 +54,48 @@ internal sealed class Accounts(DesktopContext context)
         if (session?.AuthServer != null) session = null;
         context.Settings.PreferMicrosoft = microsoft;
         context.Save();
+        ProfileChanged?.Invoke();
+    }
+
+    void Remember(string slot, string name)
+    {
+        Forget(slot);
+        context.Settings.MicrosoftProfiles.Insert(0, new(Client, slot, name));
+    }
+
+    void Forget(string slot) =>
+        context.Settings.MicrosoftProfiles.RemoveAll(profile => profile.Issuer == Client && profile.Credential == slot);
+
+    async Task RememberActiveProfileAsync()
+    {
+        if (HasProfile && context.Settings.ProfileName.Length != 0 &&
+            !string.IsNullOrEmpty(await context.Vault.ReadAsync(CredentialKey(context.Settings.ProfileCredential))))
+            Remember(context.Settings.ProfileCredential, context.Settings.ProfileName);
+    }
+
+    void ClearProfile()
+    {
+        session = null;
+        context.Settings.Microsoft = false;
+        context.Settings.ProfileIssuer = "";
+        context.Settings.ProfileName = "";
+        context.Settings.ProfileUuid = "";
+        context.Settings.ProfileCredential = "";
+        context.Settings.ProfileSkin = "";
+    }
+
+    public async Task SwitchMicrosoftAsync()
+    {
+        await gate.WaitAsync();
+        try
+        {
+            await RememberActiveProfileAsync();
+            ClearProfile();
+            context.Settings.PreferMicrosoft = true;
+            context.Save();
+            ProfileChanged?.Invoke();
+        }
+        finally { gate.Release(); }
     }
 
     public async Task SignOut()
@@ -46,16 +103,16 @@ internal sealed class Accounts(DesktopContext context)
         await gate.WaitAsync();
         try
         {
-            bool external = session?.AuthServer != null;
-            session = null;
-            if (external) return;
-            bool clear = HasProfile;
-            context.Settings.Microsoft = false;
-            context.Settings.ProfileIssuer = "";
-            context.Settings.ProfileName = "";
-            context.Settings.ProfileSkin = "";
+            if (session?.AuthServer != null) { session = null; ProfileChanged?.Invoke(); return; }
+            if (HasProfile)
+            {
+                string slot = context.Settings.ProfileCredential;
+                await context.Vault.DeleteAsync(CredentialKey(slot));
+                Forget(slot);
+            }
+            ClearProfile();
             context.Save();
-            if (clear) await context.Vault.DeleteAsync(Key);
+            ProfileChanged?.Invoke();
         }
         finally { gate.Release(); }
     }
@@ -71,6 +128,7 @@ internal sealed class Accounts(DesktopContext context)
         context.Settings.PreferMicrosoft = false;
         context.Settings.OfflineNames = context.Settings.OfflineNames.Prepend(name).Distinct().Take(20).ToList();
         context.Save();
+        ProfileChanged?.Invoke();
     }
 
     public async Task SignInServiceAsync(Uri server, string username, string password, CancellationToken ct)
@@ -95,15 +153,20 @@ internal sealed class Accounts(DesktopContext context)
                 json!["accessToken"]!.GetValue<string>(), "mojang")
                 { AuthServer = server.AbsoluteUri, ClientId = "", ServiceUsername = username };
             context.Save();
+            ProfileChanged?.Invoke();
         }
         finally { gate.Release(); }
     }
 
-    public async Task<GameAccount> ResolveAsync(CancellationToken ct, Func<Uri,string,Task>? present = null)
+    sealed class MicrosoftSignInExpiredException(string message) : InvalidOperationException(message);
+
+    public async Task<GameAccount> ResolveAsync(CancellationToken ct, Func<Uri,string,Task>? present = null,
+        SavedMicrosoftProfile? saved = null, Action<int>? progress = null)
     {
         await gate.WaitAsync(ct);
         try
         {
+            progress?.Invoke(5);
             if (present == null)
             {
                 if (session?.AuthServer != null) return session;
@@ -118,9 +181,28 @@ internal sealed class Accounts(DesktopContext context)
                 if (session != null && validUntil > DateTimeOffset.UtcNow.AddMinutes(3)) return session;
             }
 
-            JsonNode tokens;
-            if (present != null)
+            JsonNode? tokens = null;
+            string? slot = present == null ? context.Settings.ProfileCredential :
+                saved != null && SavedProfiles.Contains(saved) ? saved.Credential : null;
+            if (slot != null)
             {
+                var refresh = await context.Vault.ReadAsync(CredentialKey(slot));
+                if (!string.IsNullOrEmpty(refresh))
+                {
+                    try
+                    {
+                        tokens = await Form("token", new() {
+                            ["grant_type"] = "refresh_token", ["refresh_token"] = refresh, ["scope"] = Scope
+                        }, ct);
+                    }
+                    catch (MicrosoftSignInExpiredException) when (present != null) { }
+                }
+            }
+            if (tokens == null)
+            {
+                if (present == null) throw new InvalidOperationException(context.T(
+                    "请先登录微软账号。", "Please sign in with Microsoft.", "請先登入微軟帳號。"));
+                slot = null; // Reauthorization can select a different account.
                 var device = await Form("devicecode", new() { ["tenant"] = "/consumers", ["scope"] = Scope }, ct);
                 var url = new Uri(device["verification_uri"]!.GetValue<string>());
                 if (url.Scheme != "https" || !(url.Host is "microsoft.com" or "www.microsoft.com" or "login.microsoftonline.com" or "microsoft.com.cn"))
@@ -141,32 +223,27 @@ internal sealed class Accounts(DesktopContext context)
                     else if (error != "authorization_pending") break;
                 }
             }
-            else
-            {
-                var refresh = await context.Vault.ReadAsync(Key);
-                if (string.IsNullOrEmpty(refresh)) throw new InvalidOperationException(context.T(
-                    "请先登录微软账号。", "Please sign in with Microsoft.", "請先登入微軟帳號。"));
-                tokens = await Form("token", new() {
-                    ["grant_type"] = "refresh_token", ["refresh_token"] = refresh, ["scope"] = Scope
-                }, ct);
-            }
-
+            progress?.Invoke(25);
             var access = tokens["access_token"]!.GetValue<string>();
             var xbox = await Post("https://user.auth.xboxlive.com/user/authenticate", new
             {
-                Properties = new { AuthMethod = "RPS", SiteName = "user.auth.xboxlive.com", RpsTicket = "d=" + access },
+                Properties = new { AuthMethod = "RPS", SiteName = "user.auth.xboxlive.com",
+                    RpsTicket = access.StartsWith("d=", StringComparison.Ordinal) ? access : "d=" + access },
                 RelyingParty = "http://auth.xboxlive.com", TokenType = "JWT"
             }, ct);
+            progress?.Invoke(40);
             var xsts = await Post("https://xsts.auth.xboxlive.com/xsts/authorize", new
             {
                 Properties = new { SandboxId = "RETAIL", UserTokens = new[] { xbox["Token"]!.GetValue<string>() } },
                 RelyingParty = "rp://api.minecraftservices.com/", TokenType = "JWT"
             }, ct);
+            progress?.Invoke(55);
             var claims = xsts["DisplayClaims"]!["xui"]![0]!;
             var game = await Post(Minecraft + "authentication/login_with_xbox", new
             {
                 identityToken = $"XBL3.0 x={claims["uhs"]};{xsts["Token"]}"
             }, ct);
+            progress?.Invoke(70);
             var bearer = game["access_token"]!.GetValue<string>();
             using var request = new HttpRequestMessage(HttpMethod.Get, Minecraft + "minecraft/profile");
             request.Headers.Authorization = new("Bearer", bearer);
@@ -174,19 +251,36 @@ internal sealed class Accounts(DesktopContext context)
             if (!response.IsSuccessStatusCode)
                 throw new InvalidOperationException($"Minecraft profile · HTTP {(int)response.StatusCode}");
             var profile = await response.Content.ReadFromJsonAsync<JsonNode>(ct);
-            var result = new GameAccount(profile!["name"]!.GetValue<string>(), profile["id"]!.GetValue<string>(), bearer)
+            if (!Guid.TryParse(profile?["id"]?.ToString(), out var uuid))
+                throw new InvalidDataException("Invalid Minecraft profile ID.");
+            string profileId = uuid.ToString("N");
+            if (slot is { Length: > 0 } && slot != profileId)
+                throw new InvalidDataException("The saved Microsoft account returned a different Minecraft profile.");
+            var result = new GameAccount(profile!["name"]!.GetValue<string>(), profileId, bearer)
                 { Xuid = claims["xid"]?.ToString() ?? "", ClientId = Client };
-            if (tokens["refresh_token"] is JsonNode newRefresh && !await context.Vault.SaveAsync(Key, newRefresh.GetValue<string>()))
+            ct.ThrowIfCancellationRequested();
+            progress?.Invoke(98);
+            bool usedSavedCredential = slot != null;
+            slot ??= profileId;
+            if (slot != context.Settings.ProfileCredential) await RememberActiveProfileAsync();
+            string? newRefresh = tokens["refresh_token"]?.GetValue<string>();
+            if (!string.IsNullOrEmpty(newRefresh) && !await context.Vault.SaveAsync(CredentialKey(slot), newRefresh))
                 context.Status(context.T("系统钥匙串不可用，仅本次登录有效。", "Keyring unavailable. Signed in for this session only.", "系統鑰匙圈無法使用，僅本次登入有效。"));
+            if (usedSavedCredential || !string.IsNullOrEmpty(newRefresh)) Remember(slot, result.Name);
             session = result;
             validUntil = DateTimeOffset.UtcNow.AddSeconds(game["expires_in"]?.GetValue<int>() ?? 3600);
             context.Settings.Microsoft = true;
             context.Settings.ProfileIssuer = Client;
             context.Settings.ProfileName = result.Name;
+            context.Settings.ProfileUuid = profileId;
+            context.Settings.ProfileCredential = slot;
             context.Settings.PreferMicrosoft = true;
-            var active = (profile["skins"] as JsonArray)?.FirstOrDefault(s => s?["state"]?.ToString() == "ACTIVE");
-            context.Settings.ProfileSkin = active?["url"]?.ToString() ?? "";
+            var active = (profile["skins"] as JsonArray)?.OfType<JsonObject>().FirstOrDefault(s =>
+                string.Equals(s["state"]?.ToString(), "ACTIVE", StringComparison.OrdinalIgnoreCase));
+            context.Settings.ProfileSkin = MinecraftSkinClient.TextureUri(active?["url"]?.ToString() ?? "")?.AbsoluteUri ?? "";
             context.Save();
+            ProfileChanged?.Invoke();
+            progress?.Invoke(100);
             return result;
         }
         finally { gate.Release(); }
@@ -202,7 +296,7 @@ internal sealed class Accounts(DesktopContext context)
         {
             var error = body?["error"]?.ToString();
             if (values.ContainsKey("refresh_token") && error == "invalid_grant")
-                throw new InvalidOperationException(context.T("登录已过期，请重新登录。",
+                throw new MicrosoftSignInExpiredException(context.T("登录已过期，请重新登录。",
                     "Sign-in expired. Please sign in again.", "登入已過期，請重新登入。"));
             if (!values.ContainsKey("device_code") || error is not ("authorization_pending" or "slow_down"))
                 throw new InvalidOperationException($"Microsoft · HTTP {(int)response.StatusCode} · {error}");
@@ -211,9 +305,30 @@ internal sealed class Accounts(DesktopContext context)
     }
     async Task<JsonNode> Post(string url, object data, CancellationToken ct)
     {
-        using var response = await context.Http.PostAsJsonAsync(url, data, ct);
+        var address = new Uri(url);
+        bool xbox = address.Host is "user.auth.xboxlive.com" or "xsts.auth.xboxlive.com";
+        using var request = new HttpRequestMessage(HttpMethod.Post, address)
+        {
+            Content = JsonContent.Create(data, options: ServiceJson)
+        };
+        request.Headers.Accept.ParseAdd("application/json");
+        if (xbox) request.Headers.Add("x-xbl-contract-version", "1");
+        using var response = await context.Http.SendAsync(request, ct);
         if (!response.IsSuccessStatusCode)
-            throw new InvalidOperationException($"{new Uri(url).Host} · HTTP {(int)response.StatusCode}");
+        {
+            string error = $"{address.Host} · HTTP {(int)response.StatusCode}";
+            if (xbox)
+            {
+                try
+                {
+                    var body = await response.Content.ReadFromJsonAsync<JsonNode>(ct);
+                    if (body is JsonObject details && uint.TryParse(details["XErr"]?.ToString(), out uint code))
+                        error += $" · XErr {code}";
+                }
+                catch (JsonException) { } // Xbox can return an empty or non-JSON body.
+            }
+            throw new InvalidOperationException(error);
+        }
         return await response.Content.ReadFromJsonAsync<JsonNode>(ct) ?? throw new InvalidDataException("Xbox");
     }
 }

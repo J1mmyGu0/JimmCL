@@ -108,15 +108,16 @@
                    IsVisible="{TemplateBinding IsEditable}" />
 
           <Path x:Name="DropDownGlyph"
-                Width="15"
-                Margin="0,0,1.5,0"
+                Width="9"
+                Height="9"
+                Margin="0,0,7.5,0"
                 HorizontalAlignment="Right"
                 VerticalAlignment="Center"
-                Data="M1,1L4.5,4.5L8,1"
+                Data="M1,3L4.5,6L8,3"
                 Stretch="None"
                 Stroke="{TemplateBinding Foreground}"
                 StrokeThickness="1.5"
-                RenderTransformOrigin="0.3,0.5"
+                RenderTransformOrigin="50%,50%"
                 IsHitTestVisible="False">
             <Path.Transitions>
               <Transitions>

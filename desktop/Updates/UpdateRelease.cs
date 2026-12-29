@@ -124,6 +124,8 @@ internal static class UpdateReleaseParser
         int metadata = text.IndexOf('+');
         if (metadata >= 0) text = text[..metadata];
         if (text.StartsWith('v') || text.StartsWith('V')) text = text[1..];
+        if (Regex.IsMatch(text, @"\A[0-9]+\.[0-9]+\.[0-9]+-pre\.[0-9]+\z", RegexOptions.CultureInvariant))
+            return text;
         int preRelease = text.IndexOf('-');
         if (preRelease > 0) text = text[..preRelease];
         var match = Regex.Match(text, @"\A([0-9]+)\.([0-9]+)\.([0-9]+)(?:\.0)?\z", RegexOptions.CultureInvariant);
@@ -142,8 +144,11 @@ internal static class UpdateReleaseParser
     internal static bool IsNewerVersion(string candidate, string installed)
     {
         var next = ReleaseOrder(candidate);
-        var current = ReleaseOrder(installed);
-        return next is not null && current is not null && next > current;
+        // A final release supersedes a preview with the same numeric version.
+        // Only stable candidates pass ReleaseOrder.
+        var preview = Regex.Match(installed, @"\A([0-9]+\.[0-9]+\.[0-9]+)-pre\.[0-9]+\z", RegexOptions.CultureInvariant);
+        var current = ReleaseOrder(preview.Success ? preview.Groups[1].Value : installed);
+        return next is not null && current is not null && (next > current || preview.Success && next == current);
     }
 
     internal static UpdateReleaseInfo? ParseLatest(string json, string currentVersion) =>

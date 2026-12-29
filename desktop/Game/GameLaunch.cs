@@ -116,6 +116,8 @@ public sealed partial class GameEngine
             };
             foreach (string argument in args) start.ArgumentList.Add(argument);
             progress.Report($"{id} · Java {game.Major}");
+            if (run.ValidateFriendConnection != null)
+                await run.ValidateFriendConnection().ConfigureAwait(false);
             ct.ThrowIfCancellationRequested();
             process = Process.Start(start) ?? throw new InvalidOperationException("Java did not start.");
             if (options.GamePriority is 0 or 2)
@@ -126,7 +128,8 @@ public sealed partial class GameEngine
                     progress.Report("Java · " + ex.Message);
                 }
             }
-            _ = FollowGameAsync(process, logPath, natives, account.AccessToken);
+            run.World = new LanWorld(process);
+            _ = FollowGameAsync(process, logPath, natives, account.AccessToken, run.World);
             run.Complete(LaunchStepId.StartProcess);
 
             Begin(LaunchStepId.WaitWindow);
@@ -136,6 +139,7 @@ public sealed partial class GameEngine
             run.Complete(LaunchStepId.WaitWindow);
 
             Begin(LaunchStepId.End);
+            run.StartedGame = (minecraft, loader);
             run.Complete(LaunchStepId.End);
             return process;
         }
@@ -315,7 +319,7 @@ public sealed partial class GameEngine
         if (started) yield return token.ToString();
     }
 
-    private static async Task FollowGameAsync(Process process, string logPath, string natives, string accessToken)
+    private static async Task FollowGameAsync(Process process, string logPath, string natives, string accessToken, LanWorld world)
     {
         using var gate = new SemaphoreSlim(1);
         StreamWriter? writer = null;
@@ -327,6 +331,7 @@ public sealed partial class GameEngine
             {
                 while (await reader.ReadLineAsync().ConfigureAwait(false) is { } line)
                 {
+                    world.Observe(line);
                     if (writer is null) continue;
                     if (!string.IsNullOrEmpty(accessToken) && accessToken != "0")
                         line = line.Replace(accessToken, "<redacted>", StringComparison.Ordinal);

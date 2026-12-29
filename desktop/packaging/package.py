@@ -249,7 +249,7 @@ def runtime_prompt_flags(rid: str) -> list[str]:
     return []
 
 
-def windows_single(rid: str, output: Path, version: str) -> None:
+def windows_single(rid: str, output: Path, version: str, label: str) -> None:
     """One Windows GUI executable. Requires the matching .NET 10 Runtime."""
     with tempfile.TemporaryDirectory(prefix="jimmcl-", dir=output) as work:
         temp = Path(work)
@@ -283,7 +283,7 @@ def windows_single(rid: str, output: Path, version: str) -> None:
         prompt = runtime_prompt_flags(rid)
         subprocess.run(["dotnet", "publish", str(HERE / "WindowsHost/WindowsHost.csproj"),
                         *flags, *prompt, "--output", str(host), f"-p:Version={version}",
-                        f"-p:DesktopPayload={payload}"], check=True)
+                        f"-p:InformationalVersion={label}", f"-p:DesktopPayload={payload}"], check=True)
         built = host / "JimmCL.WindowsHost.exe"
         if prompt:
             # Fail if a new SDK silently skips our apphost target or the
@@ -314,7 +314,7 @@ def main() -> None:
         targets = args.rid or ["win-x64"]
         if len(targets) != 1 or targets[0] not in {"win-x64", "win-arm64"}:
             parser.error("--windows-single requires a single Windows RID")
-        windows_single(targets[0], output, version)
+        windows_single(targets[0], output, version, label)
         return
     requested = args.rid or ["native"]
     targets = RIDS if "all" in requested else [host_rid() if r == "native" else r for r in requested]

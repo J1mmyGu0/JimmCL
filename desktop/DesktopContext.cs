@@ -23,11 +23,7 @@ public sealed class DesktopContext : IDisposable
     public DesktopSettings Settings { get; }
     public string Data { get; }
     public CredentialVault Vault { get; }
-    public HttpClient Http { get; } = new(new SocketsHttpHandler
-    {
-        AutomaticDecompression = System.Net.DecompressionMethods.All,
-        PooledConnectionLifetime = TimeSpan.FromMinutes(8), UseCookies = false
-    }) { Timeout = TimeSpan.FromMinutes(10) };
+    public HttpClient Http { get; }
     public string Root => Settings.Root;
     public string Version => Settings.Version;
     public string JavaPath => Settings.JavaPath;
@@ -87,8 +83,16 @@ public sealed class DesktopContext : IDisposable
     public Task<GameAccount> GetAccountAsync(CancellationToken ct) => Accounts.ResolveAsync(ct);
     public string Loader => Describe(Version).Loader;
     public DesktopContext(MainWindow window, string? dataDirectory = null, DesktopSettings? initial = null)
+        : this(window, dataDirectory, initial, null) { }
+
+    internal DesktopContext(MainWindow window, string? dataDirectory, DesktopSettings? initial, HttpMessageHandler? handler)
     {
         owner = window;
+        Http = new(handler ?? new SocketsHttpHandler
+        {
+            AutomaticDecompression = System.Net.DecompressionMethods.All,
+            PooledConnectionLifetime = TimeSpan.FromMinutes(8), UseCookies = false
+        }) { Timeout = TimeSpan.FromMinutes(10) };
         Data = dataDirectory == null ? LocalState.DataFolder() : Directory.CreateDirectory(dataDirectory).FullName;
         Settings = initial ?? LocalState.Load(Data);
         Vault = new(Data);

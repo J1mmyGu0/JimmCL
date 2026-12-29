@@ -141,17 +141,37 @@ internal sealed class MinecraftSkinClient(DesktopContext context)
         }
     }
 
-    public async Task<byte[]> MinecraftTextureAsync(string address, CancellationToken ct)
+    internal static Uri? TextureUri(string address)
     {
         if (!Uri.TryCreate(address, UriKind.Absolute, out Uri? url) ||
             (url.Scheme != Uri.UriSchemeHttps && url.Scheme != Uri.UriSchemeHttp) ||
             !string.Equals(url.Host, TextureHost, StringComparison.OrdinalIgnoreCase) ||
-            url.UserInfo.Length != 0 ||
-            !url.AbsolutePath.StartsWith("/texture/", StringComparison.Ordinal))
-            throw new InvalidDataException("Unexpected Minecraft texture URL.");
-        Uri secure = new UriBuilder(url) { Scheme = Uri.UriSchemeHttps, Port = -1 }.Uri;
+            url.UserInfo.Length != 0 || !url.IsDefaultPort || url.Query.Length != 0 || url.Fragment.Length != 0 ||
+            url.Segments.Length != 3 || url.Segments[1] != "texture/" ||
+            url.Segments[2].Length is < 16 or > 64 || !url.Segments[2].All(Uri.IsHexDigit))
+            return null;
+        return new UriBuilder(url) { Scheme = Uri.UriSchemeHttps, Port = -1 }.Uri;
+    }
+
+    public async Task<byte[]> MinecraftTextureAsync(string address, CancellationToken ct)
+    {
+        Uri secure = TextureUri(address) ?? throw new InvalidDataException("Unexpected Minecraft texture URL.");
         using var request = new HttpRequestMessage(HttpMethod.Get, secure);
         return await SkinHttp.SendAsync(context, request, ct).ConfigureAwait(false);
+    }
+
+    internal async Task<Uri?> PublicSkinAsync(string uuid, CancellationToken ct,HttpClient? client = null)
+    {
+        if (!Guid.TryParse(uuid, out var id)) return null;
+        using var request = new HttpRequestMessage(HttpMethod.Get,
+            "https://sessionserver.mojang.com/session/minecraft/profile/" + id.ToString("N"));
+        byte[] bytes = await SkinHttp.SendAsync(client ?? context.Http,request,ct,SkinHttp.MaxJsonBytes).ConfigureAwait(false);
+        if (bytes.Length == 0 || JsonNode.Parse(bytes)?["properties"] is not JsonArray properties) return null;
+        var encoded = properties.OfType<JsonObject>().FirstOrDefault(property =>
+            property["name"]?.ToString() == "textures")?["value"]?.ToString();
+        if (string.IsNullOrEmpty(encoded)) return null;
+        var skin = JsonNode.Parse(Convert.FromBase64String(encoded))?["textures"]?["SKIN"]?["url"]?.ToString();
+        return skin is null ? null : TextureUri(skin);
     }
 
     private async Task<JsonObject> GetProfileJsonAsync(string token, string expectedUuid, CancellationToken ct)

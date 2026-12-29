@@ -6,7 +6,7 @@
     <AssemblyName>JimmCL.WindowsHost</AssemblyName>
     <Product>JimmCL</Product>
     <Title>JimmCL</Title>
-    <Authors>叶满径;龙腾猫跃 (PCL)</Authors>
+    <Authors>叶满径</Authors>
     <ApplicationIcon>../../../upstream/Plain Craft Launcher 2/Images/Branding/JimmCL.ico</ApplicationIcon>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <ImplicitUsings>enable</ImplicitUsings>

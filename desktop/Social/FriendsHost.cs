@@ -1,0 +1,376 @@
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Input;
+using Avalonia.Layout;
+using Avalonia.Media;
+using Avalonia.Threading;
+using Avalonia.VisualTree;
+using JimmCL.Desktop.Navigation;
+using JimmCL.Desktop.Social;
+using D = JimmCL.Desktop.ResourcesUi.DownloadStyle;
+
+namespace JimmCL.Desktop;
+
+public sealed partial class MainWindow
+{
+    internal SocialService Friends { get; private set; } = null!;
+    internal Window? FriendsWindow { get; private set; }
+    enum FriendScreen { List, Chat, Networks, Groups, Group, Settings, Manage, Guide, Explanation }
+    FriendScreen friendScreen;
+    string? selectedFriend;
+    Border? friendsHost, floatingHost;
+    Grid? socialHeader;
+    Action? refreshFriends;
+    bool friendUpdateQueued, dockAfterClose;
+    string socialError = "";
+    readonly TextBlock socialFeedback = D.HintText();
+    readonly Border friendContent = new();
+    readonly Border feedbackSlot = new();
+    string FriendsTitle => T("网络","Networks","網路");
+    readonly StackPanel floatingNotices = new()
+    {
+        HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Bottom,
+        Margin = new Thickness(0,0,0,18), ClipToBounds = true, IsHitTestVisible = false
+    };
+
+    static PathIcon FriendsGlyph(int size) => new()
+    {
+        Width = size, Height = size, Data = Geometry.Parse(
+            "M9 2a5 5 0 1 0 0 10a5 5 0 1 0 0 -10Z M9 4.2a2.8 2.8 0 1 1 0 5.6a2.8 2.8 0 1 1 0 -5.6Z " +
+            "M1 21v-1a6 6 0 0 1 6 -6h4a6 6 0 0 1 6 6v1a1.1 1.1 0 0 1 -2.2 0v-1a3.8 3.8 0 0 0 -3.8 -3.8H7a3.8 3.8 0 0 0 -3.8 3.8v1a1.1 1.1 0 0 1 -2.2 0Z " +
+            "M16 3a1.1 1.1 0 0 0 -.2 2.2a2.6 2.6 0 0 1 0 5.1a1.1 1.1 0 0 0 .2 2.2A4.8 4.8 0 0 0 16 3Z " +
+            "M18.5 14.3a1.1 1.1 0 0 0 -.6 2.1a3.9 3.9 0 0 1 2.9 3.8v.8a1.1 1.1 0 0 0 2.2 0v-.8a6.1 6.1 0 0 0 -4.5 -5.9Z")
+    };
+
+    void InitializeFriends()
+    {
+        Friends = new(ctx);
+        ctx.Accounts.ProfileChanged += () =>
+        {
+            if (Dispatcher.UIThread.CheckAccess()) Friends.RefreshFace();
+            else Dispatcher.UIThread.Post(() => Friends.RefreshFace());
+        };
+        Activated += (_,_) => refreshFriends?.Invoke();
+        Friends.Changed += () =>
+        {
+            if (friendUpdateQueued || disposed) return;
+            friendUpdateQueued = true;
+            Dispatcher.UIThread.Post(() =>
+            {
+                friendUpdateQueued = false;
+                if (!disposed) refreshFriends?.Invoke();
+            },DispatcherPriority.Background);
+        };
+        Friends.Notice += (pin,message) =>
+        {
+            if (message && ChatVisible(pin)) return;
+            string preview = message && Friends.Chats.TryGetValue(pin,out var chat) && chat.Lines.LastOrDefault() is { } line
+                ? line.Text : T("已上线","Now online","已上線");
+            _ = ShowFriendToast(pin,preview,conversation:message ? pin : null);
+        };
+        Friends.GroupNotice += (pin,message) =>
+        {
+            if (!GroupVisible()) _ = ShowFriendToast(pin,Friends.ActiveNetwork!.Name + " · " + message,conversation:"group");
+        };
+        Friends.GameNotice += (pin,game) =>
+            _ = ShowFriendToast(pin,T("开始玩 ","Started ","開始玩 ") + game,true);
+        Friends.IncomingJoin += pin =>
+        {
+            if (!ChatVisible(pin)) _ = ShowFriendToast(pin,T("请求加入游戏","Wants to join your game","請求加入遊戲"),conversation:pin);
+        };
+        Friends.DirectJoin += (pin,id) => _ = ReplyFriendGame(pin,id,true);
+        Friends.JoinReady += (pin,label,room) => _ = FollowFriendGame(pin,label,room);
+        Friends.JoinDeclined += pin => _ = ShowFriendToast(pin,T("未能加入游戏","Could not join the game","未能加入遊戲"));
+        feedbackSlot.Child = D.Hint(socialFeedback,true);
+        feedbackSlot.IsVisible = false;
+        feedbackSlot.Margin = new Thickness(12,8);
+    }
+
+    void FriendHint(string text,HintKind kind)
+    {
+        if (FriendsWindow is not { IsVisible:true, WindowState: not WindowState.Minimized })
+        {
+            EnqueueHint(text,kind);
+            return;
+        }
+        if (floatingNotices.Children.Count >= 4 || floatingNotices.Children.OfType<HintStrip>().Any(h => h.Message == text)) return;
+        var strip = new HintStrip(text);
+        floatingNotices.Children.Add(strip);
+        strip.Show(kind,S.Animations);
+    }
+
+    partial void OnSocialGameChanged() => Friends.SetGame(SocialGame);
+
+    bool GroupVisible() => friendScreen == FriendScreen.Group &&
+        TopLevel.GetTopLevel(friendContent) is Window { IsVisible:true, IsActive:true, WindowState: not WindowState.Minimized } &&
+        friendContent.IsEffectivelyVisible;
+
+    bool ChatVisible(string pin) => selectedFriend == pin && friendScreen == FriendScreen.Chat &&
+        TopLevel.GetTopLevel(friendContent) is Window { IsVisible:true, IsActive:true, WindowState: not WindowState.Minimized } &&
+        friendContent.IsEffectivelyVisible;
+
+    async Task RestoreFriendsAsync()
+    {
+        if (SocialStorage.Exists(ctx.Data)) await StartFriends("",0,false,true);
+    }
+
+    async Task StartFriends(string name,int face,bool share,bool restore = false,bool followProfile = false,FriendJoin join = FriendJoin.Closed,bool stayHere = false,string? groupName = null)
+    {
+        try
+        {
+            await Friends.OpenAsync(name,face,share,restore,followProfile,join,groupName);
+            if (!disposed && !restore && !stayHere) ShowFriends(FriendScreen.List);
+        }
+        catch (Exception)
+        {
+            if (disposed) return;
+            FriendError(T("无法启用网络。请检查系统密钥库和其他正在运行的 JimmCL。",
+                "Could not start Networks. Check the system vault and other running copies of JimmCL.",
+                "無法啟用網路。請檢查系統金鑰庫及其他執行中的 JimmCL。"));
+            if (restore) EnqueueHint(socialError,HintKind.Red);
+        }
+    }
+
+    void FriendError(string message = "")
+    {
+        socialError = message;
+        socialFeedback.Text = message;
+        feedbackSlot.IsVisible = message.Length != 0;
+    }
+
+    bool StoreFriendChange(Action action)
+    {
+        try { action(); FriendError(); return true; }
+        catch (Exception)
+        {
+            FriendError(T("更改未保存，请检查数据目录和系统密钥库。","Changes were not saved. Check the data folder and system vault.",
+                "變更未儲存，請檢查資料目錄和系統金鑰庫。"));
+            return false;
+        }
+    }
+
+    void CloseFriends()
+    {
+        FriendsWindow?.Close();
+        refreshFriends = null;
+        Friends.Dispose();
+    }
+
+    Control FriendsPage()
+    {
+        if (friendsHost != null) return friendsHost;
+        friendsHost = new Border { Margin = new Thickness(25) };
+        friendsHost.AttachedToVisualTree += (_,_) => refreshFriends?.Invoke();
+        friendsHost.KeyDown += FriendsKeys;
+        MountFriends();
+        return friendsHost;
+    }
+
+    void FriendsKeys(object? sender,KeyEventArgs e)
+    {
+        if (e.Handled || e.Key != Key.Escape || friendScreen == FriendScreen.List) return;
+        e.Handled = true;
+        FriendsBack();
+    }
+
+    void FriendsBack()
+    {
+        if (friendScreen == FriendScreen.Explanation) ShowFriends(explanationReturn);
+        else if (friendScreen == FriendScreen.Guide) GuideBack();
+        else ShowFriends(friendScreen == FriendScreen.Manage ? FriendScreen.Chat : FriendScreen.List,selectedFriend);
+    }
+
+    void RefreshSocialPresentation()
+    {
+        if (friendsHost == null) return;
+        if (FriendsWindow != null)
+        {
+            FriendsWindow.FontFamily = FontFamily;
+            FriendsWindow.Title = "JimmCL · " + FriendsTitle;
+            FriendsWindow.Classes.Set("motion",S.Animations);
+        }
+        MountFriends();
+    }
+
+    // Move the same content between hosts. A draft and its selected recipient
+    // stay together and there is only one live list and one message composer.
+    void MountFriends()
+    {
+        if (friendsHost == null) return;
+        if (friendsHost.Child is MyCard previous) previous.Child = null;
+        if (floatingHost != null) floatingHost.Child = null;
+        if (friendContent.Parent is Grid old) old.Children.Clear();
+        var body = new Grid { RowDefinitions = new("*,Auto"), Background = Brushes.White };
+        Grid.SetRow(feedbackSlot,1);
+        body.Children.Add(friendContent);
+        body.Children.Add(feedbackSlot);
+        if (FriendsWindow == null)
+        {
+            friendsHost.Child = new MyCard { Child = new Border { Child = body, CornerRadius = new(5), ClipToBounds = true } };
+        }
+        else
+        {
+            friendsHost.Child = null;
+            floatingHost!.Child = body;
+        }
+        RenderFriendScreen();
+    }
+
+    string DockTitle => T("回到启动器","Dock in launcher","回到啟動器");
+    string FloatTitle => T("独立窗口","Pop out","獨立視窗");
+    void FloatFriends()
+    {
+        if (FriendsWindow != null) return;
+        var win = new Window
+        {
+            Width = 392, Height = 650, MinWidth = 368, MinHeight = 460, Title = "JimmCL · " + FriendsTitle,
+            Icon = Icon, FontFamily = FontFamily, WindowStartupLocation = WindowStartupLocation.CenterScreen,
+            Background = Brushes.Transparent, TransparencyLevelHint = [WindowTransparencyLevel.Transparent],
+            WindowDecorations = WindowDecorations.None, CanResize = true
+        };
+        win.Classes.Set("motion",S.Animations);
+        floatingHost = new Border { CornerRadius = new(6), ClipToBounds = true, Margin = new Thickness(10) };
+        TextOptions.SetTextRenderingMode(floatingHost,TextRenderingMode.Antialias);
+        TextOptions.SetTextHintingMode(floatingHost,TextHintingMode.Light);
+        var shadow = new MyDropShadow { Color = Color.Parse("#21000000"), ShadowRadius = 10, CornerRadius = new(6),
+            CenterTransparent = true, Child = floatingHost };
+        var root = new Grid { Children = { shadow,floatingNotices } };
+        AddResizeGrips(win,root);
+        win.Content = root;
+        PrepareNetworkWindowMotion(win,root);
+        win.KeyDown += FriendsKeys;
+        win.Closed += (_,_) =>
+        {
+            floatingNotices.Children.Clear();
+            root.Children.Remove(floatingNotices);
+            floatingHost.Child = null;
+            floatingHost = null;
+            FriendsWindow = null;
+            if (!disposed)
+            {
+                MountFriends();
+                RefreshFriendNavigation();
+                if (dockAfterClose)
+                {
+                    dockAfterClose = false;
+                    if (!IsVisible) Show();
+                    if (WindowState == WindowState.Minimized) WindowState = WindowState.Normal;
+                    OpenPage("friends");
+                    Activate();
+                }
+            }
+        };
+        win.Activated += (_,_) => refreshFriends?.Invoke();
+        FriendsWindow = win;
+        MountFriends();
+        RefreshFriendNavigation();
+        win.Show();
+    }
+
+    void DockFriends()
+    {
+        if (FriendsWindow is not { } window || dockAfterClose) return;
+        dockAfterClose = true;
+        window.Close();
+    }
+
+    void ShowFriends(FriendScreen screen,string? pin = null)
+    {
+        FriendError();
+        if (screen == FriendScreen.Group) DismissMessagePreview("group");
+        if (screen == FriendScreen.Chat && pin != null) DismissMessagePreview(pin);
+        if (screen is not (FriendScreen.Guide or FriendScreen.Explanation or FriendScreen.Networks))
+            ClearNetworkInviteDraft();
+        friendScreen = screen;
+        selectedFriend = screen is FriendScreen.Chat or FriendScreen.Manage ? pin : null;
+        RenderFriendScreen();
+        if (S.Animations && friendContent.Child is { } view) PageMotion.Enter(view,false);
+    }
+
+    void RenderFriendScreen()
+    {
+        refreshFriends = null;
+        var peer = Friends.Profile?.Contacts.FirstOrDefault(x => x.Code.Pin == selectedFriend);
+        if (peer == null && friendScreen is FriendScreen.Chat or FriendScreen.Manage) friendScreen = FriendScreen.List;
+        friendContent.Child = friendScreen switch
+        {
+            FriendScreen.Guide => SetupGuide(),
+            FriendScreen.Explanation => ExplainNetworks(),
+            FriendScreen.Groups => GroupsPage(),
+            FriendScreen.Networks => NetworksPage(),
+            FriendScreen.Group => GroupPage(),
+            FriendScreen.Chat => ChatPage(peer!),
+            FriendScreen.Settings => FriendSettings(),
+            FriendScreen.Manage => ManageFriend(peer!),
+            _ => FriendList()
+        };
+        refreshFriends?.Invoke();
+    }
+
+    // A palette change must leave the active editor, selection and scroll position intact.
+    void UpdateSocialHeader()
+    {
+        if (socialHeader is not { } bar) return;
+        bar.Background = header.Background;
+        if (bar.Children[0] is TitleSnow snow)
+        {
+            if (S.Theme != 42) bar.Children.Remove(snow);
+        }
+        else if (S.Theme == 42) bar.Children.Insert(0,new TitleSnow(S.Animations));
+    }
+
+    Grid FriendSurface(Control top,Control bottom)
+    {
+        socialHeader = new Grid { Name = "SocialHeader", ClipToBounds = true, Children = { top } };
+        UpdateSocialHeader();
+        var grid = new Grid { RowDefinitions = new("Auto,*"), Children = { socialHeader } };
+        Grid.SetRow(bottom,1);
+        grid.Children.Add(bottom);
+        if (FriendsWindow is { } win)
+        {
+            socialHeader.PointerPressed += (_,e) =>
+            {
+                if (e.Handled || !e.GetCurrentPoint(win).Properties.IsLeftButtonPressed) return;
+                if (e.Source is Control source && (source is Button || source.FindAncestorOfType<Button>() != null)) return;
+                win.BeginMoveDrag(e);
+                e.Handled = true;
+            };
+        }
+        return grid;
+    }
+
+    Control FriendWindowActions()
+    {
+        if (FriendsWindow is not { } win)
+        {
+            var icon = new PathIcon
+            {
+                Width = 13, Height = 13,
+                Data = Geometry.Parse("M2 4H11V6H4V20H18V13H20V22H2Z M13 2H22V11H20V5.4L10.7 14.7L9.3 13.3L18.6 4H13Z")
+            };
+            var popOut = Bare("friendPopOut",FloatTitle,Line(7,icon,D.Caption(FloatTitle)));
+            popOut.Click += (_,_) => FloatFriends();
+            return popOut;
+        }
+        var dock = Bare("chrome",DockTitle,new PathIcon { Width = 15, Height = 15,
+            Data = Geometry.Parse("M1 1H23V23H1Z M3.4 3.4V20.6H20.6V3.4Z M6 6H9V17H6Z M18 10.4V12.6H14.7L16.6 14.5L15 16.1L10.4 11.5L15 6.9L16.6 8.5L14.7 10.4Z") });
+        dock.Width = dock.Height = 28;
+        dock.Click += (_,_) => DockFriends();
+        ToolTip.SetTip(dock,DockTitle);
+        return Line(2,dock,
+            ChromeButton(T("最小化","Minimize","最小化"),"BtnTitleMin",() => win.WindowState = WindowState.Minimized),
+            ChromeButton(T("关闭","Close","關閉"),"BtnTitleClose",win.Close));
+    }
+
+    Grid FriendBar(string title)
+    {
+        var back = ChromeButton(T("返回","Back","返回"),"BtnTitleInner",FriendsBack,15.6);
+        var label = D.Caption(title,14);
+        label.Foreground = Brushes.White;
+        label.Margin = new Thickness(7,0,4,0);
+        var line = D.Line("Auto,*,Auto",back,label,FriendWindowActions());
+        line.Height = 48;
+        line.Margin = new Thickness(12,0);
+        return line;
+    }
+}

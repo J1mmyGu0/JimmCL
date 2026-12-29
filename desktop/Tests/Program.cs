@@ -17,7 +17,7 @@ internal static class LayoutTests
 {
     private static int checks;
     [STAThread]
-    public static void Main()
+    public static void Main(string[] args)
     {
         Environment.SetEnvironmentVariable("PCL_MS_CLIENT_ID","test-client",EnvironmentVariableTarget.Process);
         Require(Accounts.Client == "6c7a72a2-eb07-4179-b567-bff878c9a4cb",
@@ -28,6 +28,34 @@ internal static class LayoutTests
         {
             UseHeadlessDrawing = false, OverlayPopups = true, ShouldRenderOnUIThread = true
         }).SetupWithoutStarting();
+        if (args.Contains("--terracotta-readiness"))
+        {
+            TerracottaReadinessChecks.Run(Require);
+            Console.WriteLine($"PASS {checks} Terracotta readiness assertions");
+            return;
+        }
+        if (OperatingSystem.IsWindows()) MicrosoftLoginChecks.Run(Require);
+        if (args.Contains("--microsoft-login"))
+        {
+            Console.WriteLine($"PASS {checks} Microsoft account assertions");
+            return;
+        }
+        Require(JimmCL.Desktop.Updates.UpdateReleaseParser.CurrentVersion() == "2.0.0-pre.1" &&
+            JimmCL.Desktop.Updates.UpdateReleaseParser.IsNewerVersion("2.0.0","2.0.0-pre.1") &&
+            !JimmCL.Desktop.Updates.UpdateReleaseParser.IsNewerVersion("2.0.0-pre.1","1.3.007") &&
+            !JimmCL.Desktop.Updates.UpdateReleaseParser.IsNewerVersion("1.3.007","2.0.0-pre.1"),
+            "preview label, final update and exclusion from stable updates");
+        ProfileFaceChecks.Run(Require);
+        FriendInvitationChecks.Run(Require);
+        GamePresenceChecks.Run(Require);
+        DirectTransportChecks.Run(Require);
+        SocialServiceChecks.Run(Require);
+        FriendWindowChecks.Run(Require);
+        if (Environment.GetEnvironmentVariable("JIMMCL_SOCIAL_ONLY") == "1")
+        {
+            Console.WriteLine($"PASS {checks} social assertions");
+            return;
+        }
         StartupSettingsChecks.Run(Require);
         var diagnostic = StartupTrace.Describe(new Exception("outer-private",new IOException("path-private")));
         Require(diagnostic.Contains(nameof(IOException)) && !diagnostic.Contains("private"),"startup log must omit messages");
@@ -334,25 +362,13 @@ internal static class LayoutTests
             Capture("settings-before");
             w.MouseDown(p,MouseButton.Left);
             var watch = Stopwatch.StartNew();
-            w.MouseUp(p,MouseButton.Left);
-            w.MouseMove(pointerAway);
-            Tick();
-            if (!motion)
-            {
-                Require(!old.IsAttachedToVisualTree() && Has("启动选项") && Visible<MyCard>().All(AtRest),
-                    "navigation was delayed with animations disabled");
-                fill.PropertyChanged -= WidthChanged;
-                Capture("settings-instant");
-                return;
-            }
-
             // Observe the old page leaving, the replacement, and the staggered cards.
             long swapped = -1, settled = -1;
             bool staggered = false;
             bool movingLeft = false, resizing = false;
             var samples = new HashSet<(double Alpha,double X,double Y)>();
             MyCard? first = null, second = null;
-            do
+            void Observe()
             {
                 long ms = watch.ElapsedMilliseconds;
                 if (old.IsAttachedToVisualTree() && ms >= 35) Capture("settings-exit");
@@ -381,11 +397,38 @@ internal static class LayoutTests
                     if (samples.Count > 1 && !old.IsAttachedToVisualTree() && Visible<MyCard>().All(AtRest))
                     {
                         settled = ms;
-                        break;
+                        return;
                     }
                 }
-                Tick();
-            } while (watch.ElapsedMilliseconds < 1350);
+            }
+            // One dispatcher drain may contain multiple compositor frames on a
+            // loaded machine. Sample those frames as well as the manual ticks.
+            bool watching = motion;
+            void OnFrame(TimeSpan stamp)
+            {
+                if (!watching || settled >= 0) return;
+                Observe();
+                if (settled < 0) w.RequestAnimationFrame(OnFrame);
+            }
+            if (motion) w.RequestAnimationFrame(OnFrame);
+            w.MouseUp(p,MouseButton.Left);
+            w.MouseMove(pointerAway);
+            Tick();
+            if (!motion)
+            {
+                Require(!old.IsAttachedToVisualTree() && Has("启动选项") && Visible<MyCard>().All(AtRest),
+                    "navigation was delayed with animations disabled");
+                fill.PropertyChanged -= WidthChanged;
+                Capture("settings-instant");
+                return;
+            }
+
+            while (settled < 0 && watch.ElapsedMilliseconds < 1350)
+            {
+                Observe();
+                if (settled < 0) Tick();
+            }
+            watching = false;
             Console.WriteLine($"Settings transition {scale}x, swapped {swapped} ms, settled {settled} ms, {samples.Count} intermediate states");
             Require(swapped >= 50,"home was replaced before the exit transition");
             Require(samples.Count >= 2,"missing intermediate settings card states");
@@ -462,12 +505,19 @@ internal static class LayoutTests
                 var body = (Panel)((StackPanel)card.Child!).Children[1];
                 double beforeGrowth = card.Bounds.Height;
                 var growthHeights = new HashSet<double>();
+                void GrowthChanged(object? sender,AvaloniaPropertyChangedEventArgs args)
+                {
+                    if (args.Property == Visual.BoundsProperty && double.IsFinite(card.Height))
+                        growthHeights.Add(card.Bounds.Height);
+                }
+                card.PropertyChanged += GrowthChanged;
                 body.Children.Add(new Border { Width = 2000, Height = 45 });
                 WaitFor(() =>
                 {
                     if (double.IsFinite(card.Height)) growthHeights.Add(card.Bounds.Height);
                     return double.IsNaN(card.Height) && card.Bounds.Height >= beforeGrowth + 30;
                 }, "natural card content growth");
+                card.PropertyChanged -= GrowthChanged;
                 Require(growthHeights.Count > 1, "card content growth jumped to its new height");
                 Console.WriteLine($"Fold growth {scale}x, distinct heights={growthHeights.Count}, final={card.Bounds.Height}");
             }
@@ -599,7 +649,7 @@ internal static class LayoutTests
                 "login overlay vanished before its WPF exit animation");
             WaitFor(() => !Visible<TextBlock>().Any(t => t.Text?.Contains("TEST5678") == true),
                 "login overlay dispose cleanup");
-            Require(secondCancelled == 0, "dispose invoked the cancel callback");
+            Require(second.Closed.IsCompletedSuccessfully && secondCancelled == 0, "login overlay closure was not reported");
             Require(ButtonNamed("版本选择").IsEffectivelyEnabled,"disposed login overlay left input blocked");
         }
 
@@ -714,9 +764,22 @@ internal static class LayoutTests
             viewer.Offset = new Vector(0,w.Bounds.Height+80);
             Pump(60);
             Require(back.IsVisible && back.IsHitTestVisible,"back-to-top hysteresis");
-            Click(back);
-            if (motion) WaitFor(() => viewer.Offset.Y > 0 && viewer.Offset.Y < w.Bounds.Height+70,"smooth return");
-            WaitFor(() => viewer.Offset.Y == 0 && !back.IsVisible,"return to top completed");
+            // The dispatcher may process several scroll frames per Tick.
+            // Observe intermediate offsets even when the final one is already zero.
+            bool returning = false;
+            void OffsetChanged(object? sender,AvaloniaPropertyChangedEventArgs args)
+            {
+                if (args.Property == ScrollViewer.OffsetProperty && viewer.Offset.Y > 0 && viewer.Offset.Y < w.Bounds.Height+70)
+                    returning = true;
+            }
+            viewer.PropertyChanged += OffsetChanged;
+            try
+            {
+                Click(back);
+                if (motion) WaitFor(() => returning,"smooth return");
+                WaitFor(() => viewer.Offset.Y == 0 && !back.IsVisible,"return to top completed");
+            }
+            finally { viewer.PropertyChanged -= OffsetChanged; }
             w.Back();
             WaitPage("启动游戏");
         }

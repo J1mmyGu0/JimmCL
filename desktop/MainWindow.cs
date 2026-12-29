@@ -52,17 +52,18 @@ public sealed partial class MainWindow : Window
 
     public MainWindow() : this(null) { }
 
-    internal MainWindow(string? dataDirectory, DesktopSettings? initial = null)
+    internal MainWindow(string? dataDirectory, DesktopSettings? initial = null, HttpMessageHandler? handler = null)
     {
         Title = "JimmCL";
         Width = 831; Height = 555; MinWidth = 810; MinHeight = 470;
         WindowStartupLocation = WindowStartupLocation.CenterScreen;
         var icon = Path.Combine(AppContext.BaseDirectory,"JimmCL.ico");
         if (File.Exists(icon)) Icon = new WindowIcon(icon);
-        ctx = new(this, dataDirectory, initial);
+        ctx = new(this, dataDirectory, initial, handler);
         ApplyDownloadSettings();
         resources = new(ctx); skins = new(ctx); clients = new(ctx); maintenance = new(ctx);
         network = new(ctx); updates = new(ctx); playlist = new(ctx);
+        InitializeFriends();
         InitializeShell();
         ApplyPresentation();
         Opened += async (_,_) =>
@@ -71,6 +72,7 @@ public sealed partial class MainWindow : Window
             {
                 if (!await AcceptTerms(false)) { Close(); return; }
                 accepted = true;
+                _ = RestoreFriendsAsync();
                 await Navigate("home");
                 _ = NotifyGameUpdates(closing.Token);
                 await updates.CheckOnStartupAsync(closing.Token);
@@ -83,6 +85,7 @@ public sealed partial class MainWindow : Window
             disposed = true;
             operation?.Cancel();
             closing.Cancel();
+            CloseFriends();
             network.Dispose();
             playlist.Dispose();
             wallpaper?.Dispose();

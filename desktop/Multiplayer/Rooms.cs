@@ -146,12 +146,12 @@ public sealed partial class MultiplayerPages
         _ => T("房间已断开，请重新连接。", "Room disconnected. Try connecting again.", "房間已中斷，請重新連線。")
     };
 
-    private async Task StartRoomAsync(string? invitation, Profile? profile = null)
+    private async Task StartRoomAsync(string? invitation, Profile? profile = null,CancellationToken cancellation = default)
     {
         if (roomActive || entering != null || leaving) throw new InvalidOperationException(T("请先退出房间", "Leave your current room first", "請先離開房間"));
         if (profile != null && !store.IsReady(profile)) throw new InvalidOperationException(WaitForServer);
         int generation = ++roomGeneration;
-        using var request = CancellationTokenSource.CreateLinkedTokenSource(closing.Token);
+        using var request = CancellationTokenSource.CreateLinkedTokenSource(closing.Token,cancellation);
         entering = request;
         hostId = profile?.Id;
         roomError = null;
