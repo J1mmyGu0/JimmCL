@@ -1,17 +1,17 @@
 {
-  "tag": "v2.0.0-pre.3",
-  "title": "v2.0.0-pre.3",
-  "assetName": "JimmCL-v2.0.0-pre.3.exe",
-  "size": 16986162,
-  "sha256": "e9328d85a0be78c9de4abb4340a461ec0e5815e484db633b8f68d35cf2263455",
+  "tag": "v2.0.0-pre.4",
+  "title": "v2.0.0-pre.4",
+  "assetName": "JimmCL-v2.0.0-pre.4.exe",
+  "size": 16982578,
+  "sha256": "a761f01839d5fa792201301133a8c95741bd3269f971ea0bf675f631557dcdde",
   "prerelease": true,
-  "sourceCommit": "f3c1edab755cf1a9cf6cb511d34e3bb88fe03071",
-  "notes": "Add your own CurseForge API key in Settings → Other → CurseForge. The launcher verifies it before saving it on this device. No key is included in the download.\n\nWindows x64 · .NET 10 Runtime · Radmin LAN for groups. Direct connections may reveal your public IP. Microsoft sign-in and cross-PC play have not been verified.\n\n在「设置 → 其他 → CurseForge」填入自己的 API 密钥，验证通过后会加密保存在本机。下载包不含密钥喵\n\nWindows x64 需要 .NET 10 运行时，群聊需要小蓝盾。直连可能暴露公网 IP。微软登录和跨设备联机尚未实测。\n\n在「設定 → 其他 → CurseForge」填入自己的 API 金鑰，驗證通過後會加密儲存在本機。下載包不含金鑰喵\n\nWindows x64 需要 .NET 10 執行階段，群聊需要小藍盾。直連可能暴露公網 IP。微軟登入和跨裝置連線尚未實測。\n\nRemoved Herobrine. / 移除了 Herobrine。",
+  "sourceCommit": "75b54c53f879affe0f63a5bdb9b2bec97af675b7",
+  "notes": "CurseForge search and downloads now work out of the box. Removed the API key settings added in Pre.3.\n\nWindows x64 · .NET 10 Runtime · Radmin LAN for groups. Direct connections may reveal your public IP. Microsoft sign-in is unavailable with the default registration. Cross-PC play has not been verified.\n\n现在可以直接搜索和下载 CurseForge 资源，移除了 Pre.3 新增的密钥设置喵\n\nWindows x64 需要 .NET 10 运行时，群聊需要小蓝盾。直连可能暴露公网 IP。默认应用注册暂不支持微软登录，跨设备联机尚未实测。\n\n現在可以直接搜尋和下載 CurseForge 資源，已移除 Pre.3 新增的金鑰設定喵\n\nWindows x64 需要 .NET 10 執行階段，群聊需要小藍盾。直連可能暴露公網 IP。預設應用程式註冊暫不支援微軟登入，跨裝置連線尚未實測。\n\nRemoved Herobrine. / 移除了 Herobrine。",
   "parts": [
     {
       "offset": 0,
       "size": 524288,
-      "sha": "300b9ac11a1a145dfcd91217af8efd8351de9f81"
+      "sha": "62a311f3b4441829a454b079bc5360757d5de83a"
     },
     {
       "offset": 524288,
@@ -86,92 +86,92 @@
     {
       "offset": 7864320,
       "size": 524288,
-      "sha": "21bed585c17dda90ed5165eb3cf90920cf0dceca"
+      "sha": "c788d9cc74cb7adedd2bbbdff5a3c995f7b964db"
     },
     {
       "offset": 8388608,
       "size": 524288,
-      "sha": "af03221940fa1d7d763f966ae9d9cef2e6a6b51f"
+      "sha": "38bf3952e233f744eb5f2add98c3366026dc5791"
     },
     {
       "offset": 8912896,
       "size": 524288,
-      "sha": "42f7d5c427557813001f9af9c53fb05ffc6be714"
+      "sha": "2f6c4d2ae5b424100f09329e2bbd1d3461218910"
     },
     {
       "offset": 9437184,
       "size": 524288,
-      "sha": "9bff37aa41a306a3b46c003f3e2c1943b8c58a38"
+      "sha": "335e5acf17b82fe5fd977d7e013ba3d1a883a3f7"
     },
     {
       "offset": 9961472,
       "size": 524288,
-      "sha": "04b8d65c8f11e922555a4298926fb086df7f3882"
+      "sha": "bffbc449dc2bea039babcb34006402f4be9a5f4f"
     },
     {
       "offset": 10485760,
       "size": 524288,
-      "sha": "643c0e39382972aa6edf498e29a873f745284307"
+      "sha": "bcec464e8e9dc278757cfc9b23cc9f504fca568b"
     },
     {
       "offset": 11010048,
       "size": 524288,
-      "sha": "b6c26356678dc3c3fc54edf95b278545a37f9167"
+      "sha": "7bc7c2e57be9ca3a58e66d159654d9e0ce95768b"
     },
     {
       "offset": 11534336,
       "size": 524288,
-      "sha": "855d38860653e79aeaf99ddaf8dcec4b52d9997d"
+      "sha": "af8f10e42ea95af1dea89e846803947cfe3c7a4c"
     },
     {
       "offset": 12058624,
       "size": 524288,
-      "sha": "90546e28f4ad5851ff97addecc9b86b5c2f4c78d"
+      "sha": "71c6e5c9715542b881b6e5ca46edd6cb48595d22"
     },
     {
       "offset": 12582912,
       "size": 524288,
-      "sha": "4791654ad61384206f0172a01410db243fc96db3"
+      "sha": "61f6c79be7044ded83ea2b03aa12369784b0d07c"
     },
     {
       "offset": 13107200,
       "size": 524288,
-      "sha": "906b67018028e7d528d50255d9c68a7877160b69"
+      "sha": "e61349f089f22dfcf5095b6fd5b154089d7952fa"
     },
     {
       "offset": 13631488,
       "size": 524288,
-      "sha": "5b2b119454750a2620f0e03d7e545aa1340b29b1"
+      "sha": "bcc959d2cb3a541ccfc65a7075daedd875206573"
     },
     {
       "offset": 14155776,
       "size": 524288,
-      "sha": "9d71bd5a70bd2b1b1a733acbb667d766fcc2f117"
+      "sha": "353150d26c6307b96ac74865d3e4f1d931fb4f30"
     },
     {
       "offset": 14680064,
       "size": 524288,
-      "sha": "5212613b76b64444931b628ff15ec2011504d4c3"
+      "sha": "401f5206fc01dc2676453f7b88c5b78e7d446bb9"
     },
     {
       "offset": 15204352,
       "size": 524288,
-      "sha": "70dad953d3441cb45a15e1a92d53ae683c0f7b79"
+      "sha": "42827528c1fe1d16c5ae8f1c75c030a11ea10d8c"
     },
     {
       "offset": 15728640,
       "size": 524288,
-      "sha": "c2d85c161947392e94e363d86ca80e483f6e960a"
+      "sha": "f6db0eafb2b12db99d6b659d827d668b7e3e9539"
     },
     {
       "offset": 16252928,
       "size": 524288,
-      "sha": "6b3d8d6d5fa3c23699b817d5119e5d66a17985c0"
+      "sha": "444c1e59e28c8b72380ef3a7730d24137e1d000d"
     },
     {
       "offset": 16777216,
-      "size": 208946,
-      "sha": "5631ccf9af06e374e3f53ab69462357f0d0413a7"
+      "size": 205362,
+      "sha": "bef9193ae1e2193d4be71069e751f1a608bf1d8b"
     }
   ]
 }
