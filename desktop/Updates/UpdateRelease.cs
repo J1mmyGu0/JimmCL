@@ -124,7 +124,8 @@ internal static class UpdateReleaseParser
         int metadata = text.IndexOf('+');
         if (metadata >= 0) text = text[..metadata];
         if (text.StartsWith('v') || text.StartsWith('V')) text = text[1..];
-        if (Regex.IsMatch(text, @"\A[0-9]+\.[0-9]+\.[0-9]+-pre\.[0-9]+\z", RegexOptions.CultureInvariant))
+        // Keep the edition suffix for display. StableTag and ReleaseOrder must stay numeric-only.
+        if (Regex.IsMatch(text, @"\A[0-9]+\.[0-9]+\.[0-9]+(?:r|-pre\.[0-9]+)\z", RegexOptions.CultureInvariant))
             return text;
         int preRelease = text.IndexOf('-');
         if (preRelease > 0) text = text[..preRelease];

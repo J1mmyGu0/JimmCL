@@ -251,7 +251,8 @@ def runtime_prompt_flags(rid: str) -> list[str]:
     return []
 
 
-def windows_single(rid: str, output: Path, version: str, label: str, *, catalog_stdin: bool = False) -> None:
+def windows_single(rid: str, output: Path, version: str, label: str, *,
+                   catalog_stdin: bool = False, online_only: bool = False) -> None:
     """One Windows GUI executable. Requires the matching .NET 10 Runtime."""
     with tempfile.TemporaryDirectory(prefix="jimmcl-", dir=output) as work:
         temp = Path(work)
@@ -259,7 +260,9 @@ def windows_single(rid: str, output: Path, version: str, label: str, *, catalog_
         flags = ["-c", "Release", "-r", rid, "--self-contained", "false",
                  "--artifacts-path", str(temp / "obj"), "-p:PublishTrimmed=false",
                  "-p:DebugType=None", "-p:DebugSymbols=false"]
-        desktop_flags = []
+        desktop_flags = [f"-p:JimmCLOnlineOnly={str(online_only).lower()}"]
+        if online_only:
+            label = version + "r"
         if catalog_stdin:
             # Opt in for distributable client keys only. Compression is not secrecy.
             # Keep the value out of arguments, MSBuild properties, logs and source files.
@@ -305,7 +308,7 @@ def windows_single(rid: str, output: Path, version: str, label: str, *, catalog_
             url = f"https://aka.ms/dotnet/10.0/dotnet-runtime-{rid}.exe"
             if url.encode("utf-16-le") not in built.read_bytes():
                 raise ValueError(f"Missing the {rid} runtime download link in the Windows host")
-        target = output / "JimmCL.exe"
+        target = output / (f"JimmCL-v{label}.exe" if online_only else "JimmCL.exe")
         built.replace(target)
         print(target, target.stat().st_size, hashlib.sha256(target.read_bytes()).hexdigest())
 
@@ -313,12 +316,16 @@ def windows_single(rid: str, output: Path, version: str, label: str, *, catalog_
 def main() -> None:
     parser = argparse.ArgumentParser(description="Package local JimmCL desktop build(s)")
     parser.add_argument("--windows-single", action="store_true", help="Windows EXE requiring .NET 10 Runtime")
+    parser.add_argument("--online-only", action="store_true",
+                        help="Build the separate online sign-in edition (Windows EXE only)")
     parser.add_argument("--curseforge-key-stdin", action="store_true",
                         help="Embed a redistributable CurseForge key from a pipe in the Windows EXE (extractable)")
     parser.add_argument("--framework-dependent", action="store_true", help="Lite ZIP requiring .NET 10 Runtime")
     parser.add_argument("--rid", action="append", choices=["native", "all", *RIDS])
     parser.add_argument("--output", type=Path, default=PROJECT.parent / "bin" / "packages")
     args = parser.parse_args()
+    if args.online_only and not args.windows_single:
+        parser.error("--online-only requires --windows-single")
     output = args.output.resolve()
     if args.curseforge_key_stdin and output.is_relative_to(HERE.parent.parent):
         parser.error("Select an --output directory outside the source tree for a keyed build")
@@ -332,7 +339,8 @@ def main() -> None:
         targets = args.rid or ["win-x64"]
         if len(targets) != 1 or targets[0] not in {"win-x64", "win-arm64"}:
             parser.error("--windows-single requires a single Windows RID")
-        windows_single(targets[0], output, version, label, catalog_stdin=args.curseforge_key_stdin)
+        windows_single(targets[0], output, version, label, catalog_stdin=args.curseforge_key_stdin,
+                       online_only=args.online_only)
         return
     if args.curseforge_key_stdin:
         parser.error("--curseforge-key-stdin requires --windows-single")

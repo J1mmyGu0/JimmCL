@@ -55,6 +55,7 @@ public sealed partial class GameEngine
 
             Begin(LaunchStepId.Login);
             var account = await resolveAccount(ct).ConfigureAwait(false);
+            LaunchPolicy.RequireOnline(account);
             if (string.IsNullOrWhiteSpace(account.Name) || string.IsNullOrWhiteSpace(account.Uuid))
                 throw new ArgumentException("Select a player profile.", nameof(resolveAccount));
             var authentication = await AuthenticationArgumentsAsync(account, ct).ConfigureAwait(false);

@@ -150,8 +150,11 @@ public sealed partial class MainWindow
         var panel = new Grid { Name = "PanInput", RowDefinitions = new("49,*,54,10,35,20"), Margin = new Thickness(20,0) };
         left.Child = panel;
         var (ms, setMs) = LoginTab("RadioLoginType5",T("正版","Microsoft","正版"),16);
-        var (offline, setOffline) = LoginTab("RadioLoginType0",T("离线","Offline","離線"),13.6);
-        var modes = Line(8,ms,offline);
+        var (alternate, setAlternate) = LaunchPolicy.OnlineOnly
+            ? LoginTab("ItemLink",T("外置登录","Provider","外部登入"),14)
+            : LoginTab("RadioLoginType0",T("离线","Offline","離線"),13.6);
+        if (LaunchPolicy.OnlineOnly) alternate.Name = "BtnProviderLogin";
+        var modes = Line(8,ms,alternate);
         modes.HorizontalAlignment = HorizontalAlignment.Center;
         modes.Margin = new Thickness(0,22,0,0);
         var single = ModeSingle("RadioLoginType5",T("第三方登录","Third-party sign-in","第三方登入"));
@@ -163,23 +166,27 @@ public sealed partial class MainWindow
         panel.Children.Add(modeHost);
         var profile = new Border { Name = "PanLogin", VerticalAlignment = VerticalAlignment.Center };
         Cell(panel,profile,1);
-        var player = new ComboBox { Name = "ComboName", IsEditable = true, IsTextSearchEnabled = false,
-            HorizontalAlignment = HorizontalAlignment.Stretch, ItemsSource = S.OfflineNames, Text = S.OfflineName,
-            Height = 28, PlaceholderText = T("游戏用户名","Player name","遊戲使用者名稱") };
-        var warning = DownloadStyle.Hint(DownloadStyle.HintText(T(
-            "玩家名如果包含英文、数字、下划线以外的内容，可能会无法进入 Minecraft 1.18 以后的世界！",
-            "Player names containing characters other than letters, digits and underscores may not work in Minecraft 1.18+ worlds.",
-            "玩家名稱如果包含英文、數字、底線以外的內容，可能會無法進入 Minecraft 1.18 以後的世界！")));
-        void UpdateNameHint() => warning.IsVisible = player.Text?.Any(c => !char.IsAsciiLetterOrDigit(c) && c != '_') == true;
-        player.PropertyChanged += (_,e) => { if (e.Property == ComboBox.TextProperty) UpdateNameHint(); };
-        UpdateNameHint();
-        var legacy = Column(warning,Avatar(false),player);
-        legacy.Spacing = 15;
-        legacy.Margin = new Thickness(0,0,0,5);
+        ComboBox? player = null;
+        StackPanel? legacy = null;
+        if (!LaunchPolicy.OnlineOnly)
+        {
+            player = new ComboBox { Name = "ComboName", IsEditable = true, IsTextSearchEnabled = false,
+                HorizontalAlignment = HorizontalAlignment.Stretch, ItemsSource = S.OfflineNames, Text = S.OfflineName,
+                Height = 28, PlaceholderText = T("游戏用户名","Player name","遊戲使用者名稱") };
+            var warning = DownloadStyle.Hint(DownloadStyle.HintText(T(
+                "玩家名如果包含英文、数字、下划线以外的内容，可能会无法进入 Minecraft 1.18 以后的世界！",
+                "Player names containing characters other than letters, digits and underscores may not work in Minecraft 1.18+ worlds.",
+                "玩家名稱如果包含英文、數字、底線以外的內容，可能會無法進入 Minecraft 1.18 以後的世界！")));
+            void UpdateNameHint() => warning.IsVisible = player.Text?.Any(c => !char.IsAsciiLetterOrDigit(c) && c != '_') == true;
+            player.PropertyChanged += (_,e) => { if (e.Property == ComboBox.TextProperty) UpdateNameHint(); };
+            UpdateNameHint();
+            legacy = Column(warning,Avatar(false),player);
+            legacy.Spacing = 15;
+            legacy.Margin = new Thickness(0,0,0,5);
+        }
         bool provider = ctx.Account.AuthServer != null;
-        // WPF Settings defaults LoginType to Legacy; only an explicit saved
-        // choice (or an existing profile) selects Microsoft on first render.
-        bool microsoft = !provider && (S.PreferMicrosoft ?? ctx.Accounts.HasProfile);
+        // The online edition ignores the standard edition's saved mode without changing it.
+        bool microsoft = !provider && (LaunchPolicy.OnlineOnly || (S.PreferMicrosoft ?? ctx.Accounts.HasProfile));
         int modeVersion = 0;
         var fadeSlot = new TweenSlot();
         async Task SwapProfileAsync(int version, Control content)
@@ -203,13 +210,13 @@ public sealed partial class MainWindow
             }
             microsoft = online;
             setMs(online && !provider,change);
-            setOffline(!online && !provider,change);
+            setAlternate(!online && !provider,change);
             modes.IsVisible = !provider;
             single.IsVisible = provider;
             Control content =
                 provider || (online && ctx.Accounts.HasProfile && S.ProfileName.Length != 0)
                     ? SignedIn(provider ? ctx.Account.Name : S.ProfileName,!provider)
-                    : online ? MicrosoftLogin() : legacy;
+                    : online || legacy == null ? MicrosoftLogin() : legacy;
             if (!change || !S.Animations)
             {
                 modeVersion++;
@@ -224,7 +231,12 @@ public sealed partial class MainWindow
             _ = SwapProfileAsync(version,content);
         }
         ms.Click += (_,_) => { if (!microsoft) SelectMode(true,true); };
-        offline.Click += (_,_) => { if (microsoft || provider) SelectMode(false,true); };
+        alternate.Click += (_,_) =>
+        {
+            if (operation != null) return;
+            if (LaunchPolicy.OnlineOnly) OpenPage("accounts");
+            else if (microsoft || provider) SelectMode(false,true);
+        };
         SelectMode(microsoft,false);
         var game = Text(unavailable ? T("选择游戏文件夹","Select game folder","選擇遊戲資料夾") :
             available ? T("启动游戏","Launch game","啟動遊戲") : T("下载游戏","Download game","下載遊戲"));
@@ -240,9 +252,17 @@ public sealed partial class MainWindow
         {
             if (!available) { await Navigate(unavailable ? "instances" : "install"); return; }
             if (operation != null || isLaunching) return;
-            if (external?.Kind != "lunar")
+            if (LaunchPolicy.OnlineOnly)
             {
-                if (!provider && !microsoft)
+                if (ctx.Account.Type is not ("msa" or "mojang"))
+                {
+                    Report(LaunchPolicy.Notice(ctx));
+                    return;
+                }
+            }
+            else if (external?.Kind != "lunar")
+            {
+                if (!provider && !microsoft && player != null)
                 {
                     ctx.Accounts.UseOffline(player.Text?.Trim() ?? "");
                 }
@@ -283,7 +303,7 @@ public sealed partial class MainWindow
         }
         buttons.IsVisible = !Hidden("version");
         Cell(panel,buttons,4);
-        player.KeyDown += (_,e) =>
+        if (player != null) player.KeyDown += (_,e) =>
         {
             if (e.Key == Key.Enter && !player.IsDropDownOpen) { e.Handled = true; launch.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent)); }
         };
@@ -606,7 +626,8 @@ public sealed partial class MainWindow
         launching.Children.Add(abort);
         string StageName(LaunchRunSnapshot snapshot)
         {
-            if (kind == "lunar") return T("启动进程","Start game process","啟動程序");
+            if (kind == "lunar" && (!LaunchPolicy.OnlineOnly || snapshot.Current != LaunchStepId.Login))
+                return T("启动进程","Start game process","啟動程序");
             if (snapshot.State == LaunchStepState.Waiting)
                 return T("初始化","Initializing","初始化");
             return snapshot.Current switch
@@ -798,6 +819,8 @@ public sealed partial class MainWindow
         string LoginMethod()
         {
             if (kind == "horizon") return T("Horizon 正版登录", "Horizon Microsoft login", "Horizon 正版登入");
+            if (LaunchPolicy.OnlineOnly && ctx.Account.Type == "mojang")
+                return T("外置登录","Third-party sign-in","外部登入");
             if (kind == "lunar") return T("Lunar 正版登录", "Lunar Microsoft login", "Lunar 正版登入");
             return ctx.Account.Type switch
             {
@@ -864,7 +887,9 @@ public sealed partial class MainWindow
             T("在 JimmCL 文件夹下新建 hints.txt，可自定义启动时的提示。","Create hints.txt in the JimmCL folder to customize startup tips.","在 JimmCL 資料夾下新增 hints.txt，可自訂啟動時的提示。"),
             T("今日人品只是一项娱乐功能。","Daily fortune is just for fun.","今日人品只是一項娛樂功能。"),
             T("JimmCL 的原版 PCL 作者是龙腾猫跃。","龙腾猫跃 created PCL, the launcher JimmCL is based on.","JimmCL 的原版 PCL 作者是龙腾猫跃。"),
-            T("通过关于页可以打开 JimmCL 仓库并检查更新。","Open About to visit the JimmCL repository and check for updates.","透過關於頁可以開啟 JimmCL 儲存庫並檢查更新。"),
+            LaunchPolicy.OnlineOnly
+                ? T("此版本只支持在线登录，不会接收普通版更新。","This edition requires online sign-in and does not receive standard edition updates.","此版本只支援線上登入，不會接收普通版更新。")
+                : T("通过关于页可以打开 JimmCL 仓库并检查更新。","Open About to visit the JimmCL repository and check for updates.","透過關於頁可以開啟 JimmCL 儲存庫並檢查更新。"),
             T("切换界面语言不会改动你的游戏设置。","Changing the interface language leaves your game settings intact.","切換介面語言不會改動你的遊戲設定。"),
             T("内存优化不一定提高游戏帧率，效果取决于当前系统状态。","Memory optimization may or may not improve FPS, depending on your system.","記憶體最佳化不一定提高遊戲幀率，效果取決於目前系統狀態。")
         ];
@@ -987,7 +1012,7 @@ public sealed partial class MainWindow
                     if (File.Exists(cached)) return cached;
                 }
             }
-            else if (File.Exists(ctx.OfflineSkinPath)) return ctx.OfflineSkinPath;
+            else if (!LaunchPolicy.OnlineOnly && File.Exists(ctx.OfflineSkinPath)) return ctx.OfflineSkinPath;
             return File.Exists(fallback) ? fallback : null;
         }
         void RefreshSkin()
@@ -1050,7 +1075,7 @@ public sealed partial class MainWindow
             else
             {
                 await ctx.Accounts.SignOut();
-                ctx.Accounts.SelectMode(true);
+                if (!LaunchPolicy.OnlineOnly) ctx.Accounts.SelectMode(true);
             }
             cached.Remove("home");
             ShowHome();
@@ -1217,7 +1242,11 @@ public sealed partial class MainWindow
             {
                 shadow.Color = LaunchColor(2);
                 Paint(fallback);
-                if (!premium) { Paint(ctx.OfflineSkinPath); return; }
+                if (!premium)
+                {
+                    if (!LaunchPolicy.OnlineOnly) Paint(ctx.OfflineSkinPath);
+                    return;
+                }
                 loader = CancellationTokenSource.CreateLinkedTokenSource(closing.Token);
                 var token = loader.Token;
                 string credential = S.ProfileCredential, initialUuid = S.ProfileUuid;

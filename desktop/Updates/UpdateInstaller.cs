@@ -6,6 +6,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
+using JimmCL.Desktop.Game;
 
 namespace JimmCL.Desktop.Updates;
 
@@ -34,6 +35,7 @@ internal sealed class StagedUpdate
 
 internal static class UpdateInstaller
 {
+    private const string UpdatesDisabled = "Launcher updates are disabled in the online sign-in edition.";
     private const long MaxPayloadSize = 2L * 1024 * 1024 * 1024;
     private const int MaxMetadataBytes = 4096;
     private static readonly Regex ReservedName = new(@"^(CON|PRN|AUX|NUL|COM[0-9]|LPT[0-9])(\.|$)",
@@ -42,6 +44,7 @@ internal static class UpdateInstaller
     public static async Task<StagedUpdate> StageAsync(DesktopContext context, UpdateReleaseInfo release,
         UpdateCandidate candidate, bool userApproved, CancellationToken ct)
     {
+        if (LaunchPolicy.OnlineOnly) throw new InvalidOperationException(UpdatesDisabled);
         string updates = Path.Combine(context.Data, "Updates");
         Directory.CreateDirectory(updates);
         string directory = Path.Combine(updates, Guid.NewGuid().ToString("N"));
@@ -510,6 +513,11 @@ internal static class UpdateInstaller
 
     public static bool VerifyStaged(StagedUpdate update, out string reason)
     {
+        if (LaunchPolicy.OnlineOnly)
+        {
+            reason = UpdatesDisabled;
+            return false;
+        }
         try
         {
             string currentAssembly = Path.Combine(Path.GetDirectoryName(update.TargetPath)!, "JimmCL.dll");
@@ -594,6 +602,11 @@ internal static class UpdateInstaller
 
     public static bool LaunchInstaller(StagedUpdate update, out string? error)
     {
+        if (LaunchPolicy.OnlineOnly)
+        {
+            error = UpdatesDisabled;
+            return false;
+        }
         try
         {
             ProcessStartInfo info;
@@ -942,6 +955,7 @@ exit 0
 
     internal static void TryDeleteDirectory(string path)
     {
+        if (LaunchPolicy.OnlineOnly) return;
         try
         {
             if (Directory.Exists(path)) Directory.Delete(path, true);
