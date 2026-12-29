@@ -40,6 +40,8 @@ internal static class FriendWindowChecks
         Button? Find(string name,Window? target = null) => Get<Button>(target).FirstOrDefault(x => x.Content as string == name ||
             AutomationProperties.GetName(x) == name || x.Name == name);
         bool Ready(string name) => Find(name)?.IsEffectivelyEnabled == true;
+        bool DesktopSays(string text) => window.DesktopNotices is { IsVisible:true } popup &&
+            Get<TextBlock>(popup).Any(t => t.Text?.Contains(text,StringComparison.Ordinal) == true);
         bool Says(string text) => Get<TextBlock>().Any(t => t.Text?.Contains(text,StringComparison.Ordinal) == true);
         TextBox Box(string name) => Get<TextBox>().Single(t => t.Name == name);
         bool GuideStart() => Ready("我要邀请朋友") && Ready("我有邀请码");
@@ -59,6 +61,7 @@ internal static class FriendWindowChecks
             Dispatcher.UIThread.RunJobs();
             window.UpdateLayout();
             window.FriendsWindow?.UpdateLayout();
+            window.DesktopNotices?.UpdateLayout();
             AvaloniaHeadlessPlatform.ForceRenderTimerTick();
             Thread.Sleep(4);
         }
@@ -297,17 +300,56 @@ internal static class FriendWindowChecks
             }
             check(Colored("在线",BlueText) && Colored("林间风",BlueText),"online text blue on snow and white surfaces");
             check(Colored("Maple",GreenText) && Colored("正在玩 Fabric 26.3",GreenText),"in-game names and status green");
-            check(Get<Border>().Where(b => b.Name == "FriendToast").Any(b =>
-                b.GetVisualDescendants().OfType<TextBlock>().Any(t => t.Text == "已上线")),"native presence toast");
-            check(Get<Border>().Where(b => b.Name == "FriendToast").Any(b =>
-                b.GetVisualDescendants().OfType<TextBlock>().Any(t => t.Text == "开始玩 Fabric 26.3")),"game start toast");
-            Capture("presence-toast");
-            Wait(() => !Get<Border>().Any(b => b.Name == "FriendToast"),"presence toasts expire");
+            check(config.DesktopFriendNotifications && window.DesktopNotices is
+                { IsVisible:true, Topmost:true, ShowActivated:false, ShowInTaskbar:false, Focusable:false,
+                    CanResize:false, WindowDecorations:WindowDecorations.None, Owner:null },
+                "desktop notices are unowned and do not activate or enter the taskbar");
+            check(DesktopSays("已上线") && DesktopSays("开始玩 Fabric 26.3") && !Get<Border>().Any(b => b.Name == "FriendToast"),
+                "online and game notices appear on desktop without duplicate cards");
+            var notices = window.DesktopNotices!;
+            check(Get<Border>(notices).Count(b => b.Name == "FriendToast") <= 3,"bounded desktop stack");
+            check(MainWindow.NoticePosition(new PixelRect(-1920,30,1920,1000),1.5,new Size(332,88)) ==
+                new PixelPoint(-498,898),"desktop position uses work area and monitor scale, including negative origins");
+            check(MainWindow.NoticePosition(new PixelRect(100,200,300,160),2,new Size(150,80)) ==
+                new PixelPoint(100,200),"desktop notices stay in a small work area");
+            check(!DesktopSays("JimmCL") && notices.Title == "好友通知","no launcher wordmark in the desktop notification");
+            Capture("presence-toast",notices);
+            Wait(() => window.DesktopNotices == null,"last presence toast closes the native window");
+            window.WindowState = WindowState.Minimized;
+            config.Animations = true;
             check(lin.Send(host.Pin,"这边的树屋建好啦！"),"fixture sends toast preview");
-            Wait(() => Get<Border>().Where(b => b.Name == "FriendToast").Any(b =>
-                b.GetVisualDescendants().OfType<TextBlock>().Any(t => t.Text == "这边的树屋建好啦！")),"chat preview visible");
-            Capture("friend-toast");
-            Wait(() => !Get<Border>().Any(b => b.Name == "FriendToast"),"chat preview expires");
+            Wait(() => DesktopSays("这边的树屋建好啦！"),"message preview visible while launcher minimized");
+            var noticeWindow = window.DesktopNotices!;
+            var noticeRoot = (Grid)Get<Border>(noticeWindow).Single(b => b.Name == "FriendToast").Parent!;
+            check(noticeRoot.RenderTransform is TransformGroup && noticeRoot.Opacity < 1 &&
+                window.WindowState == WindowState.Minimized,"notification enters with launcher motion without restoring it");
+            Wait(() => noticeRoot.Opacity == 1 && noticeRoot.RenderTransform == null,"notification settles");
+            Capture("friend-toast",noticeWindow);
+            Wait(() => noticeRoot.RenderTransform is TransformGroup { Children:[RotateTransform,TranslateTransform,ScaleTransform] },
+                "desktop notice uses the JimmCL window exit animation");
+            Wait(() => window.DesktopNotices == null,"message preview expires");
+            config.Animations = false;
+            window.WindowState = WindowState.Normal;
+            // Feed the UI the address already verified by the LAN listener tests.
+            const System.Reflection.BindingFlags hidden = System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance;
+            var presence = (GamePresence)typeof(MainWindow).GetField("gamePresence",hidden)!.GetValue(window)!;
+            using var process = Process.GetCurrentProcess();
+            var world = new JimmCL.Desktop.Game.LanWorld(process);
+            var running = new JimmCL.Desktop.Game.LaunchRun { World = world };
+            var entered = typeof(MainWindow).GetMethod("FriendEnteredWorld",hidden)!;
+            window.Hide();
+            presence.Started(running);
+            entered.Invoke(window,[world,System.Net.IPAddress.Parse("26.1.2.253")]);
+            check(window.DesktopNotices == null,"a nonmember cannot trigger a friend arrival");
+            entered.Invoke(window,[world,kai.LocalAddress!]);
+            Wait(() => DesktopSays("Maple") && DesktopSays("进入了你的游戏") && !window.IsVisible,
+                "a known player entering displays a notification while the launcher is hidden");
+            Capture("player-joined",window.DesktopNotices);
+            presence.Exited(running);
+            window.Show();
+            Pump();
+            window.OpenPage("friends");
+            Wait(() => Find("独立窗口") != null,"return to networks after hidden-window check");
             kai.UpdateProfile("Maple",1,true,join:FriendJoin.Open);
             Wait(() => host.Chats[kai.Pin].RemoteJoin == FriendJoin.Open,"direct join availability visible");
             Capture("friends");
@@ -336,6 +378,7 @@ internal static class FriendWindowChecks
             window.MouseMove(new(2,2));
             check(kai.SendGroup("我在出生点放了个箱子，里面有火把。"),"group message");
             Wait(() => host.Group.Unread == 1 && lin.Group.Unread == 1,"unread group messages for two recipients");
+            check(DesktopSays("我在出生点放了个箱子"),"inactive group shows the message on the desktop");
             Click("群聊");
             Wait(() => host.Group.Unread == 0 && Find("发送") != null,"open group chat");
             check(lin.SendGroup("我来带食物，大家几点出发？"),"second author");
@@ -344,7 +387,7 @@ internal static class FriendWindowChecks
             Click("发送");
             Wait(() => host.Group.Lines.Count == 3 && kai.Group.Lines.Count == 3 && lin.Group.Lines.Count == 3,
                 "broadcast to the entire online group");
-            check(!Get<Border>().Any(b => b.Name == "FriendToast" && b.Tag as string == "group"),
+            check(!DesktopSays("我在出生点放了个箱子") && !Get<Border>().Any(b => b.Name == "FriendToast" && b.Tag as string == "group"),
                 "opening the group clears the matching preview");
             Capture("group");
             Box("GroupMessageInput").Text = "群聊草稿";
@@ -374,7 +417,13 @@ internal static class FriendWindowChecks
             CheckFloatingThemes(memberList:true);
             pop.Width = pop.MinWidth;
             Pump();
+            check(kai.InviteToGame(host.Pin),"send game invite to a detached launcher");
+            Wait(() => DesktopSays("邀请你一起玩 Fabric 26.3"),"real game invite shows on the desktop");
+            Capture("game-invite",window.DesktopNotices);
             Click("Maple");
+            Wait(() => Find("IgnoreGameInvite") != null && !DesktopSays("邀请你一起玩"),"chat replaces invite preview with controls");
+            Click("IgnoreGameInvite");
+            Wait(() => Find("IgnoreGameInvite") == null,"dismiss the received invitation");
             Wait(() => Find("发送") != null,"open chat");
             check(kai.Send(host.Pin,"新地图准备好了，要一起玩吗？"),"incoming text");
             Wait(() => host.Chats[kai.Pin].Lines.Count == 1,"receive chat");
@@ -422,6 +471,20 @@ internal static class FriendWindowChecks
             Wait(() => Find("保存") != null && Find("本次下线") != null,"profile settings and session controls");
             check(Get<TextBlock>().Any(t => t.Name == "RadminStatus"),"Radmin connection controls");
             Capture("friend-settings");
+            var desktop = Get<CheckBox>().Single(c => c.Name == "DesktopFriendNotifications");
+            check(desktop.IsChecked == true && lin.Send(host.Pin,"测试桌面开关"),"desktop notifications initially enabled");
+            Wait(() => DesktopSays("测试桌面开关"),"pending preview while in network settings");
+            desktop.BringIntoView();
+            Pump();
+            Capture("desktop-settings");
+            desktop.IsChecked = false;
+            check(window.DesktopNotices == null && !LocalState.Load(home).DesktopFriendNotifications,
+                "disable immediately clears native previews and persists across restarts");
+            check(lin.Send(host.Pin,"只在启动器显示"),"send while desktop previews disabled");
+            Wait(() => Says("只在启动器显示"),"disabled desktop option keeps in-window previews");
+            check(window.DesktopNotices == null,"no desktop window while disabled");
+            desktop.IsChecked = true;
+            check(LocalState.Load(home).DesktopFriendNotifications,"desktop notification preference restored");
             var join = Get<ComboBox>().Single(c => c.Name == "FriendsJoinPolicy");
             var glyph = join.GetVisualDescendants().OfType<Avalonia.Controls.Shapes.Path>().Single(p => p.Name == "DropDownGlyph");
             var resting = glyph.Bounds;
@@ -531,8 +594,12 @@ internal static class FriendWindowChecks
             Wait(() => host.ActiveNetwork == initial && host.Group.Draft == "群聊草稿" && Ready("群聊"),
                 "a named group restores its draft in the detached member list");
             Click("回到启动器");
+            Wait(() => host.Chats[kai.Pin].Online,"group connected before shutdown");
+            check(kai.Send(host.Pin,"退出前的消息"),"send final preview");
+            Wait(() => DesktopSays("退出前的消息"),"last notice visible before closing");
             window.Close();
             Dispatcher.UIThread.RunJobs();
+            check(window.DesktopNotices == null,"exiting closes all desktop notification windows");
 
             // A first-time guest can start with only an invitation. Stopping
             // halfway through setup should not create a second, personal room.
@@ -608,6 +675,7 @@ internal static class FriendWindowChecks
                 Dispatcher.UIThread.RunJobs();
                 if (window.IsVisible) window.UpdateLayout();
                 window.FriendsWindow?.UpdateLayout();
+            window.DesktopNotices?.UpdateLayout();
                 AvaloniaHeadlessPlatform.ForceRenderTimerTick();
                 if (until?.Invoke() == true) return;
                 Thread.Sleep(5);

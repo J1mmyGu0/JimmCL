@@ -45,6 +45,7 @@ public sealed partial class DesktopSettings
     public string CacheDownloadFolder { get; set; } = "";
     public bool HideRooms { get; set; }
     public bool HideServers { get; set; }
+    public bool DesktopFriendNotifications { get; set; } = true;
     public string Background { get; set; } = "";
     public string JavaPath { get; set; } = "";
     public int? IsolationMode { get; set; }
