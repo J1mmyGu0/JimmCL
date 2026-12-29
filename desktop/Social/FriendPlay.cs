@@ -91,18 +91,67 @@ public sealed partial class MainWindow
     Control FriendGameActions(string pin,Conversation chat,out Action refresh)
     {
         var join = Click(JoinGameTitle,() => RequestFriendGame(pin));
+        var invite = Click(T("邀请玩游戏","Invite to game","邀請玩遊戲"),() =>
+        {
+            if (gamePresence.CurrentRun?.World?.Port is not > 0)
+            {
+                FriendError(T("请先在游戏里按 Esc，选择「对局域网开放」。",
+                    "Press Esc in Minecraft and select Open to LAN first.","請先在遊戲中按 Esc，選擇「開放至區域網路」。"));
+                return;
+            }
+            if (Friends.InviteToGame(pin)) FriendError();
+            else FriendError(T("暂时无法邀请，请检查连接和游戏状态。","Check your connection and game before inviting.",
+                "暫時無法邀請，請檢查連線和遊戲狀態。"));
+        });
+        invite.Name = "InviteToGame";
+        var invitation = FriendHelp("");
+        var acceptInvite = Click(T("接受邀请","Accept invite","接受邀請"),() =>
+        {
+            if (isLaunching || operation != null || gamePresence.Count > 0)
+            {
+                FriendError(T("请先关闭当前游戏或等待任务完成。","Close your game or wait for the current task to finish.",
+                    "請先關閉目前遊戲或等待工作完成。"));
+                return;
+            }
+            if (Friends.RespondToGameInvite(pin,chat.GameInvite,true))
+            {
+                FriendError();
+                if (chat.RemoteJoin == FriendJoin.Ask)
+                    FriendHint(T("已请求加入，等待对方同意。","Join requested. Waiting for approval.","已要求加入，等待對方同意。"),HintKind.Blue);
+            }
+            else FriendError(T("邀请已过期或连接已中断。","The invite expired or the connection was lost.","邀請已過期或連線已中斷。"));
+        });
+        acceptInvite.Name = "AcceptGameInvite";
+        acceptInvite.Classes.Add("primary");
+        var ignore = Click(T("忽略","Ignore","忽略"),() =>
+        {
+            if (Friends.RespondToGameInvite(pin,chat.GameInvite,false)) FriendError();
+        });
+        ignore.Name = "IgnoreGameInvite";
         var accept = ActionButton(T("同意加入","Approve","同意加入"),() => ReplyFriendGame(pin,chat.JoinRequest,true),true);
         var reject = ActionButton(T("拒绝","Decline","拒絕"),() => ReplyFriendGame(pin,chat.JoinRequest,false));
         var request = FriendHelp("");
-        var bar = Row(join,request,accept,reject);
+        var actions = Row(join,invite);
+        var incoming = Row(invitation,acceptInvite,ignore);
+        var approval = Row(request,accept,reject);
+        var bar = Column(incoming,approval,actions);
+        bar.Spacing = 0;
         bar.Margin = new Avalonia.Thickness(15,6,15,0);
         refresh = () =>
         {
-            join.IsVisible = chat.Online && chat.Game.Length > 0 && chat.RemoteJoin != FriendJoin.Closed;
+            incoming.IsVisible = chat.Online && chat.Invited;
+            invitation.Text = T($"邀请你玩 {chat.Game}",$"Invited you to play {chat.Game}",$"邀請你玩 {chat.Game}");
+            join.IsVisible = !incoming.IsVisible && chat.Online && chat.Game.Length > 0 && chat.RemoteJoin != FriendJoin.Closed;
             join.Content = chat.RemoteJoin == FriendJoin.Ask ? AskJoinTitle : JoinGameTitle;
-            request.IsVisible = accept.IsVisible = reject.IsVisible = chat.Online && chat.JoinRequest != Guid.Empty;
+            approval.IsVisible = chat.Online && chat.JoinRequest != Guid.Empty;
             request.Text = T("该成员想加入你的游戏","Wants to join your game","該成員想加入你的遊戲");
-            bar.IsVisible = join.IsVisible || request.IsVisible;
+            invite.IsVisible = !approval.IsVisible && chat.Online && Friends.Game.Length > 0 &&
+                Friends.Profile?.Join is FriendJoin.Ask or FriendJoin.Open;
+            invite.IsEnabled = chat.InvitedUntil <= DateTimeOffset.UtcNow;
+            invite.Content = invite.IsEnabled ? T("邀请玩游戏","Invite to game","邀請玩遊戲")
+                : T("已发送邀请","Invite sent","已傳送邀請");
+            actions.IsVisible = join.IsVisible || invite.IsVisible;
+            bar.IsVisible = actions.IsVisible || approval.IsVisible || incoming.IsVisible;
         };
         return bar;
     }

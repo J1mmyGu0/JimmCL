@@ -1,17 +1,17 @@
 {
-  "tag": "v2.0.0-pre.1",
-  "title": "v2.0.0-pre.1",
-  "assetName": "JimmCL-v2.0.0-pre.1.exe",
-  "size": 16975410,
-  "sha256": "847cc3d2c069c8bc9f4bef224ded6ea28a6082fac614adb24af6678b918d0917",
+  "tag": "v2.0.0-pre.2",
+  "title": "v2.0.0-pre.2",
+  "assetName": "JimmCL-v2.0.0-pre.2.exe",
+  "size": 16982578,
+  "sha256": "7c4439a7fb157ce77323955ceb047f8b471aa20237314ad5af734cf78cf956ae",
   "prerelease": true,
-  "sourceCommit": "5ffe7bdab29f58a043f8e1068a35572fa29d33df",
-  "notes": "Try group chat, game status and join requests in JimmCL for Windows x64. Detached windows now follow your theme.\n\nRequires .NET 10 Runtime. For groups, connect to the same Radmin LAN network and share a JimmCL invite privately. Direct connections may reveal your public IP. Microsoft sign-in and play across separate PCs have not been verified.\n\n在 Windows x64 上试试群聊、游戏状态和加入游戏请求，独立窗口也会跟随启动器主题喵\n\n需要 .NET 10 运行时。使用群聊时，请先加入同一个小蓝盾网络，再私下分享 JimmCL 群邀请码。直连可能暴露公网 IP。微软登录和跨设备联机尚未实测。\n\n在 Windows x64 上試試群聊、遊戲狀態和加入遊戲請求，獨立視窗也會跟隨啟動器主題喵\n\n需要 .NET 10 執行階段。使用群聊時，請先加入同一個小藍盾網路，再私下分享 JimmCL 群邀請碼。直連可能暴露公網 IP。微軟登入和跨裝置連線尚未實測。\n\nRemoved Herobrine. / 移除了 Herobrine。",
+  "sourceCommit": "30d7c3e8da4889a1629eb08ed5e1794115a5ebb4",
+  "notes": "Friend activity, messages, game invitations and arrivals now appear at the bottom right of your desktop. Turn off Desktop notifications in Network settings for in-app alerts only.\n\nWindows x64 · .NET 10 Runtime · Radmin LAN for groups. Direct connections may reveal your public IP. Microsoft sign-in and cross-PC play have not been verified.\n\n好友上线、开玩、邀请、入场和消息会在桌面右下角提醒。想只在启动器里看，去「网络设置」关闭「桌面通知」就好喵\n\nWindows x64 需要 .NET 10 运行时，群聊需要小蓝盾。直连可能暴露公网 IP。微软登录和跨设备联机尚未实测。\n\n好友上線、開玩、邀請、入場和訊息會在桌面右下角提醒。想只在啟動器裡看，到「網路設定」關閉「桌面通知」就好喵\n\nWindows x64 需要 .NET 10 執行階段，群聊需要小藍盾。直連可能暴露公網 IP。微軟登入和跨裝置連線尚未實測。\n\nRemoved Herobrine. / 移除了 Herobrine。",
   "parts": [
     {
       "offset": 0,
       "size": 524288,
-      "sha": "bd98fd29f452a1a8e785e6a453a37b9433392c95"
+      "sha": "cbe33783bb977540c9ee6151f8d6ac840a56c3a6"
     },
     {
       "offset": 524288,
@@ -86,92 +86,92 @@
     {
       "offset": 7864320,
       "size": 524288,
-      "sha": "3677c5d432a1d7eb59f8d8b894b3f7b7b19a1fc0"
+      "sha": "b154d419e81aec05467b00309ed865b34dcda413"
     },
     {
       "offset": 8388608,
       "size": 524288,
-      "sha": "a3babd0bd1ec077a7b03189c2fc58ccc04b1a96a"
+      "sha": "9a2f1abe9db98f55634e8aa2f8d47d095e486856"
     },
     {
       "offset": 8912896,
       "size": 524288,
-      "sha": "c3737724e67645aba0111f7b9c105fd95050d4b8"
+      "sha": "80b7d303308a139eecd0429643c7341c2a028884"
     },
     {
       "offset": 9437184,
       "size": 524288,
-      "sha": "9198c4946c285521209ff192d402547887d75166"
+      "sha": "dd2cf3cb5ad43b7945194ae551ff5f8809a36376"
     },
     {
       "offset": 9961472,
       "size": 524288,
-      "sha": "464432f6c60f171c8b264ad2ff67cb9893230b4b"
+      "sha": "62edd1ba18944a17ebefd24c61e6a6f23d878ed8"
     },
     {
       "offset": 10485760,
       "size": 524288,
-      "sha": "11a74577f50b1f4afc71ff2d9cc74b3b8115f560"
+      "sha": "8ed8aa0715f56d9a05df302841d8dc1548fec502"
     },
     {
       "offset": 11010048,
       "size": 524288,
-      "sha": "75cd324dae40502d34bc54989f7f3bdead7fcb57"
+      "sha": "3ecc256a3bc2fb1c382b0c69ba0bf3ca7365a94e"
     },
     {
       "offset": 11534336,
       "size": 524288,
-      "sha": "2f16628c862741ca10f36dcf9a011aadeaf213fb"
+      "sha": "b583189da027b08e9fda7117044c74ce9610b0a1"
     },
     {
       "offset": 12058624,
       "size": 524288,
-      "sha": "0da970617e5a7ffc3dd404071957a2662fd29f11"
+      "sha": "7026be1f856afc1dc24d3a979549cd0d5c8be509"
     },
     {
       "offset": 12582912,
       "size": 524288,
-      "sha": "a5bbc2dd0faf3d23efb74219610a9aadaa74189a"
+      "sha": "cd606a99392f83aff87fd05e059e201356ad3e61"
     },
     {
       "offset": 13107200,
       "size": 524288,
-      "sha": "7ae3c4a72cd9b5df7fcd3228996f1d370491fe43"
+      "sha": "3673e2d023cc560c045bebe0c6f91840aa7fc2ff"
     },
     {
       "offset": 13631488,
       "size": 524288,
-      "sha": "870d5263a0ee33b38bb0b392a71bc61b76ec7fbd"
+      "sha": "c5d38a727957702d4d8514a0d07110d2edfed383"
     },
     {
       "offset": 14155776,
       "size": 524288,
-      "sha": "4026a7c09fe119ac316b76edc58bc30ce47a169a"
+      "sha": "5ee90728ef661c25b4c09016482d004bf91665a0"
     },
     {
       "offset": 14680064,
       "size": 524288,
-      "sha": "63ba8a5aedd7da76d0b19ae4283bf2f205880910"
+      "sha": "e7a2890d00d9a0ba542e0209a576af6039327470"
     },
     {
       "offset": 15204352,
       "size": 524288,
-      "sha": "798f7d62489157fcc38cefab2b34c93cf0186293"
+      "sha": "ff1e3fd2a181f6071a95d5fa5d60d355d84623ec"
     },
     {
       "offset": 15728640,
       "size": 524288,
-      "sha": "a469a5ce9fabca2f62ba2098dd9c5448ed5c7728"
+      "sha": "53802af58abf10fd03b41573443df2abf2a7f65e"
     },
     {
       "offset": 16252928,
       "size": 524288,
-      "sha": "1903793b38a667d324063d2fef3afefc7cad22cd"
+      "sha": "cb75cb886a90def239fd2c7937f892dd733b9ec3"
     },
     {
       "offset": 16777216,
-      "size": 198194,
-      "sha": "3a222e382acf407b104594667cf6f60f68335dfa"
+      "size": 205362,
+      "sha": "99113fb084e6f67b7e7074b57bb81eaf1accc601"
     }
   ]
 }

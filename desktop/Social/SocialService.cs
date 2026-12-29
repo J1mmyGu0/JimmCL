@@ -18,7 +18,9 @@ internal sealed class Conversation
     internal int? FaceOverride;
     internal int Unread;
     internal FriendJoin RemoteJoin;
-    internal Guid JoinRequest, Joining;
+    internal Guid JoinRequest, Joining, GameInvite, LastGameInvite;
+    internal DateTimeOffset InviteExpires, InvitedUntil;
+    internal bool Invited => GameInvite != Guid.Empty && InviteExpires > DateTimeOffset.UtcNow;
     internal DateTimeOffset JoinRequestExpiry, JoinExpiry;
     internal readonly List<ChatLine> Lines = [];
     internal DateTime LastNotice;
@@ -38,7 +40,8 @@ internal sealed class Conversation
         FacePixels = RemoteSkin = "";
         FaceOverride = null;
         RemoteJoin = FriendJoin.Closed;
-        JoinRequest = Joining = Guid.Empty;
+        JoinRequest = Joining = GameInvite = LastGameInvite = Guid.Empty;
+        JoinRequestExpiry = JoinExpiry = InviteExpires = InvitedUntil = default;
         for (var i = 0; i < Lines.Count; i++)
             if (Lines[i].Receipt == Receipt.Pending)
                 Lines[i] = Lines[i] with { Receipt = Receipt.Unconfirmed };
@@ -54,6 +57,8 @@ internal sealed partial class SocialService(DesktopContext ctx) : IDisposable
     internal event Action<string,string>? GameNotice;
     internal event Action<string,Guid>? DirectJoin;
     internal event Action<string>? IncomingJoin;
+    internal event Action<string>? GameInvitation;
+    IDisposable? gameInviteTimer;
     internal event Action<string,string,int>? JoinReady;
     internal event Action<string,string>? GroupNotice;
     internal event Action<string>? JoinDeclined;
@@ -200,6 +205,8 @@ internal sealed partial class SocialService(DesktopContext ctx) : IDisposable
     void Stop()
     {
         invitation = null;
+        gameInviteTimer?.Dispose();
+        gameInviteTimer = null;
         var previous = wire;
         wire = null;
         previous?.Dispose();
@@ -314,6 +321,55 @@ internal sealed partial class SocialService(DesktopContext ctx) : IDisposable
         SendFrame(pin,new("join-policy",Guid.Empty,((int)rule).ToString(System.Globalization.CultureInfo.InvariantCulture)));
     }
 
+    // An invitation carries only the game label already shared over this link.
+    // It grants no access. Accepting still requires the normal join handshake.
+    internal bool InviteToGame(string pin)
+    {
+        if (Game.Length == 0 || Profile?.Join is not (FriendJoin.Ask or FriendJoin.Open) ||
+            !chats.TryGetValue(pin,out var chat) || !chat.Online || chat.InvitedUntil > DateTimeOffset.UtcNow ||
+            !SendFrame(pin,new("game-invite",Guid.NewGuid(),Game))) return false;
+        chat.InvitedUntil = DateTimeOffset.UtcNow.AddMinutes(1);
+        WatchGameInvites();
+        Changed?.Invoke();
+        return true;
+    }
+
+    internal bool RespondToGameInvite(string pin,Guid id,bool accept)
+    {
+        if (!chats.TryGetValue(pin,out var chat) || !chat.Online || !chat.Invited || chat.GameInvite != id)
+            return false;
+        if (accept) return RequestJoin(pin);
+        chat.GameInvite = Guid.Empty;
+        Changed?.Invoke();
+        return true;
+    }
+
+    void WatchGameInvites()
+    {
+        gameInviteTimer ??= DispatcherTimer.Run(() =>
+        {
+            var now = DateTimeOffset.UtcNow;
+            bool pending = false, changed = false;
+            foreach (var chat in chats.Values)
+            {
+                if (chat.GameInvite != Guid.Empty && chat.InviteExpires <= now)
+                {
+                    chat.GameInvite = Guid.Empty;
+                    changed = true;
+                }
+                if (chat.InvitedUntil != default && chat.InvitedUntil <= now)
+                {
+                    chat.InvitedUntil = default;
+                    changed = true;
+                }
+                pending |= chat.GameInvite != Guid.Empty || chat.InvitedUntil != default;
+            }
+            if (!pending) gameInviteTimer = null;
+            if (changed) Changed?.Invoke();
+            return pending;
+        },TimeSpan.FromSeconds(1));
+    }
+
     internal bool RequestJoin(string pin)
     {
         if (!chats.TryGetValue(pin,out var chat) || !chat.Online || chat.Game.Length == 0 ||
@@ -323,6 +379,8 @@ internal sealed partial class SocialService(DesktopContext ctx) : IDisposable
         if (!SendFrame(pin,new("join-request",id,""))) return false;
         chat.Joining = id;
         chat.JoinExpiry = DateTimeOffset.UtcNow.AddSeconds(90);
+        chat.GameInvite = Guid.Empty;
+        Changed?.Invoke();
         return true;
     }
 
@@ -407,11 +465,23 @@ internal sealed partial class SocialService(DesktopContext ctx) : IDisposable
                 break;
             case "presence" when message.Id == Guid.Empty && GamePresence.IsValid(message.Text):
                 if (chat.Game == message.Text) return;
+                chat.GameInvite = chat.Joining = Guid.Empty;
+                chat.RemoteJoin = FriendJoin.Closed;
                 chat.Game = message.Text;
                 if (chat.Game.Length > 0) GameNotice?.Invoke(pin,chat.Game);
                 break;
             case "join-policy" when message.Id == Guid.Empty && message.Text is "0" or "1" or "2":
                 chat.RemoteJoin = (FriendJoin)(message.Text[0]-'0');
+                if (chat.RemoteJoin == FriendJoin.Closed) chat.GameInvite = chat.Joining = Guid.Empty;
+                break;
+            case "game-invite" when message.Id != Guid.Empty && message.Members == null &&
+                chat.RemoteJoin != FriendJoin.Closed && chat.Game.Length > 0 && message.Text == chat.Game:
+                if (message.Id == chat.LastGameInvite || chat.InviteExpires > DateTimeOffset.UtcNow ||
+                    chat.Joining != Guid.Empty && chat.JoinExpiry > DateTimeOffset.UtcNow) return;
+                chat.GameInvite = chat.LastGameInvite = message.Id;
+                chat.InviteExpires = DateTimeOffset.UtcNow.AddMinutes(1);
+                WatchGameInvites();
+                GameInvitation?.Invoke(pin);
                 break;
             case "join-request" when message.Id != Guid.Empty && message.Text == "":
                 if (Game.Length == 0 || Profile!.Join == FriendJoin.Closed)

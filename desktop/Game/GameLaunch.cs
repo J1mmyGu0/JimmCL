@@ -327,11 +327,11 @@ public sealed partial class GameEngine
         {
             try { writer = new StreamWriter(logPath, false, Encoding.UTF8) { AutoFlush = true }; }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
-            async Task DrainAsync(StreamReader reader)
+            async Task DrainAsync(StreamReader reader,bool standardError)
             {
                 while (await reader.ReadLineAsync().ConfigureAwait(false) is { } line)
                 {
-                    world.Observe(line);
+                    world.Observe(line,standardError);
                     if (writer is null) continue;
                     if (!string.IsNullOrEmpty(accessToken) && accessToken != "0")
                         line = line.Replace(accessToken, "<redacted>", StringComparison.Ordinal);
@@ -341,7 +341,7 @@ public sealed partial class GameEngine
                     finally { gate.Release(); }
                 }
             }
-            await Task.WhenAll(DrainAsync(process.StandardOutput), DrainAsync(process.StandardError),
+            await Task.WhenAll(DrainAsync(process.StandardOutput,false), DrainAsync(process.StandardError,true),
                 process.WaitForExitAsync()).ConfigureAwait(false);
         }
         catch (Exception e) when (e is IOException or InvalidOperationException) { }

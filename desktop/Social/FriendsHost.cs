@@ -51,8 +51,11 @@ public sealed partial class MainWindow
             else Dispatcher.UIThread.Post(() => Friends.RefreshFace());
         };
         Activated += (_,_) => refreshFriends?.Invoke();
+        gamePresence.PlayerJoined += FriendEnteredWorld;
         Friends.Changed += () =>
         {
+            if (DesktopNotices != null && (Friends.Paused || desktopNetwork != Friends.ActiveNetwork?.Id))
+                DismissDesktopFriendNotices();
             if (friendUpdateQueued || disposed) return;
             friendUpdateQueued = true;
             Dispatcher.UIThread.Post(() =>
@@ -74,6 +77,9 @@ public sealed partial class MainWindow
         };
         Friends.GameNotice += (pin,game) =>
             _ = ShowFriendToast(pin,T("开始玩 ","Started ","開始玩 ") + game,true);
+        Friends.GameInvitation += pin =>
+            _ = ShowFriendToast(pin,T("邀请你一起玩 ","Invited you to play ","邀請你一起玩 ") +
+                Friends.Chats[pin].Game,true,pin);
         Friends.IncomingJoin += pin =>
         {
             if (!ChatVisible(pin)) _ = ShowFriendToast(pin,T("请求加入游戏","Wants to join your game","請求加入遊戲"),conversation:pin);
@@ -84,6 +90,19 @@ public sealed partial class MainWindow
         feedbackSlot.Child = D.Hint(socialFeedback,true);
         feedbackSlot.IsVisible = false;
         feedbackSlot.Margin = new Thickness(12,8);
+    }
+
+    // Only a confirmed login to our active Java world counts. Sending a
+    // join address or approving an invitation does not mean the player arrived.
+    void FriendEnteredWorld(Game.LanWorld world,System.Net.IPAddress address)
+    {
+        string endpoint = address.ToString();
+        if (disposed || !Friends.Online || gamePresence.CurrentRun?.World != world ||
+            Friends.Profile is not { } profile || RadminNetwork.Parse(endpoint) == null) return;
+        var matches = profile.Contacts.Where(c => c.Code.LanAddress == endpoint &&
+            Friends.Chats.GetValueOrDefault(c.Code.Pin)?.Online == true).Take(2).ToArray();
+        if (matches.Length == 1)
+            _ = ShowFriendToast(matches[0].Code.Pin,T("进入了你的游戏","Joined your game","進入了你的遊戲"),true);
     }
 
     void FriendHint(string text,HintKind kind)
@@ -151,6 +170,8 @@ public sealed partial class MainWindow
 
     void CloseFriends()
     {
+        DismissDesktopFriendNotices();
+        gamePresence.StopTracking();
         FriendsWindow?.Close();
         refreshFriends = null;
         Friends.Dispose();
@@ -310,6 +331,7 @@ public sealed partial class MainWindow
     // A palette change must leave the active editor, selection and scroll position intact.
     void UpdateSocialHeader()
     {
+        UpdateDesktopNoticeTheme();
         if (socialHeader is not { } bar) return;
         bar.Background = header.Background;
         if (bar.Children[0] is TitleSnow snow)
