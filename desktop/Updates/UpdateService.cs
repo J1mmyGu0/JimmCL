@@ -86,7 +86,7 @@ public sealed class UpdateService(DesktopContext context)
         var version = Label($"JimmCL {DisplayVersion}", 19, true);
         version.Classes.Add("versionHeading");
         var status = Label(LaunchPolicy.OnlineOnly
-            ? T("在线登录版（r）", "Online sign-in edition (r)", "線上登入版（r）")
+            ? T("正版登录版（r）", "Microsoft sign-in only (r)", "正版登入版（r）")
             : StatusText, 13);
         status.Opacity = .74;
         var details = new StackPanel { Spacing = 4, VerticalAlignment = VerticalAlignment.Center, Children = { version, status } };
@@ -108,9 +108,9 @@ public sealed class UpdateService(DesktopContext context)
         if (LaunchPolicy.OnlineOnly)
         {
             var notice = Label(T(
-                "在线登录版独立发布，不支持自动或手动检查更新。它不会安装普通版更新，也不会更改普通版的更新设置。",
-                "This edition is released separately. Automatic and manual update checks are disabled. It won’t install standard edition updates or change your standard edition update settings.",
-                "線上登入版獨立發佈，不支援自動或手動檢查更新。它不會安裝普通版更新，也不會變更普通版的更新設定。"), 13);
+                "此版本仅支持微软正版登录，独立发布，不接收普通版更新。",
+                "This edition requires Microsoft sign-in and does not receive standard edition updates.",
+                "此版本僅支援微軟正版登入，獨立發佈，不接收普通版更新。"), 13);
             notice.Name = "OnlineOnlyUpdateNotice";
             notice.Margin = new Thickness(21, 38, 21, 18);
             header.Margin = new Thickness(21, 18, 21, 16);

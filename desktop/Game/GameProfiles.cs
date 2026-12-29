@@ -11,6 +11,7 @@ public sealed partial class GameEngine
     private const string SkinPack = "JimmCL Offline Skin.zip";
     private const string SkinPackMarker = "jimmcl-offline-skin.txt";
 
+#if !JIMMCL_ONLINE_ONLY
     // Only an explicitly selected third-party profile can configure its game-side service.
     // The service metadata request is public and never carries a player's credentials.
     private static async Task<string[]> AuthenticationArgumentsAsync(GameAccount account, CancellationToken ct)
@@ -35,6 +36,7 @@ public sealed partial class GameEngine
         return ["-javaagent:" + path + "=" + service.AbsoluteUri, "-Dauthlibinjector.side=client"];
     }
 
+#endif
     private static async Task ConfigureSkinAsync(Prepared game, string folder, string? skinPath, CancellationToken ct)
     {
         string pack = Path.Combine(folder, "resourcepacks", SkinPack);

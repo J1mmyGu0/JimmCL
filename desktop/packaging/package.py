@@ -317,7 +317,7 @@ def main() -> None:
     parser = argparse.ArgumentParser(description="Package local JimmCL desktop build(s)")
     parser.add_argument("--windows-single", action="store_true", help="Windows EXE requiring .NET 10 Runtime")
     parser.add_argument("--online-only", action="store_true",
-                        help="Build the separate online sign-in edition (Windows EXE only)")
+                        help="Build the Microsoft-only edition (Windows EXE only)")
     parser.add_argument("--curseforge-key-stdin", action="store_true",
                         help="Embed a redistributable CurseForge key from a pipe in the Windows EXE (extractable)")
     parser.add_argument("--framework-dependent", action="store_true", help="Lite ZIP requiring .NET 10 Runtime")

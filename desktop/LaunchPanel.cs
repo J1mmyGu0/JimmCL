@@ -150,19 +150,25 @@ public sealed partial class MainWindow
         var panel = new Grid { Name = "PanInput", RowDefinitions = new("49,*,54,10,35,20"), Margin = new Thickness(20,0) };
         left.Child = panel;
         var (ms, setMs) = LoginTab("RadioLoginType5",T("正版","Microsoft","正版"),16);
-        var (alternate, setAlternate) = LaunchPolicy.OnlineOnly
-            ? LoginTab("ItemLink",T("外置登录","Provider","外部登入"),14)
-            : LoginTab("RadioLoginType0",T("离线","Offline","離線"),13.6);
-        if (LaunchPolicy.OnlineOnly) alternate.Name = "BtnProviderLogin";
-        var modes = Line(8,ms,alternate);
+        var modes = Line(8,ms);
+        Button? offline = null;
+        Action<bool,bool>? setOffline = null;
+        if (!LaunchPolicy.OnlineOnly)
+        {
+            (offline, setOffline) = LoginTab("RadioLoginType0",T("离线","Offline","離線"),13.6);
+            modes.Children.Add(offline);
+        }
         modes.HorizontalAlignment = HorizontalAlignment.Center;
         modes.Margin = new Thickness(0,22,0,0);
-        var single = ModeSingle("RadioLoginType5",T("第三方登录","Third-party sign-in","第三方登入"));
-        single.HorizontalAlignment = HorizontalAlignment.Center;
-        single.Margin = new Thickness(0,22,0,0);
-        var modeHost = new Grid();
-        modeHost.Children.Add(modes);
-        modeHost.Children.Add(single);
+        var modeHost = new Grid { Children = { modes } };
+        Border? single = null;
+        if (!LaunchPolicy.OnlineOnly)
+        {
+            single = ModeSingle("RadioLoginType5",T("第三方登录","Third-party sign-in","第三方登入"));
+            single.HorizontalAlignment = HorizontalAlignment.Center;
+            single.Margin = modes.Margin;
+            modeHost.Children.Add(single);
+        }
         panel.Children.Add(modeHost);
         var profile = new Border { Name = "PanLogin", VerticalAlignment = VerticalAlignment.Center };
         Cell(panel,profile,1);
@@ -210,9 +216,9 @@ public sealed partial class MainWindow
             }
             microsoft = online;
             setMs(online && !provider,change);
-            setAlternate(!online && !provider,change);
+            setOffline?.Invoke(!online && !provider,change);
             modes.IsVisible = !provider;
-            single.IsVisible = provider;
+            if (single != null) single.IsVisible = provider;
             Control content =
                 provider || (online && ctx.Accounts.HasProfile && S.ProfileName.Length != 0)
                     ? SignedIn(provider ? ctx.Account.Name : S.ProfileName,!provider)
@@ -231,12 +237,7 @@ public sealed partial class MainWindow
             _ = SwapProfileAsync(version,content);
         }
         ms.Click += (_,_) => { if (!microsoft) SelectMode(true,true); };
-        alternate.Click += (_,_) =>
-        {
-            if (operation != null) return;
-            if (LaunchPolicy.OnlineOnly) OpenPage("accounts");
-            else if (microsoft || provider) SelectMode(false,true);
-        };
+        if (offline != null) offline.Click += (_,_) => { if (microsoft || provider) SelectMode(false,true); };
         SelectMode(microsoft,false);
         var game = Text(unavailable ? T("选择游戏文件夹","Select game folder","選擇遊戲資料夾") :
             available ? T("启动游戏","Launch game","啟動遊戲") : T("下载游戏","Download game","下載遊戲"));
@@ -254,7 +255,7 @@ public sealed partial class MainWindow
             if (operation != null || isLaunching) return;
             if (LaunchPolicy.OnlineOnly)
             {
-                if (ctx.Account.Type is not ("msa" or "mojang"))
+                if (ctx.Account is not { Type: "msa", AuthServer: null })
                 {
                     Report(LaunchPolicy.Notice(ctx));
                     return;
@@ -819,8 +820,6 @@ public sealed partial class MainWindow
         string LoginMethod()
         {
             if (kind == "horizon") return T("Horizon 正版登录", "Horizon Microsoft login", "Horizon 正版登入");
-            if (LaunchPolicy.OnlineOnly && ctx.Account.Type == "mojang")
-                return T("外置登录","Third-party sign-in","外部登入");
             if (kind == "lunar") return T("Lunar 正版登录", "Lunar Microsoft login", "Lunar 正版登入");
             return ctx.Account.Type switch
             {
@@ -888,7 +887,7 @@ public sealed partial class MainWindow
             T("今日人品只是一项娱乐功能。","Daily fortune is just for fun.","今日人品只是一項娛樂功能。"),
             T("JimmCL 的原版 PCL 作者是龙腾猫跃。","龙腾猫跃 created PCL, the launcher JimmCL is based on.","JimmCL 的原版 PCL 作者是龙腾猫跃。"),
             LaunchPolicy.OnlineOnly
-                ? T("此版本只支持在线登录，不会接收普通版更新。","This edition requires online sign-in and does not receive standard edition updates.","此版本只支援線上登入，不會接收普通版更新。")
+                ? T("此版本仅支持微软正版登录，不会接收普通版更新。","This edition requires Microsoft sign-in and does not receive standard edition updates.","此版本僅支援微軟正版登入，不會接收普通版更新。")
                 : T("通过关于页可以打开 JimmCL 仓库并检查更新。","Open About to visit the JimmCL repository and check for updates.","透過關於頁可以開啟 JimmCL 儲存庫並檢查更新。"),
             T("切换界面语言不会改动你的游戏设置。","Changing the interface language leaves your game settings intact.","切換介面語言不會改動你的遊戲設定。"),
             T("内存优化不一定提高游戏帧率，效果取决于当前系统状态。","Memory optimization may or may not improve FPS, depending on your system.","記憶體最佳化不一定提高遊戲幀率，效果取決於目前系統狀態。")
