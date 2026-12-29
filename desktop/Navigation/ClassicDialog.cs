@@ -83,6 +83,9 @@ public sealed partial class MainWindow
             previousFocus = owner.FocusManager?.GetFocusedElement() as Control;
             animate = owner.S.Animations;
             Background = Brushes.Transparent;
+            // Clicking off the editor keeps Enter and Escape inside the dialog.
+            Focusable = content is TextBox;
+            IsTabStop = false;
             KeyboardNavigation.SetTabNavigation(this,KeyboardNavigationMode.Cycle);
 
             var accent = warning ? Ink("#FF4C4C") : (IBrush)Application.Current!.Resources["ColorBrush2"]!;

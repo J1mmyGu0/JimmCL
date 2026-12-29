@@ -163,6 +163,7 @@ internal sealed partial class SocialService
 
     internal bool SendGroup(string text)
     {
+        text = SingleLine(text).Trim();
         if (!Online || !ValidText(text)) return false;
         var id = Guid.NewGuid();
         int count = 0, sent = 0;

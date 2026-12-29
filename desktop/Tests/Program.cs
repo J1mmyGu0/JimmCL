@@ -73,6 +73,7 @@ internal static class LayoutTests
         DirectTransportChecks.Run(Require);
         SocialServiceChecks.Run(Require);
         FriendWindowChecks.Run(Require);
+        InputFocusChecks.Run(Require);
         if (Environment.GetEnvironmentVariable("JIMMCL_SOCIAL_ONLY") == "1")
         {
             Console.WriteLine($"PASS {checks} social assertions");

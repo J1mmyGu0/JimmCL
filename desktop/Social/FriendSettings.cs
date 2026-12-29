@@ -57,8 +57,6 @@ public sealed partial class MainWindow
         };
         join.IsEnabled = share.IsChecked == true;
         share.IsCheckedChanged += (_,_) => join.IsEnabled = share.IsChecked == true;
-        ToolTip.SetTip(join,T("房主需在游戏中选择「对局域网开放」。","The host needs to choose Open to LAN in the game.",
-            "房主需在遊戲中選擇「開放至區域網路」。"));
         var faces = new WrapPanel();
         void RefreshAvatarChoice()
         {
@@ -176,7 +174,10 @@ public sealed partial class MainWindow
         }
         var buttons = saved != null && Friends.Configured ? Row(save,pause) : Row(save);
         var profile = SocialCard(titleText,identity,faces,follow,accountHint);
-        var play = SocialCard(T("游戏与加入","Game and joining","遊戲與加入"),share,join);
+        var play = SocialCard(T("游戏与加入","Game and joining","遊戲與加入"),share,join,
+            FriendHelp(T("双方需连上同一个小蓝盾网络。房主允许加入并在游戏中选择「对局域网开放」后，成员列表会自动显示加入按钮。",
+                "Connect to the same Radmin LAN network. Once the host allows joining and selects Open to LAN in Minecraft, a join button appears next to their name.",
+                "雙方需連上同一個小藍盾網路。房主允許加入並在遊戲中選擇「開放至區域網路」後，成員名單會自動顯示加入按鈕。")));
         var desktop = Check(T("桌面通知","Desktop notifications","桌面通知"),S.DesktopFriendNotifications);
         desktop.Name = "DesktopFriendNotifications";
         desktop.IsCheckedChanged += (_,_) =>

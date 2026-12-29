@@ -4,6 +4,8 @@ using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Headless;
 using Avalonia.Input;
+using Avalonia.Input.Platform;
+using Avalonia.Input.TextInput;
 using Avalonia.Interactivity;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
@@ -105,6 +107,12 @@ internal static class FriendWindowChecks
             check(ready(),message);
         }
         void Pump(int n = 6) { for (int i = 0; i < n; i++) Tick(); }
+        void PressEnter(RawInputModifiers modifiers = RawInputModifiers.None)
+        {
+            Surface().KeyPressQwerty(PhysicalKey.Enter,modifiers);
+            Surface().KeyReleaseQwerty(PhysicalKey.Enter,modifiers);
+            Pump(1);
+        }
         void Click(string name,Window? target = null)
         {
             Pump();
@@ -283,6 +291,16 @@ internal static class FriendWindowChecks
                 Find("好友请求") == null,"first activation creates the group named in the guide");
             check(Find("复制邀请码") != null && Find("加入群聊") != null,"one-click invite on first activation");
             Capture("welcome");
+            Click("群聊");
+            var offline = Box("GroupMessageInput");
+            check(offline.IsFocused && !offline.AcceptsReturn && offline.TextWrapping == TextWrapping.NoWrap,
+                "a new group focuses a single-line composer before anyone else joins");
+            window.KeyTextInput("留到上线后");
+            PressEnter();
+            check(!Ready("发送") && host.Group.Lines.Count == 0 && host.Group.Draft == "留到上线后" &&
+                offline.Text == host.Group.Draft,"offline Enter preserves the draft");
+            offline.Clear();
+            Click("返回");
             Click("加入群聊");
             Wait(() => Get<TextBox>().Any(t => t.Name == "NetworkCode" && t.IsFocused),"join shortcut focuses invitation field");
             check(!Get<TextBox>().Any(t => t.Name is "NetworkName" or "NetworkInvite"),"join shortcut only asks for an invite");
@@ -398,7 +416,20 @@ internal static class FriendWindowChecks
             Pump();
             window.OpenPage("friends");
             Wait(() => Find("独立窗口") != null,"return to networks after hidden-window check");
+            kai.UpdateProfile("Maple",1,true,join:FriendJoin.Ask);
+            Pump();
+            check(Find("JoinFriendGame") == null,"a game without an open LAN world has no join button");
+            kai.SimulateWorld(51735);
+            Wait(() => Ready("JoinFriendGame") && Find("JoinFriendGame")?.Content as string == "申请加入",
+                "an open world offers an application on the member row");
+            Capture("request-join");
+            Click("JoinFriendGame");
+            Wait(() => kai.Chats[host.Pin].JoinRequest != Guid.Empty && Find("JoinFriendGame")?.IsEnabled == false,
+                "one click puts the button into pending state");
+            kai.SimulateWorld(0);
+            Wait(() => Find("JoinFriendGame") == null,"closing LAN withdraws the row action");
             kai.UpdateProfile("Maple",1,true,join:FriendJoin.Open);
+            kai.SimulateWorld(51735);
             Wait(() => host.Chats[kai.Pin].RemoteJoin == FriendJoin.Open,"direct join availability visible");
             Capture("friends");
             var popOut = Find("独立窗口")!;
@@ -431,10 +462,34 @@ internal static class FriendWindowChecks
             Wait(() => host.Group.Unread == 0 && Find("发送") != null,"open group chat");
             check(lin.SendGroup("我来带食物，大家几点出发？"),"second author");
             Wait(() => host.Group.Lines.Count == 2,"multiple group authors");
-            Box("GroupMessageInput").Text = "现在出发吧，我已经准备好了。";
-            Click("发送");
+            var groupInput = Box("GroupMessageInput");
+            window.KeyTextInput("  ");
+            PressEnter();
+            check(!Ready("发送") && host.Group.Lines.Count == 2,"blank Enter sends nothing");
+            groupInput.SelectAll();
+            window.Clipboard!.SetTextAsync("甲\r\n乙\n丙\r丁\v戊\f己\u0085庚\u2028辛\u2029壬").GetAwaiter().GetResult();
+            window.KeyPressQwerty(PhysicalKey.V,RawInputModifiers.Control);
+            window.KeyReleaseQwerty(PhysicalKey.V,RawInputModifiers.Control);
+            Wait(() => groupInput.Text == "甲 乙 丙 丁 戊 己 庚 辛 壬" && host.Group.Draft == groupInput.Text,
+                "pasting into a selection keeps every line in a single-line draft");
+            PressEnter(RawInputModifiers.Shift);
+            check(groupInput.Text == "甲 乙 丙 丁 戊 己 庚 辛 壬" && host.Group.Lines.Count == 2,
+                "Shift+Enter neither sends nor inserts a newline");
+            groupInput.SelectAll();
+            window.KeyTextInput("现在出发吧，我已经准备好了。");
+            window.KeyPressQwerty(PhysicalKey.Enter,RawInputModifiers.None);
+            check(groupInput.IsFocused && groupInput.Text == "" && host.Group.Draft == "","Enter clears and refocuses the group composer");
+            window.KeyTextInput("群聊\r\n草稿");
+            window.KeyPressQwerty(PhysicalKey.Enter,RawInputModifiers.None);
+            window.KeyReleaseQwerty(PhysicalKey.Enter,RawInputModifiers.None);
             Wait(() => host.Group.Lines.Count == 3 && kai.Group.Lines.Count == 3 && lin.Group.Lines.Count == 3,
-                "broadcast to the entire online group");
+                "Enter broadcasts to the entire online group");
+            check(groupInput.Text == "群聊 草稿" && kai.Group.Lines.Last().Text == "现在出发吧，我已经准备好了。",
+                "held Enter cannot submit the next draft");
+            groupInput.Text = "在门口集合。";
+            Click("发送");
+            Wait(() => host.Group.Lines.Count == 4 && kai.Group.Lines.Count == 4 && lin.Group.Lines.Count == 4,
+                "the Send button still broadcasts to the entire online group");
             check(!DesktopSays("我在出生点放了个箱子") && !Get<Border>().Any(b => b.Name == "FriendToast" && b.Tag as string == "group"),
                 "opening the group clears the matching preview");
             Capture("group");
@@ -475,10 +530,22 @@ internal static class FriendWindowChecks
             Wait(() => Find("发送") != null,"open chat");
             check(kai.Send(host.Pin,"新地图准备好了，要一起玩吗？"),"incoming text");
             Wait(() => host.Chats[kai.Pin].Lines.Count == 1,"receive chat");
-            TextBox Input() => Get<TextBox>().Single(t => t.AcceptsReturn);
-            Input().Text = "好呀，你用的是哪个版本？";
-            Click("发送");
-            Wait(() => host.Chats[kai.Pin].Lines.Last().Receipt == Receipt.Delivered,"sent and acknowledged");
+            TextBox Input() => Box("FriendMessageInput");
+            check(Input().Focus() && !Input().AcceptsReturn && Input().TextWrapping == TextWrapping.NoWrap,
+                "floating direct chat uses a single-line composer");
+            pop.KeyTextInput("好呀，你用的是哪");
+            var ime = new TextInputMethodClientRequestedEventArgs { RoutedEvent = InputElement.TextInputMethodClientRequestedEvent };
+            Input().RaiseEvent(ime);
+            ime.Client!.SetPreeditText("ge",2);
+            PressEnter();
+            check(Input().Text == "好呀，你用的是哪" && host.Chats[kai.Pin].Lines.Count == 1,
+                "Enter during IME composition does not send the partial message");
+            ime.Client.SetPreeditText(null,null);
+            pop.KeyTextInput("个版本？");
+            PressEnter();
+            Wait(() => host.Chats[kai.Pin].Lines.Last().Receipt == Receipt.Delivered && Input().IsFocused &&
+                Input().Text == "" && kai.Chats[host.Pin].Lines.Last().Text == "好呀，你用的是哪个版本？",
+                "Enter sends the committed private message and receives an acknowledgement");
             check(kai.Send(host.Pin,"Fabric 26.3，我在出生点等你。"),"second text");
             Wait(() => host.Chats[kai.Pin].Lines.Count == 3,"receive again");
             Capture("chat-window");
@@ -496,6 +563,7 @@ internal static class FriendWindowChecks
             Capture("chat");
             host.UpdateProfile(host.Profile!.Name,host.Profile.Face,true,join:FriendJoin.Ask);
             host.SetGame("Fabric 26.3");
+            host.SimulateWorld(51735);
             Wait(() => kai.Chats[host.Pin].RemoteJoin == FriendJoin.Ask && kai.Chats[host.Pin].Game.Length > 0,
                 "join policy and game reach the guest");
             check(kai.RequestJoin(host.Pin),"guest requests to join");

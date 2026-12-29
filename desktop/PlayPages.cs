@@ -136,7 +136,8 @@ public sealed partial class MainWindow
         Report(T("正在准备游戏…","Preparing Minecraft…","正在準備遊戲…"));
         var process = await engine.LaunchAsync(id, options, ctx.GetAccountAsync,
             TaskProgress(), run, token);
-        if (gamePresence.Started(run)) OnSocialGameChanged();
+        gamePresence.Started(run);
+        OnSocialGameChanged();
         playlist.OnGameStarted();
         Report(T("游戏已启动","Minecraft started","遊戲已啟動") + " · " + id, HintKind.Green);
         var visibility = S.VisibilityMode ?? (S.HideDuringPlay ? 2 : 4);
@@ -150,7 +151,8 @@ public sealed partial class MainWindow
             {
                 await process.WaitForExitAsync(closing.Token);
                 if (disposed) return;
-                if (gamePresence.Exited(run)) OnSocialGameChanged();
+                gamePresence.Exited(run);
+                OnSocialGameChanged();
                 playlist.OnGameExited();
                 if (visibility == 1 && runningGames == 0) { Close(); return; }
                 if (!IsVisible && runningGames == 0) Show();

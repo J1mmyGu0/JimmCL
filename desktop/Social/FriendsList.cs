@@ -276,7 +276,7 @@ public sealed partial class MainWindow
         return FriendSurface(top,bottom);
     }
 
-    Button FriendRow(Contact friend)
+    Control FriendRow(Contact friend)
     {
         var code = friend.Code;
         var chat = Friends.Chats[code.Pin];
@@ -300,14 +300,24 @@ public sealed partial class MainWindow
         var manage = new MenuItem { Header = ManageTitle };
         manage.Click += (_,_) => ShowFriends(FriendScreen.Manage,code.Pin);
         var menu = new ContextMenu { Items = { pin,manage } };
-        if (chat.Online && chat.Game.Length > 0 && chat.RemoteJoin != FriendJoin.Closed)
-        {
-            var join = new MenuItem { Header = chat.RemoteJoin == FriendJoin.Ask ? AskJoinTitle : JoinGameTitle };
-            join.Click += (_,_) => RequestFriendGame(code.Pin);
-            menu.Items.Insert(0,join);
-        }
         button.ContextMenu = menu;
-        return button;
+        if (!CanJoinFriend(chat)) return button;
+
+        var world = chat.RemoteWorld;
+        void Join() => RequestFriendGame(code.Pin,world);
+        var label = FriendJoinLabel(chat);
+        var join = Click(label,Join);
+        join.Name = "JoinFriendGame";
+        join.Classes.Add("primary");
+        join.VerticalAlignment = VerticalAlignment.Center;
+        join.Margin = new Thickness(6,0,8,0);
+        join.Padding = new Thickness(9,3);
+        join.IsEnabled = chat.Joining == Guid.Empty;
+        AutomationProperties.SetName(join,Friends.NameOf(code) + " · " + label);
+        var joinItem = new MenuItem { Header = label, IsEnabled = join.IsEnabled };
+        joinItem.Click += (_,_) => Join();
+        menu.Items.Insert(0,joinItem);
+        return D.Line("*,Auto",button,join);
     }
 
     string PinTitle(Contact friend) => friend.Pinned ? T("取消置顶","Unpin","取消置頂") : T("置顶","Pin","置頂");
