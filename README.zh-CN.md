@@ -7,171 +7,75 @@
 <p align="center"><strong>把自己想用的小功能塞进 PCL，慢慢改成顺手的样子喵</strong></p>
 <p align="center"><a href="https://gitcode.com/J1mmyGu0/JimmCL/releases">GitCode 国内下载</a>　·　<a href="https://github.com/J1mmyGu0/JimmCL/releases/latest">GitHub 下载</a>　·　<a href="https://github.com/J1mmyGu0/JimmCL/issues">反馈问题</a></p>
 
-JimmCL 是 **叶满径** 基于 **龙腾猫跃**的 [Plain Craft Launcher](https://github.com/Meloong-Git/PCL) 独立维护的第三方改版，适用于 Windows 上的 Minecraft Java 版。
+JimmCL 是 **叶满径** 基于 **龙腾猫跃** 的 [Plain Craft Launcher](https://github.com/Meloong-Git/PCL) 独立维护的 Minecraft Java 版启动器。**2.0 已将桌面界面移植到 Avalonia**，在 Windows 上可以继续使用原来的游戏目录、存档和版本隔离设置。
 
-**从 PCL 过来，先试哪一个？** 想开荒，先挑一张地图。想捏个新造型，去衣柜转一圈。想跟朋友一起玩，单人存档也能开房间喵
+想知道谁在玩、世界开了没？打开 **社交 → 网络** 就能看到大家正在玩的版本，还能把群聊放在独立窗口里喵
 
-[客户端](#clients) · [资源与世界](#resources) · [皮肤与披风](#skins) · [联机](#rooms) · [开服与插件](#servers) · [数据迁移](#move) · [界面与语言](#look) · [百宝箱](#tools) · [软件更新](#updates)
+![JimmCL 星空蓝主题下的成员列表，正在玩 Fabric 26.3 的 Maple 右侧有申请加入按钮](assets/screenshots/avalonia/network.png)
 
-![「圣诞夜」的标题栏飘起了雪。悬停时 JimmCL 向右滑动，展开为 PCL-JimmCL。指针继续向右，依次展开启动、资源、联机、设置和更多。](assets/screenshots/title-snow-1.3.001.gif)
+> 图中是当前源码在 Windows 上渲染的界面。玩家、聊天、资源列表和服务器配置使用示例数据。**成员列表右侧的加入按钮、回车发送和新的上线判断仍在测试**，目前的正式版可能与截图不同喵
 
-### 和原版 PCL 相比
+## 一起玩，从一个群聊开始
 
-这里对照的是 JimmCL 使用的 [PCL 2.99.1.1 公开源码](https://github.com/Meloong-Git/PCL/tree/827f9a387edb6b54df53ed1edc0c1e07504c7b93)。Java 版启动、微软登录、Java 管理、版本隔离、普通 Mod 管理和整合包导出沿用 PCL。下表列出 JimmCL 在这些基础上增加或改过的部分。
+**小蓝盾负责连通电脑，JimmCL 负责群聊。** 大家先在 Radmin LAN 里加入同一个私有网络，再由一人在 JimmCL 创建群聊，取好群名，把群邀请码私发给其他人。已经有邀请码的朋友直接选「我有邀请码」就好喵
 
-| 想做什么 | JimmCL 多了什么 |
-| --- | --- |
-| 换个客户端 | Horizon 下载、多实例、专用 Mod 管理，以及 Lunar 档案启动和 Mod 管理 |
-| 找资源 | 构筑者与另外两站一起搜，世界直接安装，插件按服务器选，LittleSkin 皮肤可存进衣柜 |
-| 和朋友玩 | 陶瓦房间、本机 Java 服务器、Lolia 公网映射，右下角随时复制地址 |
-| 带走自己的设置 | 数据独立保存，原 PCL 配置可预览导入，游戏目录可以选择直接移动 |
-| 调整界面 | 三种界面语言、独立区域格式、双字体、服务器 MOTD 预览和动态导航 |
-| 日常使用 | 补回公开源码中缺少的百宝箱功能，提供独立更新、备份和整合包分发支持 |
+- **看谁在线**　蓝色表示在线，绿色表示正在玩游戏，灰色表示离线。测试版收到对方 JimmCL 的有效状态后才会点亮头像。只开小蓝盾不会触发上线提醒。
+- **管理群聊**　可以创建多个群，在「我的群聊」里切换。每次只连接当前群，切换群聊不影响小蓝盾里的网络。右键成员可以置顶。昵称和头像只需设置一次，之后的修改会同步给在线成员。选择「自动使用正版头像」后，群成员会收到你的公开游戏名，用来查找皮肤。
+- **私聊和群聊**　点头像私聊，或点「群聊」喊上大家。消息在成员之间端到端加密，只发给在线的人，退出启动器后清空。测试版按 Enter 发送，粘贴多行文字会合成一行。
 
-> 以下是 JimmCL 在 Windows 上实际运行的界面。三站搜索、世界列表、Horizon 目录、联机和服务器演示使用示例数据。图中的项目、地址和下载量仅作演示，点图可以看大图喵
+| 独立成员列表 | 群聊 | 私聊与送达状态 |
+| :---: | :---: | :---: |
+| ![置顶成员、游戏中、在线和离线分组](assets/screenshots/avalonia/members.png) | ![树屋小队正在约定集合地点](assets/screenshots/avalonia/group.png) | ![和 Maple 确认游戏版本](assets/screenshots/avalonia/chat.png) |
 
-<a name="clients"></a>
+好友上线、开始游戏、发来邀请或消息、进入你的世界时，屏幕右下角会弹出提醒。想安静玩一会儿，可以在「网络设置」里关掉桌面通知。
 
-## 同一个版本，想玩两种存档？
+<p align="center"><img src="assets/screenshots/avalonia/online.png" width="332" alt="上线和开始游戏的桌面通知"> <img src="assets/screenshots/avalonia/message.png" width="332" alt="好友发来的消息预览"></p>
 
-**资源 → Horizon** 可以浏览 Windows x64 的每夜构建。选一个下载，再到「启动 → 版本选择」里找到它。第一次启动会补齐缺少的 Minecraft 游戏文件、支持库、资源和 Java 25，准备进度可以查看或取消。Horizon 本身是用 Rust 写的客户端。
+## 好友的世界，什么时候能进？
 
-| Horizon 实例概览与文件夹快捷入口 | Lunar Client 安装状态与官网下载入口 |
+绿色只表示对方在玩。房主需要在「网络设置」里开启版本分享、允许加入，再在单人世界里按 Esc，选择「对局域网开放」。双方使用新版时，JimmCL 会自动识别这个世界的端口，通过小蓝盾连接。
+
+| 房主选择加入权限 | 房主收到加入申请 |
 | :---: | :---: |
-| ![Horizon 实例概览与文件夹快捷入口](assets/screenshots/horizon.png) | ![Lunar Client 安装状态与官网下载入口](assets/screenshots/lunar.png) |
+| ![选择头像、分享游戏版本和请求后加入](assets/screenshots/avalonia/profile.png) | ![在私聊中同意或拒绝申请](assets/screenshots/avalonia/approval.png) |
 
-- **再装一份**　同一构建可以重复安装。一份生存、一份测试 Mod，各有各的存档和 Mod，共用已准备好的资源。可以改名、收藏、打开版本或游戏目录。删除版本时保留存档和 Mod，最后一个同构建实例删除后才清理共享资源。
-- **给 Horizon 装 Mod**　在「资源 → Horizon Mod」按名字、分类筛选，翻页、看详情、选版本安装。到实例的「Mod 管理」里多选启用、禁用或删除。下图演示搜索 `Zoom` 再重置条件。
-- **启动前留意**　文件放在 `.horizionminecraft`。Horizon 仅支持使用拥有 Minecraft 的微软账号正版登录。内容 Mod 可以直接安装，原生 Mod 只能浏览和查看版本，安装要用 Horizon Launcher 的 Rust 工具链。
+选「请求后加入」，好友点击「申请加入」后要等房主同意。选「成员可直接加入」，好友点「加入游戏」即可。关闭世界或选择「不允许加入」，按钮就会消失。请事先安装匹配的游戏版本和加载器。加入权限只控制启动器内的邀请和加入流程，请只对信任的网络开放世界。
 
-![在 Horizon Mod 的示例目录中筛出 Zoom 再恢复完整列表](assets/screenshots/search.gif)
+## 还有两种联机方式
 
-**资源 → Lunar** 可以下载并打开官方安装程序、刷新安装状态。在 Lunar Client 中建好档案，回到 JimmCL 的版本选择页就能读取、选择和启动。概览里可以看官方版本说明，Mod 管理沿用熟悉的列表，下载 Mod 时能定位到该档案的目录。没有目录时先在 Lunar 里启动一次。页面也提供第三方工具 NoMoreLunarPlus 的项目入口，修改 Lunar 会使其原签名失效。
-
-<a name="resources"></a>
-
-## 地图下载好了，怎么进游戏？
-
-| 「全部」里按同一列表展示三个 Mod 来源 | 搜索 CurseForge 世界并选择游戏版本安装 |
+| [陶瓦联机](https://github.com/burningtnt/Terracotta) | Java 服务器 |
 | :---: | :---: |
-| ![「全部」里按同一列表展示三个 Mod 来源](assets/screenshots/mods.png) | ![搜索 CurseForge 世界并选择游戏版本安装](assets/screenshots/world.png) |
+| ![用房间码创建或加入陶瓦房间](assets/screenshots/avalonia/rooms.png) | ![选择 Paper、游戏版本和联机方式](assets/screenshots/avalonia/server.png) |
 
-**找 Mod**　「资源 → Mod」的「全部」会一起搜 CurseForge、Modrinth 和构筑者。也可以单选来源，按名称、版本、加载器和类型筛选。构筑者用同一套项目详情、版本分组和下载列表，重新打开详情会刷新版本。正式版已配好这个只读源。
+**社交 → 联机** 可以用房间码邀请好友一起玩单人存档。**社交 → 服务器** 可以创建和管理本机服务器、安装插件，也可以用自己的 Lolia 账号设置公网映射。
 
-**装世界**　到「资源 → 世界」找到地图，打开详情，选文件再选目标游戏版本。JimmCL 下载到临时目录，解压后按 `level.dat` 找到真正的世界文件夹，放入该版本的 `saves`。打开游戏的「单人游戏」就能找到了喵
+## 给下一次冒险做准备
 
-拿上图的「灯塔群岛」和「雪原车站」举个例子。一个 ZIP 里可以有多张地图，外面多套一层文件夹也没关系。重复安装会给新文件夹加序号，原存档留在原地。
-
-```text
-collection/灯塔群岛/level.dat  →  saves/灯塔群岛/level.dat
-collection/雪原车站/level.dat  →  saves/雪原车站/level.dat
-再次安装灯塔群岛                →  saves/灯塔群岛 (2)/level.dat
-```
-
-<a name="skins"></a>
-
-## 下载了好多皮肤，今天穿哪件？
-
-| LittleSkin 搜索结果与正反面预览 | 衣柜里的立体预览、重命名和更换皮肤 |
+| 三站 Mod 搜索 | 皮肤衣柜 |
 | :---: | :---: |
-| ![LittleSkin 搜索结果与正反面预览](assets/screenshots/skin.png) | ![衣柜里的立体预览、重命名和更换皮肤](assets/screenshots/wardrobe.png) |
+| ![同一列表里的 Modrinth、CurseForge 和构筑者示例项目](assets/screenshots/avalonia/mods.png) | ![在衣柜里预览皮肤正反面](assets/screenshots/avalonia/wardrobe.png) |
 
-1. **资源 → 皮肤**　按名字搜索 LittleSkin，按收藏或时间排序。点进详情能看作者、模型和原站，也可以下载 PNG、添加到衣柜或直接应用。
-2. **启动 → 正版账号 → 衣柜**　导入本地皮肤，切换 Steve 粗手臂或 Alex 细手臂，查看正反面、重命名、打开所在目录。换肤前会备份当前皮肤，原本用默认皮肤的也会记下来。
-3. **衣柜 → 披风**　登录对应的微软账号，刷新并预览已有的 Java 版披风，挑一件装备，或者取下来。换肤和披风会改动该账号的游戏外观。
+- **资源与存档**　一起搜索 Modrinth、CurseForge 和构筑者，按游戏版本和加载器筛选。下载世界时选择目标实例，地图会装进对应的存档目录。
+- **皮肤与披风**　逛逛 LittleSkin，把喜欢的皮肤放进衣柜。登录正版账号后，还能更换游戏皮肤和已拥有的披风。
+- **其他客户端**　可以安装多份 Horizon 实例、管理各自的 Mod，也能读取和启动 Lunar Client 里建好的档案。Horizon 需要拥有游戏的微软账号。
 
-<a name="rooms"></a>
+## 带上旧存档，换个新界面
 
-## 单人世界还能临时加个座位吗？
+在「更多 → 数据迁移」里预览可导入的旧设置和媒体。只导入设置时，原目录会保留。移动游戏文件夹需要另外勾选，账号和登录令牌不会随迁。普通版和仅支持微软正版登录的 r 版分别更新。
 
-想把**单人存档**分享给好友？进游戏按 Esc，选择「对局域网开放」。回到 JimmCL 的「联机」页创建[陶瓦](https://github.com/burningtnt/Terracotta)房间，把房间码发给好友。收到邀请的小伙伴把整段消息粘进去就能加入，不用自己找出房间码喵
-
-![陶瓦联机，粘贴邀请加入房间或开放自己的单人世界](assets/screenshots/rooms.png)
-
-第一次联机会自动下载并校验陶瓦。联机时记得让启动器保持运行，进出游戏时它会照看好房间。旧版专用邀请码和手动节点设置已经停用。
-
-可以设置联机昵称、查看房间成员。加入后到游戏的「多人游戏」选择局域网世界，或者复制地址直接连接。房主可以关闭房间，成员可以单独退出。
-
-<a name="servers"></a>
-
-## 想让大家进同一台服务器？
-
-### 选择服务端和连接方式
-
-到 **联机 → 服务器 → 新建服务器**，选好版本、端口和内存，读完并同意 Minecraft EULA 就可以开服了。JimmCL 会帮你准备服务端和 Java，支持原版、Fabric、Paper、Forge、NeoForge，也可以用自己能独立运行的 JAR。
-
-| 新建服务器 | 用 Lolia 分享公网地址 |
+| 启动页与版本选择 | 导入前预览 |
 | :---: | :---: |
-| ![选择服务端核心、版本和联机方式](assets/screenshots/server.png) | ![使用服主自己的 Lolia 账号选择 TCP 隧道](assets/screenshots/lolia.png) |
+| ![在普通版中选择 Fabric 26.3](assets/screenshots/avalonia/home.png) | ![选择旧版目录，按需移动游戏文件夹](assets/screenshots/avalonia/migration.png) |
 
-- **发房间码**　开服后创建陶瓦房间，跟单人联机一样邀请好友。
-- **发公网地址**　选择 [Lolia](https://lolia.link/) 映射，登录时设备码会自动复制。用自己的账号授权，选中指向服务器端口的 TCP 隧道并启动映射。流量算在服主自己的账号上，建议打开白名单。登录凭证在本机加密保存，可以随时退出登录。
-- **管理自己的世界**　看控制台、发命令、打开服务器文件夹，停服后还能改人数、难度、游戏模式、PvP、白名单和服务器描述。归档的服务器会移到 `JimmCL/Servers/Archive`。
-
-服务端默认开启正版验证。控制台能看启动日志，也能输入指令。服务器、存档和 Mod 目录都能从管理页打开。要换核心或版本时，请另建一台服务器。
-
-### 插件该放在哪个文件夹来着？
-
-在 **资源 → 服务端插件** 选好文件，JimmCL 会列出兼容的服务器，优先选中你刚才管理的那台，或最近成功启动的兼容服务器。也可以另存为。
-
-![插件管理页支持搜索、批量启用、禁用和删除](assets/screenshots/plugins.png)
-
-Paper 和已有插件目录的自定义服务端都能用「插件管理」。可以搜索、从文件安装、下载新插件，或者一次选中好几个，批量启用、禁用、移到回收站。改动已有插件前记得先停服喵
-
-插件可以从 CurseForge 和 Modrinth 获取。比如刚在管理 Paper 服，点「下载新插件」，下载时就能选回这台服。装好后再到管理页检查哪些插件已启用。
-
-### 切到别的页面，联机状态去哪看？
-
-房间码忘了？点开任务球就能复制。服务器地址、Lolia 公网地址和下载任务也都在这里。连启动器自己的更新也能看进度、取消下载。
-
-![任务球里的联机任务、复制地址和下载进度](assets/screenshots/tasks.png)
-
-<a name="move"></a>
-
-## 想先试试，原来的 PCL 怎么办？
-
-JimmCL 的设置、缓存、登录信息和实例配置独立保存。两边如果选了同一个游戏目录，里面的 Mod 和存档仍然共用。
-
-![更多里的数据迁移，先预览，再决定是否移动游戏目录](assets/screenshots/migration.png)
-
-- **只带走习惯**　打开「更多 → 数据迁移」，选择原来的 `PCL` 文件夹，先点「预览迁移」。支持偏好、游戏目录路径、背景、音乐、主页、标题图片和自定义提示。已有设置和同名文件优先保留，账号和令牌不会导入。导入后立即刷新。
-- **游戏也一起搬**　关掉游戏、其他启动器和下载任务，勾选移动选项再确认。它会把同盘的 `.minecraft` **直接移到** `JimmCL/Minecraft`，原路径不再保留一份。跨盘或目标已有游戏数据会跳过移动，保留原目录。
-- **分发整合包**　导出时如果选择附带启动器，包里会带上当前的 `JimmCL.exe`、使用条款和第三方声明。接收方自己确认条款。想导出 `.mrpack` 时请取消勾选启动器。
-
-<a name="look"></a>
-
-## 想用英文界面，日期还按自己的习惯显示？
-
-| 界面语言和区域格式分别选择 | 「原版蓝」和「圣诞夜」主题与两套字体预览 |
+| 星空蓝和字体设置 | 更新来源与更新方式 |
 | :---: | :---: |
-| ![界面语言和区域格式分别选择](assets/screenshots/language.png) | ![「原版蓝」和「圣诞夜」主题与两套字体预览](assets/screenshots/fonts-christmas-eve.png) |
+| ![原版蓝、星空蓝和两套字体设置](assets/screenshots/avalonia/theme.png) | ![选择更新来源、查看更新日志](assets/screenshots/avalonia/updates.png) |
 
-- **设置 → 语言**　跟随系统，或选简体中文、繁體中文、English。区域格式另选中国大陆、台湾、美国或英国。内置帮助和教程也有翻译，自己的实例名不会跟着变。
-- **设置 → 个性化**　全局字体和服务器 MOTD 字体可以分开设，也能恢复默认。填入 Java 服务器地址，点「读取服务器 MOTD」就能预览。新配置默认使用「圣诞夜」，也可以在这里换回「原版蓝」。
-- **标题栏**　用「圣诞夜」时，图标背后会飘起小雪，近处落得快，远处落得慢。关掉动画，雪点就会静止喵　鼠标移到左上角的 JimmCL 上，标志会向右滑动，展开为 **PCL-JimmCL**。五个入口平时只显示图标，悬停展开名称，隐藏部分入口后剩下的仍居中。进入服务器管理等子页，标题栏会让出位置给返回箭头和页面名称。启动时太长的版本名、步骤和速度会自动显示省略号。
+在[语言设置](assets/screenshots/avalonia/language.png)里可以选择简体中文、繁體中文或 English，区域格式可以单独设置。想换换口味，试试「原版蓝」，独立好友窗口也会跟着变色喵
 
-<a name="tools"></a>
+更新可以选 GitHub、GitCode 或智能检测，想自己决定什么时候安装就选「自动检查，仅提醒我」。等下载的时候，还可以去[百宝箱](assets/screenshots/avalonia/tools.png)读读回声洞里的原版留言喵
 
-## 这里有个按钮叫「千万别点」
-
-**更多 → 百宝箱** 里的回声洞收录了 735 条原版留言。点一下，看它慢慢把话说完喵
-
-![在百宝箱点击回声洞，逐字显示下一条原版留言](assets/screenshots/echo.gif)
-
-- **今日人品、千万别点**　前者每台电脑每天固定一个分数，后者嘛……按 Esc、再点一次或等几秒就能恢复。
-- **内存优化、清理游戏垃圾**　内存整理效果因系统而异。清理时先列出日志、崩溃报告、调试文件和过期临时下载，确认后移到回收站。不会清理存档、Mod、配置和截图。
-- **下载自定义文件**　粘贴 HTTP 或 HTTPS 链接，识别文件名、选目录，交给多线程下载任务处理。能看进度、取消和打开文件夹。
-- **启动提示**　保留「你知道吗」，还可以把自己的句子放进 `JimmCL/hints.txt`。
-
-<a name="updates"></a>
-
-## 想知道这次更新了什么？
-
-![独立软件更新页，选择来源、更新方式或查看更新日志](assets/screenshots/updates.png)
-
-到 **设置 → 软件更新** 选择智能检测、GitHub 或 GitCode。可以后台下载、退出后安装，也能只提醒或关掉自动检查。随时可以手动检查、查看更新日志。下载后会核对文件大小和 SHA-256，并保留旧版备份。更新前后都能看到改了什么。更新器会把 v1.3.001 识别为 v1.3.0 之后、v1.3.1 之前的修订版。
-
-独立微软应用测试版已停止维护，正式版沿用 v1.0.18 的微软登录配置。更多细节见[功能说明](https://github.com/J1mmyGu0/JimmCL/blob/jimmcl-legacy/official-port/FEATURES.md)。
+社交功能仍处于 Beta 阶段。如果遇到问题，欢迎到 [Issues](https://github.com/J1mmyGu0/JimmCL/issues) 留下版本号和复现步骤。发截图前记得遮住邀请码和账号信息喵
 
 ## 感谢
 
