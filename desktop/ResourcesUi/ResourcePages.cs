@@ -3,6 +3,7 @@ using Avalonia.Controls;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
+using System.Collections.Concurrent;
 using System.Diagnostics;
 using JimmCL.Desktop.Multiplayer.Engine;
 
@@ -62,34 +63,77 @@ public sealed partial class ResourcePages(DesktopContext context)
 
     private static MyCard Card(Control content) => DownloadStyle.Card(content);
 
+    // Decoded Builder icons live for the whole process; the raw bytes are also cached on disk
+    // by BuilderApi, so reopening the launcher or repeating a search shows icons immediately.
+    private static readonly ConcurrentDictionary<string, Bitmap> BuilderIcons = new();
+
     private Control WithIcon(Project project, Control content)
     {
-        if (!Uri.TryCreate(project.Icon, UriKind.Absolute, out var uri) || uri.Scheme != "https" ||
+        if (!Uri.TryCreate(project.Icon, UriKind.Absolute, out var uri) ||
+            !(uri.Scheme == "https" || (uri.Scheme == "http" && uri.Host.Equals(BuilderApi.Host, StringComparison.OrdinalIgnoreCase))) ||
             !uri.IsDefaultPort || uri.UserInfo.Length > 0 || uri.Host is not
                 ("cdn.modrinth.com" or "media.forgecdn.net" or "mediafilez.forgecdn.net" or "www.ddmine.qd.je")) return content;
+        bool builder = uri.Host.Equals(BuilderApi.Host, StringComparison.OrdinalIgnoreCase);
+        string iconKey = uri.AbsoluteUri;
         var icon = new Image { Width = 58, Height = 58, VerticalAlignment = VerticalAlignment.Top };
         var grid = new Grid { ColumnDefinitions = new ColumnDefinitions("74,*") };
         grid.Children.Add(icon);
         grid.Children.Add(content);
         Grid.SetColumn(content, 1);
+        if (builder && BuilderIcons.TryGetValue(iconKey, out var ready))
+        {
+            icon.Source = ready;
+            return grid;
+        }
+        // Builder 服务器单张图标约 3–6 秒，先用默认图标占位，避免列表出现空白块。
+        if (builder) DownloadStyle.SetIcon(icon, "Icons/NoIcon");
         CancellationTokenSource? pending = null;
+        bool ownsBitmap = false;
         icon.AttachedToVisualTree += async (_, _) =>
         {
-            using var request = new CancellationTokenSource(TimeSpan.FromSeconds(12));
+            if (builder && BuilderIcons.TryGetValue(iconKey, out var cachedIcon))
+            {
+                icon.Source = cachedIcon;
+                return;
+            }
+            using var request = new CancellationTokenSource(TimeSpan.FromSeconds(builder ? 45 : 12));
             pending = request;
             try
             {
-                using var reply = await context.Http.GetAsync(uri, HttpCompletionOption.ResponseHeadersRead, request.Token);
-                if (!reply.IsSuccessStatusCode || reply.Content.Headers.ContentLength > 2097152) return;
-                await reply.Content.LoadIntoBufferAsync(2097152).WaitAsync(request.Token);
-                var bytes = await reply.Content.ReadAsByteArrayAsync(request.Token);
+                byte[]? bytes;
+                if (builder)
+                {
+                    bytes = await BuilderApi.GetImageAsync(uri, context.Data, request.Token);
+                }
+                else
+                {
+                    using var reply = await context.Http.GetAsync(uri, HttpCompletionOption.ResponseHeadersRead, request.Token);
+                    if (!reply.IsSuccessStatusCode || reply.Content.Headers.ContentLength > 2097152) return;
+                    await reply.Content.LoadIntoBufferAsync(2097152).WaitAsync(request.Token);
+                    bytes = await reply.Content.ReadAsByteArrayAsync(request.Token);
+                }
+                if (bytes is null || bytes.Length == 0)
+                {
+                    if (builder) DownloadStyle.SetIcon(icon, "Icons/NoIcon");
+                    return;
+                }
                 var bitmap = await Task.Run(() =>
                 {
                     using var stream = new MemoryStream(bytes);
                     return Bitmap.DecodeToWidth(stream, 116);
                 }, request.Token);
-                if (request.IsCancellationRequested) bitmap.Dispose();
-                else icon.Source = bitmap;
+                if (request.IsCancellationRequested)
+                {
+                    bitmap.Dispose();
+                    return;
+                }
+                if (builder && BuilderIcons.Count < 256)
+                {
+                    BuilderIcons[iconKey] = bitmap;
+                    ownsBitmap = false;
+                }
+                else ownsBitmap = true;
+                icon.Source = bitmap;
             }
             catch (Exception) { } // A thumbnail failure should leave the project usable.
             finally { if (pending == request) pending = null; }
@@ -99,7 +143,8 @@ public sealed partial class ResourcePages(DesktopContext context)
             pending?.Cancel();
             var old = icon.Source as Bitmap;
             icon.Source = null;
-            old?.Dispose();
+            if (ownsBitmap) old?.Dispose();
+            ownsBitmap = false;
         };
         return grid;
     }

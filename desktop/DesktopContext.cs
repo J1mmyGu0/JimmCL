@@ -33,7 +33,6 @@ public sealed class DesktopContext : IDisposable
     static readonly Lazy<string> packagedKey = new(PackagedCurseForgeKey);
     string curseForgeOverride = Environment.GetEnvironmentVariable("JIMMCL_CURSEFORGE_API_KEY") ?? "";
     public string CurseForgeKey => string.IsNullOrWhiteSpace(curseForgeOverride) ? packagedKey.Value : curseForgeOverride;
-    internal string BuilderKey { get; private set; } = Environment.GetEnvironmentVariable("JIMMCL_BUILDER_MOD_API_KEY") ?? "";
     static string PackagedCurseForgeKey()
     {
         using var resource = typeof(DesktopContext).Assembly.GetManifestResourceStream("JimmCL.CurseForge.zlib");
@@ -42,12 +41,12 @@ public sealed class DesktopContext : IDisposable
         using var reader = new StreamReader(stream, System.Text.Encoding.ASCII);
         return reader.ReadToEnd();
     }
+    // Builder catalog credentials are resolved per request in ResourcesUi/BuilderApi.cs.
+    // They are intentionally not held in a long-lived field on this context.
     internal async Task LoadCatalogKeysAsync()
     {
         if (string.IsNullOrWhiteSpace(curseForgeOverride) && File.Exists(Path.Combine(Data,"has-curseforge")))
             curseForgeOverride = await Vault.ReadAsync("catalog-curseforge") ?? "";
-        if (BuilderKey.Length == 0 && File.Exists(Path.Combine(Data,"has-builder")))
-            BuilderKey = await Vault.ReadAsync("catalog-builder") ?? "";
     }
     internal async Task StoreSourceAsync(bool builder, string value)
     {
@@ -56,8 +55,7 @@ public sealed class DesktopContext : IDisposable
         if (await Vault.SaveAsync("catalog-" + name, value))
             LocalState.Write(Path.Combine(Data, "has-" + name), [1]);
         else Status(T("系统钥匙串不可用，配置仅在本次启动有效。","Keyring unavailable. Using session settings.","系統鑰匙圈無法使用，設定僅在本次啟動有效。"));
-        if (builder) BuilderKey = value;
-        else curseForgeOverride = value;
+        if (!builder) curseForgeOverride = value;
     }
     public string OfflineSkinPath { get => Settings.OfflineSkinPath; set { Settings.OfflineSkinPath = value; Save(); } }
     // Snapshot mutable settings on the UI thread. Automatic isolation can
@@ -219,7 +217,10 @@ public sealed class DesktopContext : IDisposable
                 using var folder = Process.Start(FolderCommand(value, reveal));
                 return;
             }
-            if (!reveal && Uri.TryCreate(value,UriKind.Absolute,out var uri) && uri.Scheme == Uri.UriSchemeHttps)
+            if (!reveal && Uri.TryCreate(value,UriKind.Absolute,out var uri) &&
+                (uri.Scheme == Uri.UriSchemeHttps ||
+                 (uri.Scheme == Uri.UriSchemeHttp && uri.Host.Equals("www.ddmine.qd.je", StringComparison.OrdinalIgnoreCase) &&
+                  uri.IsDefaultPort && uri.UserInfo.Length == 0)))
             {
                 using var browser = Process.Start(new ProcessStartInfo(uri.AbsoluteUri) { UseShellExecute = true });
                 return;

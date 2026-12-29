@@ -1,4 +1,5 @@
 using System.Net.Http;
+using System.Reflection;
 using System.Text;
 using Avalonia;
 using Avalonia.Controls;
@@ -24,8 +25,20 @@ public sealed class UpdateService(DesktopContext context)
     private event Action? StatusChanged;
 
     public string CurrentVersion => UpdateReleaseParser.CurrentVersion();
-    internal string DisplayVersion => CurrentVersion.EndsWith(".0", StringComparison.Ordinal)
-        ? CurrentVersion[..^2] : CurrentVersion;
+    // Release feeds require numeric x.y.z, so the custom build label (e.g. 2.0.1R)
+    // lives in InformationalVersion and is shown as-is when it differs from the feed version.
+    internal string DisplayVersion
+    {
+        get
+        {
+            string? informational = typeof(UpdateService).Assembly
+                .GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion;
+            string raw = (informational ?? "").Split('+')[0].Trim();
+            if (raw.Length > 0 && raw != CurrentVersion) return raw;
+            return CurrentVersion.EndsWith(".0", StringComparison.Ordinal)
+                ? CurrentVersion[..^2] : CurrentVersion;
+        }
+    }
 
     private string T(string zh, string en, string tw) => context.T(zh, en, tw);
 

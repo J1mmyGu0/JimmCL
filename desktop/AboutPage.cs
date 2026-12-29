@@ -15,6 +15,7 @@ public sealed partial class MainWindow
     const string AboutPcl = "https://github.com/Meloong-Git/PCL";
     const string AboutCommunity = "https://github.com/PCL-Community/PCL-CE";
     const string AboutApache = "https://www.apache.org/licenses/LICENSE-2.0";
+    const string AboutBuilder = "http://www.ddmine.qd.je";
 
     Button AboutLink(string label, string url, bool inline = false)
     {
@@ -88,12 +89,15 @@ public sealed partial class MainWindow
 
     Control AboutPage()
     {
-        var authors = new Grid { ColumnDefinitions = new("40,*,150"), RowDefinitions = new("50,45"), Margin = new Thickness(6,2,6,0) };
+        var authors = new Grid { ColumnDefinitions = new("40,*,150"), RowDefinitions = new("50,45,45"), Margin = new Thickness(6,2,6,0) };
         AboutPerson(authors,0,"Heads/LTCat.jpg",Branding.OriginalAuthor,
             T("PCL 原作者","Original author of PCL","PCL 原作者"),AboutLink(T("PCL 仓库","PCL repository","PCL 儲存庫"),AboutPcl));
         AboutPerson(authors,1,"Branding/Developer.jpg",Branding.Developer,
             T("JimmCL 的开发者","Developer of JimmCL","JimmCL 的開發者"),
             AboutLink(T("GitHub 仓库","GitHub repository","GitHub 儲存庫"),Branding.RepositoryUrl));
+        AboutPerson(authors,2,"Heads/Doudou.png","豆豆科技科创",
+            T("构筑者网站开发者","Builder website developer","構築者網站開發者"),
+            AboutLink(T("打开构筑者网站","Visit the Builder website","開啟構築者網站"),AboutBuilder));
         var about = Card(Text(T("关于","About","關於"),17),authors);
 
         var logo = new Grid { ColumnDefinitions = new("50,15,*") };

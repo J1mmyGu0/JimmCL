@@ -63,7 +63,9 @@ internal static class ResourceFiles
 
     public static async Task Fetch(HttpClient client, ResourceFile file, string target, CancellationToken ct, Game.TaskTransfer? transfer = null)
     {
-        if (!Uri.TryCreate(file.Url, UriKind.Absolute, out var link) || link.Scheme != Uri.UriSchemeHttps ||
+        if (!Uri.TryCreate(file.Url, UriKind.Absolute, out var link) ||
+            !(link.Scheme == Uri.UriSchemeHttps ||
+              (link.Scheme == Uri.UriSchemeHttp && link.Host.Equals(BuilderApi.Host, StringComparison.OrdinalIgnoreCase))) ||
             !link.IsDefaultPort || link.UserInfo.Length > 0 || link.IsLoopback)
             throw new InvalidDataException("No HTTPS download: " + file.Name);
         if (file.Hash.Length is not (40 or 128) || !file.Hash.All(Uri.IsHexDigit))
