@@ -114,6 +114,9 @@ public sealed partial class GameEngine
                 UseShellExecute = false, WorkingDirectory = folder, CreateNoWindow = true,
                 RedirectStandardError = true, RedirectStandardOutput = true
             };
+            // Catalogue credentials belong to the launcher, not to the game or its mods.
+            start.Environment.Remove("JIMMCL_CURSEFORGE_API_KEY");
+            start.Environment.Remove("JIMMCL_BUILDER_MOD_API_KEY");
             foreach (string argument in args) start.ArgumentList.Add(argument);
             progress.Report($"{id} · Java {game.Major}");
             if (run.ValidateFriendConnection != null)

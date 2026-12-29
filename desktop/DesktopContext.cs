@@ -29,24 +29,34 @@ public sealed class DesktopContext : IDisposable
     public string JavaPath => Settings.JavaPath;
     public string Language => Settings.LauncherLanguage;
     public string MotdFont => Settings.MotdFont;
-    public string CurseForgeKey { get; private set; } = Environment.GetEnvironmentVariable("JIMMCL_CURSEFORGE_API_KEY") ?? "";
+    const string CurseForgeAccount = "catalog-curseforge";
+    readonly string curseForgeEnvironment = Environment.GetEnvironmentVariable("JIMMCL_CURSEFORGE_API_KEY")?.Trim() ?? "";
+    string curseForgeLocal = "";
+    string CurseForgeMarker => Path.Combine(Data, "has-curseforge");
+    internal bool CurseForgeFromEnvironment => curseForgeEnvironment.Length > 0;
+    internal bool HasStoredCurseForgeKey => File.Exists(CurseForgeMarker);
+    public string CurseForgeKey => CurseForgeFromEnvironment ? curseForgeEnvironment : curseForgeLocal;
     internal string BuilderKey { get; private set; } = Environment.GetEnvironmentVariable("JIMMCL_BUILDER_MOD_API_KEY") ?? "";
     internal async Task LoadCatalogKeysAsync()
     {
-        if (CurseForgeKey.Length == 0 && File.Exists(Path.Combine(Data,"has-curseforge")))
-            CurseForgeKey = await Vault.ReadAsync("catalog-curseforge") ?? "";
+        if (CurseForgeKey.Length == 0 && HasStoredCurseForgeKey)
+            curseForgeLocal = await Vault.ReadAsync(CurseForgeAccount) ?? "";
         if (BuilderKey.Length == 0 && File.Exists(Path.Combine(Data,"has-builder")))
             BuilderKey = await Vault.ReadAsync("catalog-builder") ?? "";
     }
-    internal async Task StoreSourceAsync(bool builder, string value)
+    internal async Task<bool> StoreCurseForgeKeyAsync(string value)
     {
-        string name = builder ? "builder" : "curseforge";
-        if (value.Length == 0) return;
-        if (await Vault.SaveAsync("catalog-" + name, value))
-            LocalState.Write(Path.Combine(Data, "has-" + name), [1]);
-        else Status(T("系统钥匙串不可用，配置仅在本次启动有效。","Keyring unavailable. Using session settings.","系統鑰匙圈無法使用，設定僅在本次啟動有效。"));
-        if (builder) BuilderKey = value;
-        else CurseForgeKey = value;
+        if (CurseForgeFromEnvironment || string.IsNullOrWhiteSpace(value)) return false;
+        bool saved = await Vault.SaveAsync(CurseForgeAccount, value);
+        curseForgeLocal = value;
+        if (saved && !HasStoredCurseForgeKey) LocalState.Write(CurseForgeMarker, [1]);
+        return saved;
+    }
+    internal async Task ClearCurseForgeKeyAsync()
+    {
+        await Vault.DeleteAsync(CurseForgeAccount);
+        curseForgeLocal = "";
+        File.Delete(CurseForgeMarker);
     }
     public string OfflineSkinPath { get => Settings.OfflineSkinPath; set { Settings.OfflineSkinPath = value; Save(); } }
     // Snapshot mutable settings on the UI thread. Automatic isolation can

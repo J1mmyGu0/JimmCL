@@ -779,6 +779,6 @@ public sealed partial class MainWindow
             S.Animations ? 0 : 1, i => { S.Animations = i == 0; ReloadSetup(); });
         var pane = SetupRows((T("动画速度", "Animation speed", "動畫速度"), animations));
         pane.Margin = new Thickness(25,0,25,15);
-        return SetupScroll(25, DownloadSettings(), CommunitySettings(), NotificationSettings(), launcher, MyCard.Collapsible(T("调试选项","Debug options","偵錯選項"),pane));
+        return SetupScroll(25, DownloadSettings(), CommunitySettings(), CurseForgeSettings(ctx), NotificationSettings(), launcher, MyCard.Collapsible(T("调试选项","Debug options","偵錯選項"),pane));
     }
 }
