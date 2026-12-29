@@ -8,13 +8,16 @@ internal static class SkinHttp
     public const int DefaultMaxBytes = 2 * 1024 * 1024;
     public const int MaxJsonBytes = 1024 * 1024;
 
-    public static async Task<byte[]> SendAsync(DesktopContext context, HttpRequestMessage request,
-        CancellationToken ct, int maxBytes = DefaultMaxBytes)
+    public static Task<byte[]> SendAsync(DesktopContext context, HttpRequestMessage request,
+        CancellationToken ct, int maxBytes = DefaultMaxBytes) => SendAsync(context.Http,request,ct,maxBytes);
+
+    internal static async Task<byte[]> SendAsync(HttpClient client,HttpRequestMessage request,
+        CancellationToken ct,int maxBytes = DefaultMaxBytes)
     {
         request.Headers.UserAgent.ParseAdd($"JimmCL/{Updates.UpdateReleaseParser.CurrentVersion()}");
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
         timeout.CancelAfter(TimeSpan.FromSeconds(25));
-        using HttpResponseMessage response = await context.Http
+        using HttpResponseMessage response = await client
             .SendAsync(request, HttpCompletionOption.ResponseHeadersRead, timeout.Token)
             .ConfigureAwait(false);
         if (response.StatusCode == HttpStatusCode.Unauthorized)

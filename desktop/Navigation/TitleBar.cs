@@ -214,12 +214,12 @@ public sealed partial class MainWindow
             text.Margin = new Thickness(0,0,10,0);
             text.Opacity = 0;
             text.RenderTransform = offset;
-            var glyph = Glyph("BtnTitleSelect" + index,size);
+            var glyph = group.Key == "rooms" ? FriendsGlyph(18) : Glyph("BtnTitleSelect" + index,size);
             // The play triangle carries more visual weight near its left edge.
             if (id == "home") glyph.RenderTransform = new TranslateTransform(2.5,0);
             var symbol = new Grid { Width = 32, Children = { glyph } };
             var tab = Bare("chrome",group.Label,Line(0,symbol,text));
-            tab.IsVisible = !Hidden("top-" + group.Key);
+            tab.IsVisible = !Hidden("top-" + group.Key) && group.Pages.Any(SectionShown);
             tab.Width = 32;
             tab.Margin = new Thickness(5,0);
             tab.UseLayoutRounding = false;
@@ -415,6 +415,7 @@ public sealed partial class MainWindow
 
     Control SideIcon(string id)
     {
+        if (id == "friends") return FriendsGlyph(20);
         if (id == "horizon")
         {
             var path = Path.Combine(AppContext.BaseDirectory,"Images","Icons","Horizon.png");
@@ -532,7 +533,7 @@ public sealed partial class MainWindow
         sideGroup = group;
         sideEntries.Clear();
         side.Children.Clear();
-        foreach (var item in group.Pages)
+        foreach (var item in group.Pages.Where(SectionShown))
         {
             if (item.Id == "browse")
                 side.Children.Add(new TextBlock { Text = T("社区资源","Community","社群資源"), Margin = new Thickness(13,20,5,4), Opacity = .6, FontSize = 12 });

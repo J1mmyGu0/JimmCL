@@ -1,0 +1,716 @@
+using System.Diagnostics;
+using Avalonia;
+using Avalonia.Automation;
+using Avalonia.Controls;
+using Avalonia.Headless;
+using Avalonia.Input;
+using Avalonia.Interactivity;
+using Avalonia.Media;
+using Avalonia.Media.Imaging;
+using Avalonia.Threading;
+using Avalonia.VisualTree;
+using JimmCL.Desktop;
+using JimmCL.Desktop.Navigation;
+using JimmCL.Desktop.Social;
+
+internal static class FriendWindowChecks
+{
+    public static void Run(Action<bool,string> check)
+    {
+        using var networkFixture = new TestFriendNetwork();
+        LocalizedShell("en-US","Social","Networks","Invite friends","I have an invite",check);
+        LocalizedShell("zh-TW","社交","網路","我要邀請朋友","我有邀請碼",check);
+        if (!OperatingSystem.IsWindows()) return; // The fixture must never write to a real OS keyring.
+        var root = Directory.CreateTempSubdirectory("friends-ui-");
+        var home = root.CreateSubdirectory("main").FullName;
+        var config = LocalState.Load(home);
+        config.Theme = 42;
+        config.Animations = false;
+        config.Language = "zh-CN";
+        config.OfflineName = "OakPlayer";
+        config.UpdateMode = 2;
+        File.WriteAllText(Path.Combine(home,"launcher-consent.v1"),"1");
+        var window = new MainWindow(home,config);
+        var peers = new List<(DesktopContext Context,SocialService Friends)>();
+        var capture = Environment.GetEnvironmentVariable("JIMMCL_SOCIAL_CAPTURE");
+        var host = window.Friends;
+        Window Surface() => window.FriendsWindow ?? window;
+        IEnumerable<T> Get<T>(Window? target = null) where T : Control =>
+            (target ?? Surface()).GetVisualDescendants().OfType<T>().Where(v => v.IsEffectivelyVisible);
+        Button? Find(string name,Window? target = null) => Get<Button>(target).FirstOrDefault(x => x.Content as string == name ||
+            AutomationProperties.GetName(x) == name || x.Name == name);
+        bool Ready(string name) => Find(name)?.IsEffectivelyEnabled == true;
+        bool Says(string text) => Get<TextBlock>().Any(t => t.Text?.Contains(text,StringComparison.Ordinal) == true);
+        TextBox Box(string name) => Get<TextBox>().Single(t => t.Name == name);
+        bool GuideStart() => Ready("我要邀请朋友") && Ready("我有邀请码");
+        bool AdapterDetected() => Get<TextBlock>().Any(t => t.Name == "RadminStatus" && t.Text?.Contains("已检测到") == true);
+        bool CodeError(string message) => Get<TextBlock>().Any(t => t.Name == "NetworkCodeError" && t.Text?.Contains(message) == true);
+        Button? MainButton(string name,string style) => window.GetVisualDescendants().OfType<Button>()
+            .FirstOrDefault(x => x.IsEffectivelyVisible && x.Classes.Contains(style) && AutomationProperties.GetName(x) == name);
+        bool Detached(string selected) => MainButton("网络","side") == null && MainButton(selected,"side")?.Classes.Contains("current") == true
+            && !window.GetVisualDescendants().OfType<TextBlock>().Any(x => x.IsEffectivelyVisible && x.Text == "网络已在独立窗口中打开");
+        void Reload()
+        {
+            typeof(MainWindow).GetMethod("ReloadSetup",System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.Invoke(window,null);
+            Pump();
+        }
+        void Tick()
+        {
+            Dispatcher.UIThread.RunJobs();
+            window.UpdateLayout();
+            window.FriendsWindow?.UpdateLayout();
+            AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+            Thread.Sleep(4);
+        }
+        void Wait(Func<bool> ready,string message)
+        {
+            var timer = Stopwatch.StartNew();
+            do { Tick(); } while (!ready() && timer.ElapsedMilliseconds < 10000);
+            check(ready(),message);
+        }
+        void Pump(int n = 6) { for (int i = 0; i < n; i++) Tick(); }
+        void Click(string name,Window? target = null)
+        {
+            Pump();
+            var button = Find(name,target) ?? throw new Exception("Missing button " + name);
+            button.BringIntoView();
+            Pump();
+            var view = target ?? Surface();
+            var pos = button.TranslatePoint(new Point(button.Bounds.Width/2,button.Bounds.Height/2),view)!.Value;
+            view.MouseMove(pos);
+            Pump();
+            pos = button.TranslatePoint(new Point(button.Bounds.Width/2,button.Bounds.Height/2),view)!.Value;
+            view.MouseDown(pos,MouseButton.Left);
+            view.MouseUp(pos,MouseButton.Left);
+            (target ?? Surface()).MouseMove(new Point(2,2));
+            Pump();
+        }
+        void Capture(string file,Window? target = null)
+        {
+            if (string.IsNullOrEmpty(capture)) return;
+            Pump();
+            using var frame = (target ?? Surface()).CaptureRenderedFrame()!;
+            Directory.CreateDirectory(capture);
+            using var stream = File.Create(Path.Combine(capture,file+".png"));
+            frame.Save(stream,new PngBitmapEncoderOptions());
+        }
+        void CheckFloatingThemes(bool memberList)
+        {
+            var popup = window.FriendsWindow!;
+            var composer = memberList ? null : Box("GroupMessageInput");
+            Color BubbleColor() => ((ISolidColorBrush)Get<Border>().Single(b =>
+                b.Child is SelectableTextBlock text && text.Text == host.Group.Lines.Last().Text).Background!).Color;
+            var previous = memberList ? default : BubbleColor();
+            window.OpenPage("appearance");
+            Wait(() => Find("RadioLauncherTheme0",window) is RadioButton &&
+                Find("RadioLauncherTheme42",window) is RadioButton { IsChecked:true },"open launcher themes beside the group window");
+            foreach (var (id,theme) in new[] { (0,"original"), (42,"star") })
+            {
+                string choice = "RadioLauncherTheme" + id;
+                Click(choice,window);
+                Wait(() => config.Theme == id && Find(choice,window) is RadioButton { IsChecked:true },
+                    "choose the launcher theme through its radio button " + id);
+                check(window.FriendsWindow == popup && popup.IsVisible,"theme switch preserves the same floating window");
+                var header = Get<Grid>().Single(g => g.Name == "SocialHeader");
+                var mainHeader = MainButton("启动","chrome")!.GetVisualAncestors().OfType<Border>()
+                    .First(b => b.Background is LinearGradientBrush);
+                check(mainHeader.Background is LinearGradientBrush main && header.Background is LinearGradientBrush social &&
+                    main.GradientStops.Count == 3 && main.GradientStops[1].Color == Color.Parse(id == 0 ? "#1277DD" : "#2A4AA8") &&
+                    main.GradientStops.Select(s => (s.Offset,s.Color)).SequenceEqual(social.GradientStops.Select(s => (s.Offset,s.Color))),
+                    "the floating header follows the launcher gradient " + id);
+                int layers = id == 42 ? 1 : 0;
+                check(header.GetVisualDescendants().OfType<TitleSnow>().Count() == layers &&
+                    mainHeader.GetVisualDescendants().OfType<TitleSnow>().Count() == layers,
+                    "both headers use exactly one snow overlay only in star blue");
+                if (memberList)
+                {
+                    var accent = Color.Parse(id == 0 ? "#127AE1" : "#2B4BAD");
+                    bool Tinted(string label) => Get<TextBlock>().Any(t => t.Text == label &&
+                        t.Foreground is ISolidColorBrush ink && ink.Color == accent);
+                    check(Ready("我的群聊") && Tinted("我的群聊") && Tinted("在线成员") && Tinted("方块猫") && Tinted("在线"),
+                        "group picker, online heading, member and status follow the launcher accent " + id);
+                    Capture("theme-list-"+theme,popup);
+                }
+                else
+                {
+                    check(composer != null && Box("GroupMessageInput") == composer &&
+                        composer.Text == "群聊草稿" && host.Group.Draft == composer.Text,"theme switch preserves the group composer and draft");
+                    var current = BubbleColor();
+                    check(previous != current && Application.Current!.Resources["ColorBrush7"] is ISolidColorBrush brush &&
+                        current == brush.Color,"the existing outgoing group message adopts the current theme");
+                    previous = current;
+                    Capture("theme-"+theme,popup);
+                    Capture("theme-"+theme+"-main",window);
+                }
+            }
+            window.OpenPage("rooms");
+            Wait(() => Detached("联机") && window.FriendsWindow == popup,"restore the detached launcher page after theme changes");
+        }
+        SocialService Peer(string name,int face,string game,bool pin = false,bool online = true)
+        {
+            var context = new DesktopContext(window,root.CreateSubdirectory(name).FullName);
+            var service = new SocialService(context);
+            peers.Add((context,service));
+            var open = service.OpenAsync(name,face,true,false);
+            Wait(() => open.IsCompleted,"start member");
+            open.GetAwaiter().GetResult();
+            service.SetGame(game);
+            var enroll = service.EnrollAsync(host.Invitation()!,CancellationToken.None);
+            Wait(() => enroll.IsCompleted,"group invitation");
+            check(enroll.GetAwaiter().GetResult() && host.Chats.ContainsKey(service.Pin),"single code joins a group");
+            if (pin) host.SetPinned(service.Pin,true);
+            Wait(() => host.Chats[service.Pin].Online && host.Chats[service.Pin].Game == game &&
+                service.Chats[host.Pin].Online,"mutual group presence");
+            if (!online) service.Pause();
+            return service;
+        }
+        try
+        {
+            window.SetRenderScaling(1.5);
+            window.Show();
+            Wait(() => Find("社交") != null,"Social title tab");
+            var adapter = RadminNetwork.TestAdapter;
+            RadminNetwork.TestAdapter = () => null;
+            Click("社交");
+            Wait(GuideStart,"first social page offers host and guest paths");
+            check(!SocialStorage.Exists(home) && !host.Online,"network access is opt-in");
+            check(Find("联机") != null && Find("服务器") != null,"existing sections preserved");
+            Capture("guide-start");
+            Click("网络和群聊有什么区别？");
+            Wait(() => Ready("返回") && !GuideStart() && Says("Radmin LAN") && Says("群聊"),
+                "the explainer distinguishes the virtual LAN and group chat");
+            Capture("guide-how");
+            Click("让小红也加入 A");
+            Wait(() => Says("三个人都加入了 A") && !host.Online && !SocialStorage.Exists(home),
+                "illustration demonstrates a shared network without enabling social access");
+            Capture("guide-example");
+            Click("看原来的例子");
+            Wait(() => Says("不会替他们转发"),"illustration resets independently of the real network");
+            Click("返回");
+            Wait(GuideStart,"return from explanation to both onboarding paths");
+            Click("独立窗口");
+            Wait(() => window.FriendsWindow is { IsVisible:true } && GuideStart(),"guide available in the floating window");
+            Capture("guide-window");
+            Click("回到启动器");
+            Wait(() => window.FriendsWindow == null && GuideStart(),"dock without enabling a network");
+            Click("我要邀请朋友");
+            Wait(() => Find("启用网络") != null && Get<TextBox>().Any(t => t.Name == "FriendNickname") &&
+                Get<TextBox>().Any(t => t.Name == "NewGroupName"),"host profile and first group name");
+            check(string.IsNullOrEmpty(Box("NewGroupName").Text) && !Ready("启用网络") &&
+                host.ActiveNetwork == null,"a blank first group name blocks activation");
+            Box("FriendNickname").Text = "OakPlayer";
+            Box("NewGroupName").Text = "树屋小队";
+            Wait(() => Ready("启用网络"),"a custom first group name enables activation");
+            Click("FriendPresetAvatar2");
+            check(Find("FriendPresetAvatar2")?.Content is Border { BorderBrush: ISolidColorBrush { Color.A: > 0 } } &&
+                Find("FriendPresetAvatar0")?.Content is Border { BorderBrush: ISolidColorBrush { Color.A: 0 } },
+                "the guide highlights only the chosen avatar");
+            Click("FriendPresetAvatar0");
+            Capture("guide-profile");
+            Box("FriendNickname").Text = "Invalid name!";
+            Click("启用网络");
+            Wait(() => Says("昵称限") && Find("启用网络") != null,"explain an invalid nickname on the profile step");
+            check(!host.Online && !SocialStorage.Exists(home) && Box("NewGroupName").Text == "树屋小队",
+                "an invalid nickname preserves the unsaved group name without enabling the network");
+            Box("FriendNickname").Text = "OakPlayer";
+            Click("启用网络");
+            Wait(() => Find("下载安装") != null || Find("打开 Radmin LAN") != null,"help when the virtual adapter is unavailable");
+            check(SocialStorage.Exists(home) && host.Profile is { Name:"OakPlayer", Face:0 } &&
+                !Ready("已创建网络，下一步"),"profile saved before adapter readiness and host confirmation");
+            check(Says("公网 IP"),"IP visibility explained on the connection step");
+            Capture("connection");
+            RadminNetwork.TestAdapter = adapter;
+            Wait(() => AdapterDetected() && Ready("已创建网络，下一步"),"adapter detected and host confirmation enabled");
+            Capture("enable");
+            Click("已创建网络，下一步");
+            Wait(() => Ready("复制邀请码") && Ready("查看成员"),"host can share a code and open the member list");
+            Capture("guide-invite");
+            Click("查看成员");
+            Wait(() => host.Online && Find("管理群聊") != null,"network activated");
+            var initial = host.ActiveNetwork!;
+            check(initial.Name == "树屋小队" && initial.Owner == host.Pin && Find("添加好友") == null &&
+                Find("好友请求") == null,"first activation creates the group named in the guide");
+            check(Find("复制邀请码") != null && Find("加入群聊") != null,"one-click invite on first activation");
+            Capture("welcome");
+            Click("加入群聊");
+            Wait(() => Get<TextBox>().Any(t => t.Name == "NetworkCode" && t.IsFocused),"join shortcut focuses invitation field");
+            check(!Get<TextBox>().Any(t => t.Name is "NetworkName" or "NetworkInvite"),"join shortcut only asks for an invite");
+            Click("返回");
+            Wait(() => Ready("管理群聊") && Ready("加入群聊"),"back from the join shortcut to the empty member list");
+            Click("管理群聊");
+            string own = Box("NetworkInvite").Text!;
+            check(own.StartsWith("JNET1-") && Box("NetworkInvite").IsReadOnly &&
+                FriendInvitation.Open(own,DateTimeOffset.UtcNow)?.Network == initial,"invite includes the chosen group name and ID");
+            Box("NetworkCode").Text = own;
+            Wait(() => CodeError("自己的邀请码") && !Ready("加入群聊"),"an owner cannot join with their own code");
+            check(host.ActiveNetwork == initial,"cannot join self");
+            Box("NetworkName").Text = "星蓝小队";
+            Click("创建群聊");
+            Wait(() => host.ActiveNetwork?.Name == "星蓝小队" && Ready("切换") && Ready("修改群名"),"create a second group");
+            var second = host.ActiveNetwork!;
+            check(second.Id != initial.Id && second.Owner == host.Pin,"creating a group assigns a separate ID");
+            Click("修改群名");
+            Wait(() => Get<TextBox>().Any(t => t.Name == "EditGroupName"),"group owner can edit its name");
+            Box("EditGroupName").Text = "星蓝工坊";
+            Click("确认改名");
+            Wait(() => host.ActiveNetwork?.Name == "星蓝工坊" && Ready("切换") && Says(initial.Name) && Says("星蓝工坊"),
+                "the management page shows both groups after renaming");
+            var renamed = host.ActiveNetwork!;
+            check(renamed.Id == second.Id && renamed.Owner == second.Owner,"renaming preserves the group ID and owner");
+            check(FriendInvitation.Open(Box("NetworkInvite").Text,DateTimeOffset.UtcNow)?.Network == renamed,
+                "the invitation now identifies the renamed group");
+            Find("切换")!.GetVisualAncestors().OfType<ScrollViewer>().FirstOrDefault()?.ScrollToHome();
+            Find("切换")!.BringIntoView();
+            Capture("networks");
+            Click("切换");
+            Wait(() => host.ActiveNetwork == initial && Ready("管理群聊") && Ready("我的群聊"),"return to the initial group");
+            Click("我的群聊");
+            Wait(() => Says("当前") && Says(initial.Name) && Ready(renamed.Name),"list the active and saved group by name");
+            Capture("groups");
+            Click(renamed.Name);
+            Wait(() => host.ActiveNetwork == renamed && Ready("我的群聊"),"select the renamed group from My groups");
+            Click("我的群聊");
+            Wait(() => Says("当前") && Says(renamed.Name) && Ready(initial.Name),"the active marker follows the selected group");
+            Click(initial.Name);
+            Wait(() => host.ActiveNetwork == initial && Ready("管理群聊") && host.Online,
+                "switch back by name before inviting other members");
+            var kai = Peer("Maple",1,"Fabric 26.3",true);
+            kai.UpdateProfile("MapleNew",1,true);
+            Wait(() => host.Profile!.Contacts.Any(x => x.Code.Pin == kai.Pin && x.Code.Name == "MapleNew"),"nickname broadcast");
+            kai.UpdateProfile("Maple",1,true);
+            Wait(() => host.Profile!.Contacts.Any(x => x.Code.Pin == kai.Pin && x.Code.Name == "Maple"),"nickname can be changed again");
+            var lin = Peer("林间风",4,"",true);
+            Peer("NorthStar",2,"",true);
+            Peer("方块猫",5,"");
+            Peer("岚",3,"",false,false);
+            Wait(() => kai.Chats.GetValueOrDefault(lin.Pin)?.Online == true &&
+                kai.Profile!.Contacts.Length == 5 && !host.Chats.Values.Last().Online,"non-owner roster and direct member links");
+            Pump();
+            Color Foreground(TextBlock t) => ((ISolidColorBrush)t.Foreground!).Color;
+            bool BlueText(TextBlock t) => Foreground(t).B > Foreground(t).G && Foreground(t).B > Foreground(t).R;
+            bool GreenText(TextBlock t) => Foreground(t).G > Foreground(t).B && Foreground(t).G > Foreground(t).R;
+            bool Colored(string label,Func<TextBlock,bool> match)
+            {
+                var found = Get<TextBlock>().Where(t => t.Text == label &&
+                    !t.GetVisualAncestors().OfType<Border>().Any(b => b.Name == "FriendToast")).ToArray();
+                return found.Length > 0 && found.All(match);
+            }
+            check(Colored("在线",BlueText) && Colored("林间风",BlueText),"online text blue on snow and white surfaces");
+            check(Colored("Maple",GreenText) && Colored("正在玩 Fabric 26.3",GreenText),"in-game names and status green");
+            check(Get<Border>().Where(b => b.Name == "FriendToast").Any(b =>
+                b.GetVisualDescendants().OfType<TextBlock>().Any(t => t.Text == "已上线")),"native presence toast");
+            check(Get<Border>().Where(b => b.Name == "FriendToast").Any(b =>
+                b.GetVisualDescendants().OfType<TextBlock>().Any(t => t.Text == "开始玩 Fabric 26.3")),"game start toast");
+            Capture("presence-toast");
+            Wait(() => !Get<Border>().Any(b => b.Name == "FriendToast"),"presence toasts expire");
+            check(lin.Send(host.Pin,"这边的树屋建好啦！"),"fixture sends toast preview");
+            Wait(() => Get<Border>().Where(b => b.Name == "FriendToast").Any(b =>
+                b.GetVisualDescendants().OfType<TextBlock>().Any(t => t.Text == "这边的树屋建好啦！")),"chat preview visible");
+            Capture("friend-toast");
+            Wait(() => !Get<Border>().Any(b => b.Name == "FriendToast"),"chat preview expires");
+            kai.UpdateProfile("Maple",1,true,join:FriendJoin.Open);
+            Wait(() => host.Chats[kai.Pin].RemoteJoin == FriendJoin.Open,"direct join availability visible");
+            Capture("friends");
+            var popOut = Find("独立窗口")!;
+            check(popOut.Bounds.Height >= 28 && popOut.BorderThickness is { Left: > 0, Top: > 0, Right: > 0, Bottom: > 0 }
+                && popOut.BorderBrush is ISolidColorBrush { Color.A: > 0, Opacity: > 0 },"pop-out button has a visible outline at rest");
+            Color Fill() => (popOut.Background as ISolidColorBrush)?.Color ?? Colors.Transparent;
+            var idle = Fill();
+            var center = popOut.TranslatePoint(new Point(popOut.Bounds.Width/2,popOut.Bounds.Height/2),window)!.Value;
+            window.MouseMove(center);
+            Pump();
+            var hover = Fill();
+            check(popOut.IsPointerOver && hover != idle,"pop-out hover feedback");
+            Capture("pop-out-hover");
+            window.MouseDown(center,MouseButton.Left);
+            Pump();
+            check(popOut.IsPressed && Fill() != hover,"pop-out press feedback");
+            window.MouseMove(new Point(2,2));
+            window.MouseUp(new Point(2,2),MouseButton.Left);
+            Pump();
+            check(window.FriendsWindow == null && Fill() == idle,"cancelled pop-out press returns to idle");
+            var tab = Find("社交")!;
+            window.MouseMove(tab.TranslatePoint(new Point(8,10),window)!.Value);
+            Pump();
+            Capture("social-tab");
+            window.MouseMove(new(2,2));
+            check(kai.SendGroup("我在出生点放了个箱子，里面有火把。"),"group message");
+            Wait(() => host.Group.Unread == 1 && lin.Group.Unread == 1,"unread group messages for two recipients");
+            Click("群聊");
+            Wait(() => host.Group.Unread == 0 && Find("发送") != null,"open group chat");
+            check(lin.SendGroup("我来带食物，大家几点出发？"),"second author");
+            Wait(() => host.Group.Lines.Count == 2,"multiple group authors");
+            Box("GroupMessageInput").Text = "现在出发吧，我已经准备好了。";
+            Click("发送");
+            Wait(() => host.Group.Lines.Count == 3 && kai.Group.Lines.Count == 3 && lin.Group.Lines.Count == 3,
+                "broadcast to the entire online group");
+            check(!Get<Border>().Any(b => b.Name == "FriendToast" && b.Tag as string == "group"),
+                "opening the group clears the matching preview");
+            Capture("group");
+            Box("GroupMessageInput").Text = "群聊草稿";
+            Click("独立窗口");
+            Wait(() => Box("GroupMessageInput").Text == "群聊草稿","preserve group draft when detached");
+            Capture("group-window");
+            CheckFloatingThemes(memberList:false);
+            Click("回到启动器");
+            Click("返回");
+            Click("独立窗口");
+            var pop = window.FriendsWindow!;
+            check(pop is { IsVisible:true } && Find("回到启动器") != null,"open floating window");
+            check(pop.Content is Grid { Opacity:1, RenderTransform:null },"no entrance transform when animations are disabled");
+            check(Detached("联机"),"pop-out removes Friends from the launcher and selects Multiplayer");
+            Capture("detached",window);
+            MainButton("启动","chrome")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Pump();
+            MainButton("社交","chrome")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Pump();
+            check(Detached("联机"),"tab changes keep Friends detached");
+            Reload();
+            check(Detached("联机") && window.FriendsWindow == pop,"presentation reload keeps Friends detached");
+            pop.SetRenderScaling(1.5);
+            pop.Height = 720;
+            Pump();
+            Capture("friends-window");
+            CheckFloatingThemes(memberList:true);
+            pop.Width = pop.MinWidth;
+            Pump();
+            Click("Maple");
+            Wait(() => Find("发送") != null,"open chat");
+            check(kai.Send(host.Pin,"新地图准备好了，要一起玩吗？"),"incoming text");
+            Wait(() => host.Chats[kai.Pin].Lines.Count == 1,"receive chat");
+            TextBox Input() => Get<TextBox>().Single(t => t.AcceptsReturn);
+            Input().Text = "好呀，你用的是哪个版本？";
+            Click("发送");
+            Wait(() => host.Chats[kai.Pin].Lines.Last().Receipt == Receipt.Delivered,"sent and acknowledged");
+            check(kai.Send(host.Pin,"Fabric 26.3，我在出生点等你。"),"second text");
+            Wait(() => host.Chats[kai.Pin].Lines.Count == 3,"receive again");
+            Capture("chat-window");
+            check(Colored("正在玩 Fabric 26.3",GreenText),"in-game chat status green");
+            kai.SetGame("");
+            Wait(() => Colored("在线",BlueText),"chat status returns to blue");
+            kai.SetGame("Fabric 26.3");
+            Wait(() => Colored("正在玩 Fabric 26.3",GreenText),"chat status turns green");
+            check(Get<TextBlock>().Single(t => t.Text == "正在玩 Fabric 26.3").Bounds.Width >= 110,"narrow chat game status");
+            Input().Text = "这条消息还是草稿";
+            Pump();
+            Click("回到启动器");
+            check(window.FriendsWindow == null && Input().Text == "这条消息还是草稿","docking keeps draft");
+            Input().Text = "";
+            Capture("chat");
+            host.UpdateProfile(host.Profile!.Name,host.Profile.Face,true,join:FriendJoin.Ask);
+            host.SetGame("Fabric 26.3");
+            Wait(() => kai.Chats[host.Pin].RemoteJoin == FriendJoin.Ask && kai.Chats[host.Pin].Game.Length > 0,
+                "join policy and game reach the guest");
+            check(kai.RequestJoin(host.Pin),"guest requests to join");
+            Wait(() => Find("同意加入") != null && Find("拒绝") != null,"join request buttons are visible");
+            Capture("join-request");
+            Click("拒绝");
+            host.SetGame("");
+            Click("管理成员");
+            Click("取消置顶");
+            check(!host.Profile!.Contacts.Single(x => x.Code.Pin == kai.Pin).Pinned,"unpin from chat");
+            Click("返回");
+            check(Find("独立窗口") != null,"back to list");
+            Click("独立窗口");
+            window.FriendsWindow!.Close();
+            check(window.FriendsWindow == null,"closing without motion completes synchronously");
+            Pump();
+            check(MainButton("网络","side") != null && MainButton("联机","side")?.Classes.Contains("current") == true,"close restores Friends entry without taking over the current page");
+            Click("网络");
+            check(Find("独立窗口") != null && host.Chats[kai.Pin].Lines.Count == 3,"reopen Friends after closing floating window");
+            Click("网络设置");
+            Wait(() => Find("保存") != null && Find("本次下线") != null,"profile settings and session controls");
+            check(Get<TextBlock>().Any(t => t.Name == "RadminStatus"),"Radmin connection controls");
+            Capture("friend-settings");
+            var join = Get<ComboBox>().Single(c => c.Name == "FriendsJoinPolicy");
+            var glyph = join.GetVisualDescendants().OfType<Avalonia.Controls.Shapes.Path>().Single(p => p.Name == "DropDownGlyph");
+            var resting = glyph.Bounds;
+            join.IsDropDownOpen = true;
+            Wait(() => glyph.RenderTransform?.Value.M11 < -.99,"settings arrow flips");
+            check(glyph.Bounds == resting && glyph.RenderTransformOrigin == RelativePoint.Center,
+                "settings dropdown arrow rotates around the center of its fixed box");
+            Capture("join-policy");
+            join.IsDropDownOpen = false;
+            Pump();
+            var nickname = Get<TextBox>().Single(t => t.Name == "FriendNickname");
+            nickname.Text = "星蓝";
+            nickname.Focus();
+            nickname.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent,Key = Key.Enter });
+            Wait(() => host.Profile!.Name == "星蓝" && kai.Chats[host.Pin].Name == "星蓝" &&
+                Find("网络设置") != null,"Enter saves nickname and updates the peer");
+            Click("网络设置");
+            string key = new('c',64);
+            var avatars = Directory.CreateDirectory(Path.Combine(home,"avatars"));
+            File.Copy(Path.Combine(AppContext.BaseDirectory,"Images","Skins","Kai.png"),Path.Combine(avatars.FullName,key+".png"));
+            config.Microsoft = true;
+            config.PreferMicrosoft = true;
+            config.ProfileName = "OakPlayer";
+            config.ProfileIssuer = JimmCL.Desktop.Game.Accounts.Client;
+            config.ProfileSkin = "https://textures.minecraft.net/texture/" + key;
+            CheckBox Follow() => Get<CheckBox>().Single(c => c.Name == "FollowProfile");
+            check(Follow().IsChecked == false,"do not automatically share a skin before opt-in");
+            Follow().IsChecked = true;
+            var edited = Get<TextBox>().Single(t => t.Name == "FriendNickname");
+            edited.Text = "雪见";
+            Pump();
+            check(Get<Button>().Where(b => b.Name?.StartsWith("FriendPresetAvatar",StringComparison.Ordinal) == true)
+                .All(b => b.Content is Border { BorderBrush: ISolidColorBrush { Color.A: 0 } }),
+                "auto portrait leaves the preset avatars unselected");
+            Capture("profile");
+            Click("保存");
+            Wait(() => host.FacePixels.Length == 256 && kai.Chats[host.Pin].FacePixels == host.FacePixels &&
+                kai.Chats[host.Pin].RemoteSkin == "0OakPlayer:cccccccccccccccc" &&
+                kai.Chats[host.Pin].Name == "雪见" && Get<Image>().Any(i => i.Name == "ProfilePortrait"),
+                "nickname and public Java profile hint reach the peer and both render the portrait");
+            check(Get<Border>().Where(b => b.Name == "FriendToast").Any(b =>
+                b.GetVisualDescendants().OfType<TextBlock>().Any(t => t.Text == "昵称和头像已更新")),"profile saved toast");
+            Capture("auto-avatar");
+            Click("网络设置");
+            check(Follow().IsChecked == true,"remember automatic skin selection");
+            Click("本次下线");
+            Wait(() => !host.Online && !lin.Chats[host.Pin].Online,"pause from UI");
+            Click("上线");
+            Wait(() => host.Online && host.Chats[kai.Pin].Online,"resume from UI");
+            config.HideRooms = true;
+            Reload();
+            Click("独立窗口");
+            check(Detached("服务器"),"pop-out falls back to Servers when Multiplayer is hidden");
+            Click("回到启动器");
+            check(MainButton("网络","side")?.Classes.Contains("current") == true,"dock returns to Friends from Servers");
+            if (!string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("JIMMCL_NETWORK_FRAMES")))
+            {
+                NetworkMotionPreview.Capture(window,config,Find("独立窗口")!,Tick);
+                window.OpenPage("friends");
+                Wait(() => Find("管理群聊") != null,"return from the native window preview");
+            }
+            lin.CreateNetwork("橙色工坊");
+            Wait(() => lin.Online && lin.Invitation() != null,"second creator connected");
+            Click("新手引导");
+            Wait(GuideStart,"reopen the guide with the saved profile");
+            Click("我有邀请码");
+            Wait(() => AdapterDetected() && Ready("已加入网络，下一步"),"returning guest goes straight to Radmin LAN");
+            check(!Get<TextBox>().Any(t => t.Name == "FriendNickname") && host.Profile is { Name:"雪见", FollowProfile:true } &&
+                host.ActiveNetwork == initial,"the guide reuses the profile without changing networks");
+            Wait(() => !Get<Border>().Any(b => b.Name == "FriendToast"),"onboarding is unobstructed after the game notification");
+            Capture("guide-guest");
+            Click("已加入网络，下一步");
+            Wait(() => Get<TextBox>().Any(t => t.Name == "NetworkCode" && t.IsFocused),"guest code field focused");
+            Box("NetworkCode").Text = "not-an-invite";
+            Wait(() => CodeError("邀请码格式") && !Ready("加入群聊"),"bad code shows an inline explanation and blocks submission");
+            var invite = lin.Invitation()!;
+            Box("NetworkCode").Text = FriendInvitation.Create(invite.Contact,invite.Network,DateTimeOffset.UtcNow.AddHours(-1)).Code;
+            Wait(() => CodeError("已过期") && !Ready("加入群聊"),"expired invite asks for a fresh code");
+            check(host.ActiveNetwork == initial,"invalid invites leave the existing network active");
+            Box("NetworkCode").Text = invite.Code;
+            Wait(() => !Get<TextBlock>().Any(t => t.Name == "NetworkCodeError") && Ready("加入群聊") &&
+                Get<TextBlock>().Any(t => t.Name == "NetworkCodePreview" && t.Text is { } preview &&
+                    preview.Contains("橙色工坊") && preview.Contains("林间风")),"preview the group and inviter before joining");
+            Capture("guide-code");
+            Click("加入群聊");
+            Wait(() => host.ActiveNetwork == lin.ActiveNetwork && host.Chats.Count == 1 &&
+                host.Chats[lin.Pin].Online && Find("管理群聊") != null,"join another group from the launcher");
+            check(host.Group.Lines.Count == 0 && host.Group.Draft == "" && host.Chats[lin.Pin].Lines.Count == 0,
+                "no messages or drafts from the original group in the new room");
+            Click("管理群聊");
+            check(Find("复制邀请码") == null && Find("修改群名") == null && Find("切换") != null,
+                "a guest can switch groups but cannot issue invites or rename the owner's group");
+            Wait(() => !Get<Border>().Any(b => b.Name == "FriendToast"),"new network shows a temporary presence notice");
+            Capture("switch-networks");
+            Click("返回");
+            Click("我的群聊");
+            Wait(() => Says("橙色工坊") && Says("林间风") && Ready(initial.Name) && Ready(renamed.Name),
+                "the group picker lists two owned groups and the active group from a different creator");
+            Capture("group-list");
+            Click("独立窗口");
+            Wait(() => window.FriendsWindow != null && Ready(initial.Name),"group picker available in the detached window");
+            var listWindow = window.FriendsWindow!;
+            listWindow.SetRenderScaling(1.5);
+            listWindow.Width = listWindow.MinWidth;
+            Capture("group-list-window");
+            Click(initial.Name);
+            Wait(() => host.ActiveNetwork == initial && host.Group.Draft == "群聊草稿" && Ready("群聊"),
+                "a named group restores its draft in the detached member list");
+            Click("回到启动器");
+            window.Close();
+            Dispatcher.UIThread.RunJobs();
+
+            // A first-time guest can start with only an invitation. Stopping
+            // halfway through setup should not create a second, personal room.
+            var guestHome = root.CreateSubdirectory("first-guest").FullName;
+            var guestConfig = LocalState.Load(guestHome);
+            guestConfig.Language = "zh-CN";
+            guestConfig.Animations = false;
+            guestConfig.UpdateMode = 2;
+            guestConfig.OfflineName = "小山";
+            File.WriteAllText(Path.Combine(guestHome,"launcher-consent.v1"),"1");
+            void OpenGuest()
+            {
+                window = new MainWindow(guestHome,guestConfig);
+                window.SetRenderScaling(1.5);
+                window.Show();
+                host = window.Friends;
+                window.OpenPage("friends");
+                Wait(GuideStart,"fresh guest setup or saved guest without a group");
+                Click("我有邀请码");
+            }
+            OpenGuest();
+            Wait(() => Ready("启用网络") && Get<TextBox>().Any(t => t.Name == "FriendNickname"),"guest chooses their nickname");
+            check(!Get<TextBox>().Any(t => t.Name == "NewGroupName"),"guests are never prompted for their own group name");
+            Box("FriendNickname").Text = "小山";
+            Capture("guest-profile");
+            Click("启用网络");
+            Wait(() => Ready("已加入网络，下一步") && host.Profile is { AwaitingInvite:true, Network:null },
+                "a guest connects without creating a group");
+            window.Close();
+            Dispatcher.UIThread.RunJobs();
+            OpenGuest();
+            Wait(() => Ready("已加入网络，下一步") && host.Profile is { Name:"小山", AwaitingInvite:true },
+                "returning guest skips profile setup even with no previous group");
+            Click("已加入网络，下一步");
+            Wait(() => Get<TextBox>().Any(t => t.Name == "NetworkCode"),"guest invitation step");
+            Box("NetworkCode").Text = lin.Invitation()!.Code;
+            Wait(() => Ready("加入群聊"),"join only an existing friend's group");
+            Click("加入群聊");
+            Wait(() => host.ActiveNetwork == lin.ActiveNetwork && host.Profile is { Others.Length:0, AwaitingInvite:false } &&
+                host.Chats[lin.Pin].Online && Ready("我的群聊"),"fresh guest has only the invited group");
+            Click("我的群聊");
+            Box("NetworkName").Text = "山间小屋";
+            Click("创建群聊");
+            Wait(() => host.ActiveNetwork is { Name:"山间小屋" } firstOwned && firstOwned.Owner == host.Pin &&
+                host.Profile!.Others.Single().Info == lin.ActiveNetwork && Ready("修改群名"),
+                "a member can create an additional group from the picker without losing their first membership");
+        }
+        finally
+        {
+            window.Close();
+            foreach (var (context,service) in peers) { service.Dispose(); context.Dispose(); }
+            Dispatcher.UIThread.RunJobs();
+            root.Delete(true);
+        }
+    }
+
+    static void LocalizedShell(string locale,string tab,string section,string invite,string join,Action<bool,string> check)
+    {
+        var folder = Directory.CreateTempSubdirectory("friends-shell-");
+        var config = LocalState.Load(folder.FullName);
+        config.Language = locale;
+        config.HideRooms = config.HideServers = true;
+        config.UpdateMode = 2;
+        config.Theme = 0;
+        config.Animations = true;
+        File.WriteAllText(Path.Combine(folder.FullName,"launcher-consent.v1"),"1");
+        var window = new MainWindow(folder.FullName,config);
+        void Pump(int duration,Func<bool>? until = null)
+        {
+            var clock = Stopwatch.StartNew();
+            do
+            {
+                Dispatcher.UIThread.RunJobs();
+                if (window.IsVisible) window.UpdateLayout();
+                window.FriendsWindow?.UpdateLayout();
+                AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+                if (until?.Invoke() == true) return;
+                Thread.Sleep(5);
+            } while (clock.ElapsedMilliseconds < duration);
+        }
+        IEnumerable<Button> Buttons() => window.GetVisualDescendants().OfType<Button>().Where(x => x.IsEffectivelyVisible);
+        bool HasTab() => Buttons().Any(x => x.Classes.Contains("chrome") && AutomationProperties.GetName(x) == tab);
+        Window PopOut(bool interrupt = false)
+        {
+            Buttons().Single(x => x.Classes.Contains("friendPopOut")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            var popup = window.FriendsWindow!;
+            var root = (Grid)popup.Content!;
+            // The initial animation callback can already have set a tiny nonzero opacity.
+            check(popup.IsVisible && root.Opacity <= .01 && root.RenderTransformOrigin == RelativePoint.Center &&
+                root.RenderTransform is TransformGroup { Children:[RotateTransform { Angle:< 0 },TranslateTransform { Y:> 0 }] },
+                "network window starts transparent, tilted and offset " + locale);
+            bool entering = false;
+            Pump(2500,() =>
+            {
+                entering |= root.Opacity is > .1 and < 1 &&
+                    root.RenderTransform is TransformGroup { Children:[RotateTransform,TranslateTransform] };
+                return interrupt && entering || root.RenderTransform == null;
+            });
+            check(entering && popup.IsVisible,"network window has an intermediate entrance frame " + locale);
+            if (!interrupt)
+                check(root.Opacity == 1 && root.RenderTransform == null,"network window settles without a transform " + locale);
+            return popup;
+        }
+        void Exit(Window popup,bool dock = false)
+        {
+            var root = (Grid)popup.Content!;
+            double start = root.Opacity, peak = start;
+            var initialPose = root.RenderTransform?.Value ?? Matrix.Identity;
+            var clock = Stopwatch.StartNew();
+            long closedAt = 0;
+            int closes = 0;
+            bool shrinking = false;
+            popup.Closed += (_,_) => { closes++; closedAt = clock.ElapsedMilliseconds; };
+            root.PropertyChanged += (_,change) =>
+            {
+                if (change.Property != Visual.OpacityProperty) return;
+                peak = Math.Max(peak,root.Opacity);
+                if (!shrinking && root.Opacity > 0 && root.Opacity < start &&
+                    root.RenderTransform is TransformGroup { Children:[RotateTransform,TranslateTransform,ScaleTransform { ScaleX:< 1,ScaleY:< 1 }] })
+                    shrinking = popup.IsVisible && window.FriendsWindow == popup && !HasTab();
+            };
+            if (dock || start < 1)
+            {
+                string caption = dock ? "Dock in launcher" : "關閉";
+                popup.GetVisualDescendants().OfType<Button>().Single(x => x.Classes.Contains("chrome") && AutomationProperties.GetName(x) == caption)
+                    .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            }
+            else
+            {
+                popup.Close();
+                popup.Close();
+            }
+            check(popup.IsVisible && !root.IsHitTestVisible && window.FriendsWindow == popup && !HasTab() &&
+                root.RenderTransform?.Value.Equals(initialPose) == true && Math.Abs(root.Opacity-start) < .001,
+                "close retains the current frame and delays navigation " + locale);
+            Pump(2500,() => window.FriendsWindow == null);
+            if (start < 1) Pump(650); // Let any stale entrance timeout run after the interrupted close.
+            check(shrinking && root.Opacity == 0 && peak <= start + .001,"exit shrinks and fades without a flash " + locale);
+            check(closes == 1 && closedAt >= 150 && !popup.IsVisible && window.FriendsWindow == null,
+                "floating window closes exactly once after its animation " + locale);
+            check(HasTab(),"close restores Social tab " + locale);
+        }
+        try
+        {
+            window.SetRenderScaling(1);
+            window.Show();
+            Pump(850);
+            window.OpenPage("friends");
+            Pump(950);
+            var visible = window.GetVisualDescendants().OfType<Button>().Where(x => x.IsEffectivelyVisible).ToList();
+            check(visible.Any(x => x.Classes.Contains("chrome") && AutomationProperties.GetName(x) == tab) &&
+                  visible.Single(x => x.Classes.Contains("side")).GetValue(AutomationProperties.NameProperty) == section &&
+                  visible.Any(x => AutomationProperties.GetName(x) == invite && x.IsEffectivelyEnabled) &&
+                  visible.Any(x => AutomationProperties.GetName(x) == join && x.IsEffectivelyEnabled),
+                  "localized animated Friends with hidden rooms and servers " + locale);
+            check(!window.Friends.Online && !SocialStorage.Exists(folder.FullName),"no startup listener " + locale);
+            var popup = PopOut();
+            check(window.FriendsWindow != null && !Buttons().Any(x => x.Classes.Contains("side") || AutomationProperties.GetName(x) == tab)
+                  && Buttons().Any(x => x.Classes.Contains("chrome") && x.Classes.Contains("current") && AutomationProperties.GetName(x) == (locale == "en-US" ? "Play" : "啟動")),
+                  "pop-out falls back to Home and hides the empty Social tab " + locale);
+            Exit(popup);
+            window.OpenPage("friends");
+            Pump(950);
+            if (locale == "en-US")
+            {
+                Exit(PopOut(),dock:true);
+                bool Docked() => Buttons().Any(x => x.Classes.Contains("side") && x.Classes.Contains("current") &&
+                    AutomationProperties.GetName(x) == section) && Buttons().Any(x => x.Classes.Contains("friendPopOut"));
+                Pump(2500,Docked);
+                check(Docked(),"animated docking returns to the network page");
+            }
+            else Exit(PopOut(interrupt:true));
+        }
+        finally
+        {
+            window.Close();
+            Pump(350);
+            folder.Delete(true);
+        }
+    }
+}

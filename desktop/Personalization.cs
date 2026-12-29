@@ -274,7 +274,7 @@ public sealed partial class MainWindow
             }
             body.Children.Add(row);
         }
-        Add(T("主页面","Pages","主頁面"),("top-install",T("下载","Download","下載")),("top-rooms",T("联机","Multiplayer","連線")),
+        Add(T("主页面","Pages","主頁面"),("top-install",T("下载","Download","下載")),("top-rooms",T("社交","Social","社交")),
             ("top-settings",T("设置","Settings","設定")),("top-help",T("更多","More","更多")));
         Add(T("设置 子页面","Settings","設定 子頁面"),("settings",T("启动","Launch","啟動")),("link-settings",T("联机","Multiplayer","連線")),
             ("appearance",T("个性化","Appearance","個人化")),("system",T("其他","Other","其他")));

@@ -19,6 +19,11 @@ public sealed class InstanceSettings
     public int? WindowMode { get; set; }
     public bool FullScreen { get; set; }
 }
+public sealed record SavedMicrosoftProfile(string Issuer, string Credential, string Name)
+{
+    public override string ToString() => Name;
+}
+
 public sealed partial class DesktopSettings
 {
     public string Root { get; set; } = "";
@@ -61,6 +66,9 @@ public sealed partial class DesktopSettings
     public bool Microsoft { get; set; }
     public string ProfileIssuer { get; set; } = "";
     public string ProfileName { get; set; } = "";
+    public string ProfileUuid { get; set; } = "";
+    public string ProfileCredential { get; set; } = "";
+    public List<SavedMicrosoftProfile> MicrosoftProfiles { get; set; } = [];
     public int UpdateSource { get; set; }
     public int UpdateMode { get; set; }
     public bool HideDuringPlay { get; set; }
@@ -111,6 +119,18 @@ public sealed partial class DesktopSettings
         OfflineSkinPath ??= "";
         ProfileName ??= "";
         ProfileIssuer ??= "";
+        ProfileUuid ??= "";
+        ProfileCredential ??= "";
+        if (ProfileCredential.Length != 0)
+        {
+            if (Guid.TryParseExact(ProfileCredential, "N", out var credential))
+                ProfileCredential = credential.ToString("N");
+            else Microsoft = false;
+        }
+        MicrosoftProfiles ??= [];
+        MicrosoftProfiles.RemoveAll(profile => profile is null || string.IsNullOrWhiteSpace(profile.Name) ||
+            string.IsNullOrWhiteSpace(profile.Issuer) ||
+            (profile.Credential != "" && !Guid.TryParseExact(profile.Credential, "N", out _)));
         LogoText ??= "";
         LogoImage ??= "";
         HomeUrl ??= "";

@@ -280,7 +280,9 @@ public sealed partial class MainWindow
             return btn;
         }
         ScrollViewer? knownScroll = null;
-        static bool Usable(ScrollViewer x) => x.Name != "PanVersionLeft" && x.IsEffectivelyVisible &&
+        // The transcript follows new messages at the bottom. A floating
+        // back-to-top button here would cover the message composer.
+        static bool Usable(ScrollViewer x) => x.Name is not ("PanVersionLeft" or "FriendTranscript") && x.IsEffectivelyVisible &&
             x.Viewport.Height > 220 && x.Extent.Height > x.Viewport.Height && x.Bounds.Width > 240;
         ScrollViewer? CurrentScroll()
         {

@@ -860,7 +860,7 @@ public sealed partial class MainWindow
             T("下载页还可以搜索世界和服务端插件。","You can also search for worlds and server plugins in Resources.","下載頁還可以搜尋世界和伺服器外掛。"),
             T("在个性化中可以分别设置全局字体和 MOTD 字体。","In Personalization, you can set separate fonts for JimmCL and the MOTD.","在個人化中可以分別設定全域字型和 MOTD 字型。"),
             T("联机时，房主要先在游戏里对局域网开放。","To host a world, select Open to LAN in Minecraft first.","連線時，房主要先在遊戲裡對區域網路開放。"),
-            T("在联机页选择服务器，可以管理自己的世界。","Open Server in Multiplayer to manage your worlds.","在連線頁選擇伺服器，可以管理自己的世界。"),
+            T("在社交页选择服务器，可以管理自己的世界。","Open Servers in Social to manage your worlds.","在社交頁選擇伺服器，可以管理自己的世界。"),
             T("在 JimmCL 文件夹下新建 hints.txt，可自定义启动时的提示。","Create hints.txt in the JimmCL folder to customize startup tips.","在 JimmCL 資料夾下新增 hints.txt，可自訂啟動時的提示。"),
             T("今日人品只是一项娱乐功能。","Daily fortune is just for fun.","今日人品只是一項娛樂功能。"),
             T("JimmCL 的原版 PCL 作者是龙腾猫跃。","龙腾猫跃 created PCL, the launcher JimmCL is based on.","JimmCL 的原版 PCL 作者是龙腾猫跃。"),
@@ -980,14 +980,12 @@ public sealed partial class MainWindow
             if (microsoft)
             {
                 string active = S.ProfileSkin;
-                if (Uri.TryCreate(active,UriKind.Absolute,out var url) && url.Scheme == "https" && url.Host == "textures.minecraft.net" &&
-                    url.AbsolutePath.StartsWith("/texture/",StringComparison.Ordinal))
+                if (MinecraftSkinClient.TextureUri(active) is { } url)
                 {
-                    string key = url.Segments.Last();
+                    string key = url.Segments[2];
                     string cached = Path.Combine(ctx.Data,"avatars",key + ".png");
                     if (File.Exists(cached)) return cached;
                 }
-                else if (File.Exists(active)) return active;
             }
             else if (File.Exists(ctx.OfflineSkinPath)) return ctx.OfflineSkinPath;
             return File.Exists(fallback) ? fallback : null;
@@ -999,15 +997,10 @@ public sealed partial class MainWindow
                 try
                 {
                     string active = S.ProfileSkin;
-                    if (Uri.TryCreate(active,UriKind.Absolute,out var url) && url.Scheme == "https" && url.Host == "textures.minecraft.net" &&
-                        url.AbsolutePath.StartsWith("/texture/",StringComparison.Ordinal))
+                    if (MinecraftSkinClient.TextureUri(active) is { } url)
                     {
-                        string key = url.Segments.Last();
-                        if (key.Length is >= 16 and <= 64 && key.All(Uri.IsHexDigit))
-                        {
-                            string cached = Path.Combine(ctx.Data,"avatars",key + ".png");
-                            if (File.Exists(cached)) File.Delete(cached);
-                        }
+                        string cached = Path.Combine(ctx.Data,"avatars",url.Segments[2] + ".png");
+                        if (File.Exists(cached)) File.Delete(cached);
                     }
                 }
                 catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
@@ -1051,9 +1044,16 @@ public sealed partial class MainWindow
         });
         var exitButton = IconAction("BtnExit",T("切换账号","Switch account","切換帳號"),async () =>
         {
+            if (operation != null) return;
             if (email != null) email.Text = null;
-            await ctx.Accounts.SignOut();
-            S.PreferMicrosoft = true; ctx.Save(); ShowHome();
+            if (microsoft) await ctx.Accounts.SwitchMicrosoftAsync();
+            else
+            {
+                await ctx.Accounts.SignOut();
+                ctx.Accounts.SelectMode(true);
+            }
+            cached.Remove("home");
+            ShowHome();
         });
         skinButton.ContextMenu = skinMenu;
         editButton.ContextMenu = editMenu;
@@ -1131,7 +1131,6 @@ public sealed partial class MainWindow
         },RoutingStrategies.Tunnel);
         var textures = new List<IDisposable>();
         string fallback = Path.Combine(AppContext.BaseDirectory,"Images","Skins","Steve.png");
-        string active = premium ? S.ProfileSkin : ctx.OfflineSkinPath;
         void ClearImages()
         {
             host.Children.Clear();
@@ -1218,27 +1217,48 @@ public sealed partial class MainWindow
             {
                 shadow.Color = LaunchColor(2);
                 Paint(fallback);
-                if (!premium) { Paint(active); return; }
-                if (!Uri.TryCreate(active,UriKind.Absolute,out var url) || url.Scheme != "https" || url.Host != "textures.minecraft.net" ||
-                    !url.AbsolutePath.StartsWith("/texture/",StringComparison.Ordinal)) return;
-                var key = url.Segments.Last();
-                if (key.Length is < 16 or > 64 || !key.All(Uri.IsHexDigit)) return;
+                if (!premium) { Paint(ctx.OfflineSkinPath); return; }
+                loader = CancellationTokenSource.CreateLinkedTokenSource(closing.Token);
+                var token = loader.Token;
+                string credential = S.ProfileCredential, initialUuid = S.ProfileUuid;
+                bool SameProfile() => ctx.Accounts.HasProfile && S.ProfileCredential == credential &&
+                    (initialUuid.Length == 0 || S.ProfileUuid == initialUuid);
+                var client = new MinecraftSkinClient(ctx);
+                var url = MinecraftSkinClient.TextureUri(S.ProfileSkin);
+                if (url is null)
+                {
+                    string uuid = initialUuid;
+                    if (uuid.Length == 0)
+                    {
+                        uuid = (await ctx.Accounts.ResolveAsync(token)).Uuid;
+                        url = MinecraftSkinClient.TextureUri(S.ProfileSkin);
+                    }
+                    url ??= await client.PublicSkinAsync(uuid, token);
+                    token.ThrowIfCancellationRequested();
+                    if (url is null || !SameProfile()) return;
+                }
+                if (SameProfile() && S.ProfileSkin != url.AbsoluteUri)
+                {
+                    S.ProfileSkin = url.AbsoluteUri;
+                    ctx.Save();
+                }
+                string key = url.Segments[2];
                 var folder = Path.Combine(ctx.Data,"avatars");
                 string file = Path.Combine(folder,key + ".png");
                 if (!File.Exists(file))
                 {
-                    loader = CancellationTokenSource.CreateLinkedTokenSource(closing.Token);
-                    var token = loader.Token;
-                    using var response = await ctx.Http.GetAsync(url,HttpCompletionOption.ResponseHeadersRead,token);
-                    response.EnsureSuccessStatusCode();
-                    await response.Content.LoadIntoBufferAsync(4194304,token);
-                    var bytes = await response.Content.ReadAsByteArrayAsync(token);
+                    var bytes = await client.MinecraftTextureAsync(url.AbsoluteUri,token);
                     if (!SkinImage.IsJavaSkin(SkinImage.Decode(bytes))) return;
                     token.ThrowIfCancellationRequested();
                     Directory.CreateDirectory(folder);
                     LocalState.Write(file,bytes);
                 }
-                Paint(file);
+                token.ThrowIfCancellationRequested();
+                if (SameProfile())
+                {
+                    Paint(file);
+                    Friends.RefreshFace();
+                }
             }
             catch (Exception ex) when (ex is not OutOfMemoryException) { System.Diagnostics.Debug.WriteLine(ex.GetType().Name); }
         };
@@ -1260,10 +1280,28 @@ public sealed partial class MainWindow
         var logo = Glyph("MsLogo",40);
         logo.Foreground = new SolidColorBrush(LaunchColor(2)); logo.Opacity = .7;
         logo.HorizontalAlignment = HorizontalAlignment.Center;
-        var options = new ComboBox { HorizontalAlignment = HorizontalAlignment.Stretch, Height = 28, SelectedIndex = 0,
-            ItemsSource = new[] { T("添加新账号","Add account","新增帳號") } };
+        var items = new List<object> { T("添加新账号","Add account","新增帳號") };
+        items.AddRange(ctx.Accounts.SavedProfiles);
+        var options = new ComboBox { Name = "ComboAccounts", HorizontalAlignment = HorizontalAlignment.Stretch,
+            Height = 28, ItemsSource = items };
         options.SelectedIndex = 0;
-        var login = ActionButton(T("登录","Sign in","登入"),LoginMicrosoftAsync,true);
+        string caption = T("登录","Sign in","登入");
+        var login = new Button { Name = "BtnLogin", Content = caption, Classes = { "primary" } };
+        login.Click += async (_,_) =>
+        {
+            if (operation != null) return;
+            try
+            {
+                options.IsEnabled = login.IsEnabled = false;
+                login.Content = "0%";
+                await LoginMicrosoftAsync(options.SelectedItem as SavedMicrosoftProfile, progress => login.Content = $"{progress}%");
+            }
+            finally
+            {
+                login.Content = caption;
+                options.IsEnabled = login.IsEnabled = true;
+            }
+        };
         login.Width = ctx.Language == "en-US" ? 80 : 60;
         login.Height = 28;
         login.Padding = new Thickness(3,0);

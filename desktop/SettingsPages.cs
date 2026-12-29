@@ -9,11 +9,11 @@ namespace JimmCL.Desktop;
 
 public sealed partial class MainWindow
 {
-    async Task LoginMicrosoftAsync()
+    async Task LoginMicrosoftAsync(SavedMicrosoftProfile? saved = null, Action<int>? progress = null)
     {
         await Run(async token =>
         {
-            IDisposable? dialog = null;
+            LoginOverlayHandle? dialog = null;
             try
             {
                 await ctx.Accounts.ResolveAsync(token, (url, challenge) =>
@@ -21,10 +21,23 @@ public sealed partial class MainWindow
                     token.ThrowIfCancellationRequested();
                     dialog = ShowLoginOverlay(url, challenge, () => operation?.Cancel());
                     return Task.CompletedTask;
+                }, saved, percent =>
+                {
+                    if (percent == 25) dialog?.Dispose();
+                    progress?.Invoke(percent);
                 });
             }
-            finally { dialog?.Dispose(); }
+            finally
+            {
+                if (dialog != null)
+                {
+                    dialog.Dispose();
+                    await dialog.Closed;
+                }
+            }
+            cached.Remove("home");
             ShowHome();
+            EnqueueHint(T("登录成功！","Signed in successfully.","登入成功！"), HintKind.Green);
         }, silent: true);
     }
     Control AccountPage()
@@ -48,7 +61,7 @@ public sealed partial class MainWindow
         }
         return Scroll(Card(Text("Microsoft · " + (!ctx.Accounts.HasProfile || S.ProfileName.Length == 0 ? "Minecraft" : S.ProfileName),19),
                 Text(T("登录后可使用已购买的 Minecraft Java 版。","Sign in with a Microsoft account that owns Java Edition.","登入後可使用已購買的 Minecraft Java 版。")),
-                Row(ActionButton(T("微软登录","Sign in with Microsoft","微軟登入"),LoginMicrosoftAsync,true),
+                Row(ActionButton(T("微软登录","Sign in with Microsoft","微軟登入"),() => LoginMicrosoftAsync(),true),
                     ActionButton(T("退出账号","Sign out","登出帳號"),async () =>
                     {
                         await ctx.Accounts.SignOut(); cached.Clear(); RefreshPage();

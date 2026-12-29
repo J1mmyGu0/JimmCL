@@ -1,0 +1,537 @@
+using System.Diagnostics;
+using System.Net;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+using Avalonia.Threading;
+using JimmCL.Desktop;
+using JimmCL.Desktop.Game;
+using JimmCL.Desktop.Social;
+
+internal static class SocialServiceChecks
+{
+    public static void Run(Action<bool,string> require)
+    {
+        string pin = new('A',64);
+        var code = new FriendCode(pin,"玩家_A-1",8,"26.1.2.3");
+        require(code.Encode() == $"JCF5|{pin}|玩家_A-1|8|26.1.2.3" && FriendCode.Parse(code.Encode()) == code,
+            "network member identity carries a Radmin address");
+        foreach (var invalid in new[] { "", code.Encode() + "|extra", "wrong|" + code.Encode(),
+            $"JCL1|127.0.0.1:49152|{pin}|玩家_A-1|8", $"JCR1|[::1]:49152|{pin}|玩家_A-1|8",
+            (code with { Name = "a\u202eb" }).Encode(), (code with { Face = 9 }).Encode(),
+            (code with { LanAddress = "" }).Encode(), (code with { LanAddress = "26.1.2.3:123" }).Encode(),
+            (code with { LanAddress = "127.0.0.1" }).Encode(), (code with { LanAddress = "192.168.4.55" }).Encode(),
+            (code with { LanAddress = "1.1.1.1" }).Encode(), (code with { LanAddress = "26.1.02.3" }).Encode(),
+            (code with { Pin = pin[1..] }).Encode(), (code with { Pin = new string('Z',64) }).Encode() })
+            require(FriendCode.Parse(invalid) == null, "invalid friend code accepted");
+        var profile = new SocialProfile("Friend",0,false,[new Contact(code)]);
+        require(!profile.Valid(pin) && !(profile with { Contacts = [new Contact(code),new Contact(code)] }).Valid(new string('B',64)),
+            "self or duplicate contact accepted");
+
+        // Keep identity and preferences from an older vault, but drop all former network routes.
+        string legacy = JsonSerializer.Serialize(new
+        {
+            profile.Name, profile.Face, Port = 49152, Enabled = false, ShareGame = true, FollowProfile = true,
+            Contacts = new[] { new { Code = new { code.Pin, code.Name, code.Face, Address = "127.0.0.1:49152",
+                NodeId = 5, Port = 25001, PublicAddress = "1.1.1.1" }, Pinned = true } }
+        });
+        var restored = JsonSerializer.Deserialize<SocialProfile>(legacy)!;
+        var savedCode = restored.Contacts.Single().Code;
+        require(restored.Valid(new string('B',64)) && restored.ShareGame && restored.FollowProfile &&
+            restored.Contacts.Single().Pinned && savedCode == (code with { LanAddress = "" }) && !restored.RadminEnabled,
+            "a legacy contact keeps its identity without enabling a virtual network");
+        string upgraded = JsonSerializer.Serialize(restored);
+        require(!upgraded.Contains("\"Address\":",StringComparison.Ordinal) && !upgraded.Contains("49152") && !upgraded.Contains("127.0.0.1") &&
+            !upgraded.Contains("PublicAddress") && !upgraded.Contains("25001"),
+            "rewritten profile omits legacy direct connection details");
+        var network = new NetworkInfo(Guid.NewGuid(),"树屋小队",pin);
+        bool needsRoute = false;
+        try { FriendInvitation.Create(savedCode,network,DateTimeOffset.UtcNow); }
+        catch (ArgumentException) { needsRoute = true; }
+        require(needsRoute,"a contact without a route cannot be issued as a new invitation");
+
+        var member = new string('B',64);
+        var joined = profile with { Network = network };
+        require(joined.Valid(member) && !(restored with { Network = network }).Valid(member),
+            "members of a Radmin network must have virtual addresses");
+        require(!(joined with { Contacts = [] }).Valid(member) && !(joined with { Others = [new(network,[new(code)])] }).Valid(member),
+            "each network has a known owner and a unique id");
+        require(!(joined with { AwaitingInvite = true }).Valid(member) && !(profile with { AwaitingInvite = true }).Valid(member),
+            "a guest waiting for an invite cannot already have a group or a roster");
+
+        var savedGroups = Enumerable.Range(1,SocialProfile.MaxGroups-1)
+            .Select(i => new SavedNetwork(new(Guid.NewGuid(),"Group " + i,member),[])).ToArray();
+        require((joined with { Others = savedGroups }).Valid(member) &&
+            !(joined with { Others = [..savedGroups,new(new(Guid.NewGuid(),"One too many",member),[])] }).Valid(member),
+            "the 25 group limit includes the current group and all saved groups");
+        require(NetworkInfo.ValidName("树屋 Team-01") && NetworkInfo.ValidName(new string('树',24)) &&
+            new[] { "", " ", " 两个", "分隔|符", "a\nb", "a\u202eb", new string('树',25) }.All(s => !NetworkInfo.ValidName(s)),
+            "group names allow internal spaces but reject blank, ambiguous, delimited and overlong input");
+
+        // Windows stores the DPAPI vault in the isolated folder. Do not touch
+        // the desktop user's system Keychain or Secret Service in CI.
+        if (!OperatingSystem.IsWindows()) return;
+        using var links = new TestFriendNetwork();
+        var root = Directory.CreateTempSubdirectory("jimmcl-social-");
+        MainWindow? owner = null;
+        try
+        {
+            owner = new MainWindow(root.CreateSubdirectory("ui").FullName);
+            using var first = new DesktopContext(owner,root.CreateSubdirectory("alice").FullName);
+            using var second = new DesktopContext(owner,root.CreateSubdirectory("bob").FullName);
+            using var third = new DesktopContext(owner,root.CreateSubdirectory("carol").FullName);
+            Exercise(first,second,third,require);
+        }
+        finally
+        {
+            owner?.Close();
+            Dispatcher.UIThread.RunJobs();
+            root.Delete(true);
+        }
+    }
+
+    static void Exercise(DesktopContext first, DesktopContext second, DesktopContext third, Action<bool,string> require)
+    {
+        void Until(Func<bool> ready, string reason)
+        {
+            var watch = Stopwatch.StartNew();
+            while (!ready() && watch.Elapsed < TimeSpan.FromSeconds(20))
+            {
+                Dispatcher.UIThread.RunJobs();
+                Thread.Sleep(5);
+            }
+            require(ready(),reason);
+        }
+        void Finish(Task task)
+        {
+            Until(() => task.IsCompleted,"social profile operation timed out");
+            task.GetAwaiter().GetResult();
+        }
+        bool Enroll(SocialService guest,FriendInvitation offer)
+        {
+            var join = guest.EnrollAsync(offer,CancellationToken.None);
+            Finish(join);
+            return join.GetAwaiter().GetResult();
+        }
+        static FriendCode Code(SocialService peer) => FriendCode.Parse(peer.MyCode().Encode())!;
+        static byte[] Saved(DesktopContext ctx) => File.ReadAllBytes(Path.Combine(ctx.Data,"social-v1.bin"));
+        static string[] Files(DesktopContext ctx) =>
+            Directory.GetFiles(ctx.Data,"*",SearchOption.AllDirectories)
+                .Where(path => Path.GetFileName(path) != "social-v1.lock")
+                .Order(StringComparer.Ordinal)
+                .Select(path => path + Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(path)))).ToArray();
+
+        // Seed only the temporary profile's existing skin cache. No account or HTTP request.
+        string key = new('a',64);
+        first.Settings.Microsoft = true;
+        first.Settings.ProfileIssuer = Accounts.Client;
+        first.Settings.ProfileName = "AlexFixture";
+        first.Settings.PreferMicrosoft = true;
+        first.Settings.ProfileSkin = "https://textures.minecraft.net/texture/" + key;
+        var avatars = Directory.CreateDirectory(Path.Combine(first.Data,"avatars"));
+        File.Copy(Path.Combine(AppContext.BaseDirectory,"Images","Skins","Alex.png"),Path.Combine(avatars.FullName,key+".png"));
+        FriendCode a,b;
+        string portrait;
+        NetworkInfo original,personal,camp;
+        using (var bob = new SocialService(second))
+        using (var alice = new SocialService(first))
+        {
+            Finish(alice.OpenAsync("LocalAlice",2,true,false,groupName:"树屋小队"));
+            Finish(bob.OpenAsync("LocalBob",1,false,false,groupName:"落日工坊"));
+            bob.SetGame("Minecraft 1.21.4");
+            Until(() => alice.Online && bob.Online,"both test links started");
+            a = Code(alice);
+            b = Code(bob);
+            original = alice.ActiveNetwork!;
+            personal = bob.ActiveNetwork!;
+            require(a.Pin != b.Pin && a.LanAddress != b.LanAddress && SocialStorage.Exists(first.Data),"independent device identities");
+            require(original.Name == "树屋小队" && original.Owner == a.Pin &&
+                personal.Name == "落日工坊" && personal.Owner == b.Pin && personal.Id != original.Id &&
+                alice.Profile is { AwaitingInvite:false, Others.Length:0 } && bob.Profile is { AwaitingInvite:false, Others.Length:0 } &&
+                !bob.Send(a.Pin,"before joining") && !bob.SendGroup("alone"),"each creator starts in their own named group");
+            using var duplicate = new SocialService(first);
+            bool locked = false;
+            try { Finish(duplicate.OpenAsync("",0,false,true)); }
+            catch (IOException) { locked = true; }
+            require(locked && !duplicate.Online,"an active profile must have a single owner");
+
+            var notices = new List<(string Pin, bool Message)>();
+            bob.Notice += (pin,message) => notices.Add((pin,message));
+            alice.SetGame("Fabric 26.3");
+            var stale = alice.Invitation()!;
+            var offer = FriendInvitation.Open(alice.Invitation(renew:true)!.Code,DateTimeOffset.UtcNow)!;
+            var packet = System.Buffers.Text.Base64Url.DecodeFromChars(offer.Code.AsSpan(6));
+            // Keep the original random bytes while replacing the advertised network ID.
+            System.Text.Encoding.ASCII.GetBytes(Guid.NewGuid().ToString("N")).CopyTo(packet,40);
+            var edited = FriendInvitation.Open("JNET1-"+System.Buffers.Text.Base64Url.EncodeToString(packet),DateTimeOffset.UtcNow)!;
+            require(edited.Network.Id != original.Id && !Enroll(bob,edited) && alice.Chats.Count == 0,
+                "an invitation with a different group ID is not accepted");
+            packet = System.Buffers.Text.Base64Url.DecodeFromChars(offer.Code.AsSpan(6));
+            int label = packet.AsSpan().IndexOf("树屋小队"u8);
+            require(label >= 0,"the invitation carries the selected group name");
+            "树屋大队"u8.CopyTo(packet.AsSpan(label));
+            var relabeled = FriendInvitation.Open("JNET1-"+System.Buffers.Text.Base64Url.EncodeToString(packet),DateTimeOffset.UtcNow)!;
+            require(relabeled.Network == (original with { Name = "树屋大队" }) && !Enroll(bob,relabeled) &&
+                bob.ActiveNetwork == personal && alice.Chats.Count == 0,"editing the group name cannot reuse an invitation");
+            require(!Enroll(bob,stale) && !Enroll(bob,offer with { Contact = a with { LanAddress = "26.1.2.99" } }) &&
+                bob.ActiveNetwork?.Owner == b.Pin && alice.Chats.Count == 0,"stale or misrouted invites do not change either network");
+            require(Enroll(bob,offer) && bob.ActiveNetwork == original && bob.Invitation() == null,
+                "a current owner invite admits a member without a reciprocal request");
+            Until(() => alice.Chats.ContainsKey(b.Pin) && bob.Chats.ContainsKey(a.Pin),"joined peers see each other");
+            alice.SetPinned(b.Pin,true);
+            var toBob = alice.Chats[b.Pin];
+            var toAlice = bob.Chats[a.Pin];
+            Until(() => toBob.Online && toAlice.Online && toAlice.Game == "Fabric 26.3","exchange presence on pairing");
+            require(notices.SequenceEqual([(a.Pin,false)]),"one online notice");
+            alice.SetGame("Private world 26.3");
+            require(alice.Game == "Fabric 26.3","custom game label suppressed");
+            alice.UpdateProfile(a.Name,a.Face,false);
+            Until(() => toAlice.Game == "","stop sharing game immediately");
+            alice.UpdateProfile(a.Name,a.Face,true);
+            Until(() => toAlice.Game == "Fabric 26.3","resume sharing active game");
+            require(!bob.RequestJoin(a.Pin),"closed room cannot be requested");
+            alice.UpdateProfile(a.Name,a.Face,true,join:FriendJoin.Ask);
+            Until(() => toAlice.RemoteJoin == FriendJoin.Ask,"ask policy sent with presence");
+            require(bob.RequestJoin(a.Pin),"mutual friend can request");
+            Until(() => toBob.JoinRequest != Guid.Empty,"owner receives ask request");
+            var request = toBob.JoinRequest;
+            require(alice.TakeJoinRequest(b.Pin,request),"owner can consume the request");
+            int offers = 0;
+            bob.JoinReady += (pin,game,port) =>
+            {
+                if (pin == a.Pin && game == "Fabric 26.3" && port == 51735) offers++;
+            };
+            require(bob.GameEndpoint(a.Pin,51735)?.Equals(new IPEndPoint(alice.LocalAddress!,51735)) == true &&
+                bob.GameEndpoint(a.Pin,RadminNetwork.Port) == null && bob.GameEndpoint(a.Pin,0) == null,
+                "a game endpoint uses the authenticated member address and a distinct game port");
+            alice.JoinReply(b.Pin,Guid.NewGuid(),51735);
+            alice.JoinReply(b.Pin,request,51735);
+            alice.JoinReply(b.Pin,request,51735);
+            Until(() => offers == 1,"valid response accepted only once");
+            alice.UpdateProfile(a.Name,a.Face,true,join:FriendJoin.Closed);
+            alice.SetGame("");
+            Until(() => toAlice.Game == "","stop game without disconnecting");
+            require(bob.GameEndpoint(a.Pin,51735) == null,"the stopped game cannot be joined");
+
+            require(!alice.Profile!.FollowProfile && alice.FacePixels == "" && toAlice.FacePixels == "",
+                "cached Microsoft portrait stays private by default");
+            alice.UpdateProfile(a.Name,6,true,true);
+            Until(() => alice.Profile!.FollowProfile && alice.FacePixels.Length == 256 && toAlice.FacePixels == alice.FacePixels,
+                "opted-in portrait reaches paired peer");
+            portrait = alice.FacePixels;
+            require(toAlice.RemoteSkin == "6AlexFixture:aaaaaaaaaaaaaaaa" && toBob.RemoteSkin == "",
+                "only the opted-in public Java name and short revision are sent");
+            first.Accounts.UseOffline("OfflineFixture");
+            alice.RefreshFace();
+            Until(() => alice.FacePixels == "" && toAlice.FacePixels == "" && toAlice.FaceOverride == 6,
+                "offline account clears portrait and restores chosen face");
+            first.Accounts.SelectMode(true);
+            alice.RefreshFace();
+            Until(() => alice.FacePixels == portrait && toAlice.FacePixels == portrait,"return to Microsoft profile restores portrait");
+            alice.UpdateProfile(a.Name,a.Face,true,false);
+            Until(() => !alice.Profile!.FollowProfile && alice.FacePixels == "" && toAlice.FacePixels == "" && toAlice.FaceOverride == a.Face,
+                "disabling portrait sharing updates remote face");
+
+            var filesA = Files(first);
+            var filesB = Files(second);
+            const string chat = "private-chat-6ebaa1\n你好";
+            toBob.Draft = chat;
+            require(!alice.Send(b.Pin,"   ") && !alice.Send(b.Pin,"x\u202ey") &&
+                !alice.Send(b.Pin,new string('x',2001)) && toBob.Draft == chat,"reject invalid messages without losing draft");
+            require(alice.Send(b.Pin,chat) && toBob.Draft == "" && toBob.Lines.Single().Receipt == Receipt.Pending,
+                "pending outgoing chat");
+            Until(() => toBob.Lines.Single().Receipt == Receipt.Delivered,"message receipt");
+            require(toAlice.Lines.Single() is { Text: chat, Receipt: Receipt.Incoming } received &&
+                received.Id == toBob.Lines.Single().Id && toAlice.Unread == 1 && toBob.Unread == 0 &&
+                notices.SequenceEqual([(a.Pin,false),(a.Pin,true)]),"one incoming message with matching receipt and unread count");
+            require(bob.Send(a.Pin,"reply"),"send reply");
+            Until(() => toAlice.Lines.Last().Receipt == Receipt.Delivered && toBob.Unread == 1,"reverse delivery");
+            require(toBob.Game == "" && bob.Game == "","presence hidden by sender preference");
+            byte[] savedA = Saved(first);
+            require(Files(first).SequenceEqual(filesA) && Files(second).SequenceEqual(filesB) &&
+                savedA.AsSpan().IndexOf(Encoding.UTF8.GetBytes(b.Pin)) < 0 && savedA.AsSpan().IndexOf("LocalAlice"u8) < 0,
+                "encrypted contacts and no disk history for chat");
+
+            using (var carol = new SocialService(third))
+            {
+                Finish(carol.OpenAsync("LocalCarol",3,true,false));
+                var c = Code(carol);
+                require(carol.Profile is { AwaitingInvite:true, Network:null, Others.Length:0, Contacts.Length:0 } &&
+                    carol.Invitation() == null && !carol.SendGroup("before joining"),
+                    "a new guest waits for an invite without creating a group");
+                require(Enroll(carol,offer) && carol.ActiveNetwork == original &&
+                    carol.Profile is { AwaitingInvite:false, Others.Length:0 },
+                    "the same invite admits a second member without saving a personal group");
+                Until(() => bob.Chats.TryGetValue(c.Pin,out var bc) && bc.Online &&
+                    carol.Chats.TryGetValue(b.Pin,out var cb) && cb.Online &&
+                    alice.Chats.TryGetValue(c.Pin,out var ac) && ac.Online && carol.Chats[a.Pin].Online,
+                    "the owner distributes the roster and members connect directly");
+                require(alice.Chats.Count == 2 && bob.Chats.Count == 2 && carol.Chats.Count == 2 &&
+                    alice.Group.Online && bob.Group.Online && carol.Group.Online &&
+                    carol.Chats.Values.All(thread => thread.Lines.Count == 0),
+                    "joining a room exposes neither private chats nor a self contact");
+                carol.UpdateProfile("CarolNew",4,true);
+                Until(() => bob.Chats[c.Pin] is { Name:"CarolNew", FaceOverride:4 } &&
+                    alice.Chats[c.Pin] is { Name:"CarolNew", FaceOverride:4 },"renames and avatars reach every member");
+                var groupNotices = new List<(string Pin,string Text)>();
+                bob.GroupNotice += (pin,text) => groupNotices.Add((pin,text));
+                const string groupText = "group-chat-d287c1 你好";
+                carol.Group.Draft = groupText;
+                var saved = new[] { Saved(first), Saved(second), Saved(third) };
+                require(!carol.SendGroup("  ") && !carol.SendGroup("x\u202ey") && carol.Group.Draft == groupText &&
+                    carol.SendGroup(groupText) && carol.Group.Draft == "","only a sent group message clears the draft");
+                Until(() => alice.Group.Lines.Count == 1 && bob.Group.Lines.Count == 1,"both members receive the group frame");
+                var line = carol.Group.Lines.Single();
+                require(line is { Text:groupText, Receipt:Receipt.Delivered, AuthorName:"CarolNew" } &&
+                    line.AuthorPin == c.Pin && carol.Group.Unread == 0 && groupNotices.SequenceEqual([(c.Pin,groupText)]) &&
+                    new[] { alice, bob }.All(peer => peer.Group.Unread == 1 &&
+                        peer.Group.Lines.Single() is { Receipt:Receipt.Incoming, Text:groupText, AuthorName:"CarolNew" } receivedGroup &&
+                        receivedGroup.AuthorPin == c.Pin && receivedGroup.Id == line.Id && peer.Chats[c.Pin].Lines.Count == 0),
+                    "a group message carries its author and has one unread notice separate from private chat");
+                require(Saved(first).SequenceEqual(saved[0]) && Saved(second).SequenceEqual(saved[1]) &&
+                    Saved(third).SequenceEqual(saved[2]),"group chat does not write message history to the profile");
+
+                bool renameRejected = false;
+                try { bob.RenameNetwork("成员改名"); }
+                catch (InvalidDataException) { renameRejected = true; }
+                require(renameRejected && bob.ActiveNetwork == original && alice.Invitation() == offer,
+                    "a member cannot rename the group or invalidate the owner's invite");
+                bool invalidName = false;
+                try { alice.RenameNetwork("   "); }
+                catch (InvalidDataException) { invalidName = true; }
+                require(invalidName && alice.ActiveNetwork == original && alice.Invitation() == offer,
+                    "an invalid group name leaves the current name and invite intact");
+                bob.Group.Draft = "saved draft";
+                alice.Group.Draft = "owner draft";
+                toBob.Draft = "private draft";
+                var renamed = original with { Name = "树屋 联机社" };
+                alice.RenameNetwork(renamed.Name);
+                Until(() => alice.ActiveNetwork == renamed && bob.ActiveNetwork == renamed && carol.ActiveNetwork == renamed,
+                    "the owner's new group name reaches both online members with unchanged identity");
+                require(new[] { alice,bob,carol }.All(peer => peer.Profile!.Contacts.Length == 2 &&
+                        peer.Chats.Count == 2 && peer.Chats.Values.All(thread => thread.Online) &&
+                        peer.Group.Lines.Single().Id == line.Id) &&
+                    alice.Profile!.Contacts.Contains(new Contact(b,true)) && alice.Group.Draft == "owner draft" &&
+                    alice.Chats[b.Pin].Draft == "private draft" && bob.Group.Draft == "saved draft",
+                    "renaming preserves membership, pins, online conversations and drafts");
+                var revised = alice.Invitation()!;
+                require(revised.Network == renamed && revised.Code != offer.Code &&
+                    FriendInvitation.Open(revised.Code,DateTimeOffset.UtcNow) == revised &&
+                    !Enroll(carol,offer) && carol.ActiveNetwork == renamed,
+                    "renaming rotates the invite and rejects its previous name");
+                alice.RenameNetwork(original.Name);
+                Until(() => bob.ActiveNetwork == original && carol.ActiveNetwork == original,
+                    "a second rename reaches every connected member");
+                require(!Enroll(carol,offer) && carol.Profile!.Others.Length == 0,
+                    "restoring the original name does not revive an old invite or create a duplicate group");
+
+                bob.CreateNetwork("篝火营地");
+                camp = bob.ActiveNetwork!;
+                Until(() => !toBob.Online && !carol.Chats[b.Pin].Online,"changing rooms closes old member links");
+                require(camp.Name == "篝火营地" && camp.Owner == b.Pin && camp.Id != personal.Id && camp.Id != original.Id &&
+                    Code(bob) == b && bob.Chats.Count == 0 && !bob.Group.Online && bob.Group.Lines.Count == 0 &&
+                    bob.Group.Unread == 0 && bob.Group.Draft == "" && !bob.Send(a.Pin,"wrong room") &&
+                    !bob.SendGroup("wrong room"),"rooms isolate contacts, group conversations and drafts");
+                bob.Group.Draft = "camp draft";
+                bob.SwitchNetwork(personal.Id);
+                require(bob.ActiveNetwork == personal && bob.Invitation()?.Network == personal &&
+                    bob.Group.Draft == "" && bob.Chats.Count == 0 && !bob.SendGroup("wrong room") &&
+                    bob.Profile!.Others.Length == 2 && bob.Profile.Others.Any(n => n.Info == camp && n.Members.Length == 0) &&
+                    bob.Profile.Others.Any(n => n.Info == original && n.Members.Length == 2),
+                    "only the selected group is active and the two inactive groups retain their own memberships");
+                bob.Group.Draft = "workshop draft";
+                bob.SwitchNetwork(camp.Id);
+                require(bob.ActiveNetwork == camp && bob.Invitation()?.Network == camp && bob.Group.Draft == "camp draft" &&
+                    !toBob.Online && !carol.Chats[b.Pin].Online,"a third group restores its own draft without reconnecting the first");
+                require(carol.SendGroup("old room"),"remaining members can keep chatting");
+                Until(() => alice.Group.Lines.Count == 2,"old room delivery");
+                bob.SwitchNetwork(original.Id);
+                Until(() => toBob.Online && bob.Chats[a.Pin].Online && bob.Chats[c.Pin].Online &&
+                    carol.Chats[b.Pin].Online,"switching back reconnects known members");
+                require(bob.ActiveNetwork == original && bob.Invitation() == null &&
+                    bob.Group.Draft == "saved draft" && bob.Group.Unread == 1 &&
+                    bob.Group.Lines.Single().Id == line.Id && groupNotices.Count == 1 && bob.Chats[a.Pin].Lines.Count == 2,
+                    "switching back restores only that room's in-memory messages and draft");
+            }
+            alice.UpdateProfile(a.Name,a.Face,true,true);
+            alice.Pause();
+            Until(() => !bob.Chats[a.Pin].Online && !bob.Group.Online,"peer sees pause");
+            require(!alice.Online && !toBob.Online && !bob.Send(a.Pin,chat) && alice.Invitation() == null &&
+                !bob.SendGroup(chat),"pause closes both ends and suspends invitations");
+        }
+        // A fresh observer can report a real sign-in without the previous session's notification cooldown.
+        using var observer = new SocialService(second);
+        var signIns = new List<string>();
+        observer.Notice += (pin,message) => { if (!message) signIns.Add(pin); };
+        Finish(observer.OpenAsync("",0,false,true));
+        require(observer.ActiveNetwork == original && observer.Profile is { AwaitingInvite:false, Others.Length:2 } reopened &&
+            reopened.Others.Any(n => n.Info == personal && n.Members.Length == 0) &&
+            reopened.Others.Any(n => n.Info == camp && n.Members.Length == 0) &&
+            observer.Chats.Count == 2 && observer.Invitation() == null,
+            "restart restores all three named groups and reconnects only the last selected group");
+        var settings = LocalState.Load(first.Data);
+        settings.UpdateMode = 2;
+        settings.UpdateRelease = settings.UpdateSnapshot = false;
+        settings.Language = "zh-CN";
+        settings.Animations = false;
+        File.WriteAllText(Path.Combine(first.Data,"launcher-consent.v1"),"1");
+        var window = new MainWindow(first.Data,settings);
+        try
+        {
+            window.Show(); // Avalonia.Headless. No navigation to Friends or manual connection.
+            var resumed = window.Friends;
+            Until(() => resumed.Online && resumed.Chats[b.Pin].Online && observer.Chats[a.Pin].Online &&
+                observer.Chats[a.Pin].FacePixels == portrait,"startup reconnects on home after a temporary pause");
+            require(signIns.SequenceEqual([a.Pin]),"paired observer receives a fresh online notice");
+            require(Code(resumed) == a && resumed.Profile!.FollowProfile && resumed.Profile.Face == a.Face &&
+                resumed.ActiveNetwork == original && observer.ActiveNetwork == original && resumed.Profile.Contacts.Length == 2 &&
+                resumed.Profile.Contacts.Single(member => member.Code.Pin == b.Pin) == new Contact(b,true) &&
+                resumed.Chats[b.Pin] is { Lines.Count: 0, Unread: 0 } && resumed.Group is { Lines.Count: 0, Unread: 0 } &&
+                observer.Group is { Lines.Count: 0, Unread: 0, Draft: "" },
+                "startup restores the network, identity, linked avatar, fallback face and pin without chat history");
+        }
+        finally { window.Close(); }
+        Until(() => !observer.Chats[a.Pin].Online,"peer sees launcher exit");
+        using (var restarted = new SocialService(first))
+        {
+            Finish(restarted.OpenAsync("",0,false,true));
+            Until(() => restarted.Chats[b.Pin].Online && observer.Chats[a.Pin].Online,"automatic presence on restart");
+            restarted.CreateNetwork("Archive");
+            Until(() => !observer.Chats[a.Pin].Online,"switching the owner disconnects the old room");
+            require(!restarted.Chats.ContainsKey(b.Pin) && !restarted.Send(b.Pin,"old room") &&
+                restarted.Invitation()?.Network.Name == "Archive","new room has an independent invitation and member list");
+        }
+        using (var storage = SocialStorage.OpenAsync(first).GetAwaiter().GetResult())
+            require(storage.Read() is { Network.Name:"Archive", Contacts.Length:0 } state &&
+                state.Others.Single(room => room.Info == original).Members.Contains(new Contact(b,true)),
+                "saved active room and previous room membership survive exit");
+        byte[] damaged = Saved(first);
+        damaged[^1] ^= 1;
+        File.WriteAllBytes(Path.Combine(first.Data,"social-v1.bin"),damaged);
+        using var invalid = new SocialService(first);
+        bool rejected = false;
+        try { Finish(invalid.OpenAsync("",0,false,true)); }
+        catch (CryptographicException) { rejected = true; }
+        require(rejected && !invalid.Online && Saved(first).SequenceEqual(damaged),"do not replace an unreadable profile");
+    }
+}
+
+// Headless application tests run on the UI thread. Each test owns a separate
+// directory of live identities. No listener, DNS request or external account
+// is involved. SocialService queues the callbacks on its normal dispatcher.
+internal sealed class TestFriendNetwork : IDisposable
+{
+    readonly Dictionary<string,Link> devices = new(StringComparer.Ordinal);
+    readonly Dictionary<string,IPAddress> addresses = new(StringComparer.Ordinal);
+
+    public TestFriendNetwork()
+    {
+        if (SocialService.TestLinkFactory != null)
+            throw new InvalidOperationException("A friend fixture is already active.");
+        RadminNetwork.TestAdapter = () => IPAddress.Parse("26.1.2.1");
+        SocialService.TestLinkFactory = (pin,networkId) =>
+        {
+            if (!addresses.TryGetValue(pin,out var address))
+            {
+                address = IPAddress.Parse($"26.1.2.{addresses.Count+1}");
+                addresses.Add(pin,address);
+            }
+            return new Link(devices,pin,networkId,address);
+        };
+        FriendPortraits.TestLookup = (name,_) =>
+        {
+            string? skin = name switch { "AlexFixture" => "Alex.png", "OakPlayer" => "Kai.png", _ => null };
+            return Task.FromResult(skin == null ? "" : ProfileFace.FromPng(File.ReadAllBytes(
+                Path.Combine(AppContext.BaseDirectory,"Images","Skins",skin))));
+        };
+    }
+
+    public void Dispose()
+    {
+        SocialService.TestLinkFactory = null;
+        RadminNetwork.TestAdapter = null;
+        FriendPortraits.TestLookup = null;
+        foreach (var link in devices.Values.ToArray()) link.Dispose();
+    }
+
+    sealed class Link(Dictionary<string,Link> devices,string identity,Guid networkId,IPAddress address) : IFriendLink
+    {
+        readonly HashSet<string> active = new(StringComparer.Ordinal);
+        FriendCode[] contacts = [];
+        public bool Online { get; private set; }
+        public IPAddress? Address => Online ? address : null;
+        Guid NetworkId { get; } = networkId;
+        bool Reaches(string pin,Link peer) => contacts.Any(contact => contact.Pin == pin &&
+            RadminNetwork.Endpoint(address,contact) is { } target && target.Address.Equals(peer.Address));
+        private Func<string,string,FriendCode,Task<bool>>? admission;
+        public void SetEnrollment(Func<string,string,FriendCode,Task<bool>> accept) => admission = accept;
+        public Task<bool> EnrollAsync(FriendCode peer,string action,FriendCode own,CancellationToken token)
+        {
+            token.ThrowIfCancellationRequested();
+            // Enrollment can cross rooms. Normal frames require both membership lists and the same room.
+            if (!Online || own.Pin != identity || own.LanAddress != address.ToString() ||
+                !devices.TryGetValue(peer.Pin,out var remote) || !remote.Online || remote.admission == null ||
+                RadminNetwork.Endpoint(address,peer) is not { } target || !target.Address.Equals(remote.Address))
+                return Task.FromResult(false);
+            return remote.admission(identity,action,own);
+        }
+        public event Action? AvailabilityChanged;
+        public event Action<string,bool>? ConnectionChanged;
+        public event Action<string,string>? Received;
+
+        public void Start()
+        {
+            if (Online) return;
+            devices.Add(identity,this);
+            Online = true;
+            AvailabilityChanged?.Invoke();
+            Refresh();
+        }
+
+        public void SetPeers(IEnumerable<FriendCode> peers)
+        {
+            contacts = peers.ToArray();
+            if (Online) Refresh();
+        }
+
+        void Refresh()
+        {
+            foreach (var (pin,other) in devices)
+            {
+                if (pin == identity) continue;
+                bool paired = Online && other.Online && other.NetworkId == NetworkId &&
+                    Reaches(pin,other) && other.Reaches(identity,this);
+                if (paired == active.Contains(pin)) continue;
+                if (paired)
+                {
+                    active.Add(pin);
+                    other.active.Add(identity);
+                }
+                else
+                {
+                    active.Remove(pin);
+                    other.active.Remove(identity);
+                }
+                ConnectionChanged?.Invoke(pin,paired);
+                other.ConnectionChanged?.Invoke(identity,paired);
+            }
+        }
+
+        public bool TrySend(string pin,string data)
+        {
+            if (!Online || !active.Contains(pin) || !devices.TryGetValue(pin,out var other) ||
+                !other.Online || other.NetworkId != NetworkId || !other.active.Contains(identity)) return false;
+            other.Received?.Invoke(identity,data);
+            return true;
+        }
+
+        public void Dispose()
+        {
+            if (!Online) return;
+            Online = false;
+            devices.Remove(identity);
+            Refresh();
+            AvailabilityChanged?.Invoke();
+        }
+    }
+}

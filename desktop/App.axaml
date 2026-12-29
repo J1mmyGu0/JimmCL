@@ -132,6 +132,21 @@
       <Setter Property="Background" Value="White" />
       <Setter Property="Foreground" Value="{DynamicResource JimmBlue}" />
     </Style>
+    <Style Selector="Button.friendPopOut">
+      <Setter Property="Margin" Value="8,0,0,0" />
+      <Setter Property="Padding" Value="10,3" />
+      <Setter Property="Background" Value="#1FFFFFFF" />
+      <Setter Property="BorderBrush" Value="#CCFFFFFF" />
+      <Setter Property="Foreground" Value="White" />
+    </Style>
+    <Style Selector="Button.friendPopOut:pointerover">
+      <Setter Property="Background" Value="White" />
+      <Setter Property="Foreground" Value="{DynamicResource JimmBlue}" />
+    </Style>
+    <Style Selector="Button.friendPopOut:pressed">
+      <Setter Property="Background" Value="{DynamicResource ColorBrush6}" />
+      <Setter Property="Foreground" Value="{DynamicResource ColorBrush2}" />
+    </Style>
     <Style Selector="Button.pill.current">
       <Setter Property="Background" Value="{DynamicResource JimmBlue}" />
       <Setter Property="Foreground" Value="White" />

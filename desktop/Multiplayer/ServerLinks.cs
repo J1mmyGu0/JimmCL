@@ -104,6 +104,7 @@ public sealed partial class MultiplayerPages
 
     private async Task SignInAsync(bool restore, Control? owner = null)
     {
+        if (account != null && account.SessionExpiryUtc <= DateTime.UtcNow) account = null;
         if (signingOut || signingIn != null || account != null) return;
         sessionRevision++;
         using var login = CancellationTokenSource.CreateLinkedTokenSource(closing.Token);

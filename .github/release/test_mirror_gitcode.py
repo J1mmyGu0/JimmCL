@@ -7,8 +7,8 @@ spec=importlib.util.spec_from_file_location('mirror',root/'.github/release/mirro
 m=importlib.util.module_from_spec(spec);spec.loader.exec_module(m)
 
 class MirrorTests(unittest.TestCase):
-    def run_flow(self,pre=False,existing=False,conflict=False):
-        tag='v1.0.9'; name='JimmCL-v1.0.9.exe'; data=b'verified binary'; sha=m.digest(data)
+    def run_flow(self,pre=False,existing=False,conflict=False,tag='v1.0.9'):
+        name=f'JimmCL-{tag}.exe'; data=b'verified binary'; sha=m.digest(data)
         sums=(sha+'  '+name+'\n').encode(); payloads={name:data,'SHA256SUMS.txt':sums}
         assets=[dict(name=n,size=len(b),digest='sha256:'+m.digest(b),browser_download_url=f'https://github.com/J1mmyGu0/JimmCL/releases/download/{tag}/{n}') for n,b in payloads.items()]
         source=dict(tag_name=tag,name=tag,body='Short notes',prerelease=pre,draft=False,assets=assets)
@@ -60,6 +60,11 @@ class MirrorTests(unittest.TestCase):
                 self.assertEqual(state['release']['prerelease'],pre)
     def test_stable_verifies_before_promotion(self):self.run_flow()
     def test_prerelease_stays_prerelease(self):self.run_flow(pre=True)
+    def test_desktop_preview(self):self.run_flow(pre=True,tag='v2.0.0-pre.1')
+    def test_desktop_preview_cannot_be_promoted(self):
+        with self.assertRaises(m.MirrorError):self.run_flow(pre=False,tag='v2.0.0-pre.1')
+    def test_old_experimental_tags_rejected(self):
+        with self.assertRaises(m.MirrorError):self.run_flow(pre=True,tag='v2.15.1-ce-modfix.1')
     def test_existing_identical_files_are_not_uploaded(self):self.run_flow(existing=True)
     def test_conflicting_binary_is_not_replaced(self):self.run_flow(existing=True,conflict=True)
     def test_upload_destination_and_credentials(self):
