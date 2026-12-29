@@ -1,4 +1,3 @@
-using System.Net;
 using System.Net.Http;
 using System.Net.Http.Json;
 using System.Text.Json;
@@ -9,7 +8,6 @@ namespace JimmCL.Desktop.ResourcesUi;
 
 internal enum Kind { Mod, Modpack, Resourcepack, Shader, Datapack, World, Plugin }
 internal enum Source { All, Modrinth, CurseForge, Builder }
-internal enum CatalogKeyStatus { Valid, Invalid, Unavailable, RateLimited }
 
 internal sealed record Query(Kind Kind, Source Source, string Text, string Game, string Loader, string Category);
 internal sealed record Project(Kind Kind, Source Source, string Id, string Name, string Author, string Description,
@@ -41,8 +39,6 @@ internal sealed class Catalog(DesktopContext context)
 {
     private const int PageSize = 20;
     private const string BuilderHost = "www.ddmine.qd.je";
-    private const string CurseForgeOrigin = "https://api.curseforge.com/v1/";
-    private const string UserAgent = "J1mmyGu0/JimmCL (+https://github.com/J1mmyGu0/JimmCL)";
     private static readonly HttpClient Api = new(new HttpClientHandler { AllowAutoRedirect = false, UseCookies = false })
     {
         Timeout = TimeSpan.FromSeconds(30), MaxResponseContentBufferSize = 32 * 1024 * 1024
@@ -50,61 +46,6 @@ internal sealed class Catalog(DesktopContext context)
 
     private string BuilderKey => context.BuilderKey.Trim();
     private static string Escape(string argument) => Uri.EscapeDataString(argument);
-
-    private static readonly HttpClient KeyCheckApi = new(new HttpClientHandler
-    {
-        AllowAutoRedirect = false, UseCookies = false
-    });
-
-    internal static async Task<CatalogKeyStatus> ValidateCurseForgeKeyAsync(
-        string key, CancellationToken ct, HttpMessageHandler? testHandler = null)
-    {
-        ct.ThrowIfCancellationRequested();
-        if (string.IsNullOrEmpty(key) || key.Length > 1024 || key.Any(c => c < '!' || c > '~'))
-            return CatalogKeyStatus.Invalid;
-
-        try
-        {
-            // Validate only against the official catalogue. Never persist a candidate or use a mirror.
-            using var testClient = testHandler == null ? null : new HttpClient(testHandler, disposeHandler: false);
-            using var request = new HttpRequestMessage(HttpMethod.Get,
-                CurseForgeOrigin + "mods/search?gameId=432&classId=6&pageSize=1&index=0");
-            request.Headers.UserAgent.ParseAdd(UserAgent);
-            request.Headers.Add("x-api-key", key);
-            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
-            timeout.CancelAfter(TimeSpan.FromSeconds(10));
-            using var response = await (testClient ?? KeyCheckApi).SendAsync(request,
-                HttpCompletionOption.ResponseHeadersRead, timeout.Token).ConfigureAwait(false);
-            ct.ThrowIfCancellationRequested();
-            switch (response.StatusCode)
-            {
-                case HttpStatusCode.Unauthorized:
-                case HttpStatusCode.Forbidden: return CatalogKeyStatus.Invalid;
-                case HttpStatusCode.TooManyRequests: return CatalogKeyStatus.RateLimited;
-                case HttpStatusCode.OK: break;
-                default: return CatalogKeyStatus.Unavailable;
-            }
-
-            await response.Content.LoadIntoBufferAsync(1024 * 1024, timeout.Token).ConfigureAwait(false);
-            using var json = JsonDocument.Parse(await response.Content.ReadAsByteArrayAsync(timeout.Token).ConfigureAwait(false));
-            ct.ThrowIfCancellationRequested();
-            if (!json.RootElement.TryGetProperty("data", out var data) ||
-                data.ValueKind != JsonValueKind.Array || data.GetArrayLength() != 1)
-                return CatalogKeyStatus.Unavailable;
-            var mod = data[0];
-            return mod.TryGetProperty("gameId", out var game) && game.GetInt32() == 432 &&
-                mod.TryGetProperty("classId", out var type) && type.GetInt32() == 6 &&
-                mod.TryGetProperty("id", out var id) && id.GetInt32() > 0 &&
-                mod.TryGetProperty("name", out var name) && !string.IsNullOrWhiteSpace(name.GetString())
-                ? CatalogKeyStatus.Valid : CatalogKeyStatus.Unavailable;
-        }
-        catch (Exception)
-        {
-            // A server or handler can echo the header in an error. Only surface a status or caller cancellation.
-            ct.ThrowIfCancellationRequested();
-            return CatalogKeyStatus.Unavailable;
-        }
-    }
 
     private static string Id(string id) => Regex.IsMatch(id, @"\A[A-Za-z0-9_-]{1,100}\z")
         ? id : throw new InvalidDataException("Invalid project ID");
@@ -129,19 +70,16 @@ internal sealed class Catalog(DesktopContext context)
     {
         string origin = source switch
         {
-            Source.CurseForge => CurseForgeOrigin,
+            Source.CurseForge => "https://api.curseforge.com/v1/",
             Source.Builder => $"https://{BuilderHost}/api/launcher/v2/",
             Source.Modrinth => mirror ? "https://mod.mcimirror.top/modrinth/v2/" : "https://api.modrinth.com/v2/",
             _ => throw new ArgumentOutOfRangeException(nameof(source))
         };
         using var message = new HttpRequestMessage(post == null ? HttpMethod.Get : HttpMethod.Post, origin + relative);
-        message.Headers.UserAgent.ParseAdd(UserAgent);
+        message.Headers.UserAgent.ParseAdd("J1mmyGu0/JimmCL (+https://github.com/J1mmyGu0/JimmCL)");
         if (source is Source.Builder or Source.CurseForge)
         {
             string key = source == Source.Builder ? BuilderKey : context.CurseForgeKey.Trim();
-            if (source == Source.CurseForge && key.Length == 0)
-                throw new InvalidOperationException(context.T("请先在「设置 → 其他 → CurseForge」中配置 API 密钥",
-                    "Add your API key in Settings → Other → CurseForge", "請先在「設定 → 其他 → CurseForge」中設定 API 金鑰"));
             if (key.Length == 0)
                 throw new InvalidOperationException(context.T("缺少目录 API 密钥", "Missing catalog API key", "缺少目錄 API 金鑰"));
             message.Headers.Add("x-api-key", key);

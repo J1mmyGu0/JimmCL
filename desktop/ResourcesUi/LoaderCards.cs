@@ -348,9 +348,9 @@ internal sealed class LoaderCards
         {
             await app.LoadCatalogKeysAsync();
             if (string.IsNullOrWhiteSpace(app.CurseForgeKey))
-                throw new InvalidOperationException(T("下载 OptiFabric 需要先在设置中填写 CurseForge API 密钥。",
-                    "Set a CurseForge API key in Settings to download OptiFabric.",
-                    "下載 OptiFabric 需要先在設定中填寫 CurseForge API 金鑰。"));
+                throw new InvalidOperationException(T("当前构建未配置 CurseForge，暂时无法下载 OptiFabric。",
+                    "This build has no CurseForge configuration for downloading OptiFabric.",
+                    "目前的版本未設定 CurseForge，暫時無法下載 OptiFabric。"));
             var project = new Project(Kind.Mod, Source.CurseForge, "322385", "OptiFabric", "", "", 0, "", "");
             var files = await new Catalog(app).Versions(project, token);
             token.ThrowIfCancellationRequested();
