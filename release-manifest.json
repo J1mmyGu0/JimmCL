@@ -1,77 +1,177 @@
 {
-  "tag": "v1.1.0",
-  "title": "v1.1.0a",
-  "assetName": "JimmCL-v1.1.0.exe",
-  "size": 6597632,
-  "sha256": "c54363afe77fc2fbd75358622751f37e6cf119e990797feb6240fd13efb276d9",
-  "sourceCommit": "e0f7cab24bd4fd00c3b72c10c4aa2bc9227d23b4",
+  "tag": "v2.0.0-pre.1",
+  "title": "v2.0.0-pre.1",
+  "assetName": "JimmCL-v2.0.0-pre.1.exe",
+  "size": 16975410,
+  "sha256": "847cc3d2c069c8bc9f4bef224ded6ea28a6082fac614adb24af6678b918d0917",
   "prerelease": true,
+  "sourceCommit": "5ffe7bdab29f58a043f8e1068a35572fa29d33df",
+  "notes": "Try group chat, game status and join requests in JimmCL for Windows x64. Detached windows now follow your theme.\n\nRequires .NET 10 Runtime. For groups, connect to the same Radmin LAN network and share a JimmCL invite privately. Direct connections may reveal your public IP. Microsoft sign-in and play across separate PCs have not been verified.\n\n在 Windows x64 上试试群聊、游戏状态和加入游戏请求，独立窗口也会跟随启动器主题喵\n\n需要 .NET 10 运行时。使用群聊时，请先加入同一个小蓝盾网络，再私下分享 JimmCL 群邀请码。直连可能暴露公网 IP。微软登录和跨设备联机尚未实测。\n\n在 Windows x64 上試試群聊、遊戲狀態和加入遊戲請求，獨立視窗也會跟隨啟動器主題喵\n\n需要 .NET 10 執行階段。使用群聊時，請先加入同一個小藍盾網路，再私下分享 JimmCL 群邀請碼。直連可能暴露公網 IP。微軟登入和跨裝置連線尚未實測。\n\nRemoved Herobrine. / 移除了 Herobrine。",
   "parts": [
     {
       "offset": 0,
       "size": 524288,
-      "sha": "f877d66a64a0fd0d6ae9b275e7c911c3cd5901b1"
+      "sha": "bd98fd29f452a1a8e785e6a453a37b9433392c95"
     },
     {
       "offset": 524288,
       "size": 524288,
-      "sha": "7dd42da099ccff274faa7fa6a9ff42aede381fad"
+      "sha": "547155b6625663242710f889185148b61edd6ef5"
     },
     {
       "offset": 1048576,
       "size": 524288,
-      "sha": "9f8035dad60b91c4c2e62848141e367477cdfa91"
+      "sha": "bd5803ac9776442f0a8bbf766932073cb10b0ede"
     },
     {
       "offset": 1572864,
       "size": 524288,
-      "sha": "c4b0b7bb351403e8b9199da049dbd4a841f002d7"
+      "sha": "9fd20f6b33e10c1a19882463af43161139d3d448"
     },
     {
       "offset": 2097152,
       "size": 524288,
-      "sha": "069a5d699980b052c04610007e1e8ee37df6c916"
+      "sha": "cefd09a394d38ca77a09a5f50c3122f2314f7143"
     },
     {
       "offset": 2621440,
       "size": 524288,
-      "sha": "fb01a4f9f187813a760b48a5dfd2bc37b440a215"
+      "sha": "b8e50ec143ccce386b73ab8296f9f54e05ed8046"
     },
     {
       "offset": 3145728,
       "size": 524288,
-      "sha": "5482fb735078347c9e2926a0d38ed77bdba30b56"
+      "sha": "24f19ded173b889a15563ad2ed899b8a0c6c3333"
     },
     {
       "offset": 3670016,
       "size": 524288,
-      "sha": "d9507f5e3a5c1d133e238c5f824a170b05298b45"
+      "sha": "790543e042321404bf12563378a53f595ac55082"
     },
     {
       "offset": 4194304,
       "size": 524288,
-      "sha": "d5339616ee6e8dd32c26b95a18288dd05027df92"
+      "sha": "03d28ade733f557e72003fc9f27ae47545e8b8c1"
     },
     {
       "offset": 4718592,
       "size": 524288,
-      "sha": "1d92ecc49fe85fe4c2809a13ec856505e9a218e8"
+      "sha": "80a2fd78d82de9b87da78e63ead5e5e2c4fc0fc2"
     },
     {
       "offset": 5242880,
       "size": 524288,
-      "sha": "11db7e58c8d77717817fb8aa1285ec072bfc90d7"
+      "sha": "f94e52638592bddf40d7ac7c7ec2859769691e4f"
     },
     {
       "offset": 5767168,
       "size": 524288,
-      "sha": "379cdce01c89ddf9cc09a243704691a88987aae7"
+      "sha": "f27f9be10e461a0afc2290ac818331fff32fa5d4"
     },
     {
       "offset": 6291456,
-      "size": 306176,
-      "sha": "f89aef5c04f9e375982e3e71aff6c7fe3962d146"
+      "size": 524288,
+      "sha": "f74225e5c16a306e1f276657da86f9c68a1832fe"
+    },
+    {
+      "offset": 6815744,
+      "size": 524288,
+      "sha": "1fc4c169f532df9edb49b727b62fcd029533ddb9"
+    },
+    {
+      "offset": 7340032,
+      "size": 524288,
+      "sha": "ef25155c13ee30b9f5d1616c866362f67eafcbac"
+    },
+    {
+      "offset": 7864320,
+      "size": 524288,
+      "sha": "3677c5d432a1d7eb59f8d8b894b3f7b7b19a1fc0"
+    },
+    {
+      "offset": 8388608,
+      "size": 524288,
+      "sha": "a3babd0bd1ec077a7b03189c2fc58ccc04b1a96a"
+    },
+    {
+      "offset": 8912896,
+      "size": 524288,
+      "sha": "c3737724e67645aba0111f7b9c105fd95050d4b8"
+    },
+    {
+      "offset": 9437184,
+      "size": 524288,
+      "sha": "9198c4946c285521209ff192d402547887d75166"
+    },
+    {
+      "offset": 9961472,
+      "size": 524288,
+      "sha": "464432f6c60f171c8b264ad2ff67cb9893230b4b"
+    },
+    {
+      "offset": 10485760,
+      "size": 524288,
+      "sha": "11a74577f50b1f4afc71ff2d9cc74b3b8115f560"
+    },
+    {
+      "offset": 11010048,
+      "size": 524288,
+      "sha": "75cd324dae40502d34bc54989f7f3bdead7fcb57"
+    },
+    {
+      "offset": 11534336,
+      "size": 524288,
+      "sha": "2f16628c862741ca10f36dcf9a011aadeaf213fb"
+    },
+    {
+      "offset": 12058624,
+      "size": 524288,
+      "sha": "0da970617e5a7ffc3dd404071957a2662fd29f11"
+    },
+    {
+      "offset": 12582912,
+      "size": 524288,
+      "sha": "a5bbc2dd0faf3d23efb74219610a9aadaa74189a"
+    },
+    {
+      "offset": 13107200,
+      "size": 524288,
+      "sha": "7ae3c4a72cd9b5df7fcd3228996f1d370491fe43"
+    },
+    {
+      "offset": 13631488,
+      "size": 524288,
+      "sha": "870d5263a0ee33b38bb0b392a71bc61b76ec7fbd"
+    },
+    {
+      "offset": 14155776,
+      "size": 524288,
+      "sha": "4026a7c09fe119ac316b76edc58bc30ce47a169a"
+    },
+    {
+      "offset": 14680064,
+      "size": 524288,
+      "sha": "63ba8a5aedd7da76d0b19ae4283bf2f205880910"
+    },
+    {
+      "offset": 15204352,
+      "size": 524288,
+      "sha": "798f7d62489157fcc38cefab2b34c93cf0186293"
+    },
+    {
+      "offset": 15728640,
+      "size": 524288,
+      "sha": "a469a5ce9fabca2f62ba2098dd9c5448ed5c7728"
+    },
+    {
+      "offset": 16252928,
+      "size": 524288,
+      "sha": "1903793b38a667d324063d2fef3afefc7cad22cd"
+    },
+    {
+      "offset": 16777216,
+      "size": 198194,
+      "sha": "3a222e382acf407b104594667cf6f60f68335dfa"
     }
-  ],
-  "notes": "Own Microsoft app sign-in; the browser now opens only when clicked. Fixed a few bugs.\r\n\r\n简体：接入自己的微软应用，登录网页改为手动打开。修复了一些 bug 喵\r\n\r\n繁體：接入自己的微軟應用，登入網頁改為手動開啟。修復了一些 bug 喵\r\n\r\nNote: Microsoft Minecraft sign-in is pending app approval (403). / 微软正版登录待应用审核，暂不可用。 / 微軟正版登入待應用審核，暫不可用。\r\n\r\nRemoved Herobrine. / 移除了 Herobrine。 / 移除了 Herobrine。"
+  ]
 }
