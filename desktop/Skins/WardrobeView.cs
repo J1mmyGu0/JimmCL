@@ -129,7 +129,7 @@ internal sealed class WardrobeView
             {
                 _selectedLocal = null;
                 HideLocalDetail();
-                UpdateOfflineStatus();
+                if (!LaunchPolicy.OnlineOnly) UpdateOfflineStatus();
                 RefreshLocalFromDisk();
                 if (_openCapes)
                 {
@@ -313,11 +313,14 @@ internal sealed class WardrobeView
         actions.Children.Add(open);
         actions.Children.Add(refresh);
         settings.Children.Add(actions);
-        var clear = MakeButton("清除离线皮肤", "Clear offline skin", "清除離線皮膚");
-        clear.Click += (_, _) => ClearOfflineSkin();
-        var offline = D.Line("*,Auto", _offlineText, clear);
-        offline.IsVisible = !string.IsNullOrWhiteSpace(_context.OfflineSkinPath);
-        settings.Children.Add(offline);
+        if (!LaunchPolicy.OnlineOnly)
+        {
+            var clear = MakeButton("清除离线皮肤", "Clear offline skin", "清除離線皮膚");
+            clear.Click += (_, _) => ClearOfflineSkin();
+            var offline = D.Line("*,Auto", _offlineText, clear);
+            offline.IsVisible = !string.IsNullOrWhiteSpace(_context.OfflineSkinPath);
+            settings.Children.Add(offline);
+        }
         _statusText.IsVisible = false;
         _statusText.PropertyChanged += (_, e) =>
         {
@@ -594,14 +597,19 @@ internal sealed class WardrobeView
         };
         _localDetailModel = model;
         model.SelectionChanged += (_, _) => ChangeSelectedLocalModel();
-        var offline = MakeButton("设为离线皮肤", "Use offline", "設為離線皮膚");
-        offline.IsEnabled = !item.IsHd;
-        offline.Click += (_, _) => SetOfflineFromLocal(item);
+        var actions = new StackPanel { Spacing = 8, Children = { model } };
+        if (!LaunchPolicy.OnlineOnly)
+        {
+            var offline = MakeButton("设为离线皮肤", "Use offline", "設為離線皮膚");
+            offline.IsEnabled = !item.IsHd;
+            offline.Click += (_, _) => SetOfflineFromLocal(item);
+            actions.Children.Add(offline);
+        }
         var delete = MakeButton("从衣柜删除", "Remove from wardrobe", "從衣櫃刪除");
         delete.Click += async (_, _) => await DeleteLocalAsync(item);
+        actions.Children.Add(delete);
         var options = new Expander { Header = T("更多操作", "More actions", "更多操作"),
-            HorizontalAlignment = HorizontalAlignment.Stretch, Content = new StackPanel { Spacing = 8,
-                Children = { model, offline, delete } } };
+            HorizontalAlignment = HorizontalAlignment.Stretch, Content = actions };
         stack.Children.Add(options);
         if (item.IsHd) stack.Children.Add(ErrorText(T("高清皮肤无法应用到 Java 版账号。",
             "HD skins cannot be applied to Java accounts.", "高畫質皮膚無法套用至 Java 版帳號。")));
@@ -825,7 +833,7 @@ internal sealed class WardrobeView
 
         if (_lifetime.IsCancellationRequested) return false;
         var selected = _context.Account;
-        if (selected.Type == "legacy" && string.IsNullOrEmpty(selected.AuthServer))
+        if (!LaunchPolicy.OnlineOnly && selected.Type == "legacy" && string.IsNullOrEmpty(selected.AuthServer))
         {
             try
             {
@@ -1276,12 +1284,18 @@ internal sealed class WardrobeView
         var apply = MakeButton("应用皮肤", "Apply skin", "套用皮膚");
         apply.IsEnabled = !details.IsHd;
         apply.Click += async (_, _) => await ApplyRemoteAsync(details, status, apply);
-        var offline = MakeButton("设为离线皮肤", "Use as offline skin", "設為離線皮膚");
-        offline.IsEnabled = !details.IsHd;
-        offline.Click += async (_, _) => await SetOfflineFromRemoteAsync(details, status, offline);
+        var actions = new List<Button> { add, download, apply };
+        if (!LaunchPolicy.OnlineOnly)
+        {
+            var offline = MakeButton("设为离线皮肤", "Use as offline skin", "設為離線皮膚");
+            offline.IsEnabled = !details.IsHd;
+            offline.Click += async (_, _) => await SetOfflineFromRemoteAsync(details, status, offline);
+            actions.Add(offline);
+        }
         var original = MakeButton("查看原网站", "Open LittleSkin page", "檢視原始網站");
         original.Click += (_, _) => OpenUrl(details.SiteUrl);
-        foreach (var button in new[] { add, download, apply, offline, original })
+        actions.Add(original);
+        foreach (var button in actions)
         {
             button.HorizontalAlignment = HorizontalAlignment.Stretch;
             button.Margin = default;

@@ -39,10 +39,10 @@ internal sealed class Accounts(DesktopContext context)
         KnownIssuer(context.Settings.ProfileIssuer);
     internal IEnumerable<SavedMicrosoftProfile> SavedProfiles => context.Settings.MicrosoftProfiles
         .Where(profile => KnownIssuer(profile.Issuer)).DistinctBy(profile => (profile.Issuer,profile.Credential));
-    bool Online => HasProfile && context.Settings.PreferMicrosoft != false;
+    bool Online => HasProfile && (LaunchPolicy.OnlineOnly || context.Settings.PreferMicrosoft != false);
     public GameAccount Current => session?.AuthServer != null ? session : Online
         ? session ?? new GameAccount(context.Settings.ProfileName, context.Settings.ProfileUuid, "") { ClientId = context.Settings.ProfileIssuer }
-        : Offline(context.Settings.OfflineName);
+        : LaunchPolicy.OnlineOnly ? new GameAccount("", "", "", "signed-out") : Offline(context.Settings.OfflineName);
 
     static GameAccount Offline(string name)
     {
@@ -54,9 +54,10 @@ internal sealed class Accounts(DesktopContext context)
 
     public void SelectMode(bool microsoft)
     {
+        if (!microsoft && LaunchPolicy.OnlineOnly) throw new InvalidOperationException(LaunchPolicy.Notice(context));
         if (gate.CurrentCount == 0) throw new InvalidOperationException("Sign-in in progress.");
         if (session?.AuthServer != null) session = null;
-        context.Settings.PreferMicrosoft = microsoft;
+        if (!LaunchPolicy.OnlineOnly) context.Settings.PreferMicrosoft = microsoft;
         context.Save();
         ProfileChanged?.Invoke();
     }
@@ -95,7 +96,7 @@ internal sealed class Accounts(DesktopContext context)
         {
             await RememberActiveProfileAsync();
             ClearProfile();
-            context.Settings.PreferMicrosoft = true;
+            if (!LaunchPolicy.OnlineOnly) context.Settings.PreferMicrosoft = true;
             context.Save();
             ProfileChanged?.Invoke();
         }
@@ -123,6 +124,7 @@ internal sealed class Accounts(DesktopContext context)
 
     public void UseOffline(string name)
     {
+        if (LaunchPolicy.OnlineOnly) throw new InvalidOperationException(LaunchPolicy.Notice(context));
         if (gate.CurrentCount == 0) throw new InvalidOperationException("Sign-in in progress.");
         if (!Regex.IsMatch(name, @"\A[A-Za-z0-9_]{1,16}\z"))
             throw new ArgumentException(context.T("游戏名需为 1 至 16 位字母、数字或下划线。",
@@ -152,10 +154,12 @@ internal sealed class Accounts(DesktopContext context)
             var profile = json?["selectedProfile"];
             if (profile == null) throw new InvalidOperationException(context.T("请在外置登录服务中选择角色。",
                 "Select a character at your account provider.", "請在外部登入服務中選擇角色。"));
-            context.Settings.PreferMicrosoft = null;
-            session = new GameAccount(profile["name"]!.GetValue<string>(),profile["id"]!.GetValue<string>(),
+            var authenticated = new GameAccount(profile["name"]!.GetValue<string>(),profile["id"]!.GetValue<string>(),
                 json!["accessToken"]!.GetValue<string>(), "mojang")
                 { AuthServer = server.AbsoluteUri, ClientId = "", ServiceUsername = username };
+            LaunchPolicy.RequireOnline(authenticated);
+            if (!LaunchPolicy.OnlineOnly) context.Settings.PreferMicrosoft = null;
+            session = authenticated;
             context.Save();
             ProfileChanged?.Invoke();
         }
@@ -176,6 +180,7 @@ internal sealed class Accounts(DesktopContext context)
                 if (session?.AuthServer != null) return session;
                 if (!Online)
                 {
+                    if (LaunchPolicy.OnlineOnly) throw new InvalidOperationException(LaunchPolicy.Notice(context));
                     var account = Current;
                     if (!Regex.IsMatch(account.Name, @"\A[A-Za-z0-9_]{1,16}\z"))
                         throw new InvalidOperationException(context.T("游戏名需为 1 至 16 位字母、数字或下划线。",
@@ -265,6 +270,7 @@ internal sealed class Accounts(DesktopContext context)
             var result = new GameAccount(profile!["name"]!.GetValue<string>(), profileId, bearer)
                 { Xuid = claims["xid"]?.ToString() ?? "", ClientId = issuer };
             ct.ThrowIfCancellationRequested();
+            LaunchPolicy.RequireOnline(result);
             progress?.Invoke(98);
             bool usedSavedCredential = slot != null;
             slot ??= profileId;
@@ -280,7 +286,7 @@ internal sealed class Accounts(DesktopContext context)
             context.Settings.ProfileName = result.Name;
             context.Settings.ProfileUuid = profileId;
             context.Settings.ProfileCredential = slot;
-            context.Settings.PreferMicrosoft = true;
+            if (!LaunchPolicy.OnlineOnly) context.Settings.PreferMicrosoft = true;
             var active = (profile["skins"] as JsonArray)?.OfType<JsonObject>().FirstOrDefault(s =>
                 string.Equals(s["state"]?.ToString(), "ACTIVE", StringComparison.OrdinalIgnoreCase));
             context.Settings.ProfileSkin = MinecraftSkinClient.TextureUri(active?["url"]?.ToString() ?? "")?.AbsoluteUri ?? "";

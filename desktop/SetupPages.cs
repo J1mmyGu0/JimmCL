@@ -359,11 +359,12 @@ public sealed partial class MainWindow
             (T("进程优先级","Process priority","處理程序優先權"),priority),
             (T("窗口大小","Window size","視窗大小"),resolution));
         var optionsCard = SetupCard(T("启动选项", "Launch options", "啟動選項"), launchGrid, new Thickness(25, 40, 25, 25));
-        var skinButtons = SetupButtons(
-            ActionButton(T("更改皮肤", "Change skin", "更改皮膚"), OpenWardrobe),
+        var changeSkin = ActionButton(T("更改皮肤", "Change skin", "更改皮膚"), OpenWardrobe);
+        var skinButtons = LaunchPolicy.OnlineOnly ? SetupButtons(changeSkin) : SetupButtons(changeSkin,
             Click(T("重置皮肤", "Reset skin", "重設皮膚"), () => { ctx.OfflineSkinPath = ""; cached.Remove("home"); }));
         skinButtons.Margin = new Thickness(25, 0, 25, 20);
-        var skinCard = MyCard.Collapsible(T("离线皮肤", "Offline skin", "離線皮膚"),skinButtons);
+        var skinCard = MyCard.Collapsible(LaunchPolicy.OnlineOnly ? T("皮肤衣柜", "Wardrobe", "皮膚衣櫃")
+            : T("离线皮肤", "Offline skin", "離線皮膚"),skinButtons);
         var change = InstallTransition.DownloadButton(T("版本独立设置","Version settings","版本獨立設定"),
             "M73 584L920 584 608 896C579 925 579 972 608 1001 637 1030 683 1030 712 1001L1149 565C1164 550 1170 531 1170 511 1170 492 1164 472 1149 457L712 21C683-7 637-7 608 21 579 50 579 97 608 126L920 438 73 438C33 438 0 471 0 511 0 551 33 584 73 584Z");
         change.Name = "BtnSwitch";

@@ -66,7 +66,9 @@ public sealed partial class MainWindow
                 throw new InvalidOperationException(T("请先安装与房主相同的游戏版本。如果有多个同版本实例，请先选中要使用的实例。",
                     "Install the host's version. If several instances match, select the one to use first.",
                     "請先安裝與房主相同的遊戲版本。如果有多個同版本實例，請先選取要使用的實例。"));
-            if (ctx.Account.Type == "legacy" && !ctx.Accounts.HasProfile)
+            if (LaunchPolicy.OnlineOnly)
+                LaunchPolicy.RequireOnline(await ctx.GetAccountAsync(token));
+            else if (ctx.Account.Type == "legacy" && !ctx.Accounts.HasProfile)
                 ctx.Accounts.UseOffline(S.OfflineName);
             var unavailable = T("房主的网络连接或游戏状态已改变，请重新请求加入。",
                 "The host's network connection or game changed. Request to join again.",

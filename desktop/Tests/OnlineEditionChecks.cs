@@ -1,0 +1,150 @@
+using System.Diagnostics;
+using Avalonia.Controls;
+using Avalonia.Headless;
+using Avalonia.Interactivity;
+using Avalonia.Threading;
+using Avalonia.VisualTree;
+using JimmCL.Desktop;
+using JimmCL.Desktop.Game;
+using JimmCL.Desktop.Updates;
+
+internal static class OnlineEditionChecks
+{
+    internal static void CheckChannels(Action<bool,string> check)
+    {
+        foreach (var parse in new Func<string,string,UpdateReleaseInfo?>[]
+                 { UpdateReleaseParser.ParseLatest, UpdateReleaseParser.ParseGitCodeLatest })
+        {
+            foreach (string tag in new[] { "v2.0.0r", "v2.0.1r", "v9.0.0r" })
+            foreach (string pre in new[] { "false", "true" })
+                check(parse($$"""{"tag_name":"{{tag}}","prerelease":{{pre}}}""", "2.0.0") == null,
+                    $"ordinary launcher detected {tag}");
+            const string next = """{"tag_name":"v2.0.1"}""";
+            check(parse(next,"2.0.0r") == null, "online edition detected a standard upgrade");
+            check(parse(next,"2.0.0")?.Tag == "v2.0.1", "standard upgrade was lost");
+        }
+    }
+
+    private sealed class OfflineHandler : HttpMessageHandler
+    {
+        public int Calls;
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+        {
+            Interlocked.Increment(ref Calls);
+            throw new HttpRequestException("Unexpected HTTP request");
+        }
+    }
+
+    internal static void Run(Action<bool,string> check)
+    {
+        check(UpdateReleaseParser.CurrentVersion() == "2.0.0r", "wrong online version");
+        var folder = Directory.CreateTempSubdirectory("jimmcl-online-");
+        var root = folder.FullName;
+        MainWindow? window = null;
+        void Blocked(Action action, string reason)
+        {
+            try { action(); }
+            catch (InvalidOperationException) { check(true, reason); return; }
+            check(false, reason);
+        }
+        try
+        {
+            var settings = new DesktopSettings
+            {
+                Root = root, Language = "zh-CN", Animations = false, PreferMicrosoft = false,
+                OfflineName = "OldPlayer", OfflineNames = ["OldPlayer"], UpdateMode = 2
+            };
+            File.WriteAllText(Path.Combine(root, "launcher-consent.v1"), "1");
+            window = new MainWindow(root, settings, new OfflineHandler());
+            var http = new OfflineHandler();
+            using var context = new DesktopContext(window,root,settings,http);
+            var accounts = context.Accounts;
+            check(accounts.Current.Type == "signed-out", "stale offline profile was selected");
+            Blocked(() => accounts.UseOffline("Player"), "offline profile creation");
+            Blocked(() => accounts.SelectMode(false), "offline selection");
+            Blocked(() => context.GetAccountAsync(default).GetAwaiter().GetResult(), "silent fallback");
+            check(settings.PreferMicrosoft == false && settings.OfflineName == "OldPlayer" &&
+                settings.OfflineNames.SequenceEqual(["OldPlayer"]), "changed saved offline preferences");
+            settings.Microsoft = true;
+            settings.ProfileIssuer = Accounts.Client;
+            settings.ProfileName = "Cached";
+            check(accounts.Current.Type == "msa", "saved online profile ignored");
+            Blocked(() => context.GetAccountAsync(default).GetAwaiter().GetResult(), "missing login credential");
+            accounts.SwitchMicrosoftAsync().GetAwaiter().GetResult();
+            check(settings.PreferMicrosoft == false && accounts.Current.Type == "signed-out",
+                "switching an account changed the standard edition's preference");
+
+            var msa = new GameAccount("Player",Guid.NewGuid().ToString("N"),"fixture");
+            var provider = msa with { Type = "mojang", AuthServer = "https://provider.invalid/" };
+            LaunchPolicy.RequireOnline(msa);
+            LaunchPolicy.RequireOnline(provider);
+            foreach (var invalid in new[] { msa with { AccessToken = "" }, msa with { AccessToken = "0" },
+                         msa with { Type = "legacy" }, msa with { Type = "signed-out" }, msa with { Uuid = "" },
+                         provider with { AuthServer = null }, provider with { AuthServer = "http://provider.invalid/" } })
+                Blocked(() => LaunchPolicy.RequireOnline(invalid), "invalid session reached launch");
+
+            // A local-only game fixture reaches the shared Login step without Java or network I/O.
+            var version = Directory.CreateDirectory(Path.Combine(root,"versions","Fixture"));
+            File.WriteAllText(Path.Combine(version.FullName,"Fixture.json"),
+                """{"id":"Fixture","type":"release","libraries":[]}""");
+            var engine = new GameEngine(root);
+            var opts = new GameOptions("unused-java", 1024, true, "", "");
+            var legacy = msa with { Type = "legacy", AccessToken = "" };
+            var progress = new Progress<string>();
+            var requested = false;
+            Blocked(() => engine.LaunchAsync("Fixture",legacy,opts,progress,default).GetAwaiter().GetResult(), "direct launch");
+            Blocked(() => engine.LaunchAsync("Fixture",opts,_ => { requested = true; return Task.FromResult(legacy); },
+                progress,new LaunchRun(),default).GetAwaiter().GetResult(), "resolved launch");
+            check(requested && !Directory.Exists(Path.Combine(root,"bin")), "did not stop during login");
+
+            var updates = new UpdateService(context);
+            foreach (int source in new[] { 0,1,2 })
+            foreach (int mode in new[] { 0,1 })
+            {
+                settings.UpdateSource = source;
+                settings.UpdateMode = mode;
+                updates.CheckOnStartupAsync(default).GetAwaiter().GetResult();
+                check(http.Calls == 0 && settings.UpdateSource == source && settings.UpdateMode == mode,
+                    "checked the stable feed or changed standard settings");
+            }
+            updates.OnExit();
+            check(!UpdateInstaller.VerifyStaged(new(),out _) && !UpdateInstaller.LaunchInstaller(new(),out _),
+                "enabled update installation");
+            var sentinel = folder.CreateSubdirectory("Updates");
+            UpdateInstaller.TryDeleteDirectory(sentinel.FullName);
+            check(Directory.Exists(sentinel.FullName), "changed a standard edition update directory");
+            settings.UpdateMode = 2;
+
+            window.Show();
+            IEnumerable<T> Visible<T>() where T:Control =>
+                window.GetVisualDescendants().OfType<T>().Where(x => x.IsEffectivelyVisible);
+            void Wait(Func<bool> done, string message)
+            {
+                var timer = Stopwatch.StartNew();
+                while (!done() && timer.Elapsed < TimeSpan.FromSeconds(5))
+                {
+                    Dispatcher.UIThread.RunJobs();
+                    window.UpdateLayout();
+                    AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+                    Thread.Sleep(5);
+                }
+                check(done(),message);
+            }
+            Wait(() => Visible<Button>().Any(b => b.Name == "BtnLogin"), "Microsoft sign-in missing");
+            check(!Visible<ComboBox>().Any(b => b.Name == "ComboName") &&
+                !Visible<TextBlock>().Any(t => t.Text == "离线"), "offline tab or player name entry");
+            Visible<Button>().Single(b => b.Name == "BtnProviderLogin").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Wait(() => Visible<TextBlock>().Any(b => b.Text == "Yggdrasil API"), "provider login missing");
+            check(!Visible<TextBlock>().Any(t => t.Text == "离线账号"), "offline card present");
+            window.OpenPage("updates");
+            Wait(() => Visible<Control>().Any(c => c.Name == "OnlineOnlyUpdateNotice"), "independent channel notice");
+            check(!Visible<ComboBox>().Any(), "enabled shared update settings");
+        }
+        finally
+        {
+            window?.Close();
+            Dispatcher.UIThread.RunJobs();
+            folder.Delete(true);
+        }
+    }
+}
