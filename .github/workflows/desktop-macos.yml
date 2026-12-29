@@ -4,6 +4,8 @@ on:
   pull_request:
     paths:
       - 'desktop/**'
+      - 'upstream/**'
+      - 'assets/jimmcl-logo.png'
       - '.github/workflows/desktop-macos.yml'
 
 permissions:

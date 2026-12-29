@@ -1,0 +1,23 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <RootNamespace>JimmCL.Tests.Multiplayer</RootNamespace>
+    <OptionStrict>Off</OptionStrict>
+    <OptionInfer>On</OptionInfer>
+    <OutputType>Exe</OutputType>
+    <ModulesPath>../../../upstream/Plain Craft Launcher 2/Modules</ModulesPath>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Newtonsoft.Json" Version="13.0.3" />
+    <Import Include="System.Net.Http" />
+    <Import Include="Newtonsoft.Json.Linq" />
+    <Import Include="System.IO" />
+    <Import Include="System.Net" />
+    <Import Include="System.IO.Compression" />
+    <Import Include="System.Threading" />
+    <Import Include="System.Diagnostics" />
+    <Import Include="System.Text" />
+    <Compile Include="$(ModulesPath)/TerracottaIntegration.vb" Link="TerracottaIntegration.vb" />
+    <Compile Include="../../../desktop/Multiplayer/Engine/DesktopAdapter.vb" Link="DesktopAdapter.vb" />
+  </ItemGroup>
+</Project>

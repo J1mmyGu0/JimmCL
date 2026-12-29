@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <RootNamespace>JimmCL.Tests.Multiplayer</RootNamespace>
+    <OptionStrict>On</OptionStrict>
+    <OptionInfer>On</OptionInfer>
+    <OutputType>Exe</OutputType>
+    <ModulesPath>../../../upstream/Plain Craft Launcher 2/Modules</ModulesPath>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Newtonsoft.Json" Version="13.0.3" />
+    <Import Include="System.Threading" />
+    <Compile Include="$(ModulesPath)/LoliaAccount.vb" Link="LoliaAccount.vb" />
+    <Compile Include="../../../desktop/Multiplayer/Engine/LoliaVault.vb" Link="LoliaVault.vb" />
+  </ItemGroup>
+</Project>

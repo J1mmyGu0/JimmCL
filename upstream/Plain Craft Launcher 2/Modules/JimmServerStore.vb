@@ -43,7 +43,6 @@ Public NotInheritable Class JimmServerStore
     Private Const PaperApi As String = "https://fill.papermc.io/v3/projects/paper"
     Private Const ProfileFile As String = "jimmcl-server.json"
     Private Shared ReadOnly Utf8 As New UTF8Encoding(False)
-    Private Shared ReadOnly ProcessStartGate As New Object()
     Private Shared ReadOnly Client As HttpClient = CreateClient()
     Private Shared ReadOnly RuntimeGate As New SemaphoreSlim(1, 1)
     Private ReadOnly Root As String
@@ -54,11 +53,7 @@ Public NotInheritable Class JimmServerStore
 
     Public Shared ReadOnly Property DefaultRoot As String
         Get
-#If DESKTOP_PORT Then
             Return Path.Combine(DesktopAdapter.Data, "Servers")
-#Else
-            Return Path.Combine(Paths.Base, "JimmCL", "Servers")
-#End If
         End Get
     End Property
 
@@ -366,21 +361,7 @@ Public NotInheritable Class JimmServerStore
         progress?.Invoke(T("正在检查 Java 运行环境……"))
         RuntimeGate.Wait(cancel)
         Try
-#If DESKTOP_PORT Then
             Return DesktopAdapter.ResolveJava.Invoke(major, progress, cancel)
-#Else
-            Dim engine As New HorizonStore(Path.Combine(Root, ".support"))
-            Dim relative = Path.Combine("runtime", "java-" & major)
-            For Each candidate In {Path.Combine(engine.Root, relative), Path.Combine(HorizonIntegration.Store.Root, relative)}
-                If HorizonStore.JavaRuns(candidate, major) Then Return Path.Combine(candidate, "bin", "java.exe")
-            Next
-            Dim home = HorizonStore.FindJavaHome(major)
-            If Not HorizonStore.JavaRuns(home, major) Then
-                progress?.Invoke(T("正在下载 Java 运行环境……") & " (Java " & major & ")")
-                home = engine.EnsureManagedJava(major, "", Nothing, cancel)
-            End If
-            Return Path.Combine(home, "bin", "java.exe")
-#End If
         Finally
             RuntimeGate.Release()
         End Try
@@ -651,24 +632,8 @@ Public NotInheritable Class JimmServerStore
     End Function
 
     Private Shared Function StartServerProcess(child As Process) As Boolean
-#If DESKTOP_PORT Then
         child.StartInfo.StandardInputEncoding = Utf8
         Return child.Start()
-#Else
-        ' .NET Framework starts a StreamWriter and flushes its preamble before
-        ' WriteCommand can use BaseStream. A BOM would turn the first stop into U+FEFFstop.
-        SyncLock ProcessStartGate
-            Dim original = Console.InputEncoding
-            If original.CodePage <> Utf8.CodePage OrElse original.GetPreamble().Length = 0 Then Return child.Start()
-            ' Keep the same console code page. Only the writer created during Start needs a BOM-free encoder.
-            Console.InputEncoding = Utf8
-            Try
-                Return child.Start()
-            Finally
-                Console.InputEncoding = original
-            End Try
-        End SyncLock
-#End If
     End Function
 
     Private Sub Launch(item As Profile, folderPath As String, java As String, arguments As String, current As Session, guard As FileStream)
