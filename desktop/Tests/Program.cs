@@ -30,6 +30,15 @@ internal static class LayoutTests
         {
             UseHeadlessDrawing = false, OverlayPopups = true, ShouldRenderOnUIThread = true
         }).SetupWithoutStarting();
+        LegacyFolderChecks.Run(Require);
+        LegacyIsolationChecks.Run(Require);
+        LegacyServiceChecks.Run(Require);
+        LegacyMediaChecks.Run(Require);
+        if (args.Contains("--legacy-only"))
+        {
+            Console.WriteLine($"PASS {checks} upgrade and data location assertions");
+            return;
+        }
         if (args.Contains("--terracotta-readiness"))
         {
             TerracottaReadinessChecks.Run(Require);
@@ -42,11 +51,13 @@ internal static class LayoutTests
             Console.WriteLine($"PASS {checks} Microsoft account assertions");
             return;
         }
-        Require(JimmCL.Desktop.Updates.UpdateReleaseParser.CurrentVersion() == "2.0.0-pre.4" &&
+        Require(JimmCL.Desktop.Updates.UpdateReleaseParser.CurrentVersion() == "2.0.0" &&
+            !JimmCL.Desktop.Updates.UpdateReleaseParser.IsNewerVersion("2.0.0","2.0.0") &&
+            JimmCL.Desktop.Updates.UpdateReleaseParser.IsNewerVersion("2.0.0","1.3.007") &&
             JimmCL.Desktop.Updates.UpdateReleaseParser.IsNewerVersion("2.0.0","2.0.0-pre.4") &&
             !JimmCL.Desktop.Updates.UpdateReleaseParser.IsNewerVersion("2.0.0-pre.4","1.3.007") &&
             !JimmCL.Desktop.Updates.UpdateReleaseParser.IsNewerVersion("1.3.007","2.0.0-pre.4"),
-            "preview label, final update and exclusion from stable updates");
+            "stable label, upgrade from WPF and previews, no reinstall or downgrade");
         ProfileFaceChecks.Run(Require);
         FriendInvitationChecks.Run(Require);
         GamePresenceChecks.Run(Require);
@@ -258,6 +269,9 @@ internal static class LayoutTests
         }
         void Click(Control c)
         {
+            if (motion && c.GetVisualAncestors().OfType<Border>().FirstOrDefault(b => b.Name == "PanBorder") is { } card)
+                WaitFor(() => card.Opacity == 1 && card.RenderTransform is TransformGroup group &&
+                    group.Children[1] is TranslateTransform shift && Math.Abs(shift.Y) < .01,"dialog entrance");
             var point = Aim(c);
             w.MouseDown(point,MouseButton.Left);
             w.MouseUp(point,MouseButton.Left);
@@ -607,6 +621,51 @@ internal static class LayoutTests
                 !Has("创建备份") && !Has("生成便携包"),"extra cards on migration page");
         }
 
+        void CheckClassicDialog()
+        {
+            const string message = "是否要初始化本页的所有设置？该操作不可撤销。";
+            var answer = w.PromptAsync(message,"JimmCL","确定",[]);
+            Border Card() => Visible<Border>().Single(b => b.Name == "PanBorder");
+            if (motion) Require(Card().Opacity == 0 && Card().RenderTransform is TransformGroup
+                { Children: [RotateTransform { Angle: -4 }, TranslateTransform { Y: 40 }] },"WPF dialog entrance pose");
+            Pump(motion ? 460 : 30);
+            var card = Card();
+            var button = ButtonNamed("确定");
+            var caption = card.GetVisualDescendants().OfType<SelectableTextBlock>().Single();
+            Require(Math.Abs(card.Bounds.Width - 400) < 2 && Math.Abs(card.Bounds.Height - 162) < 3 &&
+                card.CornerRadius == new CornerRadius(7) && caption.FontSize == 15 && caption.LineHeight == 18 &&
+                Math.Abs(button.Bounds.Height - 31) < 1 && button.Classes.Contains("highlight"),
+                $"classic confirmation metrics: {card.Bounds.Size}, {button.Bounds.Size}");
+            Require(card.GetVisualDescendants().OfType<Border>().Any(b => b.Height == 2 &&
+                b.Background == Application.Current!.Resources["ColorBrush2"]),"classic title rule");
+            Capture("classic-confirm");
+            var pending = w.PromptAsync(message,"JimmCL","确定",[],warning:true);
+            Escape();
+            WaitFor(() => answer.IsCompleted && Visible<Button>().Any(b => b.Classes.Contains("warning")),"queued warning");
+            Require(!answer.Result && !pending.IsCompleted && Card().GetVisualDescendants().OfType<TextBlock>()
+                .Any(t => t.FontSize == 23 && t.Foreground is ISolidColorBrush ink && ink.Color == Color.Parse("#FF4C4C")),
+                "dismissal leaked to the next dialog or lost warning styling");
+            Click(ButtonNamed("取消"));
+            WaitFor(() => pending.IsCompleted,"warning dismissed");
+            var input = w.AskInstanceText("文件夹名称","Minecraft");
+            Pump(motion ? 460 : 30);
+            var field = Card().GetVisualDescendants().OfType<TextBox>().Single();
+            Require(field.IsFocused && field.Bounds.Width >= 449,"classic input focus and width");
+            field.Text = "  Demo  ";
+            w.KeyPressQwerty(PhysicalKey.Enter,RawInputModifiers.None);
+            w.KeyReleaseQwerty(PhysicalKey.Enter,RawInputModifiers.None);
+            WaitFor(() => input.IsCompleted,"classic input submit");
+            Require(input.Result == "Demo","keyboard input result");
+            var scroll = w.PromptAsync(string.Join("\n",Enumerable.Repeat(message,70)),"JimmCL","确定",[]);
+            Pump(motion ? 460 : 30);
+            var viewer = Card().GetVisualDescendants().OfType<ScrollViewer>().Single();
+            Require(viewer.Extent.Height > viewer.Viewport.Height && Card().Bounds.Height <= w.Height-68,
+                "long caption must scroll within the owner");
+            Click(ButtonNamed("取消"));
+            WaitFor(() => scroll.IsCompleted,"scroll prompt cancel");
+            Require(!scroll.Result && ButtonNamed("版本选择").IsEffectivelyEnabled,"modal did not restore input");
+        }
+
         void CheckLoginDialog()
         {
             const string code = "TEST1234";
@@ -638,7 +697,7 @@ internal static class LayoutTests
 
             // Dispose is the success/logout cleanup path. Stopwatch/click dispatch
             // in headless mode can block past a transition, so drive it directly and
-            // verify the WPF 180 ms exit keeps the overlay mounted before cleanup.
+            // verify the WPF exit keeps the overlay mounted before cleanup.
             int secondCancelled = 0;
             var second = w.ShowLoginOverlay(new Uri("https://example.invalid/"), "TEST5678", () => secondCancelled++);
             Pump(motion ? 520 : 20);
@@ -1033,6 +1092,7 @@ internal static class LayoutTests
             LaunchChecks.Run(w,scale,motion,Capture,Pump,Click,Require);
             CheckHover();
             CheckPress();
+            CheckClassicDialog();
             CheckLoginDialog();
             for (int i=0; i<3; i++)
             {

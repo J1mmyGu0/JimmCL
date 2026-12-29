@@ -919,7 +919,7 @@ public sealed class UtilityPages
             + "\n\n" + T("不处理存档、Mod、配置、截图或账号文件。是否继续？",
                 "Saves, mods, settings, screenshots and account files will be left untouched.",
                 "不處理存檔、Mod、設定、螢幕截圖或帳號檔案。是否繼續？");
-        if (!await _context.ConfirmAsync(question, T("清理游戏垃圾", "Clean game files", "清理遊戲垃圾"),
+        if (!await _context.WarnAsync(question, T("清理游戏垃圾", "Clean game files", "清理遊戲垃圾"),
             T("移到回收目录", "Move to trash", "移到回收目錄"))) return;
         if (Busy() || !roots.SequenceEqual(Roots()))
         {

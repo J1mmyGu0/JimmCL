@@ -382,7 +382,7 @@ internal sealed class HelpCatalog
     private void LoadUserHelp(DesktopContext context, List<string> ignores)
     {
         string root;
-        try { root = Path.Combine(context.Data, "Help"); }
+        try { root = LegacyDirectories.Resolve(context.Data, "Help"); }
         catch (ArgumentException) { return; }
         if (!Directory.Exists(root) || IsReparsePoint(root)) return;
         var pending = new Stack<string>();

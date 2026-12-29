@@ -323,7 +323,7 @@ public sealed partial class ResourcePages
             }
             if (kind == Kind.Plugin && JimmServerStore.PreferredPluginServerId is { Length: > 0 } preferred && preferred != lastServer)
             {
-                var servers = new JimmServerStore(Path.Combine(context.Data, "Servers"));
+                var servers = new JimmServerStore(LegacyDirectories.Resolve(context.Data, "Servers"));
                 var profile = servers.PluginServers().FirstOrDefault(x => x.Id == preferred);
                 if (profile != null)
                 {

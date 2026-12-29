@@ -25,7 +25,6 @@ internal sealed class HorizonPage
     private readonly ClientPreferences prefs;
     private CancellationTokenSource lifetime = new();
     private readonly OperationPanel operation;
-    private readonly InputOverlay inputOverlay;
 
     private Grid root = null!;
     private ScrollViewer versionsScroll = null!;
@@ -93,7 +92,6 @@ internal sealed class HorizonPage
         store = new HorizonStore(context);
         prefs = ClientPreferences.For(context);
         operation = new OperationPanel(context);
-        inputOverlay = new InputOverlay(context);
     }
 
     public Control Build(int initialTab = 0, IReadOnlyList<HorizonRelease>? initialCatalog = null,
@@ -115,8 +113,6 @@ internal sealed class HorizonPage
         else content = UiKit.Scroll(BuildInstalledModsView());
         Grid.SetRow(content, 1);
         root.Children.Add(content);
-        Grid.SetRowSpan(inputOverlay.Panel, 2);
-        root.Children.Add(inputOverlay.Panel);
         operation.CancelRequested += () =>
         {
             operationCts?.Cancel();
@@ -725,8 +721,8 @@ internal sealed class HorizonPage
     private async Task DuplicateBuildAsync(HorizonBuild build)
     {
         string suggested = build.Name + " " + context.T("副本", "Copy", "副本");
-        string? result = await inputOverlay.ShowAsync(context.T("复制 Horizon 实例", "Duplicate Horizon instance",
-            "複製 Horizon 實例"), suggested);
+        string? result = await context.Window.AskInstanceText(context.T("复制 Horizon 实例", "Duplicate Horizon instance",
+            "複製 Horizon 實例"), suggested, 1000);
         if (result is null) return;
         if (operationCts is not null)
         {
@@ -767,7 +763,7 @@ internal sealed class HorizonPage
             "确定要删除此 Horizon 版本吗？\n{0}\n如果这是该构建的最后一个实例，版本文件和已准备的资源会被删除；实例的存档与 Horizon Mod 会保留。",
             "Delete this Horizon version?\n{0}\nIf this is the last instance of the build, version files and prepared resources are removed; saves and Horizon Mods in the instance stay.",
             "確定要刪除此 Horizon 版本嗎？\n{0}\n如果這是該建置的最後一個實例，版本檔案與已準備的資源會被刪除；實例的存檔與 Horizon Mod 會保留。"), build.Name);
-        if (!await context.ConfirmAsync(message)) return;
+        if (!await context.WarnAsync(message)) return;
         try
         {
             bool deleted = await Task.Run(() => store.DeleteBuild(build.Tag));
@@ -1995,7 +1991,7 @@ internal sealed class HorizonPage
             "确定要删除选中的 {0} 个 Horizon Mod 吗？\nMod 文件会被移除；存档和其他 Mod 不受影响。",
             "Delete the selected {0} Horizon Mods?\nMod files are removed; saves and other Mods are unaffected.",
             "確定要刪除選取的 {0} 個 Horizon Mod 嗎？\nMod 檔案會被移除；存檔和其他 Mod 不受影響。"), ids.Count);
-        if (!await context.ConfirmAsync(message)) return;
+        if (!await context.WarnAsync(message)) return;
         int removed = 0;
         string? lastError = null;
         foreach (string id in ids)

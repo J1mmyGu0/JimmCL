@@ -1001,7 +1001,7 @@ public sealed partial class MainWindow
                                     "Another version depends on this one: ", "以下版本依賴目前版本，無法修改：") + error.Message);
                             }
                         }
-                        if (!await ctx.ConfirmAsync(T("修改版本可能影响已有的 Mod 和存档，请先备份。是否继续？",
+                        if (!await ctx.WarnAsync(T("修改版本可能影响已有的 Mod 和存档，请先备份。是否继续？",
                             "Changing this version may affect mods and saves. Make a backup first. Continue?",
                             "修改版本可能影響已有的 Mod 和存檔，請先備份。是否繼續？"))) return;
                         CheckTarget();

@@ -51,6 +51,20 @@ public sealed class LocalPlaylist : IDisposable
             state = new();
             context.Status(e.Message);
         }
+        if (!File.Exists(path) && LocalState.ProgramFolder(context.Data) is { } programFolder)
+        {
+            try
+            {
+                var preferences = Maintenance.LegacyGameFolders.ReadSetup(programFolder,context.Data,
+                    "UiMusicVolume","UiMusicStop","UiMusicRandom");
+                if (int.TryParse(preferences.GetValueOrDefault("UiMusicVolume"),out int volume))
+                    state.Volume = Math.Clamp(volume / 10,0,100);
+                state.PauseInGame = bool.TryParse(preferences.GetValueOrDefault("UiMusicStop"),out var stop) && stop;
+                state.Shuffle = bool.TryParse(preferences.GetValueOrDefault("UiMusicRandom"),out var random) && random;
+                state.Files = Discover(LegacyDirectories.Resolve(context.Data,"Musics")).ToList();
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+        }
         state.Files = (state.Files ?? []).Where(IsSupportedPath).Distinct(PathComparer).ToList();
         state.Selected = Math.Clamp(state.Selected, 0, Math.Max(0, state.Files.Count - 1));
         state.Volume = Math.Clamp(state.Volume, 0, 100);
@@ -77,12 +91,13 @@ public sealed class LocalPlaylist : IDisposable
     internal void TogglePlayback() => Run(Toggle);
     internal void NextTrack() => Run(() => Step(1));
 
-    internal string MusicDirectory => Directory.CreateDirectory(Path.Combine(context.Data,"Musics")).FullName;
+    internal static IEnumerable<string> Discover(string folder) =>
+        LegacyDirectories.Files(folder).Where(IsSupportedPath).OrderBy(path => path,PathComparer);
+    internal string MusicDirectory => Directory.CreateDirectory(LegacyDirectories.Resolve(context.Data,"Musics")).FullName;
     internal async Task RefreshDirectory()
     {
         var directory = MusicDirectory;
-        string[] files = await Task.Run(() => Directory.EnumerateFiles(directory)
-            .Where(IsSupportedPath).OrderBy(path => path,PathComparer).ToArray());
+        string[] files = await Task.Run(() => Discover(directory).ToArray());
         if (disposed) return;
         var known = new HashSet<string>(state.Files,PathComparer);
         state.Files.AddRange(files.Where(known.Add));

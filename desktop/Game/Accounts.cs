@@ -12,16 +12,20 @@ namespace JimmCL.Desktop.Game;
 internal sealed class Accounts(DesktopContext context)
 {
     // JimmCL's public desktop registration also scopes the profile and refresh token.
+    const string DefaultClient = "6c7a72a2-eb07-4179-b567-bff878c9a4cb";
     internal static readonly string Client = ReadClient();
     private static string ReadClient()
     {
         var registration = typeof(Accounts).Assembly.GetCustomAttributes<AssemblyMetadataAttribute>()
-            .SingleOrDefault(a => a.Key == "JimmCL.PreviewRegistration")?.Value;
+            .SingleOrDefault(a => a.Key == "JimmCL.DistributionRegistration")?.Value;
         if (registration != null) return Guid.ParseExact(registration, "D").ToString("D");
-        return "6c7a72a2-eb07-4179-b567-bff878c9a4cb";
+        return DefaultClient;
     }
-    static readonly string Key = "msa-" + Client;
-    static string CredentialKey(string slot) => slot.Length == 0 ? Key : Key + "-" + Guid.ParseExact(slot, "N").ToString("N");
+    // Pre.4 used the default registration. Never submit an existing refresh
+    // token under another client, even after installing a distribution build.
+    static bool KnownIssuer(string issuer) => issuer == Client || issuer == DefaultClient;
+    static string CredentialKey(string issuer,string slot) =>
+        "msa-" + issuer + (slot.Length == 0 ? "" : "-" + Guid.ParseExact(slot, "N").ToString("N"));
     const string Authority = "https://login.microsoftonline.com/consumers/oauth2/v2.0/";
     const string Scope = "XboxLive.signin offline_access";
     const string Minecraft = "https://api.minecraftservices.com/";
@@ -32,12 +36,12 @@ internal sealed class Accounts(DesktopContext context)
     internal event Action? ProfileChanged;
 
     internal bool HasProfile => context.Settings.Microsoft &&
-        string.Equals(context.Settings.ProfileIssuer, Client, StringComparison.Ordinal);
+        KnownIssuer(context.Settings.ProfileIssuer);
     internal IEnumerable<SavedMicrosoftProfile> SavedProfiles => context.Settings.MicrosoftProfiles
-        .Where(profile => profile.Issuer == Client).DistinctBy(profile => profile.Credential);
+        .Where(profile => KnownIssuer(profile.Issuer)).DistinctBy(profile => (profile.Issuer,profile.Credential));
     bool Online => HasProfile && context.Settings.PreferMicrosoft != false;
     public GameAccount Current => session?.AuthServer != null ? session : Online
-        ? session ?? new GameAccount(context.Settings.ProfileName, context.Settings.ProfileUuid, "") { ClientId = Client }
+        ? session ?? new GameAccount(context.Settings.ProfileName, context.Settings.ProfileUuid, "") { ClientId = context.Settings.ProfileIssuer }
         : Offline(context.Settings.OfflineName);
 
     static GameAccount Offline(string name)
@@ -57,20 +61,20 @@ internal sealed class Accounts(DesktopContext context)
         ProfileChanged?.Invoke();
     }
 
-    void Remember(string slot, string name)
+    void Remember(string issuer,string slot,string name)
     {
-        Forget(slot);
-        context.Settings.MicrosoftProfiles.Insert(0, new(Client, slot, name));
+        Forget(issuer,slot);
+        context.Settings.MicrosoftProfiles.Insert(0, new(issuer,slot,name));
     }
 
-    void Forget(string slot) =>
-        context.Settings.MicrosoftProfiles.RemoveAll(profile => profile.Issuer == Client && profile.Credential == slot);
+    void Forget(string issuer,string slot) =>
+        context.Settings.MicrosoftProfiles.RemoveAll(profile => profile.Issuer == issuer && profile.Credential == slot);
 
     async Task RememberActiveProfileAsync()
     {
         if (HasProfile && context.Settings.ProfileName.Length != 0 &&
-            !string.IsNullOrEmpty(await context.Vault.ReadAsync(CredentialKey(context.Settings.ProfileCredential))))
-            Remember(context.Settings.ProfileCredential, context.Settings.ProfileName);
+            !string.IsNullOrEmpty(await context.Vault.ReadAsync(CredentialKey(context.Settings.ProfileIssuer,context.Settings.ProfileCredential))))
+            Remember(context.Settings.ProfileIssuer,context.Settings.ProfileCredential, context.Settings.ProfileName);
     }
 
     void ClearProfile()
@@ -107,8 +111,8 @@ internal sealed class Accounts(DesktopContext context)
             if (HasProfile)
             {
                 string slot = context.Settings.ProfileCredential;
-                await context.Vault.DeleteAsync(CredentialKey(slot));
-                Forget(slot);
+                await context.Vault.DeleteAsync(CredentialKey(context.Settings.ProfileIssuer,slot));
+                Forget(context.Settings.ProfileIssuer,slot);
             }
             ClearProfile();
             context.Save();
@@ -182,16 +186,17 @@ internal sealed class Accounts(DesktopContext context)
             }
 
             JsonNode? tokens = null;
-            string? slot = present == null ? context.Settings.ProfileCredential :
-                saved != null && SavedProfiles.Contains(saved) ? saved.Credential : null;
+            var selected = saved != null && SavedProfiles.Contains(saved) ? saved : null;
+            string issuer = present == null ? context.Settings.ProfileIssuer : selected?.Issuer ?? Client;
+            string? slot = present == null ? context.Settings.ProfileCredential : selected?.Credential;
             if (slot != null)
             {
-                var refresh = await context.Vault.ReadAsync(CredentialKey(slot));
+                var refresh = await context.Vault.ReadAsync(CredentialKey(issuer,slot));
                 if (!string.IsNullOrEmpty(refresh))
                 {
                     try
                     {
-                        tokens = await Form("token", new() {
+                        tokens = await Form(issuer,"token", new() {
                             ["grant_type"] = "refresh_token", ["refresh_token"] = refresh, ["scope"] = Scope
                         }, ct);
                     }
@@ -203,7 +208,8 @@ internal sealed class Accounts(DesktopContext context)
                 if (present == null) throw new InvalidOperationException(context.T(
                     "请先登录微软账号。", "Please sign in with Microsoft.", "請先登入微軟帳號。"));
                 slot = null; // Reauthorization can select a different account.
-                var device = await Form("devicecode", new() { ["tenant"] = "/consumers", ["scope"] = Scope }, ct);
+                issuer = Client;
+                var device = await Form(issuer,"devicecode", new() { ["tenant"] = "/consumers", ["scope"] = Scope }, ct);
                 var url = new Uri(device["verification_uri"]!.GetValue<string>());
                 if (url.Scheme != "https" || !(url.Host is "microsoft.com" or "www.microsoft.com" or "login.microsoftonline.com" or "microsoft.com.cn"))
                     throw new InvalidDataException("Unexpected Microsoft verification address.");
@@ -214,7 +220,7 @@ internal sealed class Accounts(DesktopContext context)
                 {
                     await Task.Delay(TimeSpan.FromSeconds(delay), ct);
                     if (DateTimeOffset.UtcNow >= until) throw new TimeoutException("Microsoft sign-in expired.");
-                    tokens = await Form("token", new() {
+                    tokens = await Form(issuer,"token", new() {
                         ["grant_type"] = "urn:ietf:params:oauth:grant-type:device_code",
                         ["device_code"] = device["device_code"]!.GetValue<string>()
                     }, ct);
@@ -257,20 +263,20 @@ internal sealed class Accounts(DesktopContext context)
             if (slot is { Length: > 0 } && slot != profileId)
                 throw new InvalidDataException("The saved Microsoft account returned a different Minecraft profile.");
             var result = new GameAccount(profile!["name"]!.GetValue<string>(), profileId, bearer)
-                { Xuid = claims["xid"]?.ToString() ?? "", ClientId = Client };
+                { Xuid = claims["xid"]?.ToString() ?? "", ClientId = issuer };
             ct.ThrowIfCancellationRequested();
             progress?.Invoke(98);
             bool usedSavedCredential = slot != null;
             slot ??= profileId;
-            if (slot != context.Settings.ProfileCredential) await RememberActiveProfileAsync();
+            if (slot != context.Settings.ProfileCredential || issuer != context.Settings.ProfileIssuer) await RememberActiveProfileAsync();
             string? newRefresh = tokens["refresh_token"]?.GetValue<string>();
-            if (!string.IsNullOrEmpty(newRefresh) && !await context.Vault.SaveAsync(CredentialKey(slot), newRefresh))
+            if (!string.IsNullOrEmpty(newRefresh) && !await context.Vault.SaveAsync(CredentialKey(issuer,slot), newRefresh))
                 context.Status(context.T("系统钥匙串不可用，仅本次登录有效。", "Keyring unavailable. Signed in for this session only.", "系統鑰匙圈無法使用，僅本次登入有效。"));
-            if (usedSavedCredential || !string.IsNullOrEmpty(newRefresh)) Remember(slot, result.Name);
+            if (usedSavedCredential || !string.IsNullOrEmpty(newRefresh)) Remember(issuer,slot,result.Name);
             session = result;
             validUntil = DateTimeOffset.UtcNow.AddSeconds(game["expires_in"]?.GetValue<int>() ?? 3600);
             context.Settings.Microsoft = true;
-            context.Settings.ProfileIssuer = Client;
+            context.Settings.ProfileIssuer = issuer;
             context.Settings.ProfileName = result.Name;
             context.Settings.ProfileUuid = profileId;
             context.Settings.ProfileCredential = slot;
@@ -286,9 +292,9 @@ internal sealed class Accounts(DesktopContext context)
         finally { gate.Release(); }
     }
 
-    async Task<JsonNode> Form(string endpoint, Dictionary<string,string> values, CancellationToken ct)
+    async Task<JsonNode> Form(string issuer,string endpoint, Dictionary<string,string> values, CancellationToken ct)
     {
-        values["client_id"] = Client;
+        values["client_id"] = issuer;
         using var content = new FormUrlEncodedContent(values);
         using var response = await context.Http.PostAsync(Authority + endpoint, content, ct);
         var body = await response.Content.ReadFromJsonAsync<JsonNode>(ct);

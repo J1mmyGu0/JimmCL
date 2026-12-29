@@ -656,7 +656,7 @@ internal sealed class LunarPage
             "确定要删除 {0} 吗？\nMod 文件会被移除；存档和其他 Mod 不受影响。",
             "Delete {0}?\nMod files are removed; saves and other Mods are unaffected.",
             "確定要刪除 {0} 嗎？\nMod 檔案會被移除；存檔和其他 Mod 不受影響。"), mod.Title);
-        if (!await context.ConfirmAsync(message)) return;
+        if (!await context.WarnAsync(message)) return;
         try
         {
             await Task.Run(() => LunarMods.Delete(mod), lifetime.Token);
@@ -715,7 +715,7 @@ internal sealed class LunarPage
             "确定要删除选中的 {0} 个 Mod 吗？\nMod 文件会被移除；存档和其他 Mod 不受影响。",
             "Delete the selected {0} Mods?\nMod files are removed; saves and other Mods are unaffected.",
             "確定要刪除選取的 {0} 個 Mod 嗎？\nMod 檔案會被移除；存檔和其他 Mod 不受影響。"), selected.Count);
-        if (!await context.ConfirmAsync(message)) return;
+        if (!await context.WarnAsync(message)) return;
         string? error = null;
         int removed = 0;
         foreach (LunarModEntry mod in selected)
@@ -762,7 +762,7 @@ internal sealed class LunarPage
                 !string.Equals(Path.GetFullPath(target), comparison,
                     OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal))
             {
-                if (!await context.ConfirmAsync(string.Format(CultureInfo.InvariantCulture, context.T(
+                if (!await context.WarnAsync(string.Format(CultureInfo.InvariantCulture, context.T(
                     "目标文件夹中已经存在 {0}。要覆盖它吗？",
                     "{0} already exists in the target folder. Overwrite it?",
                     "目標資料夾中已經存在 {0}。要覆蓋它嗎？"), activeName)))

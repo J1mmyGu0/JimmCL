@@ -114,7 +114,7 @@ public sealed partial class MainWindow
             view.Content = D.Card(new Grid { Children = { title, hint, refresh } }, default(Thickness));
             return view;
         }
-        string? path = S.HomeMode == 1 ? Path.Combine(ctx.Data,"Custom.xaml") : null;
+        string? path = S.HomeMode == 1 ? LegacyDirectories.Resolve(ctx.Data,"Custom.xaml") : null;
         string url = S.HomeMode == 3 ? HomePresets.FirstOrDefault(p => p.Id == S.HomePreset).Url ?? "" : S.HomeUrl;
         CancellationTokenSource? request = null;
         async Task Refresh()

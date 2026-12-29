@@ -37,7 +37,7 @@ public sealed partial class ResourcePages
             button.Margin = new Thickness(0, 0, 20, 0);
         }
         var summary = Column(ProjectSummary(project, true), links);
-        var servers = new JimmServerStore(Path.Combine(context.Data, "Servers"));
+        var servers = new JimmServerStore(LegacyDirectories.Resolve(context.Data, "Servers"));
         var intro = D.Card(summary, new Thickness(22, 18, 22, 19));
         intro.Margin = new Thickness(0, 0, 0, 10);
         sheet.Children.Add(intro);

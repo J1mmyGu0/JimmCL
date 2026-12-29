@@ -168,23 +168,12 @@ public sealed partial class MainWindow
         return b;
     }
 
-    async Task<string?> AskInstanceText(string title, string value, int length = 80)
+    internal async Task<string?> AskInstanceText(string title, string value, int length = 80)
     {
         var box = Field(value);
         box.MaxLength = length;
-        var dialog = new Window { Title = title, Width = 445, SizeToContent = SizeToContent.Height,
-            CanResize = false, ShowInTaskbar = false, WindowStartupLocation = WindowStartupLocation.CenterOwner };
-        var save = Click(T("确定","OK","確定"), () => dialog.Close(box.Text?.Trim() ?? ""));
-        save.IsDefault = true;
-        var cancelButton = Click(T("取消","Cancel","取消"), () => dialog.Close());
-        cancelButton.IsCancel = true;
-        var actions = Row(cancelButton,save);
-        actions.HorizontalAlignment = HorizontalAlignment.Right;
-        var body = Column(Text(title,17),box,actions);
-        body.Margin = new Thickness(20);
-        dialog.Content = body;
-        dialog.Opened += (_,_) => { box.Focus(); box.SelectAll(); };
-        return await dialog.ShowDialog<string?>(this);
+        box.CaretIndex = value.Length;
+        return await PromptAsync("",title,T("确定","OK","確定"),[],content:box) ? box.Text?.Trim() ?? "" : null;
     }
 
     sealed record VersionChoice(string Title, string Info, string Image, string Category, bool Favorite,
@@ -373,7 +362,7 @@ public sealed partial class MainWindow
         if (!Directory.Exists(path)) throw new DirectoryNotFoundException(path);
         if (path != ctx.Root)
         {
-            var first = new GameEngine(path).Installed().FirstOrDefault() ?? "";
+            var first = Maintenance.LegacyGameFolders.SelectedVersion(path,null) ?? new GameEngine(path).Installed().FirstOrDefault() ?? "";
             S.Root = path;
             S.Version = first;
         }
@@ -499,7 +488,7 @@ public sealed partial class MainWindow
             if (clients.Store.HasInstalledBuild() || view == "horizon")
                 menu.Children.Add(VersionNav(T("Horizon 版本","Horizon versions","Horizon 版本"),
                     () => { SelectView("horizon"); return Task.CompletedTask; },entries,"horizon",
-                    "JimmCL/.horizionminecraft",VersionIcon("Horizon",23),40));
+                    ".horizionminecraft",VersionIcon("Horizon",23),40));
             menu.Children.Add(FolderGroup(T("添加或导入","Add or import","新增或匯入")));
             void ActionRow(string title, string glyph, Func<Task> click) =>
                 menu.Children.Add(VersionNav(title,click,icon:new PathIcon { Data = Geometry.Parse(glyph), Width = 18, Height = 18 },height:34));
@@ -599,7 +588,7 @@ public sealed partial class MainWindow
                     {
                         bool star = preferences.IsHorizonFavorite(build.Tag);
                         var info = "Minecraft " + build.MinecraftVersion + " · " + (build.BuildTag == build.Tag ?
-                            "JimmCL/.horizionminecraft" : T("同版本实例","Additional instance","同版本實例"));
+                            ".horizionminecraft" : T("同版本实例","Additional instance","同版本實例"));
                         void Select() => preferences.Select(build.Tag);
                         items.Add(new(build.Name, info, "Horizon", groupName,star,
                             () => { Select(); ShowHome(); }, () => { Select(); return OpenVersionDetails(); },
@@ -840,7 +829,7 @@ public sealed partial class MainWindow
     async Task<bool> RemoveHorizon(HorizonBuild build)
     {
         if (operation != null) return false;
-        if (!await ctx.ConfirmAsync(T("确定要删除此 Horizon 版本吗？版本文件和已准备的资源会被删除，存档与 Horizon Mod 会保留。",
+        if (!await ctx.WarnAsync(T("确定要删除此 Horizon 版本吗？版本文件和已准备的资源会被删除，存档与 Horizon Mod 会保留。",
             "Delete this Horizon version? Version files and prepared resources will be removed. Worlds and Horizon mods will be kept.",
             "確定要刪除此 Horizon 版本嗎？版本檔案與已準備的資源將被刪除，存檔與 Horizon Mod 會保留。") + "\n" + build.Name + "\n" + build.VersionDir)) return false;
         var removed = false;
@@ -1025,7 +1014,7 @@ public sealed partial class MainWindow
         if ((!fromList && id != selected) || path != Path.Combine(ctx.Root,"versions",id)) return;
         if (runningGames != 0 || operation != null) throw new InvalidOperationException(T("请先关闭游戏并等待任务完成。","Close the game and finish active tasks first.","請先關閉遊戲並等候工作完成。"));
         var archive = Path.Combine(ctx.Root,".jimmcl-removed",id + "-" + DateTime.UtcNow.Ticks);
-        if (!await ctx.ConfirmAsync(T("从版本列表移除此版本？版本目录和其中的存档将移到以下位置，依赖此版本的其他实例可能需要补全文件。",
+        if (!await ctx.WarnAsync(T("从版本列表移除此版本？版本目录和其中的存档将移到以下位置，依赖此版本的其他实例可能需要补全文件。",
             "Remove this version? Its directory and saves will be moved here. Other versions that depend on it may need repair.",
             "從版本清單移除此版本？版本目錄與其中的存檔將移到下列位置，依賴此版本的其他實例可能需要補全檔案。") + "\n" + archive)) return;
         if (runningGames != 0 || operation != null || selected != ctx.Version || path != Path.Combine(ctx.Root,"versions",id)) return;
@@ -1104,7 +1093,7 @@ public sealed partial class MainWindow
         });
         var reset = ActionButton(T("初始化","Reset","初始化"),async () =>
         {
-            if (!await ctx.ConfirmAsync(T("是否要初始化该版本的版本独立设置？该操作不可撤销。",
+            if (!await ctx.WarnAsync(T("是否要初始化该版本的版本独立设置？该操作不可撤销。",
                 "Initialize this version's per-instance settings? This cannot be undone.",
                 "是否要初始化該版本的版本獨立設定？此操作無法復原。"))) return;
             S.Instances[Path.Combine(ctx.Root,"versions",id)] = new() { Name = instance.Name, Favorite = instance.Favorite };

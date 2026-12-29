@@ -1,15 +1,8 @@
 using System.Diagnostics;
-using Avalonia;
-using Avalonia.Animation;
-using Avalonia.Animation.Easings;
 using Avalonia.Controls;
-using Avalonia.Controls.Primitives;
 using Avalonia.Input;
 using Avalonia.Interactivity;
-using Avalonia.Layout;
-using Avalonia.Media;
 using Avalonia.Threading;
-using JimmCL.Desktop.Motion;
 
 namespace JimmCL.Desktop;
 
@@ -18,7 +11,7 @@ namespace JimmCL.Desktop;
 //   selectable caption, entrance rotation/translation/fade, 2000 ms auto open and cancel.
 // - CE/PCL.Launcher/UI/Dialogs/MyMsgLogin.cs and ViewModels/Launch/MyMsgLoginViewModel.cs:
 //   SelectableTextBlock caption, clipboard writer, cancel/finish cleanup, 200 ms bring-to-front.
-// - Port/Navigation/Overlays.cs PromptAsync: OverlayHost veil, disabling the previous layer,
+// - Port/Navigation/ClassicDialog.cs: shared card, modal focus, entrance/exit motion,
 //   and closing-token registration/cleanup pattern.
 // Port changes: this file owns only the UI/open/copy/cancel bridge; the caller owns login
 // polling and disposing the returned handle. CE dialog/button/localization types are replaced
@@ -28,13 +21,6 @@ public sealed partial class MainWindow
 {
     private int loginRevision;
     private Action? dismissLogin;
-
-    // Avalonia transitions expect Avalonia's Easing type; bridge the adapted
-    // CE/WPF easing implementations without changing their curves.
-    private sealed class MotionEasing(JimmCL.Desktop.Motion.IEasing inner) : Avalonia.Animation.Easings.Easing
-    {
-        public override double Ease(double progress) => inner.Ease(progress);
-    }
 
     internal sealed class LoginOverlayHandle(Action dispose, Task closed) : IDisposable
     {
@@ -64,31 +50,10 @@ public sealed partial class MainWindow
         // A virtual-screen test must never open a browser or touch the OS clipboard.
         bool interactive = url.Scheme == Uri.UriSchemeHttps &&
             url.IdnHost is "microsoft.com" or "www.microsoft.com" or "login.microsoftonline.com" or "microsoft.com.cn";
-        var previousFocus = FocusManager?.GetFocusedElement() as Control;
-        var previous = OverlayHost.Children.Count > 0 ? OverlayHost.Children[^1] : null;
-        var animate = S.Animations;
         var finished = 0;
         var cancelInvoked = 0;
         var closingRegistration = default(CancellationTokenRegistration);
 
-        var heading = new TextBlock
-        {
-            Text = T("登录 Minecraft", "Minecraft Login", "登入 Minecraft"),
-            FontSize = 23,
-            Foreground = Blue,
-            TextTrimming = TextTrimming.None,
-            TextWrapping = TextWrapping.NoWrap,
-            Margin = new Thickness(7, -1, 70, 9),
-            HorizontalAlignment = HorizontalAlignment.Left,
-            VerticalAlignment = VerticalAlignment.Top,
-            UseLayoutRounding = false
-        };
-        var line = new Border
-        {
-            Height = 2,
-            Background = Blue,
-            HorizontalAlignment = HorizontalAlignment.Stretch
-        };
         string Caption(bool? copied)
         {
             var result = copied switch
@@ -108,95 +73,12 @@ public sealed partial class MainWindow
                 $"如果網路環境不佳，網頁可能一直載入不出來，屆時請使用加速器或 VPN 改善網路環境。\n" +
                 $"你也可以用其他裝置開啟 {website} 並輸入上述代碼。");
         }
-        var caption = new SelectableTextBlock
-        {
-            Text = Caption(null),
-            Padding = new Thickness(1),
-            FontSize = 15,
-            LineHeight = 18,
-            FontWeight = FontWeight.Normal,
-            Foreground = Ink("#FF5C5C5C"),
-            TextWrapping = TextWrapping.Wrap,
-            TextTrimming = TextTrimming.None,
-            VerticalAlignment = VerticalAlignment.Top
-        };
-        var captionScroll = new ScrollViewer
-        {
-            Content = caption,
-            VerticalAlignment = VerticalAlignment.Top,
-            Margin = new Thickness(0, 0, 0, 17),
-            Padding = new Thickness(7, 0, 15, 0),
-            VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
-            HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled
-        };
-
-        Button MakeButton(string label)
-        {
-            return new Button
-            {
-                Content = label,
-                Height = 31,
-                Padding = new Thickness(12, 0),
-                Margin = new Thickness(12, 0, 0, 0),
-                VerticalAlignment = VerticalAlignment.Center
-            };
-        }
-
-        var reopenButton = MakeButton(T("重新打开网页", "Reopen webpage", "重新開啟網頁"));
-        var copyButton = MakeButton(T("复制代码", "Copy code", "複製代碼"));
-        var cancelButton = MakeButton(T("取消", "Cancel", "取消"));
-        var buttonRow = new StackPanel
-        {
-            Orientation = Orientation.Horizontal,
-            HorizontalAlignment = HorizontalAlignment.Right,
-            VerticalAlignment = VerticalAlignment.Top,
-            Margin = new Thickness(150, 0, 8, 0),
-            Children = { reopenButton, copyButton, cancelButton }
-        };
-
-        var main = new Grid
-        {
-            VerticalAlignment = VerticalAlignment.Top,
-            Margin = new Thickness(22, 22, 22, 23),
-            RowDefinitions = new("Auto,2,13,*,Auto")
-        };
-        Grid.SetRow(heading, 0);
-        Grid.SetRow(line, 1);
-        Grid.SetRow(captionScroll, 3);
-        Grid.SetRow(buttonRow, 4);
-        main.Children.Add(heading);
-        main.Children.Add(line);
-        main.Children.Add(captionScroll);
-        main.Children.Add(buttonRow);
-
-        var card = new Border
-        {
-            CornerRadius = new CornerRadius(7),
-            Background = Ink("#FBFBFB"),
-            BorderThickness = new Thickness(0),
-            BoxShadow = BoxShadows.Parse("0 4 20 0 #CC343D4A"),
-            Child = main
-        };
-        var rotate = new RotateTransform(animate ? -4 : 0);
-        var translate = new TranslateTransform(0, animate ? 40 : 0);
-        var root = new Grid
-        {
-            MinWidth = 400,
-            Margin = new Thickness(25),
-            HorizontalAlignment = HorizontalAlignment.Center,
-            VerticalAlignment = VerticalAlignment.Center,
-            Focusable = true,
-            RenderTransformOrigin = new RelativePoint(0, 0.5, RelativeUnit.Relative),
-            RenderTransform = new TransformGroup { Children = { rotate, translate } },
-            Opacity = animate ? 0 : 1,
-            Children = { card }
-        };
-        var veil = new Border
-        {
-            Background = Ink("#5A000000"),
-            Child = root,
-            Opacity = animate ? 0 : 1
-        };
+        var caption = DialogCaption(Caption(null));
+        var reopenButton = DialogButton(T("重新打开网页", "Reopen webpage", "重新開啟網頁"));
+        var copyButton = DialogButton(T("复制代码", "Copy code", "複製代碼"));
+        var cancelButton = DialogButton(T("取消", "Cancel", "取消"));
+        var dialog = new ClassicDialog(this,T("登录 Minecraft", "Minecraft Login", "登入 Minecraft"),
+            caption,false,reopenButton,copyButton,cancelButton);
 
         var copy = new DeviceCodeCopy(
             () => interactive && revision == loginRevision && Volatile.Read(ref finished) == 0 &&
@@ -215,88 +97,26 @@ public sealed partial class MainWindow
             }
             if (!disposed && interactive && !invokeCancel && revision == loginRevision)
                 _ = BringToFrontAsync();
-            if (Dispatcher.UIThread.CheckAccess())
-                BeginExit(invokeCancel);
-            else
-                Dispatcher.UIThread.Post(() => BeginExit(invokeCancel));
+            if (Dispatcher.UIThread.CheckAccess()) _ = BeginExitAsync();
+            else Dispatcher.UIThread.Post(() => _ = BeginExitAsync());
         }
 
-        void BeginExit(bool invokeCancel)
+        async Task BeginExitAsync()
         {
-            root.Loaded -= OnLoaded;
             RemoveHandler(KeyDownEvent, OnKeyDown);
             closingRegistration.Unregister();
-            root.IsHitTestVisible = false;
-            if (!animate || revision != loginRevision || TopLevel.GetTopLevel(root) == null)
+            try
             {
-                CleanupUi();
-                return;
+                if (revision == loginRevision) await dialog.ExitAsync();
             }
-            // WPF MyMsgLogin.Close: opacity 80 ms after 20 ms, Y -> 20 and
-            // rotation -> 6 over 150 ms, then remove the dialog.
-            root.Transitions = new Transitions
-            {
-                new DoubleTransition
-                {
-                    Property = OpacityProperty,
-                    Duration = TimeSpan.FromMilliseconds(80),
-                    Delay = TimeSpan.FromMilliseconds(20)
-                }
-            };
-            translate.Transitions = new Transitions
-            {
-                new DoubleTransition
-                {
-                    Property = TranslateTransform.YProperty,
-                    Duration = TimeSpan.FromMilliseconds(150),
-                    Easing = new MotionEasing(new FluentEaseOut(EasePower.Middle))
-                }
-            };
-            rotate.Transitions = new Transitions
-            {
-                new DoubleTransition
-                {
-                    Property = RotateTransform.AngleProperty,
-                    Duration = TimeSpan.FromMilliseconds(150),
-                    Easing = new MotionEasing(new FluentEaseIn(EasePower.Weak))
-                }
-            };
-            veil.Transitions = new Transitions
-            {
-                new DoubleTransition { Property = OpacityProperty, Duration = TimeSpan.FromMilliseconds(200) }
-            };
-            root.Opacity = 0;
-            translate.Y = 20;
-            rotate.Angle = 6;
-            veil.Opacity = 0;
-            _ = CompleteExitAsync();
-            async Task CompleteExitAsync()
-            {
-                await Task.Delay(180);
-                CleanupUi();
-            }
+            finally { CleanupUi(); }
         }
 
         void CleanupUi()
         {
             if (revision == loginRevision) dismissLogin = null;
-            if (!OverlayHost.Children.Contains(veil))
-            {
-                closed.TrySetResult();
-                return;
-            }
-            try
-            {
-                if (previous != null) previous.IsEnabled = true;
-            }
-            finally
-            {
-                OverlayHost.Children.Remove(veil);
-                closed.TrySetResult();
-                if (!disposed && revision == loginRevision)
-                    try { previousFocus?.Focus(); }
-                    catch (Exception ex) { Debug.WriteLine(ex.GetType().Name); }
-            }
+            try { dialog.Remove(); }
+            finally { closed.TrySetResult(); }
         }
 
         async Task BringToFrontAsync()
@@ -321,60 +141,9 @@ public sealed partial class MainWindow
             catch (Exception ex) { Debug.WriteLine(ex.GetType().Name); }
         }
 
-        void OnLoaded(object? sender, RoutedEventArgs e)
-        {
-            root.Loaded -= OnLoaded;
-            if (Volatile.Read(ref finished) != 0) return;
-            if (!animate)
-            {
-                translate.Y = 0;
-                rotate.Angle = 0;
-                root.Opacity = 1;
-                veil.Opacity = 1;
-                return;
-            }
-            veil.Transitions = new Transitions
-            {
-                new DoubleTransition { Property = OpacityProperty, Duration = TimeSpan.FromMilliseconds(200) }
-            };
-            root.Transitions = new Transitions
-            {
-                new DoubleTransition
-                {
-                    Property = OpacityProperty,
-                    Duration = TimeSpan.FromMilliseconds(120),
-                    Delay = TimeSpan.FromMilliseconds(60)
-                }
-            };
-            translate.Transitions = new Transitions
-            {
-                new DoubleTransition
-                {
-                    Property = TranslateTransform.YProperty,
-                    Duration = TimeSpan.FromMilliseconds(300),
-                    Delay = TimeSpan.FromMilliseconds(60),
-                    Easing = new MotionEasing(new BackEaseWithPowerOut(EasePower.Weak))
-                }
-            };
-            rotate.Transitions = new Transitions
-            {
-                new DoubleTransition
-                {
-                    Property = RotateTransform.AngleProperty,
-                    Duration = TimeSpan.FromMilliseconds(300),
-                    Delay = TimeSpan.FromMilliseconds(60),
-                    Easing = new MotionEasing(new FluentEaseOut(EasePower.Weak))
-                }
-            };
-            root.Opacity = 1;
-            translate.Y = 0;
-            rotate.Angle = 0;
-            veil.Opacity = 1;
-        }
-
         void OnKeyDown(object? sender, KeyEventArgs e)
         {
-            if (e.Key != Key.Escape || Volatile.Read(ref finished) != 0) return;
+            if (!dialog.IsTop || e.Key != Key.Escape || Volatile.Read(ref finished) != 0) return;
             e.Handled = true;
             Finish(true);
         }
@@ -389,23 +158,16 @@ public sealed partial class MainWindow
 
         try
         {
-            OverlayHost.Children.Add(veil);
+            dialog.Show(reopenButton);
             dismissLogin = () => { Finish(false); CleanupUi(); };
-            if (previous != null) previous.IsEnabled = false;
             AddHandler(KeyDownEvent, OnKeyDown, RoutingStrategies.Tunnel);
-            if (animate)
-                root.Loaded += OnLoaded;
             closingRegistration = closing.Token.Register(() => Finish(false));
             if (Volatile.Read(ref finished) != 0)
             {
                 closingRegistration.Unregister();
                 return new LoginOverlayHandle(() => { }, closed.Task);
             }
-            if (Volatile.Read(ref finished) == 0)
-            {
-                if (interactive) _ = copy.StartAsync(2000);
-                reopenButton.Focus();
-            }
+            if (interactive && Volatile.Read(ref finished) == 0) _ = copy.StartAsync(2000);
             return new LoginOverlayHandle(() => Finish(false), closed.Task);
         }
         catch

@@ -9,17 +9,17 @@
     <RootNamespace>JimmCL.Desktop</RootNamespace>
     <ApplicationIcon>../upstream/Plain Craft Launcher 2/Images/Branding/JimmCL.ico</ApplicationIcon>
     <Version>2.0.0</Version>
-    <InformationalVersion>2.0.0-pre.4</InformationalVersion>
+    <InformationalVersion>2.0.0</InformationalVersion>
     <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
     <Authors>叶满径</Authors>
     <PublishTrimmed>false</PublishTrimmed>
     <AvaloniaUseCompiledBindingsByDefault>true</AvaloniaUseCompiledBindingsByDefault>
   </PropertyGroup>
   <ItemGroup>
-    <!-- Optional public registration for a signed-off Windows preview build.
+    <!-- Optional public registration for an authorized Windows distribution build.
          No runtime setting or login credential is read from the environment. -->
-    <AssemblyMetadata Include="JimmCL.PreviewRegistration" Value="$(JimmCLPreviewClientId)"
-        Condition="'$(Configuration)' == 'Release' and '$(RuntimeIdentifier)' == 'win-x64' and '$(JimmCLPreviewClientId)' != '' and $(InformationalVersion.Contains('-pre.'))" />
+    <AssemblyMetadata Include="JimmCL.DistributionRegistration" Value="$(JimmCLDistributionClientId)"
+        Condition="'$(Configuration)' == 'Release' and '$(RuntimeIdentifier)' == 'win-x64' and '$(JimmCLDistributionClientId)' != ''" />
     <PackageReference Include="Avalonia.Desktop" Version="12.2.1" />
     <PackageReference Include="Avalonia.Themes.Fluent" Version="12.2.1" />
     <PackageReference Include="BouncyCastle.Cryptography" Version="2.7.0" GeneratePathProperty="true" />

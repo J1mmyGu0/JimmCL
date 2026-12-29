@@ -29,6 +29,7 @@ public sealed partial class DesktopSettings
     public string Root { get; set; } = "";
     public string Version { get; set; } = "";
     public List<string> Folders { get; set; } = [];
+    public bool LegacyFoldersScanned { get; set; }
     public Dictionary<string, InstanceSettings> Instances { get; set; } = [];
     public string Language { get; set; } = "";
     public string Region { get; set; } = "";
@@ -174,16 +175,29 @@ public sealed partial class DesktopSettings
 internal static class LocalState
 {
     static readonly JsonSerializerOptions Options = new() { WriteIndented = true, IgnoreReadOnlyProperties = true };
-    internal static string DataFolder()
+    static string DefaultDataFolder()
     {
         var user = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
         var parent = OperatingSystem.IsMacOS() ? Path.Combine(user, "Library", "Application Support")
             : OperatingSystem.IsLinux() ? (Environment.GetEnvironmentVariable("XDG_DATA_HOME") is string x && Path.IsPathFullyQualified(x)
                 ? x : Path.Combine(user, ".local", "share"))
             : Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData);
-        var data = Path.Combine(parent, "JimmCL", "Desktop");
-        Directory.CreateDirectory(data);
-        return data;
+        return Path.Combine(parent, "JimmCL", "Desktop");
+    }
+
+    internal static string DataFolder() => Directory.CreateDirectory(DefaultDataFolder()).FullName;
+
+    // The single-file Windows host points AppContext.BaseDirectory at its extraction cache.
+    // Never discover a user's launcher or game folders from a test host or isolated profile.
+    internal static string? ProgramFolder(string data)
+    {
+        if (System.Reflection.Assembly.GetEntryAssembly() != typeof(LocalState).Assembly ||
+            Environment.ProcessPath is not { } process ||
+            Path.GetFileNameWithoutExtension(process).Equals("dotnet", StringComparison.OrdinalIgnoreCase) ||
+            !Path.TrimEndingDirectorySeparator(data).Equals(DefaultDataFolder(),
+                OperatingSystem.IsLinux() ? StringComparison.Ordinal : StringComparison.OrdinalIgnoreCase))
+            return null;
+        return Path.GetDirectoryName(process);
     }
 
     internal static DesktopSettings Load(string data)
@@ -192,15 +206,18 @@ internal static class LocalState
         // Earlier desktop builds only supported a manual heap. Missing AutoMemory
         // on an existing profile must keep that value, even when it was 4096.
         DesktopSettings settings = new() { AutoMemory = true };
+        bool fresh = false;
         try
         {
             var bytes = File.ReadAllBytes(path);
             try { settings = JsonSerializer.Deserialize<DesktopSettings>(bytes, Options) ?? throw new JsonException(); }
             catch (JsonException) { File.Move(path, path + "." + DateTime.UtcNow.Ticks + ".invalid"); }
         }
-        catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException) { }
+        catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException) { fresh = true; }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { settings.UnreadableProfile = true; }
         settings.RepairLoadedValues();
+        if (!settings.UnreadableProfile && !settings.LegacyFoldersScanned && ProgramFolder(data) is { } program)
+            Maintenance.LegacyGameFolders.Upgrade(settings, data, program, fresh);
         settings.Normalize(data);
         return settings;
     }

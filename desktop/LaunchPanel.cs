@@ -844,7 +844,7 @@ public sealed partial class MainWindow
         // Same one-megabyte limit and blank-line handling as ToolboxServices.GetHintFromFile.
         try
         {
-            var file = new FileInfo(Path.Combine(ctx.Data, "hints.txt"));
+            var file = new FileInfo(LegacyDirectories.Resolve(ctx.Data, "hints.txt"));
             if (file.Exists && file.Length <= 1024 * 1024)
             {
                 var custom = File.ReadAllLines(file.FullName).Where(line => !string.IsNullOrWhiteSpace(line)).ToArray();

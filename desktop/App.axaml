@@ -98,6 +98,33 @@
     <Style Selector="Button:pressed">
       <Setter Property="Background" Value="#302F56BE"/>
     </Style>
+    <!-- MyButton uses dark ink for single actions and ColorBrush2 for a choice. -->
+    <Style Selector="Button.dialogAction.highlight">
+      <Setter Property="Foreground" Value="{DynamicResource ColorBrush2}"/>
+    </Style>
+    <Style Selector="Button.dialogAction:pointerover">
+      <Setter Property="Foreground" Value="{DynamicResource ColorBrush3}"/>
+      <Setter Property="Background" Value="#80FFFFFF"/>
+    </Style>
+    <Style Selector="Button.dialogAction:pressed">
+      <Setter Property="Background" Value="{DynamicResource ColorBrush7}"/>
+    </Style>
+    <Style Selector="Button.dialogAction.warning">
+      <Setter Property="Foreground" Value="#CE2111"/>
+    </Style>
+    <Style Selector="Button.dialogAction.warning:pointerover">
+      <Setter Property="Foreground" Value="#FF4C4C"/>
+    </Style>
+    <Style Selector="Button.dialogAction.warning:pressed">
+      <Setter Property="Background" Value="#80FBDDDD"/>
+    </Style>
+    <Style Selector="Button.dialogLink">
+      <Setter Property="Foreground" Value="#0066CC"/>
+    </Style>
+    <Style Selector="Button.dialogLink:pointerover">
+      <Setter Property="Foreground" Value="#FF0000"/>
+      <Setter Property="Background" Value="Transparent"/>
+    </Style>
     <Style Selector="Button.surface:pointerover">
       <Setter Property="Background" Value="{DynamicResource ColorBrush8}" />
       <Setter Property="Foreground" Value="{DynamicResource ColorBrush3}" />
