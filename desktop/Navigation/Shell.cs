@@ -537,6 +537,10 @@ public sealed partial class MainWindow
                 if (id == "instance") title = InstanceTitle(clients.Selected()?.Name ?? (S.Version.Length != 0 ? DisplayName(ctx.Version,ctx.For(ctx.Version)) : ""));
                 ShowTitle(title);
             });
+            // A newer navigation request can supersede the transition before the page is shown.
+            if (id == "friends" && current == id && !changingPage && !disposed && FriendsWindow == null &&
+                page.Content == view && OverlayHost.Children.Count == 1)
+                await ShowFriendsBetaNoticeAsync();
         }
         catch (Exception ex) { page.Content = Scroll(Card(Text(ex.Message))); Report(ex.Message); }
         finally { if (!handedOff) navigating = false; }

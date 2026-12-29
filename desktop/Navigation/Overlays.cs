@@ -15,7 +15,7 @@ public sealed partial class MainWindow
 {
     readonly Grid OverlayHost = new();
     Action? refreshExtraLabels;
-    internal async Task<bool> PromptAsync(string message,string title,string confirm,(string Label,string Url)[] links,bool singleButton = false,Control? content = null)
+    internal async Task<bool> PromptAsync(string message,string title,string confirm,(string Label,string Url)[] links,bool singleButton = false,Control? content = null,bool animate = false)
     {
         if (disposed) return false;
         var result = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -60,7 +60,28 @@ public sealed partial class MainWindow
         try
         {
             (singleButton ? yes : no).Focus();
-            return await result.Task;
+            if (!animate || !S.Animations) return await result.Task;
+
+            var track = new TitleTrack();
+            var slide = new TranslateTransform();
+            dialog.RenderTransform = slide;
+            track.Run(veil,true,240,ms =>
+            {
+                veil.Opacity = Math.Min(1,ms / 150);
+                slide.Y = 18 * (1 - TitleBack.Ease(ms / 240));
+            });
+            bool confirmed = await result.Task;
+            if (disposed) return false;
+
+            dialog.IsEnabled = false;
+            double opacity = veil.Opacity, offset = slide.Y;
+            track.Run(veil,true,140,ms =>
+            {
+                veil.Opacity = opacity * (1 - ms / 140);
+                slide.Y = TitleMix(offset,12,TitleSoftOut.Ease(ms / 140));
+            });
+            await Task.Delay(140);
+            return confirmed;
         }
         finally
         {

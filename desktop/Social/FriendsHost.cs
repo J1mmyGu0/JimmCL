@@ -7,6 +7,7 @@ using Avalonia.Threading;
 using Avalonia.VisualTree;
 using JimmCL.Desktop.Navigation;
 using JimmCL.Desktop.Social;
+using Branding = JimmCL.Desktop.Multiplayer.Engine.JimmBranding;
 using D = JimmCL.Desktop.ResourcesUi.DownloadStyle;
 
 namespace JimmCL.Desktop;
@@ -175,6 +176,32 @@ public sealed partial class MainWindow
         FriendsWindow?.Close();
         refreshFriends = null;
         Friends.Dispose();
+    }
+
+    bool friendsBetaAcknowledged;
+
+    async Task ShowFriendsBetaNoticeAsync()
+    {
+        const string marker = "friends-beta-notice.v1";
+        string path = Path.Combine(ctx.Data,marker);
+        if (friendsBetaAcknowledged || File.Exists(path)) return;
+
+        bool acknowledged = await PromptAsync(
+            T("好友功能还在测试中，可能会遇到不少意想不到的 Bug 喵\n\n遇到问题，或是有想加的功能，记得及时告诉我们喵",
+              "Friends is still in beta, so you may run into unexpected bugs.\n\nIf something goes wrong or you have an idea for a new feature, let us know.",
+              "好友功能還在測試中，可能會遇到不少意想不到的 Bug 喵\n\n遇到問題，或是有想加的功能，記得及時告訴我們喵"),
+            T("好友功能 · Beta","Friends · Beta","好友功能 · Beta"),
+            T("我知道了","Got it","我知道了"),
+            [(T("反馈问题或建议","Report a bug or suggest a feature","回報問題或建議"),Branding.RepositoryUrl + "/issues")],
+            singleButton:true, animate:true);
+        if (!acknowledged) return;
+
+        friendsBetaAcknowledged = true;
+        try { LocalState.Write(path,[1]); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // A read-only profile can still use Friends and dismiss the notice for this session.
+        }
     }
 
     Control FriendsPage()

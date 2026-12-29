@@ -15,6 +15,34 @@ using JimmCL.Desktop.Social;
 
 internal static class FriendWindowChecks
 {
+    static bool BetaSaved(string home) => File.Exists(Path.Combine(home,"friends-beta-notice.v1"));
+    static bool BetaVisible(Window window) => window.GetVisualDescendants().OfType<TextBlock>()
+        .Any(t => t.IsEffectivelyVisible && t.Text is "好友功能 · Beta" or "Friends · Beta");
+
+    static void AcknowledgeBeta(MainWindow window,string home,string locale,Action<bool,string> check)
+    {
+        var (title,confirm,feedback) = locale switch
+        {
+            "en-US" => ("Friends · Beta","Got it","Report a bug or suggest a feature"),
+            "zh-TW" => ("好友功能 · Beta","我知道了","回報問題或建議"),
+            _ => ("好友功能 · Beta","我知道了","反馈问题或建议")
+        };
+        var heading = window.GetVisualDescendants().OfType<TextBlock>().SingleOrDefault(t => t.IsEffectivelyVisible && t.Text == title);
+        check(heading != null && !BetaSaved(home),"first Friends visit awaits explicit Beta acknowledgement " + locale);
+        var dialog = heading!.GetVisualAncestors().OfType<Grid>().First();
+        var buttons = dialog.GetVisualDescendants().OfType<Button>()
+            .Where(b => b.IsEffectivelyVisible && b.Content is string).ToArray();
+        var ok = buttons.SingleOrDefault(b => b.Classes.Contains("primary") && b.Content as string == confirm);
+        check(buttons.Length == 2 && ok?.IsEffectivelyEnabled == true &&
+            buttons.Any(b => b.Classes.Contains("link") && b.Content as string == feedback && b.IsEffectivelyEnabled),
+            "Beta prompt has one acknowledgement and a feedback link " + locale);
+        var point = ok!.TranslatePoint(new Point(ok.Bounds.Width/2,ok.Bounds.Height/2),window)!.Value;
+        window.MouseMove(point);
+        window.MouseDown(point,MouseButton.Left);
+        window.MouseUp(point,MouseButton.Left);
+        window.MouseMove(new Point(2,2));
+    }
+
     public static void Run(Action<bool,string> check)
     {
         using var networkFixture = new TestFriendNetwork();
@@ -172,9 +200,22 @@ internal static class FriendWindowChecks
             window.SetRenderScaling(1.5);
             window.Show();
             Wait(() => Find("社交") != null,"Social title tab");
+            check(!BetaVisible(window) && !BetaSaved(home),"startup does not show or acknowledge the Friends Beta notice");
             var adapter = RadminNetwork.TestAdapter;
             RadminNetwork.TestAdapter = () => null;
             Click("社交");
+            Wait(() => BetaVisible(window) && Ready("我知道了"),"first Social visit shows the Beta notice");
+            check(!GuideStart() && !BetaSaved(home),"the Beta notice blocks the guide until dismissed");
+            Capture("friends-beta");
+            window.KeyPressQwerty(PhysicalKey.Escape,RawInputModifiers.None);
+            window.KeyReleaseQwerty(PhysicalKey.Escape,RawInputModifiers.None);
+            Wait(() => !BetaVisible(window) && GuideStart(),"Escape dismisses the Beta notice");
+            check(!BetaSaved(home),"Escape does not acknowledge the Beta notice");
+            window.ShowHome();
+            Click("社交");
+            Wait(() => BetaVisible(window),"the next visit retries an unacknowledged notice");
+            AcknowledgeBeta(window,home,"zh-CN",check);
+            Wait(() => !BetaVisible(window) && BetaSaved(home),"acknowledgement saves the Friends Beta revision");
             Wait(GuideStart,"first social page offers host and guest paths");
             check(!SocialStorage.Exists(home) && !host.Online,"network access is opt-in");
             check(Find("联机") != null && Find("服务器") != null,"existing sections preserved");
@@ -193,9 +234,11 @@ internal static class FriendWindowChecks
             Wait(GuideStart,"return from explanation to both onboarding paths");
             Click("独立窗口");
             Wait(() => window.FriendsWindow is { IsVisible:true } && GuideStart(),"guide available in the floating window");
+            check(!BetaVisible(window) && !BetaVisible(window.FriendsWindow!),"no repeat Beta notice in either window after pop-out");
             Capture("guide-window");
             Click("回到启动器");
             Wait(() => window.FriendsWindow == null && GuideStart(),"dock without enabling a network");
+            check(!BetaVisible(window),"no repeat Beta notice on docking");
             Click("我要邀请朋友");
             Wait(() => Find("启用网络") != null && Get<TextBox>().Any(t => t.Name == "FriendNickname") &&
                 Get<TextBox>().Any(t => t.Name == "NewGroupName"),"host profile and first group name");
@@ -610,17 +653,24 @@ internal static class FriendWindowChecks
             guestConfig.UpdateMode = 2;
             guestConfig.OfflineName = "小山";
             File.WriteAllText(Path.Combine(guestHome,"launcher-consent.v1"),"1");
-            void OpenGuest()
+            void OpenGuest(bool firstVisit)
             {
                 window = new MainWindow(guestHome,guestConfig);
                 window.SetRenderScaling(1.5);
                 window.Show();
                 host = window.Friends;
                 window.OpenPage("friends");
+                if (firstVisit)
+                {
+                    Wait(() => BetaVisible(window),"a separate guest data folder gets its own Beta notice");
+                    AcknowledgeBeta(window,guestHome,"zh-CN",check);
+                    Wait(() => BetaSaved(guestHome),"guest acknowledgement saved before restart");
+                }
                 Wait(GuideStart,"fresh guest setup or saved guest without a group");
+                check(!BetaVisible(window) && BetaSaved(guestHome),"guest acknowledgement persists across launcher restarts");
                 Click("我有邀请码");
             }
-            OpenGuest();
+            OpenGuest(firstVisit:true);
             Wait(() => Ready("启用网络") && Get<TextBox>().Any(t => t.Name == "FriendNickname"),"guest chooses their nickname");
             check(!Get<TextBox>().Any(t => t.Name == "NewGroupName"),"guests are never prompted for their own group name");
             Box("FriendNickname").Text = "小山";
@@ -630,7 +680,7 @@ internal static class FriendWindowChecks
                 "a guest connects without creating a group");
             window.Close();
             Dispatcher.UIThread.RunJobs();
-            OpenGuest();
+            OpenGuest(firstVisit:false);
             Wait(() => Ready("已加入网络，下一步") && host.Profile is { Name:"小山", AwaitingInvite:true },
                 "returning guest skips profile setup even with no previous group");
             Click("已加入网络，下一步");
@@ -748,8 +798,12 @@ internal static class FriendWindowChecks
             window.SetRenderScaling(1);
             window.Show();
             Pump(850);
+            check(!BetaVisible(window) && !BetaSaved(folder.FullName),"no Beta notice on startup " + locale);
             window.OpenPage("friends");
             Pump(950);
+            AcknowledgeBeta(window,folder.FullName,locale,check);
+            Pump(2500,() => !BetaVisible(window) && BetaSaved(folder.FullName));
+            check(!BetaVisible(window) && BetaSaved(folder.FullName),"localized Beta acknowledgement saved " + locale);
             var visible = window.GetVisualDescendants().OfType<Button>().Where(x => x.IsEffectivelyVisible).ToList();
             check(visible.Any(x => x.Classes.Contains("chrome") && AutomationProperties.GetName(x) == tab) &&
                   visible.Single(x => x.Classes.Contains("side")).GetValue(AutomationProperties.NameProperty) == section &&
@@ -764,6 +818,7 @@ internal static class FriendWindowChecks
             Exit(popup);
             window.OpenPage("friends");
             Pump(950);
+            check(!BetaVisible(window),"no repeat Beta notice when returning to Friends " + locale);
             if (locale == "en-US")
             {
                 Exit(PopOut(),dock:true);
