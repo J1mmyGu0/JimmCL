@@ -2,6 +2,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Avalonia.Threading;
 using JimmCL.Desktop.Social;
 using D = JimmCL.Desktop.ResourcesUi.DownloadStyle;
 
@@ -15,17 +16,44 @@ public sealed partial class MainWindow
         Margin = new Thickness(0,0,14,14), Spacing = 5
     };
 
-    void DismissMessagePreview(string conversation)
+    // A message remains valid after its sender disconnects. Presence belongs
+    // to one confirmed connection, even if the same member reconnects quickly.
+    sealed record PresenceNotice(string Pin,Guid Connection,string? Game)
     {
-        foreach (var item in desktopCards.Children.Where(c => c.Tag as string == conversation).ToArray())
-            desktopCards.Children.Remove(item);
-        PlaceDesktopNotices();
-        foreach (var host in new[] { friendToasts,floatingNotices })
-            foreach (var toast in host.Children.OfType<Border>().Where(b => b.Name == "FriendToast" && b.Tag as string == conversation).ToArray())
-                host.Children.Remove(toast);
+        internal bool Current(SocialService friends) => friends.SameConnection(Pin,Connection) &&
+            (Game == null || friends.Chats[Pin].Game == Game);
     }
 
-    async Task ShowFriendToast(string? pin,string summary,bool playing = false,string? conversation = null)
+    void QueueFriendPresence(string pin,string? game = null)
+    {
+        if (!Friends.Chats.TryGetValue(pin,out var chat) || !chat.Online) return;
+        var notice = new PresenceNotice(pin,chat.ConnectionId,game);
+        Dispatcher.UIThread.Post(() =>
+        {
+            if (disposed || !notice.Current(Friends)) return;
+            var text = game == null ? T("已上线","Now online","已上線") : T("开始玩 ","Started ","開始玩 ") + game;
+            _ = ShowFriendToast(pin,text,game != null,notice);
+        },DispatcherPriority.Background);
+    }
+
+    void DismissStalePresence() => DismissFriendToasts(tag => tag is PresenceNotice notice && !notice.Current(Friends));
+    void DismissMessagePreview(string conversation) => DismissFriendToasts(tag => tag as string == conversation);
+
+    void DismissFriendToasts(Func<object?,bool> remove)
+    {
+        bool Clear(StackPanel host)
+        {
+            int count = host.Children.Count;
+            for (int i = count - 1; i >= 0; i--)
+                if (remove(host.Children[i].Tag)) host.Children.RemoveAt(i);
+            return host.Children.Count != count;
+        }
+        if (Clear(desktopCards)) PlaceDesktopNotices();
+        Clear(friendToasts);
+        Clear(floatingNotices);
+    }
+
+    async Task ShowFriendToast(string? pin,string summary,bool playing = false,object? tag = null)
     {
         var code = pin == null ? null : Friends.Profile?.Contacts.FirstOrDefault(x => x.Code.Pin == pin)?.Code;
         if (disposed || pin != null && code == null) return;
@@ -46,7 +74,7 @@ public sealed partial class MainWindow
         {
             try
             {
-                await ShowDesktopFriendNotice(code,Heading(),Preview(),conversation,playing);
+                await ShowDesktopFriendNotice(code,Heading(),Preview(),tag,playing);
                 return;
             }
             catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception or
@@ -54,7 +82,7 @@ public sealed partial class MainWindow
             {
                 // A display may disappear while a native window is being mapped.
                 DismissDesktopFriendNotices();
-                if (disposed) return;
+                if (disposed || tag is PresenceNotice presence && !presence.Current(Friends)) return;
             }
         }
         if (host.Children.Count >= 3)
@@ -66,7 +94,7 @@ public sealed partial class MainWindow
         var slide = new TranslateTransform(0,64);
         var card = new Border
         {
-            Name = "FriendToast", Tag = conversation, Width = 266, Padding = new Thickness(10,8),
+            Name = "FriendToast", Tag = tag, Width = 266, Padding = new Thickness(10,8),
             Child = body, CornerRadius = new CornerRadius(7), BorderThickness = new Thickness(1),
             Background = Brushes.White, BorderBrush = Ink("#C2D0F5"),
             BoxShadow = BoxShadows.Parse("0 2 10 0 #33243665"),
@@ -89,12 +117,12 @@ public sealed partial class MainWindow
         catch (OperationCanceledException) { host.Children.Remove(card); }
     }
 
-    async Task ShowDesktopFriendNotice(FriendCode code,TextBlock title,TextBlock subtitle,string? conversation,bool playing)
+    async Task ShowDesktopFriendNotice(FriendCode code,TextBlock title,TextBlock subtitle,object? tag,bool playing)
     {
         if (desktopCards.Children.Count >= 3)
         {
             // Keep a burst of reconnects from displacing chats or invitations.
-            if (!playing && conversation == null) return;
+            if (tag is PresenceNotice || !playing && tag == null) return;
             desktopCards.Children.RemoveAt(0);
         }
         var stripe = new Border
@@ -106,11 +134,11 @@ public sealed partial class MainWindow
         body.Margin = new Thickness(8,3,13,0);
         var card = new Border
         {
-            Name = "FriendToast", Tag = conversation, CornerRadius = new CornerRadius(6),
+            Name = "FriendToast", Tag = tag, CornerRadius = new CornerRadius(6),
             Background = Brushes.White, BoxShadow = BoxShadows.Parse("0 2 10 0 #40243665"),
             Child = new Grid { Children = { stripe,body } }
         };
-        var root = new DesktopCard(stripe) { Height = DesktopCardHeight, Tag = conversation, Children = { card } };
+        var root = new DesktopCard(stripe) { Height = DesktopCardHeight, Tag = tag, Children = { card } };
         var track = new TitleTrack();
         var enter = S.Animations ? WindowEntrance(root) : null;
         desktopCards.Children.Add(root);

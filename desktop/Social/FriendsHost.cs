@@ -57,6 +57,7 @@ public sealed partial class MainWindow
         {
             if (DesktopNotices != null && (Friends.Paused || desktopNetwork != Friends.ActiveNetwork?.Id))
                 DismissDesktopFriendNotices();
+            DismissStalePresence();
             if (friendUpdateQueued || disposed) return;
             friendUpdateQueued = true;
             Dispatcher.UIThread.Post(() =>
@@ -67,23 +68,21 @@ public sealed partial class MainWindow
         };
         Friends.Notice += (pin,message) =>
         {
-            if (message && ChatVisible(pin)) return;
-            string preview = message && Friends.Chats.TryGetValue(pin,out var chat) && chat.Lines.LastOrDefault() is { } line
-                ? line.Text : T("已上线","Now online","已上線");
-            _ = ShowFriendToast(pin,preview,conversation:message ? pin : null);
+            if (!message) QueueFriendPresence(pin);
+            else if (!ChatVisible(pin) && Friends.Chats.TryGetValue(pin,out var chat) && chat.Lines.LastOrDefault() is { } line)
+                _ = ShowFriendToast(pin,line.Text,tag:pin);
         };
         Friends.GroupNotice += (pin,message) =>
         {
-            if (!GroupVisible()) _ = ShowFriendToast(pin,Friends.ActiveNetwork!.Name + " · " + message,conversation:"group");
+            if (!GroupVisible()) _ = ShowFriendToast(pin,Friends.ActiveNetwork!.Name + " · " + message,tag:"group");
         };
-        Friends.GameNotice += (pin,game) =>
-            _ = ShowFriendToast(pin,T("开始玩 ","Started ","開始玩 ") + game,true);
+        Friends.GameNotice += QueueFriendPresence;
         Friends.GameInvitation += pin =>
             _ = ShowFriendToast(pin,T("邀请你一起玩 ","Invited you to play ","邀請你一起玩 ") +
                 Friends.Chats[pin].Game,true,pin);
         Friends.IncomingJoin += pin =>
         {
-            if (!ChatVisible(pin)) _ = ShowFriendToast(pin,T("请求加入游戏","Wants to join your game","請求加入遊戲"),conversation:pin);
+            if (!ChatVisible(pin)) _ = ShowFriendToast(pin,T("请求加入游戏","Wants to join your game","請求加入遊戲"),tag:pin);
         };
         Friends.DirectJoin += (pin,id) => _ = ReplyFriendGame(pin,id,true);
         Friends.JoinReady += (pin,label,room) => _ = FollowFriendGame(pin,label,room);

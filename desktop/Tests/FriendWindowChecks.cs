@@ -763,6 +763,50 @@ internal static class FriendWindowChecks
             Click("加入群聊");
             Wait(() => host.ActiveNetwork == lin.ActiveNetwork && host.Profile is { Others.Length:0, AwaitingInvite:false } &&
                 host.Chats[lin.Pin].Online && Ready("我的群聊"),"fresh guest has only the invited group");
+
+            bool OwnerOffline() => !host.Chats[lin.Pin].Online && Find("林间风")?.GetVisualDescendants()
+                .OfType<TextBlock>().Any(t => t.Text == "离线") == true;
+            void ReconnectOwner()
+            {
+                host.Chats[lin.Pin].LastNotice = default; // simulate the notification cooldown elapsing
+                var reconnect = lin.OpenAsync("",0,false,restore:true);
+                Wait(() => reconnect.IsCompleted,"resume the group owner");
+                reconnect.GetAwaiter().GetResult();
+            }
+            Wait(() => DesktopSays("已上线") && lin.Chats[host.Pin].Online,"confirmed owner appears on the desktop");
+            lin.SetGame("Fabric 26.3");
+            check(lin.Send(host.Pin,"下线前的消息"),"owner sends a message before disconnecting");
+            Wait(() => DesktopSays("开始玩 Fabric 26.3") && DesktopSays("下线前的消息"),"presence and chat previews coexist");
+            lin.Pause();
+            Wait(OwnerOffline,"the owner row turns offline while the virtual adapter stays up");
+            check(!DesktopSays("已上线") && !DesktopSays("开始玩 Fabric 26.3") && DesktopSays("下线前的消息"),
+                "disconnect removes live desktop status immediately and retains the real chat preview");
+
+            lin.SetGame("");
+            guestConfig.DesktopFriendNotifications = false;
+            foreach (bool floating in new[] { false,true })
+            {
+                if (floating) Click("独立窗口");
+                ReconnectOwner();
+                Wait(() => Says("已上线"),"confirmed status appears in the active friends surface");
+                lin.Pause();
+                Wait(OwnerOffline,"offline owner in the active friends surface");
+                check(!Says("已上线"),"no stale presence on the active friends surface");
+            }
+            bool queued = false;
+            void DisconnectAtNotice(string pin,bool message)
+            {
+                if (message || pin != lin.Pin) return;
+                queued = true;
+                lin.Pause();
+            }
+            host.Notice += DisconnectAtNotice;
+            ReconnectOwner();
+            Wait(() => queued && OwnerOffline(),"owner disconnects while the notification is queued");
+            host.Notice -= DisconnectAtNotice;
+            Pump();
+            check(!Says("已上线"),"a queued notice cannot resurrect an ended connection");
+            Click("回到启动器");
             Click("我的群聊");
             Box("NetworkName").Text = "山间小屋";
             Click("创建群聊");
