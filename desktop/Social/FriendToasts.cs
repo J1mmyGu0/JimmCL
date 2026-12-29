@@ -17,6 +17,9 @@ public sealed partial class MainWindow
 
     void DismissMessagePreview(string conversation)
     {
+        foreach (var item in desktopCards.Children.Where(c => c.Tag as string == conversation).ToArray())
+            desktopCards.Children.Remove(item);
+        PlaceDesktopNotices();
         foreach (var host in new[] { friendToasts,floatingNotices })
             foreach (var toast in host.Children.OfType<Border>().Where(b => b.Name == "FriendToast" && b.Tag as string == conversation).ToArray())
                 host.Children.Remove(toast);
@@ -28,20 +31,38 @@ public sealed partial class MainWindow
         if (disposed || pin != null && code == null) return;
         var host = FriendsWindow is { IsVisible:true, WindowState:not WindowState.Minimized }
             ? floatingNotices : friendToasts;
+        string line = string.Join(' ',summary.Split(['\r','\n','\t'],StringSplitOptions.RemoveEmptyEntries));
+        if (line.Length > 160) line = string.Concat(line.AsSpan(0,159),"…");
+        TextBlock Heading()
+        {
+            var name = code == null ? Friends.Profile?.Name ?? DefaultFriendName : Friends.NameOf(code);
+            var title = D.Caption(name,14);
+            title.Foreground = PresenceBrush(true,playing ? "game" : "");
+            title.FontWeight = FontWeight.SemiBold;
+            return title;
+        }
+        TextBlock Preview() => D.Caption(line,12,true);
+        if (code != null && S.DesktopFriendNotifications)
+        {
+            try
+            {
+                await ShowDesktopFriendNotice(code,Heading(),Preview(),conversation,playing);
+                return;
+            }
+            catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception or
+                PlatformNotSupportedException)
+            {
+                // A display may disappear while a native window is being mapped.
+                DismissDesktopFriendNotices();
+                if (disposed) return;
+            }
+        }
         if (host.Children.Count >= 3)
         {
             if (pin != null) return;
             host.Children.RemoveAt(0);
         }
-        string line = string.Join(' ',summary.Split(['\r','\n','\t'],StringSplitOptions.RemoveEmptyEntries));
-        if (line.Length > 160) line = string.Concat(line.AsSpan(0,159),"…");
-        var title = D.Caption(code == null ? Friends.Profile?.Name ?? DefaultFriendName : Friends.NameOf(code),14);
-        title.Foreground = PresenceBrush(true,playing ? "game" : "");
-        title.FontWeight = FontWeight.SemiBold;
-        var subtitle = D.Caption(line,12,true);
-        subtitle.TextTrimming = TextTrimming.CharacterEllipsis;
-        subtitle.TextWrapping = TextWrapping.NoWrap;
-        var body = D.Line("44,*",FriendHead(code,34),Words(title,subtitle));
+        var body = D.Line("44,*",FriendHead(code,34),Words(Heading(),Preview()));
         var slide = new TranslateTransform(0,64);
         var card = new Border
         {
@@ -66,5 +87,49 @@ public sealed partial class MainWindow
             });
         }
         catch (OperationCanceledException) { host.Children.Remove(card); }
+    }
+
+    async Task ShowDesktopFriendNotice(FriendCode code,TextBlock title,TextBlock subtitle,string? conversation,bool playing)
+    {
+        if (desktopCards.Children.Count >= 3)
+        {
+            // Keep a burst of reconnects from displacing chats or invitations.
+            if (!playing && conversation == null) return;
+            desktopCards.Children.RemoveAt(0);
+        }
+        var stripe = new Border
+        {
+            Height = 3, VerticalAlignment = VerticalAlignment.Top, Background = header.Background,
+            CornerRadius = new CornerRadius(6,6,0,0)
+        };
+        var body = D.Line("50,*",FriendHead(code,38),Words(title,subtitle));
+        body.Margin = new Thickness(8,3,13,0);
+        var card = new Border
+        {
+            Name = "FriendToast", Tag = conversation, CornerRadius = new CornerRadius(6),
+            Background = Brushes.White, BoxShadow = BoxShadows.Parse("0 2 10 0 #40243665"),
+            Child = new Grid { Children = { stripe,body } }
+        };
+        var root = new DesktopCard(stripe) { Height = DesktopCardHeight, Tag = conversation, Children = { card } };
+        var track = new TitleTrack();
+        var enter = S.Animations ? WindowEntrance(root) : null;
+        desktopCards.Children.Add(root);
+        OpenDesktopNotices();
+        if (enter != null) track.Run(root,true,600,enter);
+        try
+        {
+            await Task.Delay(3000,closing.Token);
+            if (root.Parent != desktopCards) return;
+            if (S.Animations)
+            {
+                PlayWindowExit(root,track);
+                await Task.Delay(210,closing.Token);
+            }
+        }
+        catch (OperationCanceledException) { }
+        finally
+        {
+            if (desktopCards.Children.Remove(root)) PlaceDesktopNotices();
+        }
     }
 }

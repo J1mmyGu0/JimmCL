@@ -9,7 +9,7 @@
     <RootNamespace>JimmCL.Desktop</RootNamespace>
     <ApplicationIcon>../upstream/Plain Craft Launcher 2/Images/Branding/JimmCL.ico</ApplicationIcon>
     <Version>2.0.0</Version>
-    <InformationalVersion>2.0.0-pre.1</InformationalVersion>
+    <InformationalVersion>2.0.0-pre.2</InformationalVersion>
     <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
     <Authors>叶满径</Authors>
     <PublishTrimmed>false</PublishTrimmed>

@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Net;
 using System.Net.Sockets;
+using Avalonia.Threading;
 using JimmCL.Desktop.Game;
 using JimmCL.Desktop.Social;
 
@@ -81,7 +82,71 @@ internal static class GamePresenceChecks
         world.Observe($"[12:00:02] [Render thread/INFO]: Started serving on {port}");
         require(world.VerifiedPort(IPAddress.Loopback) == port,"a live listener belongs to the tracked process");
         require(world.VerifiedPort(IPAddress.Parse("26.1.2.3")) == 0,"a loopback listener is not a Radmin world");
+        CheckLogin(require,world,listener,port);
         listener.Stop();
         require(world.VerifiedPort(IPAddress.Loopback) == 0,"a stale announcement cannot start a game");
+    }
+
+    private static void CheckLogin(Action<bool,string> require,LanWorld world,TcpListener listener,int port)
+    {
+        var game = new LaunchRun { World = world };
+        var presence = new GamePresence();
+        presence.Started(game);
+        int joined = 0;
+        presence.PlayerJoined += (source,address) =>
+        {
+            require(Dispatcher.UIThread.CheckAccess() && source == world && address.Equals(IPAddress.Loopback),
+                "actual login arrives on the UI thread with the peer address and process");
+            joined++;
+        };
+        using var client = new TcpClient(AddressFamily.InterNetwork);
+        client.Connect(IPAddress.Loopback,port);
+        using var accepted = listener.AcceptTcpClient();
+        var peer = (IPEndPoint)accepted.Client.RemoteEndPoint!;
+        string login = $"Oak_8[/{peer}] logged in with entity id 123 at (0.5, 80.0, -1.25E-4)";
+        const string server = "[12:00:03] [Server thread/INFO]: ";
+        const string xml = "<log4j:Event logger=\"net.minecraft.server.players.PlayerList\" level=\"INFO\" thread=\"Server thread\">";
+        string message = $"<log4j:Message><![CDATA[{login}]]></log4j:Message>";
+        foreach (var invalid in new[]
+        {
+            login, server + "[CHAT] <Oak_8> " + login, server + login + " extra",
+            "[12:00:00] [Render thread/INFO]: " + login,
+            server + login.Replace(peer.ToString(),$"127.0.0.2:{peer.Port}"),
+            server + login.Replace(peer.ToString(),"127.0.0.1:65536"),
+            server + login.Replace(peer.ToString(),$"127.0.0.1:{port}")
+        }) world.Observe(invalid);
+        world.Observe(xml);
+        world.Observe(message,true);
+        world.Observe("</log4j:Event>");
+        world.Observe(xml.Replace("Server thread","Render thread"));
+        world.Observe(message);
+        Dispatcher.UIThread.RunJobs();
+        require(joined == 0,"a TCP connection, chat, malformed, cross-pipe or mismatched login cannot signal entry");
+
+        Task.Run(() => world.Observe("[12:00:04] [Server thread/INFO] [minecraft/PlayerList]: " + login))
+            .GetAwaiter().GetResult();
+        require(joined == 0,"the Java log reader cannot synchronously deliver UI notifications");
+        Dispatcher.UIThread.RunJobs();
+        require(joined == 1,"an authenticated game endpoint and a matching modded login signal entry");
+        world.Observe(xml,true);
+        world.Observe(message,true);
+        Dispatcher.UIThread.RunJobs();
+        require(joined == 2,"vanilla XML login on stderr is recognized");
+
+        long previous = world.Session;
+        world.Observe(server + login);
+        world.Observe(server + "Stopping server");
+        world.Observe($"[12:00:05] [Render thread/INFO]: Started serving on {port}");
+        Dispatcher.UIThread.RunJobs();
+        require(previous != world.Session && joined == 2,"a new LAN world cannot inherit a queued login on the same port");
+        world.Observe(server + login);
+        presence.Exited(game);
+        Dispatcher.UIThread.RunJobs();
+        require(joined == 2,"queued login suppressed after process exit");
+        presence.Started(game);
+        world.Observe(server + login);
+        presence.StopTracking();
+        Dispatcher.UIThread.RunJobs();
+        require(joined == 2,"closing the launcher unsubscribes the live game and queued login");
     }
 }

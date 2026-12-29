@@ -177,8 +177,21 @@ public sealed partial class MainWindow
         var buttons = saved != null && Friends.Configured ? Row(save,pause) : Row(save);
         var profile = SocialCard(titleText,identity,faces,follow,accountHint);
         var play = SocialCard(T("游戏与加入","Game and joining","遊戲與加入"),share,join);
+        var desktop = Check(T("桌面通知","Desktop notifications","桌面通知"),S.DesktopFriendNotifications);
+        desktop.Name = "DesktopFriendNotifications";
+        desktop.IsCheckedChanged += (_,_) =>
+        {
+            S.DesktopFriendNotifications = desktop.IsChecked == true;
+            if (!S.DesktopFriendNotifications) DismissDesktopFriendNotices();
+            ctx.Save();
+        };
+        var notices = SocialCard(T("好友动态与消息","Friend activity and messages","好友動態與訊息"),desktop,
+            FriendHelp(T("在桌面右下角显示好友动态和消息预览。关闭后仅在启动器内提示。",
+                "Show activity and message previews at the bottom right of your desktop. Turn off to keep alerts inside JimmCL.",
+                "在桌面右下角顯示好友動態和訊息預覽。關閉後僅在啟動器內提示。")));
         var connection = RadminConnectionCard(saved?.Network == null);
-        var scroll = saved?.Network == null || connectionFirst ? FriendForm(connection,profile,play) : FriendForm(profile,play,connection);
+        var scroll = saved?.Network == null || connectionFirst
+            ? FriendForm(connection,profile,play,notices) : FriendForm(profile,play,notices,connection);
         var footer = new Border
         {
             Background = Brushes.White, BorderBrush = Ink("#E5E9F2"),

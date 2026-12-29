@@ -189,11 +189,23 @@ internal static class SocialServiceChecks
             Until(() => toAlice.Game == "","stop sharing game immediately");
             alice.UpdateProfile(a.Name,a.Face,true);
             Until(() => toAlice.Game == "Fabric 26.3","resume sharing active game");
-            require(!bob.RequestJoin(a.Pin),"closed room cannot be requested");
+            require(!bob.RequestJoin(a.Pin) && !alice.InviteToGame(b.Pin) && !bob.InviteToGame(a.Pin),
+                "closed and unshared games cannot be joined or advertised by invitation");
             alice.UpdateProfile(a.Name,a.Face,true,join:FriendJoin.Ask);
             Until(() => toAlice.RemoteJoin == FriendJoin.Ask,"ask policy sent with presence");
-            require(bob.RequestJoin(a.Pin),"mutual friend can request");
-            Until(() => toBob.JoinRequest != Guid.Empty,"owner receives ask request");
+            var invitations = new List<string>();
+            bob.GameInvitation += invitations.Add;
+            require(alice.InviteToGame(b.Pin) && !alice.InviteToGame(b.Pin) && !alice.InviteToGame(a.Pin),
+                "one invitation to the selected online peer, with no duplicate or self invitation");
+            Until(() => toAlice.Invited,"member receives a game invitation");
+            var gameInvite = toAlice.GameInvite;
+            require(invitations.SequenceEqual([a.Pin]) && gameInvite != Guid.Empty && toAlice.Joining == Guid.Empty &&
+                toBob.JoinRequest == Guid.Empty && toAlice.Lines.Count == 0 &&
+                !bob.RespondToGameInvite(a.Pin,Guid.NewGuid(),true) && toAlice.Invited,
+                "an invitation only prompts the recipient, without joining or adding chat text");
+            require(bob.RespondToGameInvite(a.Pin,gameInvite,true) && !toAlice.Invited &&
+                !bob.RespondToGameInvite(a.Pin,gameInvite,true),"acceptance sends exactly one normal join request");
+            Until(() => toBob.JoinRequest != Guid.Empty,"the owner still has to approve the join");
             var request = toBob.JoinRequest;
             require(alice.TakeJoinRequest(b.Pin,request),"owner can consume the request");
             int offers = 0;
@@ -208,7 +220,28 @@ internal static class SocialServiceChecks
             alice.JoinReply(b.Pin,request,51735);
             alice.JoinReply(b.Pin,request,51735);
             Until(() => offers == 1,"valid response accepted only once");
+
+            Guid NextInvite()
+            {
+                // Advance only the in-memory deadlines instead of sleeping through a full minute.
+                toBob.InvitedUntil = toAlice.InviteExpires = DateTimeOffset.UtcNow.AddSeconds(-1);
+                var previous = toAlice.GameInvite;
+                require(alice.InviteToGame(b.Pin),"a new invitation can be sent after expiry");
+                Until(() => toAlice.Invited && toAlice.GameInvite != previous,"fresh game invitation received");
+                return toAlice.GameInvite;
+            }
+            var ignored = NextInvite();
+            require(bob.RespondToGameInvite(a.Pin,ignored,false) && !bob.RespondToGameInvite(a.Pin,ignored,true) &&
+                !toAlice.Invited && toAlice.Joining == Guid.Empty,"ignoring does not join or leave a usable invitation");
+            var expired = NextInvite();
+            toAlice.InviteExpires = DateTimeOffset.UtcNow.AddSeconds(-1);
+            require(!bob.RespondToGameInvite(a.Pin,expired,true) && !toAlice.Invited && toAlice.Joining == Guid.Empty,
+                "an expired invitation is rejected even before the UI timer runs");
+            var withdrawn = NextInvite();
             alice.UpdateProfile(a.Name,a.Face,true,join:FriendJoin.Closed);
+            Until(() => toAlice.RemoteJoin == FriendJoin.Closed,"closing the game policy revokes the invitation");
+            require(!bob.RespondToGameInvite(a.Pin,withdrawn,true) && !toAlice.Invited &&
+                toBob.JoinRequest == Guid.Empty && offers == 1,"no join after the host revokes permission");
             alice.SetGame("");
             Until(() => toAlice.Game == "","stop game without disconnecting");
             require(bob.GameEndpoint(a.Pin,51735) == null,"the stopped game cannot be joined");
@@ -325,7 +358,18 @@ internal static class SocialServiceChecks
                 require(!Enroll(carol,offer) && carol.Profile!.Others.Length == 0,
                     "restoring the original name does not revive an old invite or create a duplicate group");
 
+                carol.UpdateProfile("CarolNew",4,true,join:FriendJoin.Open);
+                carol.SetGame("Minecraft 1.21.4");
+                var fromCarol = bob.Chats[c.Pin];
+                Until(() => fromCarol.RemoteJoin == FriendJoin.Open,"direct join policy visible");
+                require(carol.InviteToGame(b.Pin),"a member can invite another member");
+                Until(() => fromCarol.Invited,"invitation reaches a guest directly");
+                var oldGroupInvite = fromCarol.GameInvite;
+                require(!alice.Chats[c.Pin].Invited && fromCarol.Joining == Guid.Empty && invitations.Last() == c.Pin,
+                    "a game invite is private and open access still requires a click");
                 bob.CreateNetwork("篝火营地");
+                require(fromCarol.GameInvite == Guid.Empty && !bob.RespondToGameInvite(c.Pin,oldGroupInvite,true),
+                    "switching groups invalidates the previous room's game invitations");
                 camp = bob.ActiveNetwork!;
                 Until(() => !toBob.Online && !carol.Chats[b.Pin].Online,"changing rooms closes old member links");
                 require(camp.Name == "篝火营地" && camp.Owner == b.Pin && camp.Id != personal.Id && camp.Id != original.Id &&
@@ -348,6 +392,8 @@ internal static class SocialServiceChecks
                 bob.SwitchNetwork(original.Id);
                 Until(() => toBob.Online && bob.Chats[a.Pin].Online && bob.Chats[c.Pin].Online &&
                     carol.Chats[b.Pin].Online,"switching back reconnects known members");
+                require(!bob.RespondToGameInvite(c.Pin,oldGroupInvite,true) && !bob.Chats[c.Pin].Invited,
+                    "reconnecting to a room cannot restore a previous game invitation");
                 require(bob.ActiveNetwork == original && bob.Invitation() == null &&
                     bob.Group.Draft == "saved draft" && bob.Group.Unread == 1 &&
                     bob.Group.Lines.Single().Id == line.Id && groupNotices.Count == 1 && bob.Chats[a.Pin].Lines.Count == 2,
