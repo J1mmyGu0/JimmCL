@@ -39,7 +39,7 @@ public sealed partial class MainWindow
         glyph.Stroke = Blue;
         var reset = D.Surface(glyph,async () =>
         {
-            if (!await ctx.ConfirmAsync(T("是否要初始化该页的所有设置？该操作不可撤销。",
+            if (!await ctx.WarnAsync(T("是否要初始化该页的所有设置？该操作不可撤销。",
                 "Reset all settings on this page? This cannot be undone.","是否要初始化該頁的所有設定？此操作無法復原。"))) return;
             ResetPage(id);
         });
@@ -218,14 +218,14 @@ public sealed partial class MainWindow
             {
                 try
                 {
-                    string path = Path.Combine(ctx.Data,"Custom.xaml");
+                    string path = LegacyDirectories.Resolve(ctx.Data,"Custom.xaml");
                     using var output = new StreamWriter(new FileStream(path,FileMode.CreateNew,FileAccess.Write));
                     output.WriteLine("<local:MyCard Title=\"JimmCL\"><TextBlock Margin=\"25,38,25,15\" Text=\"Minecraft\" /></local:MyCard>");
                     Report(path);
                 }
                 catch (IOException ex) { Report(ex.Message,HintKind.Red); }
             }),
-            Click(T("打开主页文件夹","Open folder","開啟首頁資料夾"),() => ctx.Open(ctx.Data)));
+            Click(T("打开主页文件夹","Open folder","開啟首頁資料夾"),() => ctx.Open(Path.GetDirectoryName(LegacyDirectories.Resolve(ctx.Data,"Custom.xaml"))!)));
         void Select(int mode)
         {
             S.HomeMode = mode;

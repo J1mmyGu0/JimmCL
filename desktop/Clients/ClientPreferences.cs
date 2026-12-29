@@ -1,4 +1,5 @@
 using System.Text.Json.Nodes;
+using JimmCL.Desktop.Maintenance;
 
 namespace JimmCL.Desktop.Clients;
 
@@ -26,11 +27,13 @@ internal sealed class ClientPreferences
     private Guid? lunarSelected;
     private string lunarLauncher = "";
 
-    public ClientPreferences(DesktopContext context)
+    public ClientPreferences(DesktopContext context) : this(context, LocalState.ProgramFolder(context.Data)) { }
+
+    internal ClientPreferences(DesktopContext context, string? programFolder)
     {
         string data = string.IsNullOrWhiteSpace(context.Data) ? context.Root : context.Data;
         file = Path.Combine(data, "clients-settings.json");
-        Load();
+        Load(data, programFolder, context.Version);
     }
 
     public string HorizonSelectedTag
@@ -113,11 +116,16 @@ internal sealed class ClientPreferences
         }
     }
 
-    private void Load()
+    private void Load(string data, string? programFolder, string javaVersion)
     {
         try
         {
-            if (!File.Exists(file)) return;
+            if (!File.Exists(file))
+            {
+                if (programFolder is not null)
+                    LoadLegacy(data, programFolder, javaVersion);
+                return;
+            }
             JsonNode? node = JsonNode.Parse(File.ReadAllText(file));
             if (node is not JsonObject root) return;
             horizonSelected = root["horizonSelected"]?.ToString() ?? "";
@@ -143,7 +151,31 @@ internal sealed class ClientPreferences
         }
     }
 
-    private void SaveLocked()
+    private void LoadLegacy(string data, string programFolder, string javaVersion)
+    {
+        var settings = LegacyGameFolders.ReadSetup(programFolder, data, "SystemJimmHorizonVersion",
+            "SystemJimmHorizonFavorites", "SystemJimmLunarProfile", "SystemJimmLunarFavorites");
+        if (settings.Count == 0) return;
+        // Existing Desktop profiles may have selected Java without ever having
+        // written clients-settings.json. Preserve that selection.
+        if (string.IsNullOrEmpty(javaVersion) || !File.Exists(Path.Combine(data, "desktop.json")))
+        {
+            if (settings.TryGetValue("SystemJimmHorizonVersion", out var tag) && HorizonStore.ValidTag(tag))
+                horizonSelected = tag;
+            else if (Guid.TryParseExact(settings.GetValueOrDefault("SystemJimmLunarProfile"), "D", out var selected))
+                lunarSelected = selected;
+        }
+        if (settings.TryGetValue("SystemJimmHorizonFavorites", out var builds))
+            foreach (string tag in builds.Split('|', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries))
+                if (HorizonStore.ValidTag(tag)) horizonFavorites.Add(tag);
+        if (settings.TryGetValue("SystemJimmLunarFavorites", out var profiles))
+            foreach (string profile in profiles.Split('|', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries))
+                if (Guid.TryParseExact(profile, "D", out var id)) lunarFavorites.Add(id);
+        if (horizonSelected.Length > 0 || lunarSelected.HasValue || horizonFavorites.Count > 0 || lunarFavorites.Count > 0)
+            SaveLocked(overwrite: false);
+    }
+
+    private void SaveLocked(bool overwrite = true)
     {
         try
         {
@@ -167,7 +199,7 @@ internal sealed class ClientPreferences
             try
             {
                 File.WriteAllText(temp, root.ToJsonString());
-                File.Move(temp, file, true);
+                File.Move(temp, file, overwrite);
             }
             finally
             {

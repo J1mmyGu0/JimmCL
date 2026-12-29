@@ -193,7 +193,7 @@ public sealed partial class MainWindow
             T("好友功能 · Beta","Friends · Beta","好友功能 · Beta"),
             T("我知道了","Got it","我知道了"),
             [(T("反馈问题或建议","Report a bug or suggest a feature","回報問題或建議"),Branding.RepositoryUrl + "/issues")],
-            singleButton:true, animate:true);
+            singleButton:true);
         if (!acknowledged) return;
 
         friendsBetaAcknowledged = true;

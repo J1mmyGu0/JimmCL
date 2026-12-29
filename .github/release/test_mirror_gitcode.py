@@ -60,6 +60,9 @@ class MirrorTests(unittest.TestCase):
                 self.assertEqual(state['release']['prerelease'],pre)
     def test_stable_verifies_before_promotion(self):self.run_flow()
     def test_prerelease_stays_prerelease(self):self.run_flow(pre=True)
+    def test_desktop_stable(self):self.run_flow(tag='v2.0.0')
+    def test_desktop_stable_cannot_be_a_preview(self):
+        with self.assertRaises(m.MirrorError):self.run_flow(pre=True,tag='v2.0.0')
     def test_desktop_preview(self):self.run_flow(pre=True,tag='v2.0.0-pre.1')
     def test_desktop_preview_cannot_be_promoted(self):
         with self.assertRaises(m.MirrorError):self.run_flow(pre=False,tag='v2.0.0-pre.1')

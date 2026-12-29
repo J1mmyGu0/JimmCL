@@ -45,7 +45,7 @@ public sealed partial class MultiplayerPages
         var states = new Dictionary<Profile, TextBlock>();
         var create = Sized(ActionButton(NewServer, () => ShowServer(null)), 140, Blue);
         var browse = Sized(ActionButton(T("服务器目录", "Servers folder", "伺服器目錄"), () =>
-            Open(Directory.CreateDirectory(JimmServerStore.DefaultRoot).FullName)));
+            Open(Directory.CreateDirectory(serversRoot).FullName)));
         var logout = Sized(ButtonFor(T("退出 Lolia", "Sign out of Lolia", "登出 Lolia"), LogoutAsync));
         logout.Name = "BtnLoliaListLogout";
         logout.IsVisible = false;
@@ -390,7 +390,7 @@ public sealed partial class MultiplayerPages
         };
         var archive = Sized(ButtonFor(T("移至回收目录", "Archive", "移至回收目錄"), async () =>
         {
-            if (await context.ConfirmAsync(T("将整个服务器移到 Servers/Archive？", "Move this server and its worlds to Servers/Archive?",
+            if (await context.WarnAsync(T("将整个服务器移到 Servers/Archive？", "Move this server and its worlds to Servers/Archive?",
                     "將整個伺服器移至 Servers/Archive？")))
             {
                 store.Archive(initial);

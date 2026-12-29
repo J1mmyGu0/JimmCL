@@ -11,7 +11,7 @@ namespace JimmCL.Desktop.Clients;
 
 // Isolated Horizon storage, catalog, archive validation, instances and Mod
 // management. This is a C# port of the original JimmCL HorizonIntegration.vb;
-// all files stay under the JimmCL data folder's .horizionminecraft directory.
+// the WPF launcher placed .horizionminecraft alongside its executable.
 internal sealed partial class HorizonStore
 {
     public const string ReleasesAddress = "https://dl.playhorizon.dev/dist/releases.json";
@@ -33,7 +33,7 @@ internal sealed partial class HorizonStore
     {
         this.context = context;
         string data = string.IsNullOrWhiteSpace(context.Data) ? context.Root : context.Data;
-        Root = Path.GetFullPath(Path.Combine(data, ".horizionminecraft"))
+        Root = LegacyDirectories.Resolve(data, ".horizionminecraft")
             .TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
         VersionsDir = Path.Combine(Root, "versions");
         ResourcesDir = Path.Combine(Root, "resources");
@@ -963,29 +963,18 @@ internal sealed partial class HorizonStore
         return Path.GetFullPath(gameDir);
     }
 
-    private void MigrateLegacyModRegistryIfNeeded()
+    private string InstalledModsPath(string? gameDir = null)
     {
-        try
-        {
-            string legacy = Path.Combine(Root, "installed-mods.json");
-            string current = Path.Combine(GameDir, "installed-mods.json");
-            if (File.Exists(legacy) && !File.Exists(current))
-            {
-                Directory.CreateDirectory(GameDir);
-                File.Move(legacy, current);
-            }
-        }
-        catch
-        {
-        }
+        // Older builds kept the shared game's registry at the root. Read it in
+        // place until a user change writes game/installed-mods.json.
+        string folder = Path.TrimEndingDirectorySeparator(GameDirOf(gameDir));
+        string current = Path.Combine(folder, "installed-mods.json");
+        return string.Equals(folder, GameDir, PathComparison) && !File.Exists(current)
+            ? Path.Combine(Root, "installed-mods.json") : current;
     }
-
-    private string InstalledModsPath(string? gameDir = null) =>
-        Path.Combine(GameDirOf(gameDir), "installed-mods.json");
 
     public Dictionary<string, HorizonInstalledMod> GetInstalledMods(string? gameDir = null)
     {
-        MigrateLegacyModRegistryIfNeeded();
         var result = new Dictionary<string, HorizonInstalledMod>(StringComparer.OrdinalIgnoreCase);
         try
         {

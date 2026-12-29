@@ -62,7 +62,7 @@ internal sealed class MinecraftSkinClient(DesktopContext context)
                     string.Equals(skin["state"]?.ToString(), "ACTIVE", StringComparison.OrdinalIgnoreCase));
             }
 
-            string folder = Path.Combine(Path.GetFullPath(Path.Combine(context.Data, "skins")),
+            string folder = Path.Combine(LegacyDirectories.Resolve(context.Data, "skins"),
                 DateTime.UtcNow.ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture) + "-" +
                 Guid.NewGuid().ToString("N")[..8]);
             Directory.CreateDirectory(folder);

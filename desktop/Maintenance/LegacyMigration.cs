@@ -26,8 +26,10 @@ internal sealed class ImportedPreferences
     public int? ThemeValue { get; set; }
     public bool? ShowStartupLogo { get; set; }
     public int? MemoryMb { get; set; }
-    public bool? Isolate { get; set; }
+    public int? IsolationMode { get; set; }
     public string? Root { get; set; }
+    public string? Version { get; set; }
+    public List<string> Folders { get; } = [];
     public string? JavaPath { get; set; }
     public string? Background { get; set; }
     public List<string> Notes { get; } = [];
@@ -43,7 +45,6 @@ internal sealed class ImportPlan
     public int PlannedPreserved { get; set; }
     public int PlannedRejected { get; set; }
     public ImportedPreferences Preferences { get; init; } = new();
-    internal string? RootFolderSource { get; set; }
     internal string? JavaPathSource { get; set; }
 }
 
@@ -184,16 +185,17 @@ internal static class LegacyMigration
         if (new FileInfo(ini).Length > MaxPreferenceFile)
             throw new MaintenanceException("旧版设置文件过大，已停止导入。",
                 "The legacy settings file is too large to import.", "舊版設定檔過大，已停止匯入。");
-        string? folderSelect = null;
+        string? folderSelect = null, folderList = null, versionSelect = null;
         string? javaSelect = null;
         foreach (string line in File.ReadLines(ini))
         {
-            int split = line.IndexOf(':');
-            if (split < 1) split = line.IndexOf('=');
+            int split = line.IndexOfAny([':', '=']);
             if (split < 1) continue;
             string key = line[..split].Trim();
             string value = line[(split + 1)..];
             if (key == "LaunchFolderSelect") folderSelect = value;
+            else if (key == "LaunchFolders") folderList = value;
+            else if (key == "LaunchVersionSelect") versionSelect = value.Trim();
             else if (key is "LaunchArgumentJavaSelect" or "JavaPath") javaSelect = value;
             if (!AllowedPreferences.Contains(key) || !IsSafePreferenceValue(key, value)) continue;
             if (key == "UiLauncherTheme" && int.TryParse(value.Trim(), NumberStyles.Integer,
@@ -202,12 +204,21 @@ internal static class LegacyMigration
             plan.SafePreferences[key] = value;
         }
         plan.PreferenceKeys.AddRange(plan.SafePreferences.Keys.OrderBy(k => k, StringComparer.Ordinal));
-        // These two path-like values are handled read-only and are never copied as arbitrary settings.
-        if (!string.IsNullOrWhiteSpace(folderSelect))
+        // Resolve game paths without copying the untrusted INI values into desktop settings.
+        var program = Path.GetDirectoryName(source) ?? source;
+        var appData = LegacyGameFolders.AppData(plan.Data);
+        var prefs = plan.Preferences;
+        prefs.IsolationMode = LegacyGameFolders.IsolationMode(plan.SafePreferences.GetValueOrDefault("LaunchArgumentIndieV2"),
+            plan.SafePreferences.GetValueOrDefault("LaunchArgumentIndie"), versionSelect != null);
+        if (LegacyGameFolders.Resolve(folderSelect, program, appData) is { } root)
         {
-            plan.RootFolderSource = folderSelect;
+            prefs.Root = root;
+            prefs.Version = LegacyGameFolders.SelectedVersion(root, versionSelect);
             plan.PreferenceKeys.Add("__RootCandidate");
         }
+        foreach (var folder in LegacyGameFolders.Listed(folderList, program, appData))
+            LegacyGameFolders.Add(prefs.Folders, folder);
+        if (prefs.Folders.Count != 0) plan.PreferenceKeys.Add("__FolderCandidates");
         if (!string.IsNullOrWhiteSpace(javaSelect))
         {
             plan.JavaPathSource = javaSelect;
@@ -386,17 +397,7 @@ internal static class LegacyMigration
             prefs.MemoryMb = Math.Clamp((int)Math.Round(gb * 1024), 512, 1048576);
         }
 
-        if (Get("LaunchArgumentIndieV2") is { } isolateV2 &&
-            int.TryParse(isolateV2, NumberStyles.Integer, CultureInfo.InvariantCulture, out int isolateMode))
-            prefs.Isolate = isolateMode != 0;
-        else if (Get("LaunchArgumentIndie") is { } isolateOld &&
-                 int.TryParse(isolateOld, NumberStyles.Integer, CultureInfo.InvariantCulture, out int legacyMode) &&
-                 legacyMode is 0 or 1)
-            prefs.Isolate = legacyMode == 1;
-
         string programFolder = Path.GetDirectoryName(source) ?? source;
-        if (ResolveLegacyPath(plan.RootFolderSource, programFolder) is { } root && Directory.Exists(root))
-            prefs.Root = root;
         if (ResolveLegacyPath(plan.JavaPathSource, programFolder) is { } java &&
             (File.Exists(java) || Directory.Exists(java)))
             prefs.JavaPath = java;
@@ -502,17 +503,18 @@ internal static class LegacyMigration
             }
         }
 
-        if (imported.Isolate is bool isolate)
+        if (imported.IsolationMode is int mode)
         {
-            if (preserveExisting && settings.Isolate != true)
+            if (preserveExisting && (settings.IsolationMode.HasValue || !settings.Isolate))
             {
                 changes.Preserved.Add("Isolate");
             }
             else
             {
-                if (apply && settings.Isolate != isolate)
+                if (apply && (settings.IsolationMode != mode || settings.Isolate != (mode == 4)))
                 {
-                    settings.Isolate = isolate;
+                    settings.IsolationMode = mode;
+                    settings.Isolate = mode == 4;
                     changes.SaveNeeded = true;
                 }
                 changes.Applied.Add("Isolate");
@@ -537,18 +539,26 @@ internal static class LegacyMigration
             }
         }
 
+        if (apply)
+            foreach (string folder in imported.Folders)
+                if (Directory.Exists(folder) && LegacyGameFolders.Add(settings.Folders, folder))
+                    changes.SaveNeeded = true;
+
         if (imported.Root is { } root)
         {
-            bool isDefault = IsDefaultRoot(context);
+            if (apply && LegacyGameFolders.Add(settings.Folders, root)) changes.SaveNeeded = true;
+            bool isDefault = IsDefaultRoot(context) && string.IsNullOrEmpty(settings.Version);
             if (preserveExisting && !isDefault)
             {
                 changes.Preserved.Add("Root");
             }
             else
             {
-                if (apply && !string.Equals(settings.Root, root, PathCompare))
+                string version = imported.Version ?? "";
+                if (apply && (!string.Equals(settings.Root, root, PathCompare) || settings.Version != version))
                 {
                     settings.Root = root;
+                    settings.Version = version;
                     changes.SaveNeeded = true;
                 }
                 changes.Applied.Add("Root");

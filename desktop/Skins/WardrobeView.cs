@@ -913,7 +913,7 @@ internal sealed class WardrobeView
         _actionBusy = true;
         try
         {
-            bool confirmed = await _context.ConfirmAsync(string.Format(
+            bool confirmed = await _context.WarnAsync(string.Format(
                 T("确定要从衣柜删除“{0}”吗？",
                     "Delete “{0}” from your wardrobe?",
                     "確定要從衣櫃刪除「{0}」嗎？"), item.Name));

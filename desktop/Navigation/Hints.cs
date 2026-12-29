@@ -88,7 +88,9 @@ public sealed partial class MainWindow
         public void Show(HintKind kind,bool animations,bool repeat = false)
         {
             if (entering) return;
-            entering = true;
+            // Only the initial WPF "Hint Show" blocks reuse. Further repeats
+            // restart the tint and timeout even during the 250 ms flash.
+            entering = !repeat;
             animate = animations;
             bool expand = !repeat && Parent is Panel host && host.Children.Count > 1;
             (Color a,Color b) = kind switch

@@ -70,25 +70,8 @@ public sealed class DesktopContext : IDisposable
     internal InstanceLocation CaptureInstance() =>
         new(Root, Version, Version.Length == 0 ? null : For(Version).Isolate, Settings.IsolationMode, Settings.Isolate);
     internal bool UsesIsolation(string id) => UsesIsolation(Root, id, For(id).Isolate, Settings.IsolationMode, Settings.Isolate);
-    static bool UsesIsolation(string root, string id, bool? local, int? mode, bool isolate)
-    {
-        if (local is bool custom) return custom;
-        if (mode is not (1 or 2 or 3)) return isolate;
-        var description = new GameEngine(root).Describe(id);
-        bool modded = description.Loader.Length != 0;
-        bool preview = false;
-        if (mode != 1)
-        {
-            try
-            {
-                string file = Path.Combine(root,"versions",id,id + ".json");
-                using var metadata = System.Text.Json.JsonDocument.Parse(File.ReadAllBytes(file));
-                preview = metadata.RootElement.TryGetProperty("type",out var type) && type.GetString() is "snapshot" or "old_alpha" or "old_beta";
-            }
-            catch (Exception ex) when (ex is IOException or System.Text.Json.JsonException or UnauthorizedAccessException) { }
-        }
-        return mode switch { 1 => modded, 2 => preview, _ => modded || preview };
-    }
+    static bool UsesIsolation(string root, string id, bool? local, int? mode, bool isolate) =>
+        local ?? new GameEngine(root).UsesIsolation(id, mode, isolate);
     public string Instance => CaptureInstance().Resolve();
     public GameAccount Account => Accounts.Current;
     public Task<GameAccount> GetAccountAsync(CancellationToken ct) => Accounts.ResolveAsync(ct);
@@ -178,11 +161,16 @@ public sealed class DesktopContext : IDisposable
         (await owner.StorageProvider.OpenFolderPickerAsync(new FolderPickerOpenOptions { AllowMultiple = false })).FirstOrDefault()?.TryGetLocalPath();
 
     public Task<bool> ConfirmAsync(string message) => ConfirmAsync(message, "JimmCL",T("确定","OK","確定"));
-    internal async Task<bool> ConfirmAsync(string message, string title, string confirm, params (string Label,string Url)[] links)
+    internal Task<bool> ConfirmAsync(string message, string title, string confirm, params (string Label,string Url)[] links) =>
+        ShowConfirmationAsync(message,title,confirm,links,false);
+    internal Task<bool> WarnAsync(string message,string title = "JimmCL",string? confirm = null) =>
+        ShowConfirmationAsync(message,title,confirm ?? T("确定","OK","確定"),[],true);
+
+    async Task<bool> ShowConfirmationAsync(string message,string title,string confirm,(string Label,string Url)[] links,bool warning)
     {
         if (!Dispatcher.UIThread.CheckAccess())
-            return await Dispatcher.UIThread.InvokeAsync(() => ConfirmAsync(message,title,confirm,links));
-        return await owner.PromptAsync(message,title,confirm,links);
+            return await Dispatcher.UIThread.InvokeAsync(() => ShowConfirmationAsync(message,title,confirm,links,warning));
+        return await owner.PromptAsync(message,title,confirm,links,warning:warning);
     }
     public void Open(string value) => OpenTarget(value, false);
     public void RevealFile(string path) => OpenTarget(path, true);

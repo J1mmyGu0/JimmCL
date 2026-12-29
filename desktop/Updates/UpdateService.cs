@@ -24,8 +24,7 @@ public sealed class UpdateService(DesktopContext context)
     private event Action? StatusChanged;
 
     public string CurrentVersion => UpdateReleaseParser.CurrentVersion();
-    internal string DisplayVersion => CurrentVersion.EndsWith(".0", StringComparison.Ordinal)
-        ? CurrentVersion[..^2] : CurrentVersion;
+    internal string DisplayVersion => CurrentVersion;
 
     private string T(string zh, string en, string tw) => context.T(zh, en, tw);
 

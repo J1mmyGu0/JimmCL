@@ -13,6 +13,7 @@ namespace JimmCL.Desktop.Multiplayer;
 public sealed partial class MultiplayerPages : IDisposable
 {
     private readonly DesktopContext context;
+    private readonly string serversRoot;
     private readonly JimmServerStore store;
     private readonly CancellationTokenSource closing = new();
     private readonly DispatcherTimer timer = new() { Interval = TimeSpan.FromMilliseconds(750) };
@@ -44,7 +45,8 @@ public sealed partial class MultiplayerPages : IDisposable
             return new GameEngine(context.Root).EnsureJavaAsync(major, new Progress<string>(s => report?.Invoke(s)), ct)
                 .GetAwaiter().GetResult();
         };
-        store = new JimmServerStore(JimmServerStore.DefaultRoot);
+        serversRoot = LegacyDirectories.Resolve(context.Data, "Servers");
+        store = new JimmServerStore(serversRoot);
         store.ServerEnded += ServerEnded;
         timer.Tick += OnTick;
         timer.Start();

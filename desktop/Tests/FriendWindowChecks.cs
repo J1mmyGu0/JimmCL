@@ -37,7 +37,7 @@ internal static class FriendWindowChecks
             "Beta notice invites bug reports and suggestions in the selected language " + locale);
         var buttons = dialog.GetVisualDescendants().OfType<Button>()
             .Where(b => b.IsEffectivelyVisible && b.Content is string).ToArray();
-        var ok = buttons.Single(b => b.Classes.Contains("primary") && b.Content as string == confirm);
+        var ok = buttons.Single(b => b.Classes.Contains("dialogAction") && !b.Classes.Contains("highlight") && b.Content as string == confirm);
         check(buttons.Length == 2 && ok.IsEffectivelyEnabled &&
             buttons.Any(b => b.Classes.Contains("link") && b.Content as string == feedback && b.IsEffectivelyEnabled),
             "Beta prompt has one acknowledgement and a feedback link " + locale);

@@ -50,7 +50,7 @@ public sealed partial class MainWindow
         Validate();
         var paths = original + "\n→ " + target;
         if (preview) return paths;
-        if (!await ctx.ConfirmAsync(T("移动整个游戏目录（含所有存档）？共用此目录的其他启动器也需要重新选择位置。",
+        if (!await ctx.WarnAsync(T("移动整个游戏目录（含所有存档）？共用此目录的其他启动器也需要重新选择位置。",
             "Move the entire game folder, including worlds? Other launchers sharing it will need the new location.",
             "移動整個遊戲目錄（含所有存檔）？共用此目錄的其他啟動器也需要重新選擇位置。") +
             "\n" + paths)) return "";
