@@ -6,9 +6,9 @@ namespace JimmCL.Desktop.Social;
 
 internal sealed partial class SocialService
 {
-    // The active room owns its membership list. Chats and drafts only live for
-    // this launcher session and are kept separate when switching networks.
-    readonly Dictionary<Guid,(Conversation Group,Dictionary<string,Conversation> Private)> sessions = [];
+    // Retain unsent drafts only for this session. Saved private conversations
+    // are scoped to both the network and the authenticated member.
+    readonly Dictionary<Guid,Dictionary<string,Conversation>> sessions = [];
     bool joiningNetwork;
 
     internal void CreateNetwork(string name)
@@ -45,12 +45,11 @@ internal sealed partial class SocialService
         if (current != null && current.Id != target.Id) others.Add(new(current,profile.Contacts));
         Save(profile with { AwaitingInvite = false, Network = target, Contacts = members, Others = others.ToArray() });
         Stop();
-        if (current != null) sessions[current.Id] = (Group,new(chats));
+        if (current != null) sessions[current.Id] = new(chats);
         chats.Clear();
         sessions.Remove(target.Id,out var previous);
-        Group = previous.Group ?? new();
         foreach (var contact in members)
-            chats.Add(contact.Code.Pin,previous.Private?.GetValueOrDefault(contact.Code.Pin) ?? new());
+            chats.Add(contact.Code.Pin,previous?.GetValueOrDefault(contact.Code.Pin) ?? RestoreChat(contact.Code.Pin));
         if (!Paused) Connect();
         FaceChanged?.Invoke();
         Changed?.Invoke();
@@ -87,7 +86,7 @@ internal sealed partial class SocialService
             else members[index] = members[index] with { Code = contact };
             try { Save(Profile with { Contacts = members.ToArray() }); }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException or CryptographicException) { return false; }
-            chats.TryAdd(pin,new());
+            if (!chats.ContainsKey(pin)) chats.Add(pin,RestoreChat(pin));
             ApplyPeers();
             foreach (var (other,chat) in chats)
                 if (chat.Online) SendRoster(other);
@@ -155,28 +154,9 @@ internal sealed partial class SocialService
         try { Save(profile with { Network = ActiveNetwork with { Name = name }, Contacts = members.ToArray() }); }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or CryptographicException) { return; }
         foreach (var former in chats.Keys.Where(pin => !pins.Contains(pin)).ToArray()) chats.Remove(former);
-        foreach (var member in members) chats.TryAdd(member.Code.Pin,new());
+        foreach (var member in members)
+            if (!chats.ContainsKey(member.Code.Pin)) chats.Add(member.Code.Pin,RestoreChat(member.Code.Pin));
         ApplyPeers();
-        Group.Online = chats.Values.Any(c => c.Online);
         FaceChanged?.Invoke();
-    }
-
-    internal bool SendGroup(string text)
-    {
-        text = SingleLine(text).Trim();
-        if (!Online || !ValidText(text)) return false;
-        var id = Guid.NewGuid();
-        int count = 0, sent = 0;
-        foreach (var (pin,chat) in chats)
-        {
-            if (!chat.Online) continue;
-            count++;
-            if (SendFrame(pin,new("group",id,text))) sent++;
-        }
-        if (sent == 0) return false;
-        Group.Draft = "";
-        Group.Add(new(id,text,DateTime.Now,sent == count ? Receipt.Delivered : Receipt.Unconfirmed,Pin,Profile!.Name));
-        Changed?.Invoke();
-        return true;
     }
 }

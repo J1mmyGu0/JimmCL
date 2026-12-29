@@ -21,7 +21,12 @@ internal sealed class RadminFriendLink(DesktopContext ctx,X509Certificate2 ident
     public event Action<string,bool>? ConnectionChanged;
     public event Action<string,string>? Received;
     public void SetEnrollment(Func<string,string,FriendCode,Task<bool>> accept) => enrollment = accept;
-    public void Start() => _ = WatchAsync(stop.Token);
+    public void Start()
+    {
+        var platform = RadminPlatform.Current;
+        if (!platform.Supported) Offline(platform.Unavailable(ctx));
+        else _ = WatchAsync(stop.Token);
+    }
 
     async Task WatchAsync(CancellationToken token)
     {

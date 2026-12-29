@@ -6,7 +6,7 @@
     python desktop/packaging/package.py --windows-single
     python desktop/packaging/package.py --rid all --output ./desktop/bin/packages
 
-Windows and Linux have the apphost in the ZIP root. macOS has JimmCL.app.
+Windows and Linux have the launcher in the ZIP root. macOS has JimmCL.app.
 For a localized --windows-single runtime prompt, build on Windows with
 Visual Studio C++ tools for the target architecture and the Windows SDK.
 Other builders use the .NET SDK's standard runtime download prompt.
@@ -128,8 +128,28 @@ def linux_desktop(root: Path) -> None:
         (root / name).write_text(source.read_text(encoding="utf-8"), encoding="utf-8", newline="\n")
 
 
+def unix_runtime_prompt(target: Path, rid: str, signing: bool) -> None:
+    """Keep the SDK host alongside a runtime-independent entry point."""
+    host = target / "JimmCL"
+    native = host.rename(target / "JimmCL.native")
+    script = (HERE / "unix-runtime.sh").read_text(encoding="utf-8").replace("@RID@", rid)
+    if signing:
+        # Use a native main executable so the bundle signature survives ZIP.
+        # A script as the main executable would require extended attributes.
+        resource = target.parent / "Resources" / "unix-runtime.sh"
+        resource.write_text(script, encoding="utf-8", newline="\n")
+        arch = {"osx-x64": "x86_64", "osx-arm64": "arm64"}[rid]
+        subprocess.run(["xcrun", "clang", "-arch", arch, "-mmacosx-version-min=12.0",
+                        "-Os", str(HERE / "mac-runtime.c"), "-o", str(host)], check=True)
+        subprocess.run(["codesign", "--force", "--sign", "-", str(native)], check=True)
+    else:
+        host.write_text(script, encoding="utf-8", newline="\n")
+    if os.name != "nt":
+        host.chmod(0o755)
+
+
 def executable_file(file: Path) -> bool:
-    return bool(file.name in {"JimmCL", "createdump", "install-desktop.sh"}
+    return bool(file.name in {"JimmCL", "JimmCL.native", "createdump", "install-desktop.sh"}
                 or file.suffix in {".dylib", ".so"}
                 or (os.name != "nt" and file.stat().st_mode & 0o111))
 
@@ -215,6 +235,10 @@ def package(rid: str, output: Path, version: str, label: str, framework_dependen
         elif rid.startswith("linux-"):
             linux_desktop(tree)
         signing = rid.startswith("osx-") and platform.system() == "Darwin"
+        if framework_dependent and rid.startswith(("osx-", "linux-")):
+            if runtime["framework"] != {"name": "Microsoft.NETCore.App", "version": "10.0.0"}:
+                raise ValueError("Update the Unix runtime prompt to match this framework")
+            unix_runtime_prompt(target, rid, signing)
         portable_manifest(tree, target, host, rid, signing)
         if signing:
             # Ad hoc signing is for local testing. Keep the inventory inside the sealed bundle.
@@ -298,8 +322,10 @@ def windows_single(rid: str, output: Path, version: str, label: str, *,
                 entry.comment = hashlib.sha256(data).hexdigest().upper().encode("ascii")
                 archive.writestr(entry, data, compress_type=ZIP_DEFLATED, compresslevel=9)
         prompt = runtime_prompt_flags(rid)
+        assembly_version = ElementTree.parse(PROJECT).findtext("PropertyGroup/AssemblyVersion") or version
         subprocess.run(["dotnet", "publish", str(HERE / "WindowsHost/WindowsHost.csproj"),
                         *flags, *prompt, "--output", str(host), f"-p:Version={version}",
+                        f"-p:AssemblyVersion={assembly_version}", f"-p:FileVersion={assembly_version}",
                         f"-p:InformationalVersion={label}", f"-p:DesktopPayload={payload}"], check=True)
         built = host / "JimmCL.WindowsHost.exe"
         if prompt:

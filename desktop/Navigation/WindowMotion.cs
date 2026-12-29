@@ -9,18 +9,26 @@ public sealed partial class MainWindow
     // FormMain.xaml's PanBack includes the shadow. Move that visual as a unit,
     // without moving the OS window or remeasuring the current page.
     readonly TitleTrack windowTrack = new();
+    readonly TaskCompletionSource windowReady = new(TaskCreationOptions.RunContinuationsAsynchronously);
     bool openingWindow, exitingWindow, finishClose;
 
     void PrepareWindowMotion(Grid root)
     {
         root.RenderTransformOrigin = RelativePoint.Center;
-        if (!S.Animations) return;
+        if (!S.Animations)
+        {
+            Opened += (_,_) => Avalonia.Threading.Dispatcher.UIThread.Post(
+                () => windowReady.TrySetResult(),Avalonia.Threading.DispatcherPriority.Background);
+            return;
+        }
         openingWindow = true;
         var enter = WindowEntrance(root);
         Opened += async (_, _) =>
         {
-            // Wait for the splash handoff on the primary window only.
-            await Task.Delay(100);
+            // Start with measured controls. Slow local storage must not eat
+            // the first part of the animation, and fast starts need no delay.
+            await Avalonia.Threading.Dispatcher.UIThread.InvokeAsync(static () => {},
+                Avalonia.Threading.DispatcherPriority.Loaded);
             if (disposed) return;
             windowTrack.Run(root,S.Animations,600,ms =>
             {
@@ -33,6 +41,7 @@ public sealed partial class MainWindow
                 enter(600);
                 openingWindow = false;
             }
+            windowReady.TrySetResult();
         };
     }
 
@@ -80,7 +89,10 @@ public sealed partial class MainWindow
         });
     }
 
-    void PrepareNetworkWindowMotion(Window window,Grid root)
+    void PrepareNetworkWindowMotion(Window window,Grid root) =>
+        PrepareAuxiliaryWindowMotion(window,root,() => FriendsWindow == window);
+
+    void PrepareAuxiliaryWindowMotion(Window window,Grid root,Func<bool> active)
     {
         var track = new TitleTrack();
         bool exiting = false, completed = false;
@@ -93,7 +105,7 @@ public sealed partial class MainWindow
                 track.Run(root,S.Animations,600,enter);
                 // Minimized or occluded windows may stop receiving frames.
                 await Task.Delay(600);
-                if (!exiting && FriendsWindow == window) enter(600);
+                if (!exiting && active()) enter(600);
             };
         }
         window.Closing += (_,e) =>
@@ -110,7 +122,7 @@ public sealed partial class MainWindow
         async Task FinishAsync()
         {
             await Task.Delay(230);
-            if (disposed || FriendsWindow != window) return;
+            if (disposed || !active()) return;
             completed = true;
             root.Opacity = 0;
             window.Close();

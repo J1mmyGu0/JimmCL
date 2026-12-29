@@ -44,6 +44,16 @@ public sealed partial class MainWindow : Window
     bool navigating;
     internal bool IsGameOrDownloadBusy => runningGames > 0 || operation != null;
     bool accepted;
+    Task? firstPage;
+    // Returning users see a populated launch page on the first frame. A
+    // first-time install must still pass consent before any home content runs.
+    internal void PrepareFirstPage()
+    {
+        if (!File.Exists(Path.Combine(ctx.Data,"launcher-consent.v1"))) return;
+        accepted = true;
+        firstPage = Navigate("home");
+        if (Content is Grid root) root.Measure(new Size(Width,Height));
+    }
     bool disposed;
     DesktopSettings S => ctx.Settings;
     string T(string zh,string en,string tw) => ctx.T(zh,en,tw);
@@ -70,10 +80,15 @@ public sealed partial class MainWindow : Window
         {
             try
             {
-                if (!await AcceptTerms(false)) { Close(); return; }
+                if (!accepted && !await AcceptTerms(false)) { Close(); return; }
                 accepted = true;
+                await (firstPage ?? Navigate("home"));
+                firstPage = null;
+                if (disposed) return;
                 _ = RestoreFriendsAsync();
-                await Navigate("home");
+                // Keep optional checks off the initial layout and entrance animation.
+                await windowReady.Task.WaitAsync(closing.Token);
+                if (disposed) return;
                 _ = NotifyGameUpdates(closing.Token);
                 await updates.CheckOnStartupAsync(closing.Token);
             }

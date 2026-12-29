@@ -15,11 +15,12 @@ internal static class RadminClient
     private const int InstallerSize = 55_371_080;
     private static readonly SemaphoreSlim Installing = new(1,1);
 
+    internal static string? InstallerFor(RadminPlatform platform) => platform.Supported ? InstallerUrl : null;
     internal static bool IsInstalled => Candidates().Any();
 
     private static IEnumerable<string> Candidates()
     {
-        if (!OperatingSystem.IsWindows()) yield break;
+        if (!OperatingSystem.IsWindows() || !RadminPlatform.Current.Supported) yield break;
         var roots = new[] { Environment.SpecialFolder.ProgramFilesX86, Environment.SpecialFolder.ProgramFiles };
         foreach (var root in roots.Select(Environment.GetFolderPath).Distinct(StringComparer.OrdinalIgnoreCase))
         {
@@ -81,7 +82,7 @@ internal static class RadminClient
     // agreement and setup wizard. Windows handles any necessary confirmation.
     internal static async Task<bool> InstallAsync(CancellationToken token)
     {
-        if (!OperatingSystem.IsWindows() || !Installing.Wait(0)) return false;
+        if (!OperatingSystem.IsWindows() || InstallerFor(RadminPlatform.Current) is not { } url || !Installing.Wait(0)) return false;
         DirectoryInfo? directory = null;
         try
         {
@@ -89,7 +90,7 @@ internal static class RadminClient
             {
                 MaxResponseContentBufferSize = InstallerSize, Timeout = TimeSpan.FromMinutes(5)
             };
-            var bytes = await http.GetByteArrayAsync(InstallerUrl,token).ConfigureAwait(false);
+            var bytes = await http.GetByteArrayAsync(url,token).ConfigureAwait(false);
             if (bytes.Length != InstallerSize || Convert.ToHexString(SHA256.HashData(bytes)) != InstallerHash) return false;
             directory = Directory.CreateTempSubdirectory("JimmCL-Radmin-");
             var installer = Path.Combine(directory.FullName,"Radmin_LAN.exe");

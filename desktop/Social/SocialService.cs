@@ -9,13 +9,16 @@ using System.Globalization;
 namespace JimmCL.Desktop.Social;
 
 internal enum Receipt { Incoming, Pending, Delivered, Unconfirmed }
-internal sealed record ChatLine(Guid Id, string Text, DateTime Time, Receipt Receipt, string AuthorPin = "", string AuthorName = "");
+internal sealed record ChatLine(Guid Id, string Text, DateTime Time, Receipt Receipt);
 
 internal sealed class Conversation
 {
+    internal const int HistoryLimit = 100;
+    internal bool HistoryUnavailable, ArchiveUnreadable;
     internal bool Online;
     internal string Game = "", Draft = "", Name = "";
     internal string FacePixels = "", RemoteSkin = "";
+    internal bool PresetPending;
     internal int? FaceOverride;
     internal int Unread;
     internal FriendJoin RemoteJoin;
@@ -36,7 +39,7 @@ internal sealed class Conversation
 
     internal void Add(ChatLine line)
     {
-        if (Lines.Count == 100) Lines.RemoveAt(0);
+        if (Lines.Count == HistoryLimit) Lines.RemoveAt(0);
         Lines.Add(line);
     }
 
@@ -44,8 +47,10 @@ internal sealed class Conversation
     {
         Online = false;
         Game = "";
-        FacePixels = RemoteSkin = "";
-        FaceOverride = null;
+        // A preset-only update supersedes a skin even if the peer immediately leaves.
+        if (PresetPending) FacePixels = "";
+        PresetPending = false;
+        RemoteSkin = "";
         RemoteJoin = FriendJoin.Closed;
         ConnectionId = RemoteWorld = Guid.Empty;
         JoinRequest = Joining = GameInvite = LastGameInvite = Guid.Empty;
@@ -68,7 +73,6 @@ internal sealed partial class SocialService(DesktopContext ctx) : IDisposable
     internal event Action<string>? GameInvitation;
     IDisposable? gameInviteTimer;
     internal event Action<string,string,int>? JoinReady;
-    internal event Action<string,string>? GroupNotice;
     internal event Action<string>? JoinDeclined;
     private FriendInvitation? invitation;
     internal SocialProfile? Profile { get; private set; }
@@ -76,7 +80,6 @@ internal sealed partial class SocialService(DesktopContext ctx) : IDisposable
     internal string Problem => wire?.Problem ?? "";
     internal IPAddress? LocalAddress => wire?.Address;
     internal NetworkInfo? ActiveNetwork => Profile?.Network;
-    internal Conversation Group { get; private set; } = new();
     internal bool Connecting => Configured && !Online && Problem.Length == 0;
 #if SOCIAL_HEADLESS_TESTS
     internal static Func<string,Guid,IFriendLink>? TestLinkFactory { get; set; }
@@ -113,10 +116,15 @@ internal sealed partial class SocialService(DesktopContext ctx) : IDisposable
                 {
                     var saved = store.Read();
                     if (saved != null && !saved.Valid(DirectTransport.Fingerprint(store.Identity))) throw new InvalidDataException();
+                    if (saved?.Network is { } network)
+                    {
+                        var restored = await Task.Run(() => saved.Contacts.ToDictionary(
+                            c => c.Code.Pin,c => ReadChat(store,network.Id,c.Code.Pin)));
+                        if (disposed) { store.Dispose(); return; }
+                        foreach (var (pin,chat) in restored) chats.Add(pin,chat);
+                    }
                     Profile = saved;
                     storage = store;
-                    if (saved?.Network != null)
-                        foreach (var friend in saved.Contacts) chats.Add(friend.Code.Pin,new());
                 }
                 catch { store.Dispose(); throw; }
             }
@@ -168,7 +176,6 @@ internal sealed partial class SocialService(DesktopContext ctx) : IDisposable
                     {
                         ResetWorld();
                         foreach (var chat in chats.Values) chat.Disconnect();
-                        Group.Disconnect();
                         invitation = null;
                         FaceChanged?.Invoke();
                     }
@@ -192,7 +199,6 @@ internal sealed partial class SocialService(DesktopContext ctx) : IDisposable
                         if (chats.TryGetValue(pin,out var chat) && chat.ConnectionId == id)
                         {
                             chat.Disconnect();
-                            Group.Online = chats.Values.Any(c => c.Online);
                             FaceChanged?.Invoke();
                             Changed?.Invoke();
                         }
@@ -258,7 +264,6 @@ internal sealed partial class SocialService(DesktopContext ctx) : IDisposable
         var previous = wire;
         wire = null;
         previous?.Dispose();
-        Group.Disconnect();
         foreach (var chat in chats.Values) chat.Disconnect();
     }
 
@@ -306,8 +311,8 @@ internal sealed partial class SocialService(DesktopContext ctx) : IDisposable
     void SendFace(string pin)
     {
         var face = ((char)('0' + Profile!.Face)).ToString();
-        SendFrame(pin,new("avatar",Guid.Empty,face));
-        if (skinReference.Length != 0) SendFrame(pin,new("skin",Guid.Empty,face + skinReference));
+        if (skinReference.Length == 0) SendFrame(pin,new("avatar",Guid.Empty,face));
+        else SendFrame(pin,new("skin",Guid.Empty,face + skinReference));
     }
 
     internal FriendCode MyCode() => new(Pin,Profile!.Name,Profile.Face,LocalAddress?.ToString() ?? "");
@@ -470,6 +475,7 @@ internal sealed partial class SocialService(DesktopContext ctx) : IDisposable
         if (!SendFrame(pin,new("chat",id,text))) return false;
         chat.Draft = "";
         chat.Add(new(id,text,DateTime.Now,Receipt.Pending));
+        Remember(pin,chat);
         Changed?.Invoke();
         return true;
     }
@@ -486,7 +492,7 @@ internal sealed partial class SocialService(DesktopContext ctx) : IDisposable
         if (message?.Text == null) return;
         // Older hosts send their authenticated membership list before presence.
         if (!chat.Online && message.Kind is not ("presence" or "roster")) return;
-        if (message.Kind is "chat" or "group")
+        if (message.Kind == "chat")
         {
             if (message.Text.Length > 2000) return;
             message = message with { Text = SingleLine(message.Text).Trim() };
@@ -498,11 +504,19 @@ internal sealed partial class SocialService(DesktopContext ctx) : IDisposable
                 var pixels = message.Text[1..];
                 int face = message.Text[0]-'0';
                 if (pixels.Length != 0 && !ProfileFace.Valid(pixels)) return;
-                if (chat.RemoteSkin.Length == 0 && chat.FacePixels == pixels && chat.FaceOverride == face) return;
+                if (!chat.PresetPending && chat.RemoteSkin.Length == 0 && chat.FacePixels == pixels && chat.FaceOverride == face) return;
                 chat.RemoteSkin = "";
-                chat.FacePixels = pixels;
                 chat.FaceOverride = face;
                 UpdateRemoteIdentity(pin,c => c.Face == face ? c : c with { Face = face });
+                chat.PresetPending = pixels.Length == 0 && chat.FacePixels.Length != 0;
+                if (chat.PresetPending)
+                {
+                    Remember(pin,chat);
+                    _ = ApplyPresetAsync(pin,chat,connectionId,face);
+                    break;
+                }
+                chat.FacePixels = pixels;
+                Remember(pin,chat);
                 FaceChanged?.Invoke();
                 break;
             case "skin" when message.Id == Guid.Empty && message.Text.Length is >= 5 and <= 34 &&
@@ -510,6 +524,15 @@ internal sealed partial class SocialService(DesktopContext ctx) : IDisposable
                 var reference = message.Text[1..].Split(':',2);
                 if (reference.Length != 2 || !ProfileFace.ValidName(reference[0]) ||
                     !ProfileFace.ValidRevision(reference[1])) return;
+                int preset = message.Text[0]-'0';
+                if (chat.PresetPending || chat.FaceOverride != preset)
+                {
+                    chat.PresetPending = false;
+                    chat.FaceOverride = preset;
+                    UpdateRemoteIdentity(pin,c => c.Face == preset ? c : c with { Face = preset });
+                    Remember(pin,chat);
+                    FaceChanged?.Invoke();
+                }
                 chat.RemoteSkin = message.Text;
                 _ = UpdateRemoteSkinAsync(pin,chat,message.Text,reference[0],reference[1]);
                 break;
@@ -521,7 +544,7 @@ internal sealed partial class SocialService(DesktopContext ctx) : IDisposable
             case "presence" when message.Id == Guid.Empty && message.Members == null && GamePresence.IsValid(message.Text):
                 if (chat.Online && chat.Game == message.Text) return;
                 bool arrived = !chat.Online;
-                chat.Online = Group.Online = true;
+                chat.Online = true;
                 chat.GameInvite = chat.Joining = Guid.Empty;
                 chat.RemoteJoin = FriendJoin.Closed;
                 chat.RemoteWorld = Guid.Empty;
@@ -583,24 +606,19 @@ internal sealed partial class SocialService(DesktopContext ctx) : IDisposable
             case "roster" when message.Id == ActiveNetwork?.Id && pin == ActiveNetwork.Owner:
                 ReceiveRoster(message.Members,message.Text);
                 break;
-            case "group" when message.Id != Guid.Empty && ValidText(message.Text):
-                if (Group.Lines.Any(line => line.AuthorPin == pin && line.Id == message.Id)) return;
-                var member = Profile!.Contacts.Single(c => c.Code.Pin == pin);
-                Group.Add(new(message.Id,message.Text,DateTime.Now,Receipt.Incoming,pin,NameOf(member.Code)));
-                Group.Unread = Math.Min(100,Group.Unread+1);
-                GroupNotice?.Invoke(pin,message.Text);
-                break;
             case "chat" when message.Id != Guid.Empty && ValidText(message.Text):
                 SendFrame(pin,new("ack",message.Id,""));
                 if (chat.Lines.Any(line => line.Id == message.Id)) return;
                 chat.Add(new(message.Id,message.Text,DateTime.Now,Receipt.Incoming));
-                chat.Unread = Math.Min(100,chat.Unread+1);
+                Remember(pin,chat);
+                chat.Unread = Math.Min(Conversation.HistoryLimit,chat.Unread+1);
                 Notice?.Invoke(pin,true);
                 break;
             case "ack" when message.Text == "":
                 var i = chat.Lines.FindIndex(x => x.Id == message.Id && x.Receipt == Receipt.Pending);
                 if (i < 0) return;
                 chat.Lines[i] = chat.Lines[i] with { Receipt = Receipt.Delivered };
+                Remember(pin,chat);
                 break;
             default: return;
         }
@@ -621,12 +639,26 @@ internal sealed partial class SocialService(DesktopContext ctx) : IDisposable
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or CryptographicException) { }
     }
 
+    // Earlier clients sent the preset immediately before every skin reference.
+    // Let that pair settle without erasing a good cached portrait in between.
+    async Task ApplyPresetAsync(string pin,Conversation chat,Guid connection,int face)
+    {
+        await Task.Delay(300);
+        if (disposed || !chat.PresetPending || chat.ConnectionId != connection || chat.RemoteSkin.Length != 0 ||
+            chat.FaceOverride != face || chats.GetValueOrDefault(pin) != chat || chat.FacePixels.Length == 0) return;
+        chat.PresetPending = false;
+        chat.FacePixels = "";
+        FaceChanged?.Invoke();
+        Changed?.Invoke();
+    }
+
     async Task UpdateRemoteSkinAsync(string pin,Conversation chat,string selection,string name,string revision)
     {
         var pixels = await portraits.GetAsync(name,revision);
-        if (disposed || !chat.Online || chat.RemoteSkin != selection ||
+        if (disposed || !ProfileFace.Valid(pixels) || !chat.Online || chat.RemoteSkin != selection ||
             !chats.TryGetValue(pin,out var current) || current != chat || chat.FacePixels == pixels) return;
         chat.FacePixels = pixels;
+        Remember(pin,chat);
         FaceChanged?.Invoke();
         Changed?.Invoke();
     }
@@ -637,6 +669,7 @@ internal sealed partial class SocialService(DesktopContext ctx) : IDisposable
         worldTimer?.Dispose();
         portraits.Dispose();
         Stop();
+        FinishHistoryWrites();
         chats.Clear();
         storage?.Dispose();
         storage = null;

@@ -74,7 +74,7 @@ public sealed partial class MainWindow
         {
             Name = "PanVersionLeft", Content = menu,
             Margin = width >= 250 ? new Thickness(0,0,0,5) : default
-        },content,scaleLeft:false);
+        },content,scaleLeft:false,key:width >= 250 ? "folders" : "instance");
 
     static int VersionLabelWidth(string value, int size)
     {
@@ -143,19 +143,36 @@ public sealed partial class MainWindow
         {
             ColumnDefinitions = new("Auto,*"), Margin = new Thickness(14,0,height == 36 ? 35 : icon == null ? 30 : 6,0)
         };
-        if (icon != null)
+        bool folder = icon == null;
+        var content = new Grid { Children = { accent, inner } };
+        var b = Bare("side",name,content);
+        if (icon == null)
         {
-            inner.Children.Add(new Grid
-            {
-                Width = height == 40 ? 24 : 20, Margin = new Thickness(0,0,10,0), Children = { icon }
-            });
+            var glyph = DownloadStyle.Glyph(FolderIconPath,19,16.5);
+            glyph.StrokeThickness = 1.8;
+            glyph[!Avalonia.Controls.Shapes.Shape.StrokeProperty] = b[!Button.ForegroundProperty];
+            icon = glyph;
         }
+        var symbol = new Grid
+        {
+            Width = height == 40 ? 24 : 20, Margin = new Thickness(0,0,10,0), IsVisible = !folder,
+            Children = { icon }
+        };
+        inner.Children.Add(symbol);
         var text = string.IsNullOrEmpty(sub) ? TrimLabel(name,14) : PairLabel(name,sub);
         Grid.SetColumn(text,1);
         inner.Children.Add(text);
-        var content = new Grid { Children = { accent, inner } };
-        var b = Bare("side",name,content);
         b.Height = height;
+        var margin = inner.Margin;
+        OnSidebarMode(b,compact =>
+        {
+            symbol.IsVisible = compact || !folder;
+            symbol.Margin = compact ? default : new Thickness(0,0,10,0);
+            text.IsVisible = !compact;
+            inner.HorizontalAlignment = compact ? HorizontalAlignment.Center : HorizontalAlignment.Stretch;
+            inner.Margin = compact ? default : margin;
+            if (sub.Length == 0) ToolTip.SetTip(b,compact ? name : null);
+        });
         var entry = new SideEntry(key ?? name,b,accent);
         entry.Attach(content,S.Animations);
         entries?.Add(entry);
@@ -438,6 +455,7 @@ public sealed partial class MainWindow
         var grid = new Grid();
         grid.Children.Add(entry);
         options.HorizontalAlignment = HorizontalAlignment.Right;
+        OnSidebarMode(options,compact => options.Width = compact ? 24 : 30);
         grid.Children.Add(options);
         VersionTools(grid,options);
         return grid;
@@ -448,6 +466,7 @@ public sealed partial class MainWindow
         var title = TrimLabel(name,12);
         title.Margin = new Thickness(13,18,5,4);
         title.Opacity = .6;
+        OnSidebarMode(title,compact => title.IsVisible = !compact);
         return title;
     }
 
@@ -691,7 +710,7 @@ public sealed partial class MainWindow
     Control InstanceOptions() => InstanceOptions(false);
     Control InstanceOptions(bool setup)
     {
-        var menu = new StackPanel { Margin = new Thickness(0,12,0,0) };
+        var menu = new StackPanel();
         var host = new InstancePane(this);
         var prefs = clients.Preferences;
         var horizon = clients.Store.GetInstalledBuild(prefs.HorizonSelectedTag);

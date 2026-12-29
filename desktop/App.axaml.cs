@@ -24,6 +24,10 @@ internal static class Program
         StartupTrace.Begin();
         AppDomain.CurrentDomain.UnhandledException += (_, e) =>
             StartupTrace.Failure(e.ExceptionObject as Exception);
+#if JIMMCL_WIN32
+        // Same initialization order as Avalonia.Desktop's Windows branch.
+        var app = AppBuilder.Configure<App>().UseHarfBuzz().UseWin32().UseSkia();
+#else
         // As in PCL-CE platform startup, keep X11's retained framebuffer for
         // animated regions; use JimmCL's own .desktop identifier and Dock menu.
         var app = AppBuilder.Configure<App>().UsePlatformDetect();
@@ -35,6 +39,7 @@ internal static class Program
         }
         if (OperatingSystem.IsMacOS())
             app.With(new MacOSPlatformOptions { ShowInDock = true });
+#endif
         StartupTrace.Step("platform");
         int status = app.StartWithClassicDesktopLifetime(args);
         StartupTrace.Step("exit " + status);
@@ -105,6 +110,7 @@ public partial class App : Application
         {
             StartupTrace.Step("main-window");
             var main = new MainWindow(data,settings);
+            main.PrepareFirstPage();
             main.Opened += (_,_) =>
             {
                 StartupTrace.Step("opened");
@@ -127,7 +133,7 @@ public partial class App : Application
                     desktop.MainWindow = main;
                     main.Closed += (_,_) => splash.Dismiss();
                     main.Show();
-                    if (main.IsVisible) splash.FadeOut(settings.Animations);
+                    if (main.IsVisible) DismissOnFirstFrame(main,splash,settings.Animations);
                 }
                 catch
                 {
@@ -136,5 +142,16 @@ public partial class App : Application
                 }
             }, DispatcherPriority.Loaded);
         }
+    }
+
+    static async void DismissOnFirstFrame(MainWindow main,StartupLogo splash,bool animate)
+    {
+        // Keep the startup artwork until the compositor has a laid-out window.
+        // A minimized/occluded window is not guaranteed another render tick.
+        var frame = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        main.RequestAnimationFrame(_ => frame.TrySetResult());
+        if (await Task.WhenAny(frame.Task,Task.Delay(1500)) == frame.Task && main.IsVisible && splash.IsVisible)
+            splash.FadeOut(animate);
+        else splash.Dismiss();
     }
 }

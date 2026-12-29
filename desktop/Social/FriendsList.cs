@@ -16,7 +16,7 @@ namespace JimmCL.Desktop;
 public sealed partial class MainWindow
 {
     static readonly string[] FriendFaces = ["Steve","Alex","Ari","Efe","Kai","Makena","Noor","Sunny","Zuri"];
-    string ManageGroupsTitle => T("管理群聊","Manage groups","管理群聊");
+    string ManageGroupsTitle => T("管理群组","Manage groups","管理群組");
     string SettingsTitle => T("网络设置","Network settings","網路設定");
     string OnlineTitle => T("在线","Online","線上");
     string OfflineTitle => T("离线","Offline","離線");
@@ -140,24 +140,9 @@ public sealed partial class MainWindow
         networkLabel.HorizontalAlignment = HorizontalAlignment.Left;
         AutomationProperties.SetName(networkLabel,MyGroupsTitle);
         ToolTip.SetTip(networkLabel,MyGroupsTitle);
-        var groupTitle = T("群聊","Group chat","群聊");
-        var groupButton = Click(groupTitle,() => ShowFriends(FriendScreen.Group));
-        groupButton.Name = "OpenGroupChat";
-        groupButton.Classes.Add("primary");
-        groupButton.FontWeight = FontWeight.SemiBold;
-        AutomationProperties.SetName(groupButton,groupTitle);
-        var groupCount = D.Caption("",12);
-        groupCount.Name = "GroupUnreadCount";
-        groupCount.Foreground = Brushes.White;
-        var groupBadge = new Border
-        {
-            Background = Blue, CornerRadius = new(10), Padding = new Thickness(6,1),
-            VerticalAlignment = VerticalAlignment.Center, Child = groupCount
-        };
-        groupButton.Content = Line(5,D.Caption(groupTitle),groupBadge);
         var manage = Click(ManageGroupsTitle,() => ShowFriends(FriendScreen.Networks));
         manage.Name = "ManageNetworks";
-        var toolbar = D.Line("*,Auto",networkLabel,Line(8,groupButton,manage));
+        var toolbar = D.Line("*,Auto",networkLabel,manage);
         toolbar.Margin = new Thickness(17,12,16,6);
         var rows = new StackPanel { Margin = new Thickness(8,0,8,13) };
         var scroll = new ScrollViewer { Content = rows };
@@ -185,14 +170,14 @@ public sealed partial class MainWindow
             GroupRows(T("离线成员","Offline members","離線成員"),contacts.Where(x => !Friends.Chats[x.Code.Pin].Online));
             if (rows.Children.Count == 0 && Friends.Online)
             {
-                var empty = Text(T("邀请成员加入群聊","Invite people to your group","邀請成員加入群聊"));
+                var empty = Text(T("邀请成员加入群组","Invite people to your group","邀請成員加入群組"));
                 empty.FontSize = 16;
                 empty.FontWeight = FontWeight.SemiBold;
                 var hint = FriendHelp(T("先在小蓝盾里加入同一网络，再把群邀请码私发给朋友。","Join the same private Radmin network, then share the invite privately.",
                     "先在小藍盾裡加入同一網路，再把群邀請碼私下傳給朋友。"));
                 hint.TextAlignment = TextAlignment.Center;
                 var copy = ActionButton(T("复制邀请码","Copy invite","複製邀請碼"),() => CopyNetworkInvite(),true);
-                var join = Click(T("加入群聊","Join group","加入群聊"),() =>
+                var join = Click(T("加入群组","Join group","加入群組"),() =>
                 {
                     quickJoin = true;
                     guideOwner = false;
@@ -244,18 +229,19 @@ public sealed partial class MainWindow
             var current = Friends.ActiveNetwork;
             connection.Text = ConnectionSummary();
             ToolTip.SetTip(connection,connection.Text);
-            networkName.Text = current?.Name ?? T("未加入群聊","No group","尚未加入群聊");
+            networkName.Text = current?.Name ?? T("未加入群组","No group","尚未加入群組");
             if (current != null && current.Owner != Friends.Pin)
                 networkName.Text += " · " + Friends.NameOf(user.Contacts.Single(m => m.Code.Pin == current.Owner).Code);
             ToolTip.SetTip(networkName,networkName.Text);
             int total = user.Contacts.Length + 1;
             members.Text = T($"{total} 位成员",total == 1 ? "1 member" : $"{total} members",$"{total} 位成員");
-            members.IsVisible = groupButton.IsEnabled = current != null;
-            var unread = Friends.Group.Unread;
-            groupCount.Text = unread > 99 ? "99+" : unread.ToString();
-            groupBadge.IsVisible = current != null && unread > 0;
+            members.IsVisible = current != null;
             UpdateRows(user);
-            if (!Friends.Online)
+            if (!RadminPlatform.Current.Supported)
+            {
+                rows.Children.Insert(0,RadminConnectionCard(false));
+            }
+            else if (!Friends.Online)
             {
                 var hint = FriendHelp(Friends.Paused ?
                     T("本次已下线，下次启动自动上线。","Offline for this session. You'll reconnect on startup.","本次已下線，下次啟動自動上線。") :

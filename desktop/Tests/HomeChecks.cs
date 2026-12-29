@@ -17,7 +17,7 @@ internal static class HomeChecks
         if (!relative.StartsWith("isolated-", StringComparison.Ordinal) || relative != Path.GetFileName(relative) || File.Exists(file))
             throw new InvalidOperationException("Home checks require an isolated, fresh profile.");
         var s = ctx.Settings;
-        var before = (s.HomeMode, s.HomePreset);
+        var before = (s.HomeMode, s.HomePreset, s.HomeCards);
         string content = """
             <local:MyCard Title="Custom title"><TextBlock Text="Offline fixture"/></local:MyCard>
             <local:MyButton Text="Safe" EventType="打开网页" EventData="https://example.org/help"/>
@@ -29,7 +29,7 @@ internal static class HomeChecks
         string page = Read(content);
         require(page.Contains("https://example.org/help") && !page.Contains("http://example.org/help") &&
             !page.Contains("cmd.exe") && !page.Contains("启动程序"), "home action policy");
-        require(MainWindow.HomePresets.All(p => p.Id == 0 || MainWindow.IsHomeUrl(p.Url)) &&
+        require(CommunityCard.All.All(p => MainWindow.IsHomeUrl(p.Url)) &&
             !MainWindow.IsHomeUrl("file:///a") && !MainWindow.IsHomeUrl("https://a:b@example.org/")
             && !MainWindow.IsHomeUrl("https://127.0.0.1/"), "home URL policy");
         foreach (var xml in new[] { "<!DOCTYPE x><x/>", new string('a', 512 * 1024 + 1),
@@ -47,17 +47,16 @@ internal static class HomeChecks
         try
         {
             s.HomeMode = 0;
-            require(w.CustomHome() == null, "empty home");
-            s.HomeMode = 3;
-            s.HomePreset = 0;
-            require(w.CustomHome() is ScrollViewer { Content: MyCard }, "local tip preset");
+            s.HomeCards = [];
+            require(!s.HasSavedHome, "empty home");
+            require(CommunityCard.FormerKind(0) == "tips", "old tips map to the built-in card");
             s.HomeMode = 1;
             File.WriteAllText(file, content);
-            var home = w.CustomHome()!;
-            var mounted = w.SwitchPage(home, false, () => { });
+            s.IncludeSavedHome();
+            w.ShowHome();
             var clock = Stopwatch.StartNew();
-            bool Loaded() => mounted.IsCompletedSuccessfully &&
-                home.GetVisualDescendants().OfType<TextBlock>().Any(t => t.Text == "Offline fixture");
+            bool Loaded() => w.GetVisualDescendants().OfType<MyCard>().Any(c => c.Name == "HomeCard_saved-home" &&
+                c.GetVisualDescendants().OfType<TextBlock>().Any(t => t.Text == "Offline fixture"));
             while (!Loaded() && clock.ElapsedMilliseconds < 3000) pump(16);
             require(Loaded(), "render local home");
             pump(motion ? 540 : 20);
@@ -65,7 +64,7 @@ internal static class HomeChecks
         }
         finally
         {
-            (s.HomeMode, s.HomePreset) = before;
+            (s.HomeMode, s.HomePreset, s.HomeCards) = before;
             File.Delete(file);
             w.ShowHome();
             pump(motion ? 780 : 40);

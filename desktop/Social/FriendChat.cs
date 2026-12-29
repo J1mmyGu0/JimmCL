@@ -15,10 +15,6 @@ namespace JimmCL.Desktop;
 
 public sealed partial class MainWindow
 {
-    Control ChatPage(Contact member) => ConversationPage(Friends.Chats[member.Code.Pin],member.Code);
-
-    Control GroupPage() => ConversationPage(Friends.Group,null);
-
     static void BindChatInput(TextBox input,Action send)
     {
         // A multiline TextBox consumes Enter before a regular KeyDown handler runs.
@@ -56,28 +52,18 @@ public sealed partial class MainWindow
         };
     }
 
-    Control ConversationPage(Conversation chat,FriendCode? peer)
+    Control ChatPage(Contact member)
     {
+        var peer = member.Code;
+        var chat = Friends.Chats[peer.Pin];
         var back = ChromeButton(T("返回","Back","返回"),"BtnTitleInner",FriendsBack,15.6);
         var status = SnowText("",12);
         var title = SnowText("",15);
         title.FontWeight = FontWeight.SemiBold;
-        Grid headerRow;
-        Action? refreshGame = null;
-        Control? gameActions = null;
-        if (peer == null)
-        {
-            var groupIcon = FriendsGlyph(24);
-            groupIcon.Foreground = Brushes.White;
-            headerRow = D.Line("36,40,*,Auto",back,groupIcon,Words(title,status),FriendWindowActions());
-        }
-        else
-        {
-            var options = ChromeButton(ManageTitle,"BtnTitleSelect3",() => ShowFriends(FriendScreen.Manage,peer.Pin),17);
-            headerRow = D.Line("36,44,*,Auto,Auto",back,FriendHead(peer,32),Words(title,status),options,FriendWindowActions());
-            ToolTip.SetTip(title,peer.CheckDigits);
-            gameActions = FriendGameActions(peer.Pin,chat,out refreshGame);
-        }
+        var options = ChromeButton(ManageTitle,"BtnTitleSelect3",() => ShowFriends(FriendScreen.Manage,peer.Pin),17);
+        var headerRow = D.Line("36,44,*,Auto,Auto",back,FriendHead(peer,32),Words(title,status),options,FriendWindowActions());
+        ToolTip.SetTip(title,peer.CheckDigits);
+        var gameActions = FriendGameActions(peer.Pin,chat,out var refreshGame);
         headerRow.Height = 66;
         headerRow.Margin = new Thickness(9,0,12,0);
         var privacy = FriendHelp("");
@@ -85,9 +71,9 @@ public sealed partial class MainWindow
         privacy.TextAlignment = TextAlignment.Center;
         privacy.Margin = new Thickness(15,12,15,0);
         var lines = new StackPanel { Spacing = 13, Margin = new Thickness(16,12,16,16) };
-        var scroll = new ScrollViewer { Name = peer == null ? "GroupTranscript" : "FriendTranscript", Content = lines };
+        var scroll = new ScrollViewer { Name = "FriendTranscript", Content = lines };
         var input = Field(SocialService.SingleLine(chat.Draft));
-        input.Name = peer == null ? "GroupMessageInput" : "FriendMessageInput";
+        input.Name = "FriendMessageInput";
         input.MaxLength = 2000;
         input.MinWidth = 0;
         input.Height = 34;
@@ -99,8 +85,7 @@ public sealed partial class MainWindow
         {
             string message = input.Text?.Trim() ?? "";
             if (message.Length == 0 || !chat.Online) return;
-            bool sent = peer == null ? Friends.SendGroup(message) : Friends.Send(peer.Pin,message);
-            if (!sent)
+            if (!Friends.Send(peer.Pin,message))
             {
                 FriendError(T("未发送，请检查连接和消息内容。","Not sent. Check the connection and message.","未傳送，請檢查連線及訊息內容。"));
                 return;
@@ -124,43 +109,25 @@ public sealed partial class MainWindow
 
         var composer = D.Line("*,Auto",input,send);
         composer.Margin = new Thickness(15,9,15,15);
-        var controls = gameActions == null ? VerticalRows("Auto,*,Auto",privacy,scroll,composer)
-            : VerticalRows("Auto,Auto,*,Auto",privacy,gameActions,scroll,composer);
+        var controls = VerticalRows("Auto,Auto,*,Auto",privacy,gameActions,scroll,composer);
+        var history = T($"本机加密保存最近 {Conversation.HistoryLimit} 条消息，退出后仍可查看",
+            $"The last {Conversation.HistoryLimit} messages stay encrypted on this device.",
+            $"本機加密儲存最近 {Conversation.HistoryLimit} 則訊息，離開後仍可查看");
+        var historyError = T("本机私聊记录暂时无法读写，退出后可能丢失消息。",
+            "Chat history is unavailable on this device. Messages may be lost when you exit.",
+            "本機私聊紀錄暫時無法讀寫，離開後可能遺失訊息。");
         var rendered = new List<ChatLine>();
         void Refresh()
         {
-            if (peer == null)
-            {
-                if (GroupVisible()) chat.Unread = 0;
-                var members = Friends.Profile?.Contacts ?? [];
-                int online = members.Count(c => Friends.Chats.GetValueOrDefault(c.Code.Pin)?.Online == true) +
-                    (Friends.Online ? 1 : 0);
-                int total = members.Length + 1;
-                title.Text = Friends.ActiveNetwork?.Name ?? T("群聊","Group chat","群組聊天");
-                ToolTip.SetTip(title,title.Text);
-                status.Text = T($"群聊 · {online} 人在线 / {total} 名成员",$"Group chat · {online}/{total} online",
-                    $"群組聊天 · {online} 人上線 / {total} 名成員");
-                status.Foreground = PresenceBrush(Friends.Online,"",true);
-                privacy.Text = chat.Online
-                    ? T("端到端加密 · 仅发给在线成员 · 退出后清空","End-to-end encrypted · Online members only · Cleared on exit",
-                        "端對端加密 · 僅傳送給線上成員 · 離開後清空")
-                    : Friends.Online
-                        ? T("其他成员上线后即可发送消息。","Send a message when another member comes online.","其他成員上線後即可傳送訊息。")
-                        : T("连接网络后即可参与群聊。","Connect to the network to chat.","連線至網路後即可參與群組聊天。");
-            }
-            else
-            {
-                if (ChatVisible(peer.Pin)) chat.Unread = 0;
-                status.Text = StatusOf(chat);
-                title.Text = Friends.NameOf(peer);
-                refreshGame?.Invoke();
-                title.Foreground = status.Foreground = PresenceBrush(chat.Online,chat.Game,true);
-                privacy.Text = chat.Online
-                    ? T("端到端加密 · 消息仅保留到退出启动器","End-to-end encrypted · Messages clear on exit",
-                        "端對端加密 · 訊息僅保留到退出啟動器")
-                    : T("请确认双方已上线并加入同一网络。","Check that both members are online in the same network.",
-                        "請確認雙方已上線並加入同一網路。");
-            }
+            if (ChatVisible(peer.Pin)) chat.Unread = 0;
+            status.Text = StatusOf(chat);
+            title.Text = Friends.NameOf(peer);
+            refreshGame();
+            title.Foreground = status.Foreground = PresenceBrush(chat.Online,chat.Game,true);
+            privacy.Text = (chat.Online
+                ? T("端到端加密","End-to-end encrypted","端對端加密")
+                : T("请确认双方已上线并加入同一网络。","Check that both members are online in the same network.",
+                    "請確認雙方已上線並加入同一網路。")) + "\n" + (chat.HistoryUnavailable ? historyError : history);
             input.PlaceholderText = chat.Online ?
                 T("输入消息，按 Enter 发送","Message · Enter to send","輸入訊息，按 Enter 傳送")
                 : T("离线时可保留草稿","Write a draft while offline","離線時可保留草稿");
@@ -204,23 +171,25 @@ public sealed partial class MainWindow
         return FriendSurface(headerRow,controls);
     }
 
-    Grid MessageLine(ChatLine line,FriendCode? peer)
+    internal static string ChatTimestamp(DateTime sent,DateTime today) =>
+        sent.Date == today.Date ? sent.ToString("t") :
+        sent.Year == today.Year ? $"{sent:MM-dd} {sent:t}" : $"{sent:yyyy-MM-dd} {sent:t}";
+
+    Grid MessageLine(ChatLine line,FriendCode peer)
     {
         bool incoming = line.Receipt == Receipt.Incoming;
-        var sender = incoming ? peer ?? Friends.Profile?.Contacts.FirstOrDefault(c => c.Code.Pin == line.AuthorPin)?.Code : null;
-        var face = incoming && sender == null ? Face(0,28) : FriendHead(sender,28);
+        var face = FriendHead(incoming ? peer : null,28);
         face.VerticalAlignment = VerticalAlignment.Top;
         var delivery = line.Receipt switch
         {
-            Receipt.Incoming => peer == null ? line.AuthorName : Friends.NameOf(peer),
-            Receipt.Unconfirmed when peer == null => T("有成员未收到","Some members missed this message","有成員未收到"),
-            _ when peer == null => T("已发送","Sent","已傳送"),
+            Receipt.Incoming => Friends.NameOf(peer),
             Receipt.Pending => T("等待回执","Awaiting receipt","等待回執"),
             Receipt.Delivered => T("已送达","Delivered","已送達"),
             _ => T("未确认送达","Unconfirmed","未確認送達")
         };
         var align = incoming ? HorizontalAlignment.Left : HorizontalAlignment.Right;
-        var time = D.Caption(incoming ? $"{delivery}   {line.Time:t}" : $"{line.Time:t}   {delivery}",11,true);
+        var timestamp = ChatTimestamp(line.Time,DateTime.Today);
+        var time = D.Caption(incoming ? $"{delivery}   {timestamp}" : $"{timestamp}   {delivery}",11,true);
         time.HorizontalAlignment = align;
         var message = new SelectableTextBlock { Text = line.Text, TextWrapping = TextWrapping.Wrap, FontSize = 14 };
         var bubble = new Border

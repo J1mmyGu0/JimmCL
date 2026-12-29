@@ -200,7 +200,25 @@ internal static class UpdateInstaller
                 candidate = resolved.FullName;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
-        return Path.GetFullPath(candidate);
+        candidate = Path.GetFullPath(candidate);
+        return OperatingSystem.IsWindows() ? candidate : UnixTargetPath(candidate);
+    }
+
+    // The lite launcher execs the SDK apphost. Always install and verify updates
+    // against the public entry point shared with self-contained packages.
+    internal static string UnixTargetPath(string process)
+    {
+        if (Path.GetFileName(process) != "JimmCL.native") return process;
+        string launcher = Path.Combine(Path.GetDirectoryName(process)!, "JimmCL");
+        if (OperatingSystem.IsMacOS() && !IsPackagedTarget(launcher))
+            throw new IOException("The JimmCL app bundle is incomplete.");
+        foreach (string path in new[] { process, launcher, launcher + ".dll", launcher + ".portable.json" })
+        {
+            var file = new FileInfo(path);
+            if (!file.Exists || file.LinkTarget is not null || file.Length == 0)
+                throw new IOException("The JimmCL lite package is incomplete or contains a link.");
+        }
+        return launcher;
     }
 
     private static async Task<string> DownloadChecksumAsync(DesktopContext context, UpdateCandidate candidate,
@@ -293,7 +311,7 @@ internal static class UpdateInstaller
         return memory.ToArray();
     }
 
-    private static async Task<(string PayloadRoot, string LauncherRelative)> ExtractAsync(string archivePath,
+    internal static async Task<(string PayloadRoot, string LauncherRelative)> ExtractAsync(string archivePath,
         string payloadDirectory, string targetPath, CancellationToken ct)
     {
         Directory.CreateDirectory(payloadDirectory);
@@ -419,10 +437,18 @@ internal static class UpdateInstaller
         {
             string launcherPath = Path.Combine(payloadRoot,
                 launcher.Replace('/', Path.DirectorySeparatorChar));
-            if (File.Exists(launcherPath))
+            if (File.Exists(launcherPath)) MakeExecutable(launcherPath);
+            if (packaged && relativeFiles.Contains(launcher + ".native"))
             {
-                var mode = File.GetUnixFileMode(launcherPath);
-                File.SetUnixFileMode(launcherPath,
+                string native = launcherPath + ".native";
+                UnixTargetPath(native);
+                MakeExecutable(native);
+            }
+
+            static void MakeExecutable(string path)
+            {
+                var mode = File.GetUnixFileMode(path);
+                File.SetUnixFileMode(path,
                     mode | UnixFileMode.UserExecute | UnixFileMode.GroupExecute | UnixFileMode.OtherExecute);
             }
         }

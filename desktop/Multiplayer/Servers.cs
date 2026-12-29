@@ -361,7 +361,7 @@ public sealed partial class MultiplayerPages
             context.Navigate("rooms");
             await StartRoomAsync(null, initial);
         }));
-        share.IsVisible = !initial.UseLolia && !context.Settings.HideRooms;
+        share.IsVisible = !initial.UseLolia && !context.Window.Hidden("rooms");
         bool plugins = store.SupportsPlugins(initial);
         string pluginsTitle = T("插件管理", "Manage plugins", "外掛管理");
         var managePlugins = Sized(ActionButton(pluginsTitle, () => context.ShowDetail(pluginsTitle + " - " + initial.Name, Plugins(initial))));

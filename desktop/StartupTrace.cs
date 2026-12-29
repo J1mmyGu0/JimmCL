@@ -21,7 +21,7 @@ internal static class StartupTrace
             var logs = Directory.CreateDirectory(Path.Combine(home, "Library", "Logs", "JimmCL"));
             var file = Path.Combine(logs.FullName, "startup.log");
             if (new FileInfo(file).LinkTarget != null) return;
-            File.WriteAllText(file, $"{DateTime.UtcNow:O} JimmCL {typeof(App).Assembly.GetName().Version} {RuntimeInformation.ProcessArchitecture} {RuntimeInformation.FrameworkDescription}\n");
+            File.WriteAllText(file, $"{DateTime.UtcNow:O} JimmCL {Updates.UpdateReleaseParser.CurrentVersion()} {RuntimeInformation.ProcessArchitecture} {RuntimeInformation.FrameworkDescription}\n");
             path = file;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }

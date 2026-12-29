@@ -39,6 +39,24 @@ internal static class LayoutTests
             Console.WriteLine($"PASS {checks} online sign-in and channel assertions");
             return;
         }
+        NewsCardChecks.Run(Require);
+        TriviaChecks.Run(Require);
+        CommunityPageChecks.Run(Require);
+        HomeDragChecks.Run(Require);
+        RadminPlatformChecks.Run(Require);
+        ModIconChecks.Run(Require);
+        if (args.Contains("--mods-only"))
+        {
+            Inspect(1,false,modsOnly:true);
+            Inspect(1.5,true,modsOnly:true);
+            Console.WriteLine($"PASS {checks} startup, card, local mod and catalog assertions");
+            return;
+        }
+        if (args.Contains("--cards-only"))
+        {
+            Console.WriteLine($"PASS {checks} startup, feed and card drag assertions");
+            return;
+        }
         LegacyFolderChecks.Run(Require);
         LegacyIsolationChecks.Run(Require);
         LegacyServiceChecks.Run(Require);
@@ -60,13 +78,17 @@ internal static class LayoutTests
             Console.WriteLine($"PASS {checks} Microsoft account assertions");
             return;
         }
-        Require(JimmCL.Desktop.Updates.UpdateReleaseParser.CurrentVersion() == "2.0.0" &&
+        Require(JimmCL.Desktop.Updates.UpdateReleaseParser.CurrentVersion() == "2.0.001" &&
+            JimmCL.Desktop.Updates.UpdateReleaseParser.IsNewerVersion("2.0.001","1.3.007") &&
+            JimmCL.Desktop.Updates.UpdateReleaseParser.IsNewerVersion("2.0.001","2.0.0") &&
+            !JimmCL.Desktop.Updates.UpdateReleaseParser.IsNewerVersion("2.0.001","2.0.001") &&
+            !JimmCL.Desktop.Updates.UpdateReleaseParser.IsNewerVersion("2.0.001","2.0.1") &&
             !JimmCL.Desktop.Updates.UpdateReleaseParser.IsNewerVersion("2.0.0","2.0.0") &&
             JimmCL.Desktop.Updates.UpdateReleaseParser.IsNewerVersion("2.0.0","1.3.007") &&
             JimmCL.Desktop.Updates.UpdateReleaseParser.IsNewerVersion("2.0.0","2.0.0-pre.4") &&
             !JimmCL.Desktop.Updates.UpdateReleaseParser.IsNewerVersion("2.0.0-pre.4","1.3.007") &&
             !JimmCL.Desktop.Updates.UpdateReleaseParser.IsNewerVersion("1.3.007","2.0.0-pre.4"),
-            "stable label, upgrade from WPF and previews, no reinstall or downgrade");
+            "stable label, upgrade from WPF, Avalonia and previews, no reinstall or downgrade");
         ProfileFaceChecks.Run(Require);
         FriendInvitationChecks.Run(Require);
         GamePresenceChecks.Run(Require);
@@ -184,7 +206,7 @@ internal static class LayoutTests
         }
     }
 
-    private static void Inspect(double scale,bool motion)
+    private static void Inspect(double scale,bool motion,bool modsOnly = false)
     {
         // Use a fresh window and profile. Never launch a game, request a real code,
         // use the clipboard, sign out a real user, import data or accept downloads.
@@ -442,10 +464,11 @@ internal static class LayoutTests
             Tick();
             if (!motion)
             {
-                Require(!old.IsAttachedToVisualTree() && Has("启动选项") && Visible<MyCard>().All(AtRest),
-                    "navigation was delayed with animations disabled");
-                fill.PropertyChanged -= WidthChanged;
                 Capture("settings-instant");
+                Require(!old.IsAttachedToVisualTree() && Has("启动选项") && Visible<MyCard>().All(AtRest),
+                    "navigation was delayed with animations disabled. Visible: " +
+                        string.Join(" | ",Visible<TextBlock>().Take(18).Select(t=>t.Text)));
+                fill.PropertyChanged -= WidthChanged;
                 return;
             }
 
@@ -1092,6 +1115,16 @@ internal static class LayoutTests
             CheckButton("启动",w.Width/2 - 100,20.5,32,27);
             Require(Visible<Image>().Any(i=>Math.Abs(i.Bounds.Width-56)<.01),"avatar overlay missing");
             Capture("home");
+            if (modsOnly)
+            {
+                ResourceChecks.Run(w,scale,motion,Capture,Pump,Click,Require);
+                HorizonChecks.Run(w,scale,motion,Capture,Pump,Click,Require);
+                CatalogChecks.Run(w,scale,motion,Capture,Pump,Click,Require);
+                VersionFlowChecks.Run(w,scale,motion,Capture,Pump,Click,Require);
+                return;
+            }
+            HomeBoardChecks.Run(w,scale,motion,Capture,Pump,Click,Require);
+            SidebarChecks.Run(w,scale,motion,Capture,Pump,Click,Require);
             CheckBrand();
             ExtraChecks.Run(w,scale,motion,Capture,Pump,Click,Require);
             CheckHints();
@@ -1100,6 +1133,7 @@ internal static class LayoutTests
             RenderChecks.Run(w,scale,motion,Capture,Pump,Click,Require);
             CheckLoadingAnimation();
             LaunchChecks.Run(w,scale,motion,Capture,Pump,Click,Require);
+            CompactLaunchChecks.Run(w,scale,motion,Capture,Pump,Click,Require);
             CheckHover();
             CheckPress();
             CheckClassicDialog();

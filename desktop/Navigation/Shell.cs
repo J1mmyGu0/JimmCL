@@ -55,30 +55,6 @@ public sealed partial class MainWindow
         }
     }
 
-    // FormMain keeps RectLeftBackground and RectLeftShadow outside both
-    // transition hosts. A page with its own left pane participates just like
-    // the shared navigation list, without fading the background with it.
-    sealed class SplitPage : Grid
-    {
-        public readonly int PaneWidth;
-        public readonly Control Left;
-        public readonly Control? Right;
-        public readonly bool ScaleLeft;
-
-        public SplitPage(int width, Control left, Control? right, bool scaleLeft)
-        {
-            PaneWidth = width;
-            Left = left;
-            Right = right;
-            ScaleLeft = scaleLeft;
-            ColumnDefinitions = new($"{width},*");
-            Children.Add(left);
-            if (right == null) return;
-            SetColumn(right,1);
-            Children.Add(right);
-        }
-    }
-
     void ResizeLeft(double width, bool animate)
     {
         double start = leftFill.Width, alpha = leftShadow.Opacity;
@@ -98,11 +74,12 @@ public sealed partial class MainWindow
         // Grayscale antialiasing avoids colored edges on the transparent window.
         TextOptions.SetTextRenderingMode(frame,TextRenderingMode.Antialias);
         TextOptions.SetTextHintingMode(frame,TextHintingMode.Light);
-        sidebar.Child = new ScrollViewer { Content = side };
+        sharedSidebar = new SidebarPane("navigation",new ScrollViewer { Content = side });
+        sidebar.Child = sharedSidebar;
         sidebar.Background = Brushes.Transparent;
         sidebar.SizeChanged += (_,e) =>
         {
-            if (sidebar.IsVisible && e.NewSize.Width > 0 && e.WidthChanged)
+            if (sidebar.IsVisible && !sharedSidebar.Resizing && e.NewSize.Width > 0 && e.WidthChanged)
                 ResizeLeft(e.NewSize.Width,true);
         };
         var middle = new Grid { ColumnDefinitions = new("Auto,*") };
@@ -153,16 +130,10 @@ public sealed partial class MainWindow
             else BeginMoveDrag(e);
             e.Handled = true;
         };
+        KeyDown += ToggleHiddenFeatures;
         KeyDown += (_,e) =>
         {
             if (OverlayHost.Children.Count > 1) return;
-            if (!e.Handled && e.Key == Key.F12 && accepted)
-            {
-                revealHidden = !revealHidden;
-                e.Handled = true;
-                ReloadSetup();
-                return;
-            }
             if (!e.Handled && (e.Key == Key.Escape || e.Key == Key.BrowserBack || (e.Key == Key.Left && e.KeyModifiers.HasFlag(KeyModifiers.Alt))) && innerTitle.Length != 0)
             { Back(); e.Handled = true; }
         };
@@ -172,6 +143,13 @@ public sealed partial class MainWindow
         };
         AddResizeGrips(this,root);
         Closed += (_,_) => { ClearHints(); foreach (var bitmap in icons.Values) bitmap.Dispose(); };
+    }
+    void ToggleHiddenFeatures(object? sender,KeyEventArgs e)
+    {
+        if (e.Handled || e.Key != Key.F12 || !accepted || OverlayHost.Children.Count > 1) return;
+        revealHidden = !revealHidden;
+        e.Handled = true;
+        ReloadSetup();
     }
     static void AddResizeGrips(Window window,Grid root)
     {
@@ -252,14 +230,7 @@ public sealed partial class MainWindow
             res["JimmVersionFont"] = !string.IsNullOrWhiteSpace(S.Font) ? FontFamily : FontFamily.Default;
         }
         catch (ArgumentException ex) { Report(ex.Message); }
-        var previous = wallpaper;
-        wallpaper = null;
-        if (File.Exists(S.Background))
-        {
-            try { wallpaper = new Bitmap(S.Background); }
-            catch (Exception ex) { Report(ex.Message); }
-        }
-        previous?.Dispose();
+        RefreshWallpaper();
         cached.Clear();
         groups = [
             new(T("启动","Play","啟動"), [
@@ -284,7 +255,7 @@ public sealed partial class MainWindow
                 new("plugin",T("服务端插件","Plugins","伺服器外掛"),resources.Plugins,true),
                 new("skins",T("皮肤","Skins","皮膚"),skins.Browse)]),
             new(T("社交","Social","社交"), [
-                new("friends",T("网络","Networks","網路"),FriendsPage),
+                new("friends",FriendsTitle,FriendsPage),
                 new("rooms",T("联机","Multiplayer","連線"),network.Rooms,true),
                 new("servers",T("服务器","Servers","伺服器"),network.Servers,true)]),
             new(T("设置","Settings","設定"), [
@@ -302,12 +273,7 @@ public sealed partial class MainWindow
         ];
         foreach (var group in groups) group.Key = group.Pages[0].Id;
         groups[2].Key = "rooms"; // Preserve the existing tab position and top-rooms preference.
-        if (!revealHidden)
-        {
-            groups[2].Pages.RemoveAll(i => (i.Id == "rooms" && S.HideRooms) || (i.Id == "servers" && S.HideServers));
-            groups[3].Pages.RemoveAll(i => Hidden(i.Id));
-            groups[4].Pages.RemoveAll(i => Hidden(i.Id));
-        }
+        foreach (var group in groups.Skip(2)) group.Pages.RemoveAll(i => Hidden(i.Id));
         ApplyTitleLogo(S.LogoMode,S.LogoText,S.LogoImage);
         groups.RemoveAll(g => g.Pages.Count == 0);
         ShowTitle("");
@@ -321,13 +287,15 @@ public sealed partial class MainWindow
     }
     int Where(string id) => groups.FindIndex(g => g.Pages.Any(p => p.Id == id));
     bool SectionShown(Section section) => section.Id != "friends" || FriendsWindow == null;
-    string FriendsFallback => Where("rooms") >= 0 ? "rooms" : Where("servers") >= 0 ? "servers" : "home";
+    string SocialFallback => groups.FirstOrDefault(g => g.Key == "rooms")?.Pages.FirstOrDefault(SectionShown)?.Id ?? "home";
 
     // Keep the configured sections and their cached views intact while the
     // floating window owns Friends. A reload applies the same visibility rule.
     void RefreshFriendNavigation()
     {
-        var social = groups[Where("friends")];
+        int index = Where("friends");
+        if (index < 0) return; // Networks can be hidden while its floating window is open.
+        var social = groups[index];
         if (sideGroup?.Key == social.Key)
         {
             sideGroup = null;
@@ -339,8 +307,8 @@ public sealed partial class MainWindow
             titleGroups = null;
             ShowTitle(innerTitle);
         }
-        if (FriendsWindow != null) OpenPage(FriendsFallback);
-        else lastPage.Remove("friends");
+        if (FriendsWindow != null) OpenPage(SocialFallback);
+        else lastPage.Remove(social.Key);
     }
     internal void OpenPage(string id) => _ = Navigate(id);
     internal void ShowHome() => OpenPage("home");
@@ -391,7 +359,7 @@ public sealed partial class MainWindow
         if (body is SplitPage split) return new(split.Left,split.Right,split.ScaleLeft);
         if (!sidebar.IsVisible) return new(null,body,false);
         bool scale = sideGroup?.Key == "rooms";
-        return new(scale ? sidebar.Child : side,body,scale);
+        return new(scale ? sharedSidebar.Active : side,body,scale);
     }
 
     void ReturnToCurrentPage()
@@ -501,8 +469,8 @@ public sealed partial class MainWindow
         bool handedOff = false;
         try
         {
-            if (id == "friends" && FriendsWindow != null) id = FriendsFallback;
-            if (Where(id) < 0) id = "home";
+            if (Where(id) < 0 || (id == "friends" && FriendsWindow != null))
+                id = IsSocialPage(id) ? SocialFallback : "home";
             if (id == current && changingPage && details.Count == 0)
             {
                 ReturnToCurrentPage();
@@ -529,7 +497,7 @@ public sealed partial class MainWindow
             {
                 details.Clear();
                 current = id;
-                if (index > 0) lastPage[group.Pages[0].Id] = id;
+                if (index > 0) lastPage[group.Key] = id;
                 SetSurface(id == "home");
                 sidebar.IsVisible = index != 0;
                 if (sidebar.IsVisible) BuildSide(group);

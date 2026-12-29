@@ -74,7 +74,7 @@ public sealed partial class MultiplayerPages
         };
         var host = Sized(ButtonFor(createTitle, () => Connect(false)), 140, Blue);
         var servers = Sized(ActionButton(T("管理服务器", "Manage servers", "管理伺服器"), () => context.Navigate("servers")));
-        servers.IsVisible = !context.Settings.HideServers;
+        servers.IsVisible = !context.Window.Hidden("servers");
         var guide = Text(T("进入单人世界，按 Esc 选择「对局域网开放」。创建房间后，把房间码发给好友。",
             "In a singleplayer world, press Esc and select Open to LAN. Create a room and share the code with your friends.",
             "進入單人世界，按 Esc 選擇「開放至區域網路」。建立房間後，把房間碼傳給好友。"));
@@ -124,7 +124,7 @@ public sealed partial class MultiplayerPages
         {
             if (entering == null && !roomActive && !leaving) nickname.Text = context.Settings.LinkPlayerName;
             updateRoom = Refresh;
-            servers.IsVisible = !context.Settings.HideServers;
+            servers.IsVisible = !context.Window.Hidden("servers");
             view.Offset = default;
             Refresh();
         };

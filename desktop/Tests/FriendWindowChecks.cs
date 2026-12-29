@@ -52,6 +52,11 @@ internal static class FriendWindowChecks
 
     public static void Run(Action<bool,string> check)
     {
+        var today = new DateTime(2026,3,10,12,34,0);
+        check(MainWindow.ChatTimestamp(today,today.Date) == today.ToString("t") &&
+            MainWindow.ChatTimestamp(today.AddDays(-1),today.Date) == $"03-09 {today:t}" &&
+            MainWindow.ChatTimestamp(today.AddYears(-1),today.Date) == $"2025-03-10 {today:t}",
+            "private messages show the date before today and include the year for older years");
         using var networkFixture = new TestFriendNetwork();
         LocalizedShell("en-US","Social","Networks","Invite friends","I have an invite",check);
         LocalizedShell("zh-TW","社交","網路","我要邀請朋友","我有邀請碼",check);
@@ -138,16 +143,16 @@ internal static class FriendWindowChecks
             using var stream = File.Create(Path.Combine(capture,file+".png"));
             frame.Save(stream,new PngBitmapEncoderOptions());
         }
-        void CheckFloatingThemes(bool memberList)
+        void CheckFloatingThemes(Conversation? chat = null)
         {
             var popup = window.FriendsWindow!;
-            var composer = memberList ? null : Box("GroupMessageInput");
+            var composer = chat == null ? null : Box("FriendMessageInput");
             Color BubbleColor() => ((ISolidColorBrush)Get<Border>().Single(b =>
-                b.Child is SelectableTextBlock text && text.Text == host.Group.Lines.Last().Text).Background!).Color;
-            var previous = memberList ? default : BubbleColor();
+                b.Child is SelectableTextBlock text && text.Text == chat!.Lines.Last().Text).Background!).Color;
+            var previous = chat == null ? default : BubbleColor();
             window.OpenPage("appearance");
             Wait(() => Find("RadioLauncherTheme0",window) is RadioButton &&
-                Find("RadioLauncherTheme42",window) is RadioButton { IsChecked:true },"open launcher themes beside the group window");
+                Find("RadioLauncherTheme42",window) is RadioButton { IsChecked:true },"open launcher themes beside the social window");
             foreach (var (id,theme) in new[] { (0,"original"), (42,"star") })
             {
                 string choice = "RadioLauncherTheme" + id;
@@ -166,22 +171,22 @@ internal static class FriendWindowChecks
                 check(header.GetVisualDescendants().OfType<TitleSnow>().Count() == layers &&
                     mainHeader.GetVisualDescendants().OfType<TitleSnow>().Count() == layers,
                     "both headers use exactly one snow overlay only in star blue");
-                if (memberList)
+                if (chat == null)
                 {
                     var accent = Color.Parse(id == 0 ? "#127AE1" : "#2B4BAD");
                     bool Tinted(string label) => Get<TextBlock>().Any(t => t.Text == label &&
                         t.Foreground is ISolidColorBrush ink && ink.Color == accent);
-                    check(Ready("我的群聊") && Tinted("我的群聊") && Tinted("在线成员") && Tinted("方块猫") && Tinted("在线"),
+                    check(Ready("我的群组") && Tinted("我的群组") && Tinted("在线成员") && Tinted("方块猫") && Tinted("在线"),
                         "group picker, online heading, member and status follow the launcher accent " + id);
                     Capture("theme-list-"+theme,popup);
                 }
                 else
                 {
-                    check(composer != null && Box("GroupMessageInput") == composer &&
-                        composer.Text == "群聊草稿" && host.Group.Draft == composer.Text,"theme switch preserves the group composer and draft");
+                    check(composer != null && Box("FriendMessageInput") == composer &&
+                        composer.Text == "私聊草稿" && chat.Draft == composer.Text,"theme switch preserves the private composer and draft");
                     var current = BubbleColor();
                     check(previous != current && Application.Current!.Resources["ColorBrush7"] is ISolidColorBrush brush &&
-                        current == brush.Color,"the existing outgoing group message adopts the current theme");
+                        current == brush.Color,"the existing outgoing private message adopts the current theme");
                     previous = current;
                     Capture("theme-"+theme,popup);
                     Capture("theme-"+theme+"-main",window);
@@ -233,9 +238,9 @@ internal static class FriendWindowChecks
             check(!SocialStorage.Exists(home) && !host.Online,"network access is opt-in");
             check(Find("联机") != null && Find("服务器") != null,"existing sections preserved");
             Capture("guide-start");
-            Click("网络和群聊有什么区别？");
-            Wait(() => Ready("返回") && !GuideStart() && Says("Radmin LAN") && Says("群聊"),
-                "the explainer distinguishes the virtual LAN and group chat");
+            Click("网络和群组有什么区别？");
+            Wait(() => Ready("返回") && !GuideStart() && Says("Radmin LAN") && Says("群组"),
+                "the explainer distinguishes the virtual LAN and JimmCL group");
             Capture("guide-how");
             Click("让小红也加入 A");
             Wait(() => Says("三个人都加入了 A") && !host.Online && !SocialStorage.Exists(home),
@@ -285,36 +290,28 @@ internal static class FriendWindowChecks
             Wait(() => Ready("复制邀请码") && Ready("查看成员"),"host can share a code and open the member list");
             Capture("guide-invite");
             Click("查看成员");
-            Wait(() => host.Online && Find("管理群聊") != null,"network activated");
+            Wait(() => host.Online && Find("管理群组") != null,"network activated");
             var initial = host.ActiveNetwork!;
             check(initial.Name == "树屋小队" && initial.Owner == host.Pin && Find("添加好友") == null &&
                 Find("好友请求") == null,"first activation creates the group named in the guide");
-            check(Find("复制邀请码") != null && Find("加入群聊") != null,"one-click invite on first activation");
+            check(Find("复制邀请码") != null && Find("加入群组") != null,"one-click invite on first activation");
             Capture("welcome");
-            Click("群聊");
-            var offline = Box("GroupMessageInput");
-            check(offline.IsFocused && !offline.AcceptsReturn && offline.TextWrapping == TextWrapping.NoWrap,
-                "a new group focuses a single-line composer before anyone else joins");
-            window.KeyTextInput("留到上线后");
-            PressEnter();
-            check(!Ready("发送") && host.Group.Lines.Count == 0 && host.Group.Draft == "留到上线后" &&
-                offline.Text == host.Group.Draft,"offline Enter preserves the draft");
-            offline.Clear();
-            Click("返回");
-            Click("加入群聊");
+            check(Ready("管理群组") && Ready("我的群组") && Find("OpenGroupChat") == null,
+                "the toolbar retains group management without a shared conversation");
+            Click("加入群组");
             Wait(() => Get<TextBox>().Any(t => t.Name == "NetworkCode" && t.IsFocused),"join shortcut focuses invitation field");
             check(!Get<TextBox>().Any(t => t.Name is "NetworkName" or "NetworkInvite"),"join shortcut only asks for an invite");
             Click("返回");
-            Wait(() => Ready("管理群聊") && Ready("加入群聊"),"back from the join shortcut to the empty member list");
-            Click("管理群聊");
+            Wait(() => Ready("管理群组") && Ready("加入群组"),"back from the join shortcut to the empty member list");
+            Click("管理群组");
             string own = Box("NetworkInvite").Text!;
             check(own.StartsWith("JNET1-") && Box("NetworkInvite").IsReadOnly &&
                 FriendInvitation.Open(own,DateTimeOffset.UtcNow)?.Network == initial,"invite includes the chosen group name and ID");
             Box("NetworkCode").Text = own;
-            Wait(() => CodeError("自己的邀请码") && !Ready("加入群聊"),"an owner cannot join with their own code");
+            Wait(() => CodeError("自己的邀请码") && !Ready("加入群组"),"an owner cannot join with their own code");
             check(host.ActiveNetwork == initial,"cannot join self");
             Box("NetworkName").Text = "星蓝小队";
-            Click("创建群聊");
+            Click("创建群组");
             Wait(() => host.ActiveNetwork?.Name == "星蓝小队" && Ready("切换") && Ready("修改群名"),"create a second group");
             var second = host.ActiveNetwork!;
             check(second.Id != initial.Id && second.Owner == host.Pin,"creating a group assigns a separate ID");
@@ -332,16 +329,16 @@ internal static class FriendWindowChecks
             Find("切换")!.BringIntoView();
             Capture("networks");
             Click("切换");
-            Wait(() => host.ActiveNetwork == initial && Ready("管理群聊") && Ready("我的群聊"),"return to the initial group");
-            Click("我的群聊");
+            Wait(() => host.ActiveNetwork == initial && Ready("管理群组") && Ready("我的群组"),"return to the initial group");
+            Click("我的群组");
             Wait(() => Says("当前") && Says(initial.Name) && Ready(renamed.Name),"list the active and saved group by name");
             Capture("groups");
             Click(renamed.Name);
-            Wait(() => host.ActiveNetwork == renamed && Ready("我的群聊"),"select the renamed group from My groups");
-            Click("我的群聊");
+            Wait(() => host.ActiveNetwork == renamed && Ready("我的群组"),"select the renamed group from My groups");
+            Click("我的群组");
             Wait(() => Says("当前") && Says(renamed.Name) && Ready(initial.Name),"the active marker follows the selected group");
             Click(initial.Name);
-            Wait(() => host.ActiveNetwork == initial && Ready("管理群聊") && host.Online,
+            Wait(() => host.ActiveNetwork == initial && Ready("管理群组") && host.Online,
                 "switch back by name before inviting other members");
             var kai = Peer("Maple",1,"Fabric 26.3",true);
             kai.UpdateProfile("MapleNew",1,true);
@@ -351,7 +348,7 @@ internal static class FriendWindowChecks
             var lin = Peer("林间风",4,"",true);
             Peer("NorthStar",2,"",true);
             Peer("方块猫",5,"");
-            Peer("岚",3,"",false,false);
+            var offlinePeer = Peer("岚",3,"",false,false);
             Wait(() => kai.Chats.GetValueOrDefault(lin.Pin)?.Online == true &&
                 kai.Profile!.Contacts.Length == 5 && !host.Chats.Values.Last().Online,"non-owner roster and direct member links");
             Pump();
@@ -455,49 +452,72 @@ internal static class FriendWindowChecks
             Pump();
             Capture("social-tab");
             window.MouseMove(new(2,2));
-            check(kai.SendGroup("我在出生点放了个箱子，里面有火把。"),"group message");
-            Wait(() => host.Group.Unread == 1 && lin.Group.Unread == 1,"unread group messages for two recipients");
-            check(DesktopSays("我在出生点放了个箱子"),"inactive group shows the message on the desktop");
-            Click("群聊");
-            Wait(() => host.Group.Unread == 0 && Find("发送") != null,"open group chat");
-            check(lin.SendGroup("我来带食物，大家几点出发？"),"second author");
-            Wait(() => host.Group.Lines.Count == 2,"multiple group authors");
-            var groupInput = Box("GroupMessageInput");
+            check(Find("OpenGroupChat") == null && !Get<TextBlock>().Any(t => t.Name == "GroupUnreadCount"),
+                "adding members does not enable a shared conversation or an unread badge");
+            Click("岚");
+            var offline = Box("FriendMessageInput");
+            var offlineChat = host.Chats[offlinePeer.Pin];
+            check(offline.IsFocused && !offline.AcceptsReturn && offline.TextWrapping == TextWrapping.NoWrap &&
+                Says("最近 100 条消息") && Says("加密保存") && Says("退出后仍可查看"),
+                "an offline member has a single-line composer and a local history notice");
+            window.KeyTextInput("留到上线后");
+            PressEnter();
+            check(!Ready("发送") && offlineChat.Lines.Count == 0 && offlineChat.Draft == "留到上线后" &&
+                offline.Text == offlineChat.Draft,"offline Enter preserves the draft");
+            offline.Clear();
+            Click("返回");
+            offlineChat.HistoryUnavailable = true;
+            Click("岚");
+            check(Says("暂时无法读写") && !Says("退出后仍可查看"),
+                "unavailable storage replaces the history promise with a warning");
+            Click("返回");
+            offlineChat.HistoryUnavailable = false;
+            var direct = host.Chats[lin.Pin];
+            var remote = lin.Chats[host.Pin];
+            check(lin.Send(host.Pin,"我在出生点放了个箱子，里面有火把。"),"private message");
+            Wait(() => direct.Unread > 0 && direct.Lines.Count == 2 && DesktopSays("我在出生点放了个箱子"),
+                "an inactive private conversation shows a preview on the desktop");
+            Click("林间风");
+            Wait(() => direct.Unread == 0 && Find("发送") != null && !DesktopSays("我在出生点放了个箱子"),
+                "opening the private chat clears its unread count and preview");
+            check(Says("端到端加密") && Says("最近 100 条消息") && Says("加密保存") && Says("退出后仍可查看"),
+                "an online chat explains encrypted local history");
+            var privateInput = Box("FriendMessageInput");
             window.KeyTextInput("  ");
             PressEnter();
-            check(!Ready("发送") && host.Group.Lines.Count == 2,"blank Enter sends nothing");
-            groupInput.SelectAll();
+            check(!Ready("发送") && direct.Lines.Count == 2,"blank Enter sends nothing");
+            privateInput.SelectAll();
             window.Clipboard!.SetTextAsync("甲\r\n乙\n丙\r丁\v戊\f己\u0085庚\u2028辛\u2029壬").GetAwaiter().GetResult();
             window.KeyPressQwerty(PhysicalKey.V,RawInputModifiers.Control);
             window.KeyReleaseQwerty(PhysicalKey.V,RawInputModifiers.Control);
-            Wait(() => groupInput.Text == "甲 乙 丙 丁 戊 己 庚 辛 壬" && host.Group.Draft == groupInput.Text,
+            Wait(() => privateInput.Text == "甲 乙 丙 丁 戊 己 庚 辛 壬" && direct.Draft == privateInput.Text,
                 "pasting into a selection keeps every line in a single-line draft");
             PressEnter(RawInputModifiers.Shift);
-            check(groupInput.Text == "甲 乙 丙 丁 戊 己 庚 辛 壬" && host.Group.Lines.Count == 2,
+            check(privateInput.Text == "甲 乙 丙 丁 戊 己 庚 辛 壬" && direct.Lines.Count == 2,
                 "Shift+Enter neither sends nor inserts a newline");
-            groupInput.SelectAll();
+            privateInput.SelectAll();
             window.KeyTextInput("现在出发吧，我已经准备好了。");
             window.KeyPressQwerty(PhysicalKey.Enter,RawInputModifiers.None);
-            check(groupInput.IsFocused && groupInput.Text == "" && host.Group.Draft == "","Enter clears and refocuses the group composer");
-            window.KeyTextInput("群聊\r\n草稿");
+            check(privateInput.IsFocused && privateInput.Text == "" && direct.Draft == "","Enter clears and refocuses the private composer");
+            window.KeyTextInput("私聊\r\n草稿");
             window.KeyPressQwerty(PhysicalKey.Enter,RawInputModifiers.None);
             window.KeyReleaseQwerty(PhysicalKey.Enter,RawInputModifiers.None);
-            Wait(() => host.Group.Lines.Count == 3 && kai.Group.Lines.Count == 3 && lin.Group.Lines.Count == 3,
-                "Enter broadcasts to the entire online group");
-            check(groupInput.Text == "群聊 草稿" && kai.Group.Lines.Last().Text == "现在出发吧，我已经准备好了。",
+            Wait(() => direct.Lines.Count == 3 && remote.Lines.Count == 3,
+                "Enter sends to the selected member");
+            check(privateInput.Text == "私聊 草稿" && remote.Lines.Last().Text == "现在出发吧，我已经准备好了。",
                 "held Enter cannot submit the next draft");
-            groupInput.Text = "在门口集合。";
+            privateInput.Text = "在门口集合。";
             Click("发送");
-            Wait(() => host.Group.Lines.Count == 4 && kai.Group.Lines.Count == 4 && lin.Group.Lines.Count == 4,
-                "the Send button still broadcasts to the entire online group");
-            check(!DesktopSays("我在出生点放了个箱子") && !Get<Border>().Any(b => b.Name == "FriendToast" && b.Tag as string == "group"),
-                "opening the group clears the matching preview");
-            Capture("group");
-            Box("GroupMessageInput").Text = "群聊草稿";
+            Wait(() => direct.Lines.Count == 4 && remote.Lines.Count == 4 && remote.Lines.Last().Text == "在门口集合。",
+                "the Send button reaches the selected member");
+            check(kai.Chats[host.Pin].Lines.Count == 0 && kai.Chats[lin.Pin].Lines.Count == 0,
+                "other members receive neither side of a private chat");
+            Capture("private");
+            privateInput.Text = "私聊草稿";
             Click("独立窗口");
-            Wait(() => Box("GroupMessageInput").Text == "群聊草稿","preserve group draft when detached");
-            Capture("group-window");
-            CheckFloatingThemes(memberList:false);
+            Wait(() => Box("FriendMessageInput").Text == "私聊草稿","preserve private draft when detached");
+            Capture("private-window");
+            CheckFloatingThemes(direct);
             Click("回到启动器");
             Click("返回");
             Click("独立窗口");
@@ -517,7 +537,7 @@ internal static class FriendWindowChecks
             pop.Height = 720;
             Pump();
             Capture("friends-window");
-            CheckFloatingThemes(memberList:true);
+            CheckFloatingThemes();
             pop.Width = pop.MinWidth;
             Pump();
             check(kai.InviteToGame(host.Pin),"send game invite to a detached launcher");
@@ -660,7 +680,7 @@ internal static class FriendWindowChecks
             {
                 NetworkMotionPreview.Capture(window,config,Find("独立窗口")!,Tick);
                 window.OpenPage("friends");
-                Wait(() => Find("管理群聊") != null,"return from the native window preview");
+                Wait(() => Find("管理群组") != null,"return from the native window preview");
             }
             lin.CreateNetwork("橙色工坊");
             Wait(() => lin.Online && lin.Invitation() != null,"second creator connected");
@@ -675,28 +695,28 @@ internal static class FriendWindowChecks
             Click("已加入网络，下一步");
             Wait(() => Get<TextBox>().Any(t => t.Name == "NetworkCode" && t.IsFocused),"guest code field focused");
             Box("NetworkCode").Text = "not-an-invite";
-            Wait(() => CodeError("邀请码格式") && !Ready("加入群聊"),"bad code shows an inline explanation and blocks submission");
+            Wait(() => CodeError("邀请码格式") && !Ready("加入群组"),"bad code shows an inline explanation and blocks submission");
             var invite = lin.Invitation()!;
             Box("NetworkCode").Text = FriendInvitation.Create(invite.Contact,invite.Network,DateTimeOffset.UtcNow.AddHours(-1)).Code;
-            Wait(() => CodeError("已过期") && !Ready("加入群聊"),"expired invite asks for a fresh code");
+            Wait(() => CodeError("已过期") && !Ready("加入群组"),"expired invite asks for a fresh code");
             check(host.ActiveNetwork == initial,"invalid invites leave the existing network active");
             Box("NetworkCode").Text = invite.Code;
-            Wait(() => !Get<TextBlock>().Any(t => t.Name == "NetworkCodeError") && Ready("加入群聊") &&
+            Wait(() => !Get<TextBlock>().Any(t => t.Name == "NetworkCodeError") && Ready("加入群组") &&
                 Get<TextBlock>().Any(t => t.Name == "NetworkCodePreview" && t.Text is { } preview &&
                     preview.Contains("橙色工坊") && preview.Contains("林间风")),"preview the group and inviter before joining");
             Capture("guide-code");
-            Click("加入群聊");
+            Click("加入群组");
             Wait(() => host.ActiveNetwork == lin.ActiveNetwork && host.Chats.Count == 1 &&
-                host.Chats[lin.Pin].Online && Find("管理群聊") != null,"join another group from the launcher");
-            check(host.Group.Lines.Count == 0 && host.Group.Draft == "" && host.Chats[lin.Pin].Lines.Count == 0,
+                host.Chats[lin.Pin].Online && Find("管理群组") != null,"join another group from the launcher");
+            check(host.Chats[lin.Pin] is { Lines.Count:0, Draft:"" },
                 "no messages or drafts from the original group in the new room");
-            Click("管理群聊");
+            Click("管理群组");
             check(Find("复制邀请码") == null && Find("修改群名") == null && Find("切换") != null,
                 "a guest can switch groups but cannot issue invites or rename the owner's group");
             Wait(() => !Get<Border>().Any(b => b.Name == "FriendToast"),"new network shows a temporary presence notice");
             Capture("switch-networks");
             Click("返回");
-            Click("我的群聊");
+            Click("我的群组");
             Wait(() => Says("橙色工坊") && Says("林间风") && Ready(initial.Name) && Ready(renamed.Name),
                 "the group picker lists two owned groups and the active group from a different creator");
             Capture("group-list");
@@ -707,8 +727,9 @@ internal static class FriendWindowChecks
             listWindow.Width = listWindow.MinWidth;
             Capture("group-list-window");
             Click(initial.Name);
-            Wait(() => host.ActiveNetwork == initial && host.Group.Draft == "群聊草稿" && Ready("群聊"),
-                "a named group restores its draft in the detached member list");
+            Wait(() => host.ActiveNetwork == initial && host.Chats[lin.Pin].Draft == "私聊草稿" &&
+                host.Chats[lin.Pin].Lines.Any(line => line.Text == "在门口集合。") && Ready("我的群组"),
+                "switching back restores the private draft and messages for this group");
             Click("回到启动器");
             Wait(() => host.Chats[kai.Pin].Online,"group connected before shutdown");
             check(kai.Send(host.Pin,"退出前的消息"),"send final preview");
@@ -726,13 +747,17 @@ internal static class FriendWindowChecks
             guestConfig.UpdateMode = 2;
             guestConfig.OfflineName = "小山";
             File.WriteAllText(Path.Combine(guestHome,"launcher-consent.v1"),"1");
-            void OpenGuest(bool firstVisit)
+            void StartGuestWindow()
             {
                 window = new MainWindow(guestHome,guestConfig);
                 window.SetRenderScaling(1.5);
                 window.Show();
                 host = window.Friends;
                 window.OpenPage("friends");
+            }
+            void OpenGuest(bool firstVisit)
+            {
+                StartGuestWindow();
                 if (firstVisit)
                 {
                     Wait(() => BetaVisible(window),"a separate guest data folder gets its own Beta notice");
@@ -759,13 +784,16 @@ internal static class FriendWindowChecks
             Click("已加入网络，下一步");
             Wait(() => Get<TextBox>().Any(t => t.Name == "NetworkCode"),"guest invitation step");
             Box("NetworkCode").Text = lin.Invitation()!.Code;
-            Wait(() => Ready("加入群聊"),"join only an existing friend's group");
-            Click("加入群聊");
+            Wait(() => Ready("加入群组"),"join only an existing friend's group");
+            Click("加入群组");
             Wait(() => host.ActiveNetwork == lin.ActiveNetwork && host.Profile is { Others.Length:0, AwaitingInvite:false } &&
-                host.Chats[lin.Pin].Online && Ready("我的群聊"),"fresh guest has only the invited group");
+                host.Chats[lin.Pin].Online && Ready("我的群组"),"fresh guest has only the invited group");
 
-            bool OwnerOffline() => !host.Chats[lin.Pin].Online && Find("林间风")?.GetVisualDescendants()
-                .OfType<TextBlock>().Any(t => t.Text == "离线") == true;
+            bool OwnerOffline() => !host.Chats[lin.Pin].Online && Get<Button>().Any(b =>
+                AutomationProperties.GetName(b) == "林间风" &&
+                b.GetVisualDescendants().OfType<TextBlock>().Any(t => t.Text == "离线"));
+            bool BothPortraits() => Get<Button>().Count(b => AutomationProperties.GetName(b) == "林间风" &&
+                b.GetVisualDescendants().OfType<Image>().Any(i => i.Name == "ProfilePortrait")) == 2;
             void ReconnectOwner()
             {
                 host.Chats[lin.Pin].LastNotice = default; // simulate the notification cooldown elapsing
@@ -807,9 +835,33 @@ internal static class FriendWindowChecks
             Pump();
             check(!Says("已上线"),"a queued notice cannot resurrect an ended connection");
             Click("回到启动器");
-            Click("我的群聊");
+            ReconnectOwner();
+            Wait(() => host.Chats[lin.Pin].Online,"owner reconnects to share a portrait");
+            host.SetPinned(lin.Pin,true);
+            networkFixture.Device(host.Pin).Frame(lin.Pin,"skin","4AlexFixture:aaaaaaaaaaaaaaaa");
+            Wait(BothPortraits,
+                "the same downloaded portrait appears in both pinned and regular rows");
+            var lastPortrait = host.Chats[lin.Pin].FacePixels;
+            lin.Pause();
+            Wait(OwnerOffline,"owner disconnects with the shared portrait visible");
+            window.Close();
+            Dispatcher.UIThread.RunJobs();
+            StartGuestWindow();
+            Wait(() => host.ActiveNetwork == lin.ActiveNetwork && OwnerOffline(),
+                "the saved membership reopens while its owner is offline");
+            check(host.Chats[lin.Pin].Unread == 0 && !Says("下线前的消息") && window.DesktopNotices == null,
+                "restoring private history does not replay old notices");
+            check(lastPortrait.Length == 256 && host.Chats[lin.Pin].FacePixels == lastPortrait && BothPortraits(),
+                "offline portrait survives reopening on the pinned tile and the member row");
+            Capture("offline-portrait");
+            Click("林间风");
+            Wait(() => Get<SelectableTextBlock>().Any(t => t.Text == "下线前的消息") &&
+                Says("退出后仍可查看") && !Ready("发送"),"the guest can read the private transcript offline after restarting");
+            Capture("offline-history");
+            Click("返回");
+            Click("我的群组");
             Box("NetworkName").Text = "山间小屋";
-            Click("创建群聊");
+            Click("创建群组");
             Wait(() => host.ActiveNetwork is { Name:"山间小屋" } firstOwned && firstOwned.Owner == host.Pin &&
                 host.Profile!.Others.Single().Info == lin.ActiveNetwork && Ready("修改群名"),
                 "a member can create an additional group from the picker without losing their first membership");

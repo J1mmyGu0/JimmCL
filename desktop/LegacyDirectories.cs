@@ -66,7 +66,11 @@ internal static class LegacyDirectories
             !name.Any(char.IsControl);
         if (Get("UiGlobalFont") is { } font && Font(font)) settings.Font = font;
         if (Get("UiMotdFont") is { } motd && Font(motd)) settings.MotdFont = motd;
-        if (Get("UiCustomType") == "1" && File.Exists(Content("Custom.xaml"))) settings.HomeMode = 1;
+        if (Get("UiCustomType") == "1" && File.Exists(Content("Custom.xaml")))
+        {
+            settings.HomeMode = 1;
+            settings.IncludeSavedHome();
+        }
         if (Get("LaunchSkinType") == "4" && File.Exists(Content("CustomSkin.png")))
             settings.OfflineSkinPath = Content("CustomSkin.png");
         if (int.TryParse(Get("UiLogoType"),out int logo) && logo is >= 0 and <= 3)
