@@ -8,13 +8,7 @@ Friend NotInheritable Class LoliaWorker
     Private Sub New()
     End Sub
 
-    Private Const Version As String = "0.71.4"
-    Private Const DownloadUrl As String = "https://github.com/Lolia-FRP/lolia-frp/releases/download/v" & Version & "/LoliaFrp_windows_amd64.zip"
-    Private Const ArchiveHash As String = "0e7beb3fcd05931b312ba27690859c13fca0d9743ebc242564a58229cb1819e5"
-    Private Const ClientHash As String = "54f4fe38ff263771257d03bd46fec69a2f5cfd6ac76666d025236576b6205067"
-    Private Const EntryName As String = "frp_LoliaFRP-CLI " & Version & "_windows_amd64/frpc.exe"
     Private Const Template As String = "{{ .Envs.JIMMCL_FRP_CFG }}"
-    Private Shared ReadOnly Download As New HttpClient With {.Timeout = TimeSpan.FromSeconds(75), .MaxResponseContentBufferSize = 14985888}
     Private Shared ReadOnly InstallGate As New SemaphoreSlim(1, 1)
 
     Private Shared Function ValidateConfig(configJson As String, remotePort As Integer) As String
@@ -71,47 +65,7 @@ Friend NotInheritable Class LoliaWorker
     Private Shared Function EnsureClient(token As CancellationToken) As String
         InstallGate.Wait(token)
         Try
-#If DESKTOP_PORT Then
             Return DesktopAdapter.InstallLolia.Invoke(token).GetAwaiter().GetResult()
-#Else
-            Dim root = Path.Combine(Paths.Base, "JimmCL", "LoliaFRP", Version, "amd64")
-            Dim executable = Path.Combine(root, "frpc.exe")
-            If File.Exists(executable) Then
-                Using cached = File.OpenRead(executable)
-                    If cached.Length = 18599936 AndAlso HashMatches(cached, ClientHash) Then Return executable
-                End Using
-            End If
-            Directory.CreateDirectory(root)
-            Using reply = Download.GetAsync(DownloadUrl, token).GetAwaiter().GetResult()
-                reply.EnsureSuccessStatusCode()
-                Dim data = reply.Content.ReadAsByteArrayAsync().GetAwaiter().GetResult()
-                Using input As New MemoryStream(data, False)
-                    If data.Length <> 14985888 OrElse Not HashMatches(input, ArchiveHash) Then Throw New InvalidDataException()
-                    input.Position = 0
-                    Using archive As New ZipArchive(input, ZipArchiveMode.Read)
-                        Dim entry = archive.GetEntry(EntryName)
-                        If entry Is Nothing OrElse entry.Length <> 18599936 Then Throw New InvalidDataException()
-                        Dim staged = executable & "." & Guid.NewGuid().ToString("N") & ".tmp"
-                        Try
-                            Using source = entry.Open(), target As New FileStream(staged, FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None)
-                                source.CopyToAsync(target, 81920, token).GetAwaiter().GetResult()
-                                target.Position = 0
-                                If Not HashMatches(target, ClientHash) Then Throw New InvalidDataException()
-                            End Using
-                            token.ThrowIfCancellationRequested()
-                            If File.Exists(executable) Then
-                                File.Replace(staged, executable, Nothing)
-                            Else
-                                File.Move(staged, executable)
-                            End If
-                        Finally
-                            File.Delete(staged)
-                        End Try
-                    End Using
-                End Using
-            End Using
-            Return executable
-#End If
         Finally
             InstallGate.Release()
         End Try
@@ -216,11 +170,7 @@ Friend NotInheritable Class LoliaWorker
             Using binary = File.OpenRead(executable), config = OpenTemplate(templatePath), job = CreateWorkerJob(),
                   worker As New Process With {.StartInfo = WorkerInfo(executable, templatePath, configJson), .EnableRaisingEvents = True},
                   events As New System.Collections.Concurrent.BlockingCollection(Of String)(16)
-#If DESKTOP_PORT Then
                 If Not HashMatches(binary, DesktopAdapter.LoliaDigest.Invoke()) Then Throw New InvalidDataException()
-#Else
-                If Not HashMatches(binary, ClientHash) Then Throw New InvalidDataException()
-#End If
                 Dim publish As Action(Of String) =
                     Sub(value)
                         If value Is Nothing Then Return
@@ -289,9 +239,7 @@ Friend NotInheritable Class LoliaWorker
     End Function
 
     Private Shared Function CreateWorkerJob() As SafeFileHandle
-#If DESKTOP_PORT Then
         If Not OperatingSystem.IsWindows() Then Return Nothing
-#End If
         Dim job = CreateJobObject(IntPtr.Zero, Nothing)
         Const ExtendedLimitInformation = 9
         Const KillOnJobClose As UInteger = &H2000UI

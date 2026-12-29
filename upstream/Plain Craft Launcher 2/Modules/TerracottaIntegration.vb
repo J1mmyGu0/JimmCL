@@ -163,11 +163,9 @@ Public Module TerracottaIntegration
         }
         info.EnvironmentVariables("TEMP") = WorkerDirectory
         info.EnvironmentVariables("TMP") = WorkerDirectory
-#If DESKTOP_PORT Then
         If Not OperatingSystem.IsWindows() Then
             DesktopAdapter.StartUnixRoom.Invoke(info, WorkerDirectory, rendezvous)
         Else
-#End If
         Using bootstrap = Process.Start(info)
             If bootstrap Is Nothing Then Throw New IOException(T("陶瓦联机组件意外退出，请重新联机。"))
             Dim startDeadline = Stopwatch.StartNew()
@@ -178,9 +176,7 @@ Public Module TerracottaIntegration
                 End If
             End While
         End Using
-#If DESKTOP_PORT Then
         End If
-#End If
         Dim ready = Stopwatch.StartNew()
         Dim lockPath = Path.Combine(WorkerDirectory, "terracotta", "terracotta.lock")
         While ready.ElapsedMilliseconds < 5000
@@ -230,9 +226,7 @@ Public Module TerracottaIntegration
 
     Private Sub CloseWorker()
         StopEndpoint(Endpoint)
-#If DESKTOP_PORT Then
         If Not OperatingSystem.IsWindows() Then DesktopAdapter.StopUnixRoom.Invoke()
-#End If
         Endpoint = Nothing
         FailedPolls = 0
         LastState = New RoomState
@@ -336,9 +330,7 @@ Public Module TerracottaIntegration
     End Function
 
     Private Function EnsurePackage(progress As IProgress(Of String), token As CancellationToken) As String
-#If DESKTOP_PORT Then
         If Not OperatingSystem.IsWindows() Then Return DesktopAdapter.InstallUnixRoom.Invoke(progress, token)
-#End If
         Dim arch = If(Environment.GetEnvironmentVariable("PROCESSOR_ARCHITEW6432"), Environment.GetEnvironmentVariable("PROCESSOR_ARCHITECTURE"))
         Dim arm = String.Equals(arch, "ARM64", StringComparison.OrdinalIgnoreCase)
         If Not arm AndAlso Not String.Equals(arch, "AMD64", StringComparison.OrdinalIgnoreCase) Then
@@ -350,11 +342,7 @@ Public Module TerracottaIntegration
             {prefix & ".exe", If(arm, "782c2fa911488d487447694acca6b17fa68304c87023fb6814b83a167fc2845f", "74c10568a7fea9c1d38cf8d2d4ca90baf1517f8e5a26c63d3349db70bc449796")},
             {"VCRUNTIME140.DLL", If(arm, "606ce12f558832ebfd9389dc48c57964ac90eafab72721a083e062afd3688626", "475ab98b7722e965bd38c8fa6ed23502309582ccf294ff1061cb290c7988f0d1")}
         }
-#If DESKTOP_PORT Then
         Dim root = Path.Combine(DesktopAdapter.Data, "Terracotta", prefix)
-#Else
-        Dim root = Path.Combine(Paths.Base, "JimmCL", "Terracotta", prefix)
-#End If
         Dim exe = Path.Combine(root, prefix & ".exe")
         If expected.All(Function(item) MatchesFile(Path.Combine(root, item.Key), item.Value)) Then Return exe
         progress?.Report(T("正在下载陶瓦联机组件……"))

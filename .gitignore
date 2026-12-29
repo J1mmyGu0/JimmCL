@@ -21,11 +21,6 @@ verification*/
 **/PCL/Setup.ini
 **/Log*.txt
 
-# Third-party libraries and jar resources under upstream are build inputs.
-
-# Historical upstream binary update patches are not part of this source snapshot.
-/upstream/patches/
-
 **/JimmCL/Setup.ini
 **/JimmCL/config.json
 **/independent-v1.txt

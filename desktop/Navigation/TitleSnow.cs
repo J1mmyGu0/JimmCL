@@ -7,7 +7,7 @@ using Avalonia.Threading;
 
 namespace JimmCL.Desktop.Navigation;
 
-// Same four layers and timing as upstream/Plain Craft Launcher 2/Controls/TitleSnow.vb.
+// Same four layers and timing as Controls/TitleSnow.vb on the jimmcl-legacy branch.
 internal sealed class TitleSnow : Control
 {
     readonly DispatcherTimer timer = new() { Interval = TimeSpan.FromMilliseconds(1000d / 30) };
