@@ -28,6 +28,13 @@ internal static class LayoutTests
         {
             UseHeadlessDrawing = false, OverlayPopups = true, ShouldRenderOnUIThread = true
         }).SetupWithoutStarting();
+        CatalogValidationChecks.Run(Require);
+        CatalogCredentialChecks.Run(Require);
+        if (args.Contains("--catalog-keys"))
+        {
+            Console.WriteLine($"PASS {checks} catalog key assertions");
+            return;
+        }
         if (args.Contains("--terracotta-readiness"))
         {
             TerracottaReadinessChecks.Run(Require);
@@ -40,10 +47,10 @@ internal static class LayoutTests
             Console.WriteLine($"PASS {checks} Microsoft account assertions");
             return;
         }
-        Require(JimmCL.Desktop.Updates.UpdateReleaseParser.CurrentVersion() == "2.0.0-pre.2" &&
-            JimmCL.Desktop.Updates.UpdateReleaseParser.IsNewerVersion("2.0.0","2.0.0-pre.2") &&
-            !JimmCL.Desktop.Updates.UpdateReleaseParser.IsNewerVersion("2.0.0-pre.2","1.3.007") &&
-            !JimmCL.Desktop.Updates.UpdateReleaseParser.IsNewerVersion("1.3.007","2.0.0-pre.2"),
+        Require(JimmCL.Desktop.Updates.UpdateReleaseParser.CurrentVersion() == "2.0.0-pre.3" &&
+            JimmCL.Desktop.Updates.UpdateReleaseParser.IsNewerVersion("2.0.0","2.0.0-pre.3") &&
+            !JimmCL.Desktop.Updates.UpdateReleaseParser.IsNewerVersion("2.0.0-pre.3","1.3.007") &&
+            !JimmCL.Desktop.Updates.UpdateReleaseParser.IsNewerVersion("1.3.007","2.0.0-pre.3"),
             "preview label, final update and exclusion from stable updates");
         ProfileFaceChecks.Run(Require);
         FriendInvitationChecks.Run(Require);
