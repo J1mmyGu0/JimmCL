@@ -1,10 +1,14 @@
 ' Build with dotnet build tests/Multiplayer/Terracotta.Tests -c Release.
-' The default run is offline. Pass --pair to use official Terracotta, its public
+' The default run is offline. On Windows, pass --pair to use official Terracotta, its public
 ' nodes and two isolated helpers with a loopback-only Minecraft status fixture.
 Imports System.Net.Sockets
 
 Public Module Program
     Public Function Main(args As String()) As Integer
+        If Not OperatingSystem.IsWindows() AndAlso (args.Contains("--pair") OrElse args.Contains("--guest")) Then
+            Console.Error.WriteLine("The optional paired worker check requires Windows.")
+            Return 2
+        End If
         DesktopAdapter.Data = AppContext.BaseDirectory
         DesktopAdapter.Language = Function() "zh-CN"
         DesktopAdapter.StopUnixRoom = Sub()

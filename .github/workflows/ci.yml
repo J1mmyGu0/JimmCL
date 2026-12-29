@@ -94,6 +94,17 @@ jobs:
             dotnet run --project "tests/Multiplayer/$suite" -c Release
             if ($LASTEXITCODE) { throw "Offline test failed for $suite" }
           }
+      - name: Verify server plugins, Paper cache and local Java process lifecycle
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $desktop = (Resolve-Path 'desktop/bin/Release/net10.0').Path
+          foreach ($suite in @('Plugins', 'PaperCache', 'Smoke', 'RapidStop')) {
+            $options = @('-Desktop', $desktop)
+            if ($suite -in 'Smoke', 'RapidStop') { $options += @('-Jdk', $env:JAVA_HOME_21_X64) }
+            pwsh -NoProfile -NonInteractive -File "tests/Server/$suite.ps1" @options
+            if ($LASTEXITCODE) { throw "Server test failed for $suite" }
+          }
       - name: Build and check the Windows single-file host
         shell: pwsh
         run: |
