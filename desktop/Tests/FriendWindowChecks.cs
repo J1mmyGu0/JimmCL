@@ -522,6 +522,7 @@ internal static class FriendWindowChecks
             Click("返回");
             Click("独立窗口");
             var pop = window.FriendsWindow!;
+            WindowChromeChecks.CheckWindow(pop,check,"detached friends window");
             check(pop is { IsVisible:true } && Find("回到启动器") != null,"open floating window");
             check(pop.Content is Grid { Opacity:1, RenderTransform:null },"no entrance transform when animations are disabled");
             check(Detached("联机"),"pop-out removes Friends from the launcher and selects Multiplayer");

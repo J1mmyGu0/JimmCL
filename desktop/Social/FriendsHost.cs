@@ -4,7 +4,6 @@ using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Threading;
-using Avalonia.VisualTree;
 using JimmCL.Desktop.Navigation;
 using JimmCL.Desktop.Social;
 using Branding = JimmCL.Desktop.Multiplayer.Engine.JimmBranding;
@@ -263,18 +262,13 @@ public sealed partial class MainWindow
         var win = new Window
         {
             Width = 392, Height = 650, MinWidth = 368, MinHeight = 460, Title = "JimmCL · " + FriendsTitle,
-            Icon = Icon, FontFamily = FontFamily, WindowStartupLocation = WindowStartupLocation.CenterScreen,
-            Background = Brushes.Transparent, TransparencyLevelHint = [WindowTransparencyLevel.Transparent],
-            WindowDecorations = WindowDecorations.None, CanResize = true
+            Icon = Icon, FontFamily = FontFamily, WindowStartupLocation = WindowStartupLocation.CenterScreen
         };
         win.Classes.Set("motion",S.Animations);
-        floatingHost = new Border { CornerRadius = new(6), ClipToBounds = true, Margin = new Thickness(10) };
+        floatingHost = new Border { ClipToBounds = true };
         TextOptions.SetTextRenderingMode(floatingHost,TextRenderingMode.Antialias);
         TextOptions.SetTextHintingMode(floatingHost,TextHintingMode.Light);
-        var shadow = new MyDropShadow { Color = Color.Parse("#21000000"), ShadowRadius = 10, CornerRadius = new(6),
-            CenterTransparent = true, Child = floatingHost };
-        var root = new Grid { Children = { shadow,floatingNotices } };
-        AddResizeGrips(win,root);
+        var root = LauncherChrome.Create(win,floatingHost,floatingNotices);
         win.Content = root;
         PrepareNetworkWindowMotion(win,root);
         win.KeyDown += ToggleHiddenFeatures;
@@ -366,16 +360,7 @@ public sealed partial class MainWindow
         var grid = new Grid { RowDefinitions = new("Auto,*"), Children = { socialHeader } };
         Grid.SetRow(bottom,1);
         grid.Children.Add(bottom);
-        if (FriendsWindow is { } win)
-        {
-            socialHeader.PointerPressed += (_,e) =>
-            {
-                if (e.Handled || !e.GetCurrentPoint(win).Properties.IsLeftButtonPressed) return;
-                if (e.Source is Control source && (source is Button || source.FindAncestorOfType<Button>() != null)) return;
-                win.BeginMoveDrag(e);
-                e.Handled = true;
-            };
-        }
+        if (FriendsWindow is { } win) LauncherChrome.AttachTitleBar(win,socialHeader);
         return grid;
     }
 

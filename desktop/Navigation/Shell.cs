@@ -67,10 +67,6 @@ public sealed partial class MainWindow
     }
     void InitializeShell()
     {
-        WindowDecorations = WindowDecorations.None;
-        TransparencyLevelHint = [WindowTransparencyLevel.Transparent];
-        Background = Brushes.Transparent;
-        CanResize = true;
         // Grayscale antialiasing avoids colored edges on the transparent window.
         TextOptions.SetTextRenderingMode(frame,TextRenderingMode.Antialias);
         TextOptions.SetTextHintingMode(frame,TextHintingMode.Light);
@@ -105,31 +101,11 @@ public sealed partial class MainWindow
         InitializeExtras(all);
         OverlayHost.Children.Add(all);
         frame.Child = OverlayHost;
-        // Match the CE MainWindow shell. Leave the perimeter outside the clipped
-        // content so resize grips never intercept clicks on scrollbars or lists.
-        frame.Margin = new Thickness(10);
-        var shadow = new MyDropShadow { Color = Color.Parse("#21000000"), ShadowRadius = 10,
-            CornerRadius = new CornerRadius(6), CenterTransparent = true, Child = frame };
-        var root = new Grid { Children = { shadow } };
+        var root = LauncherChrome.Create(this,frame);
         Content = root;
         PrepareWindowMotion(root);
         TransparencyBackgroundFallback = Ink("#F5F5F5");
-        PropertyChanged += (_,e) =>
-        {
-            if (e.Property != WindowStateProperty) return;
-            bool full = WindowState is WindowState.Maximized or WindowState.FullScreen;
-            frame.Margin = new Thickness(full ? 0 : 10);
-            frame.CornerRadius = new CornerRadius(full ? 0 : 6);
-            shadow.ShadowRadius = full ? 0 : 10;
-            shadow.CornerRadius = frame.CornerRadius;
-        };
-        header.PointerPressed += (_,e) =>
-        {
-            if (e.Handled || !e.GetCurrentPoint(this).Properties.IsLeftButtonPressed) return;
-            if (e.ClickCount == 2) WindowState = WindowState == WindowState.Maximized ? WindowState.Normal : WindowState.Maximized;
-            else BeginMoveDrag(e);
-            e.Handled = true;
-        };
+        LauncherChrome.AttachTitleBar(this,header);
         KeyDown += ToggleHiddenFeatures;
         KeyDown += (_,e) =>
         {
@@ -141,7 +117,6 @@ public sealed partial class MainWindow
         {
             if (OverlayHost.Children.Count == 1 && e.GetCurrentPoint(this).Properties.PointerUpdateKind == PointerUpdateKind.XButton1Pressed) Back();
         };
-        AddResizeGrips(this,root);
         Closed += (_,_) => { ClearHints(); foreach (var bitmap in icons.Values) bitmap.Dispose(); };
     }
     void ToggleHiddenFeatures(object? sender,KeyEventArgs e)
@@ -150,28 +125,6 @@ public sealed partial class MainWindow
         revealHidden = !revealHidden;
         e.Handled = true;
         ReloadSetup();
-    }
-    static void AddResizeGrips(Window window,Grid root)
-    {
-        foreach (WindowEdge edge in Enum.GetValues<WindowEdge>())
-        {
-            var dir = edge.ToString();
-            var grip = new Border
-            {
-                Background = Brushes.Transparent,
-                HorizontalAlignment = dir.Contains("West") ? HorizontalAlignment.Left : dir.Contains("East") ? HorizontalAlignment.Right : HorizontalAlignment.Stretch,
-                VerticalAlignment = dir.Contains("North") ? VerticalAlignment.Top : dir.Contains("South") ? VerticalAlignment.Bottom : VerticalAlignment.Stretch,
-                Cursor = new Cursor(edge switch {
-                    WindowEdge.West or WindowEdge.East => StandardCursorType.SizeWestEast,
-                    WindowEdge.North or WindowEdge.South => StandardCursorType.SizeNorthSouth,
-                    WindowEdge.NorthWest or WindowEdge.SouthEast => StandardCursorType.TopLeftCorner,
-                    _ => StandardCursorType.TopRightCorner })
-            };
-            if (grip.HorizontalAlignment != HorizontalAlignment.Stretch) grip.Width = grip.VerticalAlignment == VerticalAlignment.Stretch ? 10 : 13;
-            if (grip.VerticalAlignment != VerticalAlignment.Stretch) grip.Height = grip.HorizontalAlignment == HorizontalAlignment.Stretch ? 10 : 13;
-            grip.PointerPressed += (_,e) => { if (window.WindowState == WindowState.Normal && e.GetCurrentPoint(window).Properties.IsLeftButtonPressed) window.BeginResizeDrag(edge,e); };
-            root.Children.Add(grip);
-        }
     }
     static Border Divider() => new() { Width = 4, HorizontalAlignment = HorizontalAlignment.Left,
         IsHitTestVisible = false, Background = new LinearGradientBrush { EndPoint = new RelativePoint(1,.5,RelativeUnit.Relative),

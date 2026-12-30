@@ -30,6 +30,19 @@ internal static class LayoutTests
         {
             UseHeadlessDrawing = false, OverlayPopups = true, ShouldRenderOnUIThread = true
         }).SetupWithoutStarting();
+        WindowChromeChecks.Run(Require);
+        if (args.Contains("--window-chrome-only"))
+        {
+            Console.WriteLine($"PASS {checks} window chrome assertions");
+            return;
+        }
+        if (args.Contains("--sidebar-only"))
+        {
+            Inspect(1,false,sidebarOnly:true);
+            Inspect(1.5,true,sidebarOnly:true);
+            Console.WriteLine($"PASS {checks} window and sidebar assertions");
+            return;
+        }
         OnlineEditionChecks.CheckChannels(Require);
         PlatformUpdateChecks.Run(Require);
         if (args.Contains("--platform-updates-only"))
@@ -212,7 +225,7 @@ internal static class LayoutTests
         }
     }
 
-    private static void Inspect(double scale,bool motion,bool modsOnly = false)
+    private static void Inspect(double scale,bool motion,bool modsOnly = false,bool sidebarOnly = false)
     {
         // Use a fresh window and profile. Never launch a game, request a real code,
         // use the clipboard, sign out a real user, import data or accept downloads.
@@ -226,9 +239,11 @@ internal static class LayoutTests
         settings.PreferMicrosoft = true;
         settings.ProfileName = "Demo";
         settings.ProfileIssuer = Accounts.Client;
-        settings.Version = "Test-1";
+        settings.Version = sidebarOnly ? "26.3" : "Test-1";
         var directory = Directory.CreateDirectory(Path.Combine(settings.Root,"versions",settings.Version));
-        File.WriteAllText(Path.Combine(directory.FullName,"Test-1.json"),"{\"id\":\"Test-1\",\"type\":\"release\",\"libraries\":[]}");
+        File.WriteAllText(Path.Combine(directory.FullName,settings.Version + ".json"),sidebarOnly
+            ? """{"id":"26.3","type":"release","mainClass":"net.minecraft.client.main.Main","libraries":[]}"""
+            : """{"id":"Test-1","type":"release","libraries":[]}""");
         // Satisfy version picker discovery without consulting real Lunar installations.
         var lunar = Path.Combine(root.FullName,"lunarclient-fixture.txt");
         File.WriteAllText(lunar,"Layout fixture");
@@ -1113,7 +1128,7 @@ internal static class LayoutTests
             WaitFor(() => Has("已阅读并同意"),"first-run prompt");
             Click(ButtonNamed("已阅读并同意"));
             WaitPage("启动游戏");
-            Require(w.WindowDecorations == WindowDecorations.None,"system caption duplicated");
+            WindowChromeChecks.CheckWindow(w,Require,"main window");
             Require(!Has("Java Edition") && !Has("其他客户端"),"dashboard remnants");
             CheckButton("启动游戏",30,426,260,54);
             CheckButton("版本选择",30,490,125,35);
@@ -1129,8 +1144,9 @@ internal static class LayoutTests
                 VersionFlowChecks.Run(w,scale,motion,Capture,Pump,Click,Require);
                 return;
             }
-            HomeBoardChecks.Run(w,scale,motion,Capture,Pump,Click,Require);
+            if (!sidebarOnly) HomeBoardChecks.Run(w,scale,motion,Capture,Pump,Click,Require);
             SidebarChecks.Run(w,scale,motion,Capture,Pump,Click,Require);
+            if (sidebarOnly) return;
             CheckBrand();
             ExtraChecks.Run(w,scale,motion,Capture,Pump,Click,Require);
             CheckHints();

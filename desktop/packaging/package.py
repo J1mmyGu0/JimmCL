@@ -74,8 +74,8 @@ def mac_bundle(app: Path, version: str) -> None:
     (resources / "JimmCL.icns").write_bytes(icon)
     info = {
         "CFBundleDevelopmentRegion": "en",
-        "CFBundleDisplayName": "JimmCL",
-        "CFBundleName": "JimmCL",
+        "CFBundleDisplayName": "Jimm Craft Launcher",
+        "CFBundleName": "Jimm Craft Launcher",
         "CFBundleExecutable": "JimmCL",
         "CFBundleIconFile": "JimmCL.icns",
         "CFBundleIdentifier": "io.github.j1mmygu0.jimmcl.desktop",

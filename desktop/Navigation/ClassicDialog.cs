@@ -151,11 +151,7 @@ public sealed partial class MainWindow
             TextOptions.SetTextHintingMode(card,TextHintingMode.Strong);
             card.PointerPressed += (_,e) =>
             {
-                if (e.GetPosition(rule).Y <= 2 && e.GetCurrentPoint(card).Properties.IsLeftButtonPressed)
-                {
-                    owner.BeginMoveDrag(e);
-                    e.Handled = true;
-                }
+                if (e.GetPosition(rule).Y <= 2) LauncherChrome.DragTitleBar(owner,e);
             };
             Children.Add(dimmer);
             Children.Add(card);

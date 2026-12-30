@@ -48,6 +48,9 @@ internal static class Program
 }
 public partial class App : Application
 {
+    // Avalonia.Native takes the macOS application menu title from Application.Name.
+    public App() => Name = "Jimm Craft Launcher";
+
     static App()
     {
         ButtonMotion.Install();

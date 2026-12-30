@@ -87,8 +87,9 @@ internal static class HomeBoardChecks
             void Toggle(string kind) => Press(Button("ToggleCard_" + kind));
             Button SavedToggle() => Named<Button>((Grid)Visible<Button>(picker)
                 .Single(b => b.Tag is HomeCardSpec { Kind:"custom" }).Parent!,"ToggleCard_custom");
-            require(HomeCardSpec.Kinds.All(k => Button("ToggleCard_" + k).IsEffectivelyEnabled) &&
-                picker.WindowDecorations == WindowDecorations.None,"all card choices in the owned picker");
+            WindowChromeChecks.CheckWindow(picker,require,"card picker");
+            require(HomeCardSpec.Kinds.All(k => Button("ToggleCard_" + k).IsEffectivelyEnabled),
+                "all card choices in the owned picker");
             Shot("card-picker");
             var width = picker.Width;
             bool TwoColumns() => Math.Abs(Button("CardChoice_news").TranslatePoint(default,picker)!.Value.Y -
