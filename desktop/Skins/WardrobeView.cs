@@ -103,7 +103,7 @@ internal sealed class WardrobeView
             content.Children.Add(_capesPanel);
         }
         var scroll = new ScrollViewer { Content = content, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled };
-        Control root = browse ? scroll : D.Line("150,*", BuildTabs(), scroll);
+        Control root = browse ? scroll : new MainWindow.SplitPage(150,BuildTabs(),scroll,scaleLeft:false,key:"wardrobe");
         scroll.SizeChanged += (_, e) =>
         {
             int cols = Math.Clamp((int)(e.NewSize.Width / 300), 2, 6);
@@ -270,13 +270,22 @@ internal sealed class WardrobeView
 
     private Control BuildTabs()
     {
-        var panel = new StackPanel { Margin = new Thickness(0, 12) };
+        var panel = new StackPanel();
         Button Tab(string label, string path, bool cape)
         {
             var icon = D.Glyph(path, 16, 17);
-            var row = D.Line("38,*", icon, D.Caption(label, 14));
+            var caption = D.Caption(label, 14);
+            var row = D.Line("38,*", icon, caption);
             row.Margin = new Thickness(5, 0);
             var button = D.Surface(row, () => ShowTab(cape));
+            icon[!Avalonia.Controls.Shapes.Shape.StrokeProperty] = button[!Button.ForegroundProperty];
+            Avalonia.Automation.AutomationProperties.SetName(button,label);
+            MainWindow.OnSidebarMode(button,compact =>
+            {
+                caption.IsVisible = !compact;
+                row.HorizontalAlignment = compact ? HorizontalAlignment.Center : HorizontalAlignment.Stretch;
+                ToolTip.SetTip(button,compact ? label : null);
+            });
             button.Classes.Add("side");
             button.Height = 36;
             panel.Children.Add(button);
@@ -285,7 +294,7 @@ internal sealed class WardrobeView
         _skinTab = Tab(T("皮肤", "Skins", "皮膚"), "M8,1 L16,1 16,9 8,9 Z M4,10 L20,10 20,22 14,22 14,17 10,17 10,22 4,22 Z", false);
         _capeTab = Tab(T("披风", "Capes", "披風"), "M7,2 L17,2 22,22 2,22 Z M8,4 L5,20 19,20 16,4 Z", true);
         _skinTab.Classes.Add("current");
-        return new Border { Background = Brushes.White, Child = panel };
+        return panel;
     }
 
     private void BuildSkinsPanel()

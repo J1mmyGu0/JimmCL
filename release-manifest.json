@@ -1,177 +1,237 @@
 {
-  "tag": "v2.0.0",
-  "title": "v2.0.0",
-  "assetName": "JimmCL-v2.0.0.exe",
-  "size": 16991282,
-  "sha256": "e36f60030225a4a3629a4de11026de43993b0865e4e015a51e8b0b54d7bcecd3",
+  "tag": "v2.0.001",
+  "title": "v2.0.001",
+  "assetName": "JimmCL-v2.0.001.exe",
+  "size": 16266806,
+  "sha256": "9a053cd269dae604bda2775bcf94aa2e36b419c898a01ccf85898ca8716c1ebd",
   "prerelease": false,
-  "sourceCommit": "dcfd0448064342925d39ae702f86b9e1c8f2893c",
-  "notes": "## JimmCL 2.0 正式版\n\n从 1.x 升级的朋友，最重要的一步是把新版 EXE 放回原启动器旁边。这样它就能找到原来的游戏和资料喵\n\n### 升级前先看这里\n\n1. **Windows x64** 需要 [.NET 10 运行时](https://dotnet.microsoft.com/download/dotnet/10.0)。本次提供 Windows 单文件版，暂不提供 macOS 版。\n2. 先退出游戏和旧启动器，备份重要存档。下载 `JimmCL-v2.0.0.exe`，放在原启动器所在目录。可以先保留旧 EXE，**请保留原来的 JimmCL 文件夹、.minecraft 和各个实例目录**。\n3. 首次打开后，在「启动 → 版本选择」核对游戏目录和版本。已有 Avalonia 设置会优先保留。新安装会尝试恢复旧版选择，其他找到的共享目录只加入列表。若某个目录未列出，请手动选择含 `versions` 的游戏根目录。\n4. 从预发布版升级时，如果更新页提示找不到桌面 ZIP，请直接下载本页的 EXE，核对 `SHA256SUMS.txt` 后再运行。旧版登录凭据不会从其他启动器导入，需要时请在微软官方页面重新授权。\n\n### 原来的游戏和资料在哪\n\n- **游戏目录**　读取旧版 JimmCL 的目录列表、相对路径和每个游戏根目录的版本记录。支持启动器旁的 `JimmCL/Minecraft`、`.minecraft`、符合条件的同级游戏目录以及系统用户目录下的原版游戏。不会为升级批量搬动存档或 Mod。\n- **版本隔离**　优先尊重已设置的实例选项，并识别旧版的共享和独立设置。共享实例使用游戏根目录，独立实例使用 `versions/<版本名>`。如果进游戏后看不到原来的世界，请先检查当前目录与版本隔离，再决定是否新建存档。\n- **本地资料**　可沿用旧版的图片、音乐子目录、自定义帮助、主页、启动提示、衣柜与皮肤备份、服务器世界和插件。Horizon 会查找 EXE 旁原有的 `.horizionminecraft`，并兼容旧 Mod 清单。已有新版内容优先，不自动合并两份同名资料。\n- **迁移边界**　新版设置独立保存在 `%APPDATA%/JimmCL/Desktop`。自动识别针对普通本地目录，网络路径、链接、断开的磁盘可能需要手动处理。旧版脚本、账号密钥和不受支持的设置不会直接照搬。\n\n### 社交与好友 Beta\n\n- 打开「社交 → 网络」，按引导让朋友先加入同一个 Radmin LAN（小蓝盾）网络，再创建群聊并私发邀请码。可以创建和切换多个群聊，也可以把成员列表弹成独立窗口。\n- 在线成员用蓝色显示，游戏中用绿色显示并优先排列。支持固定成员、修改昵称和头像、跟随正版头像、显示游戏版本。启用正版头像会共享 Java 版用户名。\n- 支持端到端加密的单聊和群聊。群消息只发给在线成员，退出启动器后清空聊天内容。游戏可以设为不允许加入、请求后加入或成员可直接加入。\n- 上线、开始游戏、邀请、加入和消息预览会从桌面右下角滑出，可在好友设置中关闭。**直连可能让对方看到你的公网 IP**，请只邀请信任的人。跨电脑联机还没有完成实机验证。\n\n### 界面、登录和资源\n\nAvalonia 版统一了好友首次提示、确认、危险操作、输入、选择、资源条款和微软登录弹窗。标题、分隔线、按钮、遮罩和进出动画按旧版 .NET Framework 窗口重做。好友 Beta 提示确认一次即可，按 Esc 关闭会在下次进入时再提醒。\n\n正版登录保留多账号切换。已有登录仍按原应用注册读取，个人登录令牌留在本机。Windows 发布包已配置 CurseForge 搜索与下载，普通源码构建不含分发配置。\n\n有问题或想加的功能，欢迎到 [Issues](https://github.com/J1mmyGu0/JimmCL/issues) 告诉我们。反馈时请写上版本、操作步骤和实际现象，截图记得遮住个人资料与邀请码喵\n\n## English\n\nJimmCL 2.0 brings the Avalonia desktop port to Windows x64. Install the .NET 10 Runtime, back up important saves and place the EXE beside your previous launcher. Keep the original folders in place. Check the selected game root and instance isolation before opening a world. Existing Desktop choices take priority. Add any missing local game root manually. If an older preview expects a ZIP, download this EXE directly.\n\nThe port recognizes legacy game lists, per-instance storage, local media, wardrobe backups, servers, plugins and Horizon installations. It restores the classic dialogs, retains issuer-specific account storage and includes CurseForge access in the distributed EXE. Friends remains in beta. Join the same Radmin LAN network, then exchange a private group invitation. Direct peers may see your public IP. Chats are end-to-end encrypted, delivered to online peers and cleared on exit. Cross-PC play has not been verified.\n\n## 繁體中文\n\nWindows x64 正式版需要 .NET 10 執行階段。請先備份重要存檔，把新版 EXE 放在舊啟動器旁，保留原有資料夾，並在「版本選擇」確認遊戲目錄與版本隔離。新版設定優先，未列出的遊戲根目錄可手動加入。若預覽版找不到桌面 ZIP，請直接下載本頁的 EXE。\n\n新版可沿用舊版遊戲清單、媒體、衣櫃備份、伺服器、外掛及 Horizon 目錄，並復刻經典彈窗。好友功能仍為 Beta，先加入同一個小藍盾網路，再私下分享群組邀請碼。直連可能讓對方看到你的公網 IP。聊天內容採端對端加密，只傳給線上成員，離開啟動器後清空。跨電腦連線尚未完成實機驗證。\n\nRemoved Herobrine. / 移除了 Herobrine。",
+  "sourceCommit": "849b6edbb1109bd017e96f1fd21cfc85fecc20a4",
+  "notes": "Collapse the sidebar and arrange home cards by dragging. Private chats now keep the last 100 messages encrypted on this PC, and offline members keep their avatars. Social networking is still in beta. Windows x64 requires .NET 10. For v2.0.0, download the EXE from this release.\n\n侧栏可以收起来了，主页卡片也能随手拖动喵\n每段私聊会在本机加密保留最近 100 条消息，朋友离线后也认得出头像了喵\n网络功能仍在 Beta 阶段。Windows x64 需要 .NET 10。使用 v2.0.0 的玩家请从本页下载新版 EXE。\n\n側邊欄可以收合了，首頁卡片也能隨手拖曳喵\n每段私訊會在這台電腦加密保留最近 100 則訊息，朋友離線後也認得出頭像了喵\n網路功能仍在 Beta 階段。Windows x64 需要 .NET 10。使用 v2.0.0 的玩家請從本頁下載新版 EXE。\n\nRemoved Herobrine. / 移除了 Herobrine。",
   "parts": [
     {
-      "offset": 0,
-      "size": 524288,
-      "sha": "e0b4f6fae96f81a157fa42326bcb40bf160727d5"
+      "sha": "b7580985c750a46ee89cf87cd9086c43a0c853e4",
+      "size": 368640,
+      "offset": 0
     },
     {
-      "offset": 524288,
-      "size": 524288,
-      "sha": "03b20057650df9cbf70ad92f7de81a063bdb812b"
+      "sha": "0d9cbc2c18ccba1dca6bf59ce0b87cf5c051af03",
+      "size": 368640,
+      "offset": 368640
     },
     {
-      "offset": 1048576,
-      "size": 524288,
-      "sha": "2637b405c1fc9bdf511566fb68409787feea6e4d"
+      "sha": "32633b4e0dde1b7c9488975bfcba18ace3354d38",
+      "size": 368640,
+      "offset": 737280
     },
     {
-      "offset": 1572864,
-      "size": 524288,
-      "sha": "11dad1f9a42fc9185cb03f45d1f543da56e34c8c"
+      "sha": "7b4e0758f5a84190a6f6a751502ed6b23de21c80",
+      "size": 368640,
+      "offset": 1105920
     },
     {
-      "offset": 2097152,
-      "size": 524288,
-      "sha": "65ee8296776c00a81e60a3bf4b71eac11bf86464"
+      "sha": "e4280a228530a787148f5f85b2c47c93f519cb44",
+      "size": 368640,
+      "offset": 1474560
     },
     {
-      "offset": 2621440,
-      "size": 524288,
-      "sha": "b86471df63964dfbca186bc2f050011b4900e021"
+      "sha": "5ecc025400ba49c0770a0470684a4418a62c2c68",
+      "size": 368640,
+      "offset": 1843200
     },
     {
-      "offset": 3145728,
-      "size": 524288,
-      "sha": "8356e0b1baa7a5f603c5fc04dcfaac76faf22e5d"
+      "sha": "3ce732a59c1bc21e7da3ad0219939dc53ef9e56b",
+      "size": 368640,
+      "offset": 2211840
     },
     {
-      "offset": 3670016,
-      "size": 524288,
-      "sha": "1a5bdf72e80ba67793fdd8dbb3e6c83fa0e3c891"
+      "sha": "3f1d889cb21fa87bf7e8590a6c8f73ba75ea39e9",
+      "size": 368640,
+      "offset": 2580480
     },
     {
-      "offset": 4194304,
-      "size": 524288,
-      "sha": "2bc0c9b8b0722bc8050ef084406093d69d6424d8"
+      "sha": "cbe79eaf845116996dcc1bbc4d33e122873edb80",
+      "size": 368640,
+      "offset": 2949120
     },
     {
-      "offset": 4718592,
-      "size": 524288,
-      "sha": "5bd0475cb08742191b92153a82125b831db26dfc"
+      "sha": "33ef0ceb895e8c483910e1f4187cd5d4e984bfb8",
+      "size": 368640,
+      "offset": 3317760
     },
     {
-      "offset": 5242880,
-      "size": 524288,
-      "sha": "934677425c45b5a3ca9b2991e0dd7c23291876d4"
+      "sha": "9db3dd41031bebbc1db50e5f2cc61c16d1e06d5e",
+      "size": 368640,
+      "offset": 3686400
     },
     {
-      "offset": 5767168,
-      "size": 524288,
-      "sha": "51f6fddf83755fa602bc41efa36de3c2109887e6"
+      "sha": "af1bfb665dca1e31ca0941d8be8e3e175ac7ee2d",
+      "size": 368640,
+      "offset": 4055040
     },
     {
-      "offset": 6291456,
-      "size": 524288,
-      "sha": "02d4e97b6bdedb39661864aafee8d8132a8794c1"
+      "sha": "7ecb7f40a5ab544fbf38bc45803d9f947537acf1",
+      "size": 368640,
+      "offset": 4423680
     },
     {
-      "offset": 6815744,
-      "size": 524288,
-      "sha": "8bda7f35deeea3a33aed3f1d8c565962f5cb5c06"
+      "sha": "5b12715a293f8b9db17f562d9e85d6134a80f89c",
+      "size": 368640,
+      "offset": 4792320
     },
     {
-      "offset": 7340032,
-      "size": 524288,
-      "sha": "4c422b6c1155091dae16a697337eeca606bc4c32"
+      "sha": "e9436992a27f46a13faf4740576d161460795224",
+      "size": 368640,
+      "offset": 5160960
     },
     {
-      "offset": 7864320,
-      "size": 524288,
-      "sha": "b30986d0ad0289b1d2a3fcf168dc7434708e6bd8"
+      "sha": "c0165e7b413f7c6ff8856eb2e9cc3b7f942a4777",
+      "size": 368640,
+      "offset": 5529600
     },
     {
-      "offset": 8388608,
-      "size": 524288,
-      "sha": "44d0caa7d354918b2cfdfdf34f7e48fcea364096"
+      "sha": "22f7d7f4d21b25d7eb4777d253d2c9bc8ab5efc7",
+      "size": 368640,
+      "offset": 5898240
     },
     {
-      "offset": 8912896,
-      "size": 524288,
-      "sha": "5417ffe379720eb205e5483945edcc57daa96984"
+      "sha": "852fe30c01a7458a65c5f8c3d4901eec6860bdc2",
+      "size": 368640,
+      "offset": 6266880
     },
     {
-      "offset": 9437184,
-      "size": 524288,
-      "sha": "d664259966f21d5e25c5d3db0733f4b20651943f"
+      "sha": "b9dc6fa02c90209d0618e0245941199344d550e6",
+      "size": 368640,
+      "offset": 6635520
     },
     {
-      "offset": 9961472,
-      "size": 524288,
-      "sha": "6771ed655c84d6361259e2ff6b240fc0ceea473b"
+      "sha": "9067ef93fed840ca75a4ba98dec3ac3a17d9f8d9",
+      "size": 368640,
+      "offset": 7004160
     },
     {
-      "offset": 10485760,
-      "size": 524288,
-      "sha": "05170807313ac6b756af707a3828c64ce19a245b"
+      "sha": "8e3fd2e339f2664b188f4cee083d944a657192b0",
+      "size": 368640,
+      "offset": 7372800
     },
     {
-      "offset": 11010048,
-      "size": 524288,
-      "sha": "a8e08a103f55cc0f8046ae134ee9ae293ab6db28"
+      "sha": "22a86c841192db8dea702ef17a31d106e1854fbf",
+      "size": 368640,
+      "offset": 7741440
     },
     {
-      "offset": 11534336,
-      "size": 524288,
-      "sha": "436337e01b1371f7fa27a4c59a9a3ea3b75e436e"
+      "sha": "238b786bd73b30b3ab5a18c63a32aed37874b0d0",
+      "size": 368640,
+      "offset": 8110080
     },
     {
-      "offset": 12058624,
-      "size": 524288,
-      "sha": "9d0dd51abb587f557d9cab5dbb22b91424bbce05"
+      "sha": "2c0c0f2e5fec6e708c49584fe79a485e6b716260",
+      "size": 368640,
+      "offset": 8478720
     },
     {
-      "offset": 12582912,
-      "size": 524288,
-      "sha": "ae67c34fdd382688cc9eb03e492b8b26e3140245"
+      "sha": "37b921cd0dd8dc4777fb50aea6c5d1e0376c573f",
+      "size": 368640,
+      "offset": 8847360
     },
     {
-      "offset": 13107200,
-      "size": 524288,
-      "sha": "6e52832abfb8b7374cddf6535071dbaca619d279"
+      "sha": "2dc393be7a198ca41bca6e5633679997a672c663",
+      "size": 368640,
+      "offset": 9216000
     },
     {
-      "offset": 13631488,
-      "size": 524288,
-      "sha": "485baa03290ac217f4d82ff68bbb0c9908f74670"
+      "sha": "152548dd5f5ae28866ced499d146ca44e95003b0",
+      "size": 368640,
+      "offset": 9584640
     },
     {
-      "offset": 14155776,
-      "size": 524288,
-      "sha": "68abfde2aa130f36b17c5b34599629518e80e282"
+      "sha": "9903359a6d07a5bae19cc47fd6749d0a5a5b513d",
+      "size": 368640,
+      "offset": 9953280
     },
     {
-      "offset": 14680064,
-      "size": 524288,
-      "sha": "6d398b1ebc9f2a5fbe7bcf68693428a814e32fe1"
+      "sha": "23e14cf6c6ae484b3d4498b2ef93f3be274693af",
+      "size": 368640,
+      "offset": 10321920
     },
     {
-      "offset": 15204352,
-      "size": 524288,
-      "sha": "cbefbe6003e27db587c2e7c0464c17ce8b74f2db"
+      "sha": "cf04d26448b8a3396ba8f1db98c64e311b23116e",
+      "size": 368640,
+      "offset": 10690560
     },
     {
-      "offset": 15728640,
-      "size": 524288,
-      "sha": "c703d96be4f901f3689413add326203a523ebfe7"
+      "sha": "e34f76777fd9943e78610442a87a23da15dae648",
+      "size": 368640,
+      "offset": 11059200
     },
     {
-      "offset": 16252928,
-      "size": 524288,
-      "sha": "f760330f91a1c03b89a224064ba584539b8dd3d8"
+      "sha": "4ceae53d03bb35756e55d81a1b99adfe64c95e3d",
+      "size": 368640,
+      "offset": 11427840
     },
     {
-      "offset": 16777216,
-      "size": 214066,
-      "sha": "006ecc462b004554bd00b94ee8235c9a3315c16f"
+      "sha": "ea052208f7d2aa414ff18b161d1743d0cf750890",
+      "size": 368640,
+      "offset": 11796480
+    },
+    {
+      "sha": "ccc0190c7bcd69f0d743f3ada1386ef21db894a9",
+      "size": 368640,
+      "offset": 12165120
+    },
+    {
+      "sha": "55e3f372441dea1a6349a3602ac942b204cfc9d5",
+      "size": 368640,
+      "offset": 12533760
+    },
+    {
+      "sha": "0c9d2930ab6d8dfaca93f249dc73a3fd9ed13309",
+      "size": 368640,
+      "offset": 12902400
+    },
+    {
+      "sha": "99f771b7accaa9314a5e596b093267c2f8114ffa",
+      "size": 368640,
+      "offset": 13271040
+    },
+    {
+      "sha": "96c6a7bef3fc63d82d496aea88f3cc3daa4aa272",
+      "size": 368640,
+      "offset": 13639680
+    },
+    {
+      "sha": "5026a5841edc985e49648b87dcbbf4d64cef004a",
+      "size": 368640,
+      "offset": 14008320
+    },
+    {
+      "sha": "66f1f594da89afc7b6bd8cabfe20749d43c2cc6a",
+      "size": 368640,
+      "offset": 14376960
+    },
+    {
+      "sha": "47a2e38cb79e6c35d2679f7661709c21b1c86bcc",
+      "size": 368640,
+      "offset": 14745600
+    },
+    {
+      "sha": "c9b89b644ecb6f33ec38c7b40ea0b1c64127035a",
+      "size": 368640,
+      "offset": 15114240
+    },
+    {
+      "sha": "bd71e9420fa1747a23251df5cc9dcf7854a2f686",
+      "size": 368640,
+      "offset": 15482880
+    },
+    {
+      "sha": "49f84ad3e1733700e65af1b290d6bd902662f1f7",
+      "size": 368640,
+      "offset": 15851520
+    },
+    {
+      "sha": "52aad1b81c920b9dca83028038e4dd4442ad028c",
+      "size": 46646,
+      "offset": 16220160
     }
   ]
 }

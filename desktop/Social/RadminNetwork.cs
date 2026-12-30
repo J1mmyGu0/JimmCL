@@ -35,6 +35,7 @@ internal static class RadminNetwork
 
     internal static IPAddress? Current()
     {
+        if (!RadminPlatform.Current.Supported) return null;
 #if SOCIAL_HEADLESS_TESTS
         if (TestAdapter != null) return TestAdapter();
 #endif

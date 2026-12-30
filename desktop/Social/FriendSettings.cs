@@ -161,7 +161,7 @@ public sealed partial class MainWindow
         {
             var personal = SocialCard(T("群里的人会这样看到你","Your group profile","群裡的人會這樣看到你"),
                 identity,faces,follow,accountHint,share);
-            var groupRow = D.Line("Auto,*",Text(T("群聊名称　","Group name   ","群聊名稱　"),17),group);
+            var groupRow = D.Line("Auto,*",Text(T("群组名称　","Group name   ","群組名稱　"),17),group);
             groupRow.IsVisible = naming;
             var info = FriendHelp(T("个人资料只需设置一次。以后打开 JimmCL 会自动上线。",
                 "Set up your profile once. JimmCL will reconnect on startup.",
@@ -203,6 +203,15 @@ public sealed partial class MainWindow
 
     Control RadminConnectionCard(bool firstUse,bool? hosting = null,Action<bool>? ready = null)
     {
+        var platform = RadminPlatform.Current;
+        if (!platform.Supported)
+        {
+            var notice = FriendHelp(platform.Unavailable(ctx));
+            notice.Name = "RadminStatus";
+            var unavailable = SocialCard("Radmin LAN",notice);
+            unavailable.Name = "RadminConnection";
+            return unavailable;
+        }
         bool wizard = hosting.HasValue;
         bool installing = false;
         bool? lastDetection = null;
@@ -254,7 +263,7 @@ public sealed partial class MainWindow
         var recheck = ActionButton(T("重新检测","Check again","重新偵測"),CheckAdapter);
         recheck.Name = "RadminRecheck";
         recheck.Classes.Add("link");
-        var heading = D.Line("*,Auto",Text("Radmin LAN",17),recheck);
+        var heading = D.Line("*,Auto",Text($"Radmin LAN · {platform.Label}",17),recheck);
         install.IsVisible = open.IsVisible = terms.IsVisible = website.IsVisible = false;
         var card = new Border
         {
@@ -271,8 +280,7 @@ public sealed partial class MainWindow
                 (RadminClient.IsInstalled,RadminNetwork.Current() != null));
             if (version != checkVersion || disposed) return;
 
-            bool canInstall = OperatingSystem.IsWindows() && !installed && !detected;
-            install.IsVisible = terms.IsVisible = canInstall;
+            install.IsVisible = terms.IsVisible = !installed && !detected;
             open.IsVisible = installed;
             website.IsVisible = !detected;
             actions.IsVisible = installed || !detected;
@@ -286,13 +294,10 @@ public sealed partial class MainWindow
                 status.Text = T("网卡尚未就绪。打开客户端，点击电源按钮开启连接。",
                     "Adapter unavailable. Open the client and turn on the connection.",
                     "網路卡尚未就緒。開啟用戶端，按電源按鈕啟用連線。");
-            else if (canInstall)
+            else
                 status.Text = T("请先安装 Radmin LAN。下载即表示同意服务条款。",
                     "Install Radmin LAN. By downloading, you agree to its terms.",
                     "請先安裝 Radmin LAN。下載即表示同意服務條款。");
-            else
-                status.Text = T("请在 Windows 上安装并打开 Radmin LAN。",
-                    "Install and open Radmin LAN on Windows.","請在 Windows 上安裝並開啟 Radmin LAN。");
             if (lastDetection == detected) return;
             lastDetection = detected;
             ready?.Invoke(detected);

@@ -42,6 +42,34 @@ bool allowDialog()
     return GetEnvironmentVariableW(L"DOTNET_DISABLE_GUI_ERRORS", value, 2) != 1 || value[0] != L'1';
 }
 
+// Report the operating system separately from the runtime this executable
+// requires. An x64 build under Windows on Arm still needs an x64 runtime.
+std::wstring systemLabel()
+{
+    std::wstring result = L"Windows";
+    using ReadVersion = LONG (WINAPI *)(OSVERSIONINFOW*);
+    const auto read = reinterpret_cast<ReadVersion>(
+        GetProcAddress(GetModuleHandleW(L"ntdll.dll"), "RtlGetVersion"));
+    OSVERSIONINFOW info{};
+    info.dwOSVersionInfoSize = sizeof(info);
+    if (read && read(&info) == 0)
+    {
+        if (info.dwMajorVersion == 10 && info.dwBuildNumber >= 22000) result += L" 11";
+        else result += L" " + std::to_wstring(info.dwMajorVersion);
+        result += L" (" + std::to_wstring(info.dwBuildNumber) + L")";
+    }
+    using Architecture = BOOL (WINAPI *)(HANDLE, USHORT*, USHORT*);
+    const auto query = reinterpret_cast<Architecture>(
+        GetProcAddress(GetModuleHandleW(L"kernel32.dll"), "IsWow64Process2"));
+    USHORT process = 0, native = 0;
+    if (query && query(GetCurrentProcess(), &process, &native))
+    {
+        if (native == IMAGE_FILE_MACHINE_ARM64) result += L" · Arm64";
+        if (native == IMAGE_FILE_MACHINE_AMD64) result += L" · x64";
+    }
+    return result;
+}
+
 void showDownload()
 {
     const LANGID lang = GetUserDefaultUILanguage();
@@ -51,7 +79,7 @@ void showDownload()
     const wchar_t* title = !chinese ? L"JimmCL needs a compatible .NET runtime" :
         traditional ? L"找不到可用的 .NET 10 執行階段" : L"找不到可用的 .NET 10 运行时";
     const std::wstring component = std::wstring(L".NET 10 Runtime (Windows ") + arch + L")";
-    const std::wstring text = component + L"\n\n" + (!chinese ?
+    const std::wstring text = systemLabel() + L"\n" + component + L"\n\n" + (!chinese ?
         L"Download the installer from Microsoft, run it, then reopen JimmCL. You don't need the SDK." :
         traditional ? L"請從微軟下載並執行安裝程式，安裝或修復後重新開啟 JimmCL。無需安裝 SDK。" :
                       L"请从微软下载并运行安装程序，安装或修复后重新打开 JimmCL。无需安装 SDK。");

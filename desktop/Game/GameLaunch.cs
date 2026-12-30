@@ -214,7 +214,7 @@ public sealed partial class GameEngine
             ["classpath"] = classpath, ["classpath_separator"] = Path.PathSeparator.ToString(),
             ["library_directory"] = Libraries, ["libraries_directory"] = Libraries,
             ["primary_jar"] = game.Client, ["launcher_name"] = "JimmCL",
-            ["launcher_version"] = typeof(GameEngine).Assembly.GetName().Version?.ToString() ?? "1.0.0",
+            ["launcher_version"] = JimmCL.Desktop.Updates.UpdateReleaseParser.CurrentVersion(),
             ["version_name"] = id, ["version_type"] = options.GameInfo,
             ["game_directory"] = folder, ["assets_root"] = Assets, ["assets_index_name"] = game.AssetId,
             ["game_assets"] = Path.Combine(Assets, "virtual", game.AssetId),

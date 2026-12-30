@@ -27,12 +27,18 @@ internal static class ResourceChecks
         foreach (var (name, filename) in new[] { ("Amber", "a.jar"), ("Birch", "b.jar.disabled") })
         {
             using var archive = ZipFile.Open(Path.Combine(folder, filename), ZipArchiveMode.Create);
-            using var entry = archive.CreateEntry("fabric.mod.json").Open();
-            JsonSerializer.Serialize(entry, new
-            {
-                schemaVersion = 1, name, id = name.ToLowerInvariant(), version = "1.0.0",
-                authors = new[] { "Fixture" }, description = $"Local {name} test"
-            });
+            using (var entry = archive.CreateEntry("fabric.mod.json").Open())
+                JsonSerializer.Serialize(entry, new
+                {
+                    schemaVersion = 1, name, id = name.ToLowerInvariant(), version = "1.0.0", icon = "icon.png",
+                    authors = new[] { "Fixture" }, description = $"Local {name} test"
+                });
+            using var png = archive.CreateEntry("icon.png").Open();
+            int edge = name == "Amber" ? 24 : 26;
+            using var bitmap = new SkiaSharp.SKBitmap(edge,edge);
+            bitmap.Erase(name == "Amber" ? SkiaSharp.SKColors.Orange : SkiaSharp.SKColors.ForestGreen);
+            using var data = bitmap.Encode(SkiaSharp.SKEncodedImageFormat.Png,100);
+            data.SaveTo(png);
         }
     }
 
@@ -81,6 +87,9 @@ internal static class ResourceChecks
                     require(Visible<LocalModRow>().All(row => Math.Abs(row.Bounds.Height - 44) < .6) &&
                         Visible<Image>().Count(image => image.Name == "ImgState" && image.Source != null) == 1,
                         "WPF row height or disabled icon");
+                    Wait(() => Visible<Image>().Where(i => i.Name == "ImgModIcon")
+                        .Select(i => (i.Source as Avalonia.Media.Imaging.Bitmap)?.PixelSize.Width).Order().SequenceEqual([24,26]),
+                        "both enabled and disabled rows replace their default image with the local icon");
                     require(Has("  |  1.0.0") && Has("a: Local Amber test") && Has("b: Local Birch test"),
                         "WPF title, version and filename/description layout");
                     require(Visible<TextBox>().Single(t => t.Name == "SearchBox").Bounds.Height is >= 39.5 and <= 40.5,
@@ -189,6 +198,10 @@ internal static class ResourceChecks
             var outer = Visible<ScrollViewer>().Single(viewer => viewer.Content is StackPanel);
             outer.Offset = new Vector(0, outer.Extent.Height);
             Wait(() => Has("Birch") && outer.Offset.Y > 21000, "last row or scroll extent");
+            Wait(() => Visible<LocalModRow>().Single(row => row.GetVisualDescendants().OfType<TextBlock>()
+                .Any(t => t.Text == "Birch")).GetVisualDescendants().OfType<Image>()
+                .Any(i => i.Name == "ImgModIcon" && i.Source is Avalonia.Media.Imaging.Bitmap { PixelSize.Width:26 }),
+                "the last visible mod gets its own image after scrolling across recycled rows");
             require(Visible<LocalModRow>().Count() < 40 && Visible<LocalModRow>().All(row => row.Selected),
                 "selection not retained when scrolling through virtualized rows");
             Press(Button("取消选择"));

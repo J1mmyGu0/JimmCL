@@ -51,7 +51,7 @@ public sealed partial class MainWindow
         return button;
     }
 
-    Button ExplanationLink() => GuideLink(T("网络和群聊有什么区别？","How do networks and groups work?","網路和群聊有什麼區別？"),OpenExplanation);
+    Button ExplanationLink() => GuideLink(T("网络和群组有什么区别？","How do networks and groups work?","網路和群組有什麼區別？"),OpenExplanation);
 
     void OpenExplanation()
     {
@@ -95,17 +95,18 @@ public sealed partial class MainWindow
 
     Control ChooseGuide()
     {
+        if (!RadminPlatform.Current.Supported) return FriendForm(RadminConnectionCard(true),ExplanationLink());
         var title = Text(T("你想怎么开始？","How would you like to start?","想怎麼開始？"),17);
         title.FontSize = 18;
-        var lead = FriendHelp(T("小蓝盾（Radmin LAN）让电脑互相连通，JimmCL 让你和同群的人聊天、一起玩。",
-            "Radmin LAN connects computers. JimmCL lets people in the same group chat and play together.",
-            "小藍盾（Radmin LAN）讓電腦互相連通，JimmCL 讓你和同群的人聊天、一起玩。"));
+        var lead = FriendHelp(T("小蓝盾（Radmin LAN）让电脑互相连通。加入同一个 JimmCL 群组后，点成员名字就能私聊或联机。",
+            "Radmin LAN connects your computers. Join the same JimmCL group and select a member to chat privately or play together.",
+            "小藍盾（Radmin LAN）讓電腦互相連通。加入同一個 JimmCL 群組後，點成員名稱就能私聊或連線遊玩。"));
         var intro = Column(title,lead);
         intro.Spacing = 5;
         intro.Margin = new Thickness(0,4,0,6);
         var host = GuideChoice(T("我要邀请朋友","Invite friends","我要邀請朋友"),Friends.ActiveNetwork == null
             ? T("给群起个名字，连好网络，再邀请朋友。","Name a group, connect and invite friends.","幫群組取名，連上網路，再邀請朋友。")
-            : T("检查连接，邀请朋友加入当前群聊。","Check your connection and invite friends to this group.","檢查連線，邀請朋友加入目前的群聊。"),true);
+            : T("检查连接，邀请朋友加入当前群组。","Check your connection and invite friends to this group.","檢查連線，邀請朋友加入目前的群組。"),true);
         var guest = GuideChoice(T("我有邀请码","I have an invite","我有邀請碼"),
             T("朋友发来了网络名、密码或群邀请码。","Use the network details or group invite a friend sent you.","朋友傳來了網路名稱、密碼或群邀請碼。"),false);
         var link = ExplanationLink();
@@ -117,7 +118,7 @@ public sealed partial class MainWindow
     Control Steps(int active)
     {
         var labels = new[] { guideOwner ? T("群名和资料","Group & profile","群名和資料") : T("个人资料","Profile","個人資料"), T("连接电脑","Connect","連接電腦"),
-            guideOwner ? T("邀请朋友","Invite","邀請朋友") : T("加入群聊","Join","加入群聊") };
+            guideOwner ? T("邀请朋友","Invite","邀請朋友") : T("加入群组","Join","加入群組") };
         Control Label(int index)
         {
             var number = D.Caption(index < active ? "✓" : (index+1).ToString(),12);
@@ -138,8 +139,9 @@ public sealed partial class MainWindow
 
     Control SetupGuide()
     {
-        if (guideStep == GuideStep.Choose) return FriendSurface(FriendBar(GuideTitle),ChooseGuide());
-        var title = guideOwner ? T("邀请朋友","Invite friends","邀請朋友") : T("加入群聊","Join a group","加入群聊");
+        if (guideStep == GuideStep.Choose || !RadminPlatform.Current.Supported)
+            return FriendSurface(FriendBar(GuideTitle),ChooseGuide());
+        var title = guideOwner ? T("邀请朋友","Invite friends","邀請朋友") : T("加入群组","Join a group","加入群組");
         if (guideStep == GuideStep.Finish && Friends.ActiveNetwork == null && (guideOwner || Friends.Profile?.AwaitingInvite != true))
             guideStep = GuideStep.Profile;
         var content = guideStep switch
@@ -207,9 +209,9 @@ public sealed partial class MainWindow
 
     Control GuideJoin()
     {
-        var intro = FriendHelp(T("加入后就会进入朋友的群，不用先建群。已有的群会保留，点「我的群聊」就能切换。",
+        var intro = FriendHelp(T("加入后就会进入朋友的群，不用先建群。已有的群会保留，点「我的群组」就能切换。",
             "Join directly without creating a group. Use My groups to switch back to any saved group.",
-            "加入後就會進入朋友的群聊，不必先建立群聊。已有的群聊會保留，按「我的群聊」即可切換。"));
+            "加入後就會進入朋友的群組，不必先建立群組。已有的群組會保留，按「我的群組」即可切換。"));
         return FriendForm(JoinNetworkForm(true),intro,ExplanationLink());
     }
 
@@ -222,9 +224,9 @@ public sealed partial class MainWindow
             var owner = Friends.Profile!.Contacts.Single(c => c.Code.Pin == current.Owner);
             var name = Friends.NameOf(owner.Code);
             return FriendForm(SocialCard(current.Name,
-                Text(T($"这个群由 {name} 创建。请让群主发送邀请码，或在「管理群聊」里新建自己的群。",
+                Text(T($"这个群由 {name} 创建。请让群主发送邀请码，或在「管理群组」里新建自己的群。",
                     $"Ask {name}, the group owner, for an invite or create one in Manage groups.",
-                    $"這個群由 {name} 建立。請讓群主傳送邀請碼，或在「管理群聊」中建立自己的群聊。")),
+                    $"這個群由 {name} 建立。請讓群主傳送邀請碼，或在「管理群組」中建立自己的群組。")),
                 Row(Click(ManageGroupsTitle,() => ShowFriends(FriendScreen.Networks)),done)));
         }
         var copy = ActionButton(T("复制邀请码","Copy invite","複製邀請碼"),() => CopyNetworkInvite(),true);

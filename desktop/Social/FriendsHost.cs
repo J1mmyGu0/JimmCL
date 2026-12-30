@@ -16,7 +16,7 @@ public sealed partial class MainWindow
 {
     internal SocialService Friends { get; private set; } = null!;
     internal Window? FriendsWindow { get; private set; }
-    enum FriendScreen { List, Chat, Networks, Groups, Group, Settings, Manage, Guide, Explanation }
+    enum FriendScreen { List, Chat, Networks, Groups, Settings, Manage, Guide, Explanation }
     FriendScreen friendScreen;
     string? selectedFriend;
     Border? friendsHost, floatingHost;
@@ -72,10 +72,6 @@ public sealed partial class MainWindow
             else if (!ChatVisible(pin) && Friends.Chats.TryGetValue(pin,out var chat) && chat.Lines.LastOrDefault() is { } line)
                 _ = ShowFriendToast(pin,line.Text,tag:pin);
         };
-        Friends.GroupNotice += (pin,message) =>
-        {
-            if (!GroupVisible()) _ = ShowFriendToast(pin,Friends.ActiveNetwork!.Name + " · " + message,tag:"group");
-        };
         Friends.GameNotice += QueueFriendPresence;
         Friends.GameInvitation += pin =>
             _ = ShowFriendToast(pin,T("邀请你一起玩 ","Invited you to play ","邀請你一起玩 ") +
@@ -119,10 +115,6 @@ public sealed partial class MainWindow
     }
 
     partial void OnSocialGameChanged() => Friends.SetGame(SocialGame,gamePresence.CurrentRun?.World);
-
-    bool GroupVisible() => friendScreen == FriendScreen.Group &&
-        TopLevel.GetTopLevel(friendContent) is Window { IsVisible:true, IsActive:true, WindowState: not WindowState.Minimized } &&
-        friendContent.IsEffectivelyVisible;
 
     bool ChatVisible(string pin) => selectedFriend == pin && friendScreen == FriendScreen.Chat &&
         TopLevel.GetTopLevel(friendContent) is Window { IsVisible:true, IsActive:true, WindowState: not WindowState.Minimized } &&
@@ -285,6 +277,7 @@ public sealed partial class MainWindow
         AddResizeGrips(win,root);
         win.Content = root;
         PrepareNetworkWindowMotion(win,root);
+        win.KeyDown += ToggleHiddenFeatures;
         win.KeyDown += FriendsKeys;
         win.Closed += (_,_) =>
         {
@@ -300,6 +293,7 @@ public sealed partial class MainWindow
                 if (dockAfterClose)
                 {
                     dockAfterClose = false;
+                    if (Hidden("friends")) return;
                     if (!IsVisible) Show();
                     if (WindowState == WindowState.Minimized) WindowState = WindowState.Normal;
                     OpenPage("friends");
@@ -324,7 +318,6 @@ public sealed partial class MainWindow
     void ShowFriends(FriendScreen screen,string? pin = null)
     {
         FriendError();
-        if (screen == FriendScreen.Group) DismissMessagePreview("group");
         if (screen == FriendScreen.Chat && pin != null) DismissMessagePreview(pin);
         if (screen is not (FriendScreen.Guide or FriendScreen.Explanation or FriendScreen.Networks))
             ClearNetworkInviteDraft();
@@ -345,7 +338,6 @@ public sealed partial class MainWindow
             FriendScreen.Explanation => ExplainNetworks(),
             FriendScreen.Groups => GroupsPage(),
             FriendScreen.Networks => NetworksPage(),
-            FriendScreen.Group => GroupPage(),
             FriendScreen.Chat => ChatPage(peer!),
             FriendScreen.Settings => FriendSettings(),
             FriendScreen.Manage => ManageFriend(peer!),
@@ -403,6 +395,7 @@ public sealed partial class MainWindow
         var dock = Bare("chrome",DockTitle,new PathIcon { Width = 15, Height = 15,
             Data = Geometry.Parse("M1 1H23V23H1Z M3.4 3.4V20.6H20.6V3.4Z M6 6H9V17H6Z M18 10.4V12.6H14.7L16.6 14.5L15 16.1L10.4 11.5L15 6.9L16.6 8.5L14.7 10.4Z") });
         dock.Width = dock.Height = 28;
+        dock.IsVisible = !Hidden("friends");
         dock.Click += (_,_) => DockFriends();
         ToolTip.SetTip(dock,DockTitle);
         return Line(2,dock,

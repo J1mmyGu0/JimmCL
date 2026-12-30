@@ -33,12 +33,25 @@ public sealed partial class MainWindow
     private double taskLastSpeed;
     private long taskSpeedTimestamp;
 
-    private sealed record TaskCounter(TextBlock Title, TextBlock Value)
+    private sealed class TaskCounter(TextBlock title, TextBlock value)
     {
-        internal void Show(string title, string value)
+        string caption = "";
+
+        internal void RefreshLabel()
         {
-            if (Title.Text != title) Title.Text = title;
-            if (Value.Text != value) Value.Text = value;
+            title.Text = title.GetValue(SidebarCollapsedProperty) ? caption.Replace(' ','\n') : caption;
+        }
+
+        internal void Show(string label, string text)
+        {
+            if (caption == label && value.Text == text) return;
+            if (caption != label)
+            {
+                caption = label;
+                RefreshLabel();
+            }
+            value.Text = text;
+            ToolTip.SetTip(value,label + " · " + text);
         }
     }
 
@@ -118,7 +131,7 @@ public sealed partial class MainWindow
             var label = new TextBlock
             {
                 Name = "Title" + name, FontSize = 14, Foreground = Blue,
-                HorizontalAlignment = HorizontalAlignment.Center
+                TextAlignment = TextAlignment.Center
             };
             Grid.SetRow(label, labelRow);
             counters.Children.Add(label);
@@ -127,11 +140,21 @@ public sealed partial class MainWindow
             counters.Children.Add(line);
             var value = new TextBlock
             {
-                Name = "Lab" + name, FontSize = 20, HorizontalAlignment = HorizontalAlignment.Center
+                Name = "Lab" + name, FontSize = 20, HorizontalAlignment = HorizontalAlignment.Center,
+                TextTrimming = TextTrimming.CharacterEllipsis
             };
             Grid.SetRow(value, labelRow + 2);
             counters.Children.Add(value);
-            return new(label, value);
+            var counter = new TaskCounter(label,value);
+            OnSidebarMode(label,compact =>
+            {
+                counter.RefreshLabel();
+                label.FontSize = compact ? 12 : 14;
+                label.TextWrapping = compact ? TextWrapping.Wrap : TextWrapping.NoWrap;
+                value.FontSize = compact ? 12 : 20;
+                line.Margin = new Thickness(compact ? 12 : 25,7);
+            });
+            return counter;
         }
         progress = AddCounter("Progress", 1);
         speed = AddCounter("Speed", 5);
@@ -143,7 +166,7 @@ public sealed partial class MainWindow
     {
         var counters = BuildTaskSummary(out progressCounter, out speedCounter, out fileCounter);
         taskCards = new StackPanel { Spacing = 15, Margin = new Thickness(25) };
-        return new SplitPage(200, counters, new ScrollViewer { Content = taskCards }, scaleLeft: true);
+        return new SplitPage(200, counters, new ScrollViewer { Content = taskCards }, scaleLeft:true,key:"tasks");
     }
 
     private void ShowNetworkCounts(TaskCounter rooms, TaskCounter servers, TaskCounter tunnels,
@@ -161,7 +184,7 @@ public sealed partial class MainWindow
         var card = owner.Tasks(out var refresh);
         var empty = Text(T("当前没有正在运行的联机任务", "No active multiplayer tasks", "目前沒有執行中的連線工作"));
         var body = new StackPanel { Margin = new Thickness(25), Children = { card, empty } };
-        var view = new SplitPage(200, summary, new ScrollViewer { Content = body }, scaleLeft: true);
+        var view = new SplitPage(200, summary, new ScrollViewer { Content = body }, scaleLeft:true,key:"tasks");
         (int Rooms, int Servers, int Tunnels)? lastCounts = null;
         void Update()
         {

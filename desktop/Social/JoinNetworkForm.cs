@@ -26,6 +26,7 @@ public sealed partial class MainWindow
 
     Control JoinNetworkForm(bool guided)
     {
+        if (!RadminPlatform.Current.Supported) return RadminConnectionCard(false);
         var help = FriendHelp(T("粘贴群主发来的 JNET1- 开头的 JimmCL 邀请码。网络名和密码只在小蓝盾（Radmin LAN）里输入。",
             "Paste the group owner’s JimmCL invite starting with JNET1-. Enter the network name and password only in Radmin LAN (the blue shield).",
             "貼上群主傳來的 JNET1- 開頭的 JimmCL 邀請碼。網路名稱和密碼只在小藍盾（Radmin LAN）裡輸入。"));
@@ -39,12 +40,12 @@ public sealed partial class MainWindow
         var error = Text("");
         error.Name = "NetworkCodeError";
         error.Foreground = Ink("#B32C30");
-        string joinText = T("加入群聊","Join group","加入群聊");
+        string joinText = T("加入群组","Join group","加入群組");
         var join = new Button { Name = "JoinNetwork", Content = joinText, IsEnabled = false };
         join.Classes.Add("primary");
         var check = Click(T("检查连接","Check connection","檢查連線"),() => ShowConnectionHelp(false));
         var actions = new WrapPanel { ItemSpacing = 8, LineSpacing = 6, Children = { join,check } };
-        var card = SocialCard(T("加入 JimmCL 群聊","Join a JimmCL group","加入 JimmCL 群聊"),help,code,preview,error,actions);
+        var card = SocialCard(T("加入 JimmCL 群组","Join a JimmCL group","加入 JimmCL 群組"),help,code,preview,error,actions);
 
         CancellationTokenSource? pending = null;
         var expiry = new DispatcherTimer();
@@ -82,7 +83,7 @@ public sealed partial class MainWindow
                     "這是你自己的邀請碼，請貼上其他群主傳來的邀請碼。");
             else if (offer != null && Friends.Profile is { } profile && profile.Others.Length >= SocialProfile.MaxGroups-1 &&
                 Friends.ActiveNetwork?.Id != offer.Network.Id && !profile.Others.Any(n => n.Info.Id == offer.Network.Id))
-                message = T("最多可保存 25 个群聊。","You can save up to 25 groups.","最多可儲存 25 個群聊。");
+                message = T("最多可保存 25 个群组。","You can save up to 25 groups.","最多可儲存 25 個群組。");
             else if (!online)
                 message = T("连接尚未就绪。请点「检查连接」，确认已在小蓝盾加入群主的网络。",
                     "Select Check connection and make sure you joined the owner’s network in Radmin LAN.",

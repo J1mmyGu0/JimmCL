@@ -17,6 +17,18 @@ internal static class HorizonChecks
     {
         // Exercise the actual catalog and selection UI without loading a manifest,
         // opening the resources consent flow, or requesting any package.
+        var sideIcon = typeof(MainWindow).GetMethod("SideIcon", BindingFlags.NonPublic | BindingFlags.Instance)!
+            .CreateDelegate<Func<string, Control>>(w);
+        var horizonIcon = (PathIcon)sideIcon("horizon-mod");
+        var modIcon = (PathIcon)sideIcon("browse");
+        require(horizonIcon.Foreground is ISolidColorBrush ink && ink.Color == Colors.Black &&
+            horizonIcon.IsSet(PathIcon.ForegroundProperty) && !modIcon.IsSet(PathIcon.ForegroundProperty),
+            "Only the Horizon Mod sidebar glyph overrides the selection color with black");
+        require(horizonIcon.Data is { } solid && modIcon.Data is { } outline &&
+            solid.Bounds == outline.Bounds && solid.FillContains(solid.Bounds.Center) &&
+            !outline.FillContains(outline.Bounds.Center),
+            "Horizon Mod fills the puzzle center while the regular Mod glyph stays hollow at the same size");
+
         const string chosen = "Nightly 2026-12-24 · ee172b7";
         HorizonRelease[] releases =
         [

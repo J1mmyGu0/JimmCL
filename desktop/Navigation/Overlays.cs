@@ -234,6 +234,9 @@ public sealed partial class MainWindow
         ScrollViewer? CurrentScroll()
         {
             if (page.Content is not { } content) return knownScroll = null;
+            if (content is SplitPage { Right: Grid home } &&
+                home.Children.FirstOrDefault() is ScrollViewer { Name:"HomeDashboard" } board)
+                return knownScroll = Usable(board) ? board : null;
             if (content is ScrollViewer own && Usable(own)) return knownScroll = own;
             if (knownScroll is { } known && Usable(known) && content.IsVisualAncestorOf(known)) return known;
             return knownScroll = content.GetVisualDescendants().OfType<ScrollViewer>().FirstOrDefault(Usable);

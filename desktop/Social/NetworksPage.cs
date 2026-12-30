@@ -23,7 +23,7 @@ public sealed partial class MainWindow
         else FriendError(T("复制失败，请手动复制。","Select and copy the invite manually.","複製失敗，請手動複製。"));
     }
 
-    string MyGroupsTitle => T("我的群聊","My groups","我的群聊");
+    string MyGroupsTitle => T("我的群组","My groups","我的群組");
     string GroupNameHelp => T("群名限 1–24 个字，可用汉字、字母、数字、空格和 . - _",
         "Use 1–24 letters, digits, spaces, periods, hyphens or underscores.",
         "群名限 1–24 個字，可用漢字、字母、數字、空格和 . - _");
@@ -34,7 +34,7 @@ public sealed partial class MainWindow
         field.Name = id;
         field.MaxLength = 24;
         field.MinWidth = 0;
-        AutomationProperties.SetName(field,T("群聊名称","Group name","群聊名稱"));
+        AutomationProperties.SetName(field,T("群组名称","Group name","群組名稱"));
         ToolTip.SetTip(field,GroupNameHelp);
         return field;
     }
@@ -52,11 +52,11 @@ public sealed partial class MainWindow
     Control NewGroupCard()
     {
         var name = GroupField("NetworkName","");
-        var create = Click(T("创建群聊","Create group","建立群聊"),() =>
+        var create = Click(T("创建群组","Create group","建立群組"),() =>
         {
             if (Friends.Profile!.Others.Length >= SocialProfile.MaxGroups-1)
             {
-                FriendError(T("最多可保存 25 个群聊。","You can save up to 25 groups.","最多可儲存 25 個群聊。"));
+                FriendError(T("最多可保存 25 个群组。","You can save up to 25 groups.","最多可儲存 25 個群組。"));
                 return;
             }
             var value = name.Text?.Trim();
@@ -65,7 +65,7 @@ public sealed partial class MainWindow
         });
         SubmitWithEnter(name,create);
         name.Margin = new Thickness(0,0,8,0);
-        return SocialCard(T("新建 JimmCL 群聊","New JimmCL group","建立 JimmCL 群聊"),D.Line("*,Auto",name,create));
+        return SocialCard(T("新建 JimmCL 群组","New JimmCL group","建立 JimmCL 群組"),D.Line("*,Auto",name,create));
     }
 
     string GroupCreator(NetworkInfo group,Contact[] contacts) => group.Owner == Friends.Pin
@@ -117,10 +117,10 @@ public sealed partial class MainWindow
             rendered = Friends.Profile!;
             current.Child = GroupRow(rendered.Network!,rendered.Contacts,true);
         };
-        var hint = FriendHelp(T("点群名切换。只有当前群会收发消息，其他群的成员和本次聊天会保留。",
-            "Select a group to connect. Only the current group exchanges messages. Other groups keep their members and chats for this session.",
-            "點群名切換。只有目前的群聊會收發訊息，其他群聊的成員和本次聊天會保留。"));
-        var join = Click(T("加入群聊","Join group","加入群聊"),() =>
+        var hint = FriendHelp(T("点群名切换。只能与当前群组的在线成员私聊。每个群组的成员和私聊记录分开保存。",
+            "Select a group to switch. You can message online members of the active group. Each group keeps its own members and private chat history.",
+            "點群名切換。只能與目前群組的線上成員私聊。每個群組的成員和私聊紀錄分開儲存。"));
+        var join = Click(T("加入群组","Join group","加入群組"),() =>
         {
             quickJoin = true;
             guideOwner = false;
@@ -181,12 +181,12 @@ public sealed partial class MainWindow
                 code.Text = offer?.Code ?? "";
                 code.CaretIndex = 0;
             }
-            instructions.Text = !owner
+            instructions.Text = RadminUnavailableSummary ?? (!owner
                 ? T("请向创建者索取邀请码。","Ask the creator for an invite.","請向建立者索取邀請碼。")
                 : offer == null
                 ? T("连接 Radmin LAN 后可邀请其他成员。","Connect to Radmin LAN to invite members.","連線至 Radmin LAN 後可邀請其他成員。")
                 : T("邀请码 20 分钟内可供多人使用，请只发给信任的人。","Share this invite privately. Multiple people can use it for 20 minutes.",
-                    "邀請碼 20 分鐘內可供多人使用，請只傳給信任的人。");
+                    "邀請碼 20 分鐘內可供多人使用，請只傳給信任的人。"));
         }
         refreshFriends = Refresh;
         Refresh();
@@ -199,11 +199,11 @@ public sealed partial class MainWindow
             var label = Words(D.Caption(network.Info.Name,14),D.Caption(by,12,true));
             saved.Children.Add(D.Line("*,Auto",label,change));
         }
-        var others = SocialCard(T("切换群聊","Switch groups","切換群聊"),saved);
+        var others = SocialCard(T("切换群组","Switch groups","切換群組"),saved);
         others.IsVisible = saved.Children.Count > 0;
         return FriendSurface(FriendBar(ManageGroupsTitle),
-            FriendForm(FriendHelp(T("这里只切换 JimmCL 群聊，不会改变你在小蓝盾里加入的网络。",
-                "Switching groups here does not change your Radmin LAN networks.","這裡只切換 JimmCL 群聊，不會改變你在小藍盾裡加入的網路。")),
+            FriendForm(FriendHelp(T("这里只切换 JimmCL 群组，不会改变你在小蓝盾里加入的网络。",
+                "Switching groups here does not change your Radmin LAN networks.","這裡只切換 JimmCL 群組，不會改變你在小藍盾裡加入的網路。")),
                 currentCard,NewGroupCard(),others,JoinNetworkForm(false),ExplanationLink()));
     }
 }

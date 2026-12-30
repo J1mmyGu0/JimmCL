@@ -6,17 +6,20 @@ using JimmCL.Desktop.Platform;
 
 namespace JimmCL.Desktop.Social;
 
-// This file is outside the settings, backup and portable-pack allowlists.
+// The profile and archives are outside the settings, backup and portable-pack allowlists.
 // The OS vault contains the AES key and the device's private certificate.
 internal sealed class SocialStorage : IDisposable
 {
     const string FileName = "social-v1.bin";
     const int MaxProfile = 1024 * 1024;
+    internal const int MaxArchive = 1536 * 1024;
     const int KeySize = 32, IdSize = 16, NonceSize = 12, TagSize = 16;
     const int Header = IdSize + NonceSize + TagSize;
+    const int ArchiveHeader = NonceSize + TagSize;
     readonly string path;
     readonly FileStream lease;
     readonly AesGcm cipher;
+    readonly AesGcm archiveCipher;
     readonly byte[] id;
     bool fresh;
     internal X509Certificate2 Identity { get; }
@@ -33,13 +36,19 @@ internal sealed class SocialStorage : IDisposable
         var flags = X509KeyStorageFlags.Exportable;
         if (!OperatingSystem.IsMacOS()) flags |= X509KeyStorageFlags.EphemeralKeySet;
         Identity = X509CertificateLoader.LoadPkcs12(secret.AsSpan(KeySize), default, flags);
+        Span<byte> archiveKey = stackalloc byte[KeySize];
         try
         {
             using var rsa = Identity.GetRSAPrivateKey();
             if (rsa is not { KeySize: >= 2048 }) throw new CryptographicException();
             cipher = new AesGcm(secret.AsSpan(0, KeySize), TagSize);
+            // A separate key and cipher let the archive worker run during profile saves.
+            HKDF.DeriveKey(HashAlgorithmName.SHA256, secret.AsSpan(0, KeySize), archiveKey,
+                salt: id, info: "JimmCL/social-archive/v1"u8);
+            archiveCipher = new AesGcm(archiveKey, TagSize);
         }
-        catch { Identity.Dispose(); throw; }
+        catch { cipher?.Dispose(); Identity.Dispose(); throw; }
+        finally { CryptographicOperations.ZeroMemory(archiveKey); }
     }
 
     internal static bool Exists(string data) => File.Exists(Path.Combine(data, FileName));
@@ -154,8 +163,56 @@ internal sealed class SocialStorage : IDisposable
         finally { CryptographicOperations.ZeroMemory(json); }
     }
 
+    (string Path, byte[] Context) ArchiveLocation(Guid network, string pin)
+    {
+        ArgumentNullException.ThrowIfNull(pin);
+        if (pin.Length > 64 || !pin.All(char.IsAscii)) throw new InvalidDataException();
+        byte[] context = [.. id, .. network.ToByteArray(), .. Encoding.ASCII.GetBytes(pin)];
+        string digest = Convert.ToHexString(SHA256.HashData(context));
+        return (Path.Combine(Path.GetDirectoryName(path)!, $"social-archive-v1-{digest}.bin"), context);
+    }
+
+    // The caller serializes archive operations, clears plaintext buffers and drains
+    // pending work before disposal. Only an absent archive represents empty history.
+    internal byte[]? ReadArchive(Guid network, string pin)
+    {
+        var (fileName, context) = ArchiveLocation(network, pin);
+        byte[] data;
+        try
+        {
+            using var file = File.OpenRead(fileName);
+            long length = file.Length;
+            if (length is <= ArchiveHeader or > ArchiveHeader + MaxArchive) throw new InvalidDataException();
+            data = new byte[(int)length];
+            file.ReadExactly(data);
+        }
+        catch (FileNotFoundException) { return null; }
+
+        byte[] json = new byte[data.Length - ArchiveHeader];
+        try
+        {
+            archiveCipher.Decrypt(data.AsSpan(0, NonceSize), data.AsSpan(ArchiveHeader),
+                data.AsSpan(NonceSize, TagSize), json, context);
+            return json;
+        }
+        catch { CryptographicOperations.ZeroMemory(json); throw; }
+    }
+
+    internal void WriteArchive(Guid network, string pin, byte[] json)
+    {
+        ArgumentNullException.ThrowIfNull(json);
+        if (json.Length is 0 or > MaxArchive) throw new InvalidDataException();
+        var (fileName, context) = ArchiveLocation(network, pin);
+        var data = new byte[ArchiveHeader + json.Length];
+        var nonce = data.AsSpan(0, NonceSize);
+        RandomNumberGenerator.Fill(nonce);
+        archiveCipher.Encrypt(nonce, json, data.AsSpan(ArchiveHeader), data.AsSpan(NonceSize, TagSize), context);
+        LocalState.Write(fileName, data);
+    }
+
     public void Dispose()
     {
+        archiveCipher.Dispose();
         cipher.Dispose();
         Identity.Dispose();
         lease.Dispose();

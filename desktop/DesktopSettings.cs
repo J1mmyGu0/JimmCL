@@ -136,6 +136,7 @@ public sealed partial class DesktopSettings
         LogoText ??= "";
         LogoImage ??= "";
         HomeUrl ??= "";
+        RepairHomeCards();
         LastRelease ??= "";
         LastSnapshot ??= "";
     }

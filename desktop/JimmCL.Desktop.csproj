@@ -8,8 +8,11 @@
     <AssemblyName>JimmCL</AssemblyName>
     <RootNamespace>JimmCL.Desktop</RootNamespace>
     <ApplicationIcon>../upstream/Plain Craft Launcher 2/Images/Branding/JimmCL.ico</ApplicationIcon>
-    <Version>2.0.0</Version>
-    <InformationalVersion>2.0.0</InformationalVersion>
+    <Version>2.0.001</Version>
+    <!-- Match the updater's 2.0.0 < 2.0.001 < 2.0.1 ordering in Windows file properties. -->
+    <AssemblyVersion>2.0.0.1</AssemblyVersion>
+    <FileVersion>$(AssemblyVersion)</FileVersion>
+    <InformationalVersion>2.0.001</InformationalVersion>
     <DefineConstants Condition="'$(JimmCLOnlineOnly)' == 'true'">$(DefineConstants);JIMMCL_ONLINE_ONLY</DefineConstants>
     <InformationalVersion Condition="'$(JimmCLOnlineOnly)' == 'true'">$(Version)r</InformationalVersion>
     <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
@@ -17,12 +20,21 @@
     <PublishTrimmed>false</PublishTrimmed>
     <AvaloniaUseCompiledBindingsByDefault>true</AvaloniaUseCompiledBindingsByDefault>
   </PropertyGroup>
+  <PropertyGroup Condition="'$(RuntimeIdentifier)' == 'win-x64' or '$(RuntimeIdentifier)' == 'win-arm64'">
+    <JimmCLWin32>true</JimmCLWin32>
+    <DefineConstants>$(DefineConstants);JIMMCL_WIN32</DefineConstants>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(JimmCLWin32)' == 'true'">
+    <PackageReference Include="Avalonia.Win32" Version="12.2.1" />
+    <PackageReference Include="Avalonia.Skia" Version="12.2.1" />
+    <PackageReference Include="Avalonia.HarfBuzz" Version="12.2.1" />
+  </ItemGroup>
   <ItemGroup>
     <!-- Optional public registration for an authorized Windows distribution build.
          No runtime setting or login credential is read from the environment. -->
     <AssemblyMetadata Include="JimmCL.DistributionRegistration" Value="$(JimmCLDistributionClientId)"
         Condition="'$(Configuration)' == 'Release' and '$(RuntimeIdentifier)' == 'win-x64' and '$(JimmCLDistributionClientId)' != ''" />
-    <PackageReference Include="Avalonia.Desktop" Version="12.2.1" />
+    <PackageReference Include="Avalonia.Desktop" Version="12.2.1" Condition="'$(JimmCLWin32)' != 'true'" />
     <PackageReference Include="Avalonia.Themes.Fluent" Version="12.2.1" />
     <PackageReference Include="BouncyCastle.Cryptography" Version="2.7.0" GeneratePathProperty="true" />
     <Content Include="$(PkgBouncyCastle_Cryptography)/LICENSE.md" Link="ThirdParty/BouncyCastle/LICENSE.md" CopyToOutputDirectory="PreserveNewest" />
@@ -42,7 +54,7 @@
     <Content Include="../upstream/Plain Craft Launcher 2/Images/Icons/*.*" Link="Images/Icons/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="../upstream/Plain Craft Launcher 2/Images/ReleaseTypes/*.*" Link="Images/ReleaseTypes/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="../upstream/Plain Craft Launcher 2/Images/Skins/*.*" Link="Images/Skins/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
-    <Content Include="../upstream/Plain Craft Launcher 2/Images/Branding/*.*" Link="Images/Branding/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="../upstream/Plain Craft Launcher 2/Images/Branding/*.*" Exclude="$(ApplicationIcon)" Link="Images/Branding/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="../LICENCE;../JIMMCL-TERMS.md" Link="%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
     <EmbeddedResource Include="../upstream/PCLCS/Resource/WikiEntries.txt" LogicalName="JimmCL.Resources.WikiEntries.txt" />
     <EmbeddedResource Include="../upstream/Plain Craft Launcher 2/Resources/Toolbox.Cave.json" LogicalName="JimmCL.Toolbox.Cave.json" />

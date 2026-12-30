@@ -8,6 +8,9 @@ target="$applications/io.github.j1mmygu0.jimmcl.desktop"
 temporary=$(mktemp "$applications/.jimmcl.XXXXXXXX")
 trap 'rm -f -- "$temporary"' EXIT
 chmod u+x "$here/JimmCL"
+if [ -f "$here/JimmCL.native" ] && [ ! -L "$here/JimmCL.native" ]; then
+    chmod u+x "$here/JimmCL.native"
+fi
 case "$here" in
     *'
 '*) echo "Use a directory without a newline in its name." >&2; exit 1 ;;

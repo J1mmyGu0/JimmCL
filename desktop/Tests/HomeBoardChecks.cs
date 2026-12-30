@@ -1,0 +1,180 @@
+using System.Diagnostics;
+using System.Reflection;
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Headless;
+using Avalonia.Input;
+using Avalonia.Media.Imaging;
+using Avalonia.Threading;
+using Avalonia.VisualTree;
+using JimmCL.Desktop;
+
+internal static class HomeBoardChecks
+{
+    public static void Run(MainWindow w,double scale,bool motion,Action<string> capture,Action<int> pump,
+        Action<Button> click,Action<bool,string> require)
+    {
+        var ctx = (DesktopContext)typeof(MainWindow).GetField("ctx",BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(w)!;
+        static IEnumerable<T> Visible<T>(Control root) where T : Control =>
+            root.GetVisualDescendants().OfType<T>().Where(c => c.IsEffectivelyVisible);
+        static T Named<T>(Control root,string name) where T : Control => Visible<T>(root).Single(c => c.Name == name);
+        static bool Has(Control root,string text) => Visible<TextBlock>(root).Any(t => t.Text == text);
+        Window? Palette() => w.OwnedWindows.SingleOrDefault(child => child.Name == "HomeCardWindow");
+        void Wait(Func<bool> ready,string step)
+        {
+            var timer = Stopwatch.StartNew();
+            do { pump(10); } while (!ready() && timer.ElapsedMilliseconds < 3500);
+            require(ready(),$"Home cards at {scale}x: {step}");
+        }
+        void Settle() => pump(motion ? 680 : 35);
+        Button Add() => Named<Button>(w,"BtnAddHomeCard");
+        StackPanel Board() => w.GetVisualDescendants().OfType<StackPanel>().Single(c => c.Name == "HomeCards");
+        HomeCardSpec[] Saved() => LocalState.Load(ctx.Data).HomeCards.ToArray();
+        void CheckOrder(params string[] kinds)
+        {
+            var shown = Board().Children.Select(c => (HomeCardSpec)c.Tag!).ToArray();
+            require(shown.Select(c => c.Kind).SequenceEqual(kinds) &&
+                shown.SequenceEqual(Saved().Where(x => !x.Hidden)),"visible card order matches saved settings");
+        }
+        require(ctx.Settings.HomeCards.Count == 0 && !Board().IsVisible && Add().IsEffectivelyEnabled,
+            "fresh home offers the add action without preset cards");
+        try
+        {
+            click(Add());
+            w.MouseMove(new Point(145,151));
+            Wait(() => Palette() is { IsVisible:true },"open card picker");
+            var picker = Palette()!;
+            picker.SetRenderScaling(scale);
+            Settle();
+            void Shot(string name)
+            {
+                if (Environment.GetEnvironmentVariable("JIMMCL_CAPTURE_DIR") is not { Length: > 0 } folder) return;
+                Directory.CreateDirectory(folder);
+                using var frame = picker.CaptureRenderedFrame();
+                using var file = File.Create(Path.Combine(folder,$"{scale*100:0}-{name}.png"));
+                frame!.Save(file,new PngBitmapEncoderOptions());
+            }
+            Button Button(string name) => Named<Button>(picker,name);
+            TextBox Title() => Named<TextBox>(picker,"HomeCardTitle");
+            TextBox Code() => Named<TextBox>(picker,"HomeCardCode");
+            Border Preview() => Named<Border>(picker,"HomeCardPreview");
+            Button Save() => Button("SaveHomeCard");
+            void PreviewChange(Func<bool> ready,string step)
+            {
+                // RunJobs alone does not deliver DispatcherTimer ticks in the headless host.
+                var timer = Stopwatch.StartNew();
+                do
+                {
+                    using var stop = new CancellationTokenSource(210);
+                    Dispatcher.UIThread.MainLoop(stop.Token);
+                    pump(12);
+                } while (!ready() && timer.ElapsedMilliseconds < 3500);
+                require(ready(),step);
+            }
+            void Press(Button button)
+            {
+                button.BringIntoView();
+                pump(25);
+                var point = button.TranslatePoint(new Point(button.Bounds.Width/2,button.Bounds.Height/2),picker)!.Value;
+                require(button.IsEffectivelyEnabled && new Rect(picker.Bounds.Size).Contains(point),
+                    $"card action is reachable: {button.Name}");
+                picker.MouseMove(point);
+                picker.MouseDown(point,MouseButton.Left);
+                picker.MouseUp(point,MouseButton.Left);
+                picker.MouseMove(new Point(20,30));
+                pump(25);
+            }
+            void Toggle(string kind) => Press(Button("ToggleCard_" + kind));
+            Button SavedToggle() => Named<Button>((Grid)Visible<Button>(picker)
+                .Single(b => b.Tag is HomeCardSpec { Kind:"custom" }).Parent!,"ToggleCard_custom");
+            require(HomeCardSpec.Kinds.All(k => Button("ToggleCard_" + k).IsEffectivelyEnabled) &&
+                picker.WindowDecorations == WindowDecorations.None,"all card choices in the owned picker");
+            Shot("card-picker");
+            var width = picker.Width;
+            bool TwoColumns() => Math.Abs(Button("CardChoice_news").TranslatePoint(default,picker)!.Value.Y -
+                Button("CardChoice_changes").TranslatePoint(default,picker)!.Value.Y) < 1;
+            picker.Width = 620;
+            Wait(TwoColumns,"wide picker arranges the built-in cards in two columns");
+            picker.Width = width;
+            Wait(() => !TwoColumns(),"narrow picker returns to one column");
+            Toggle("shortcuts");
+            Press(Button("CardChoice_news"));
+            Toggle("tips");
+            CheckOrder("shortcuts","news","tips");
+            Toggle("news");
+            CheckOrder("shortcuts","tips");
+            require(Saved()[1] is { Kind:"news",Hidden:true },"hidden card keeps its slot");
+            Toggle("news");
+            CheckOrder("shortcuts","news","tips");
+            Settle();
+            Named<ScrollViewer>(w,"HomeDashboard").Offset = default;
+            pump(40);
+            capture("home-cards");
+            Toggle("changes");
+            Toggle("version");
+            Toggle("friends");
+            CheckOrder("shortcuts","news","tips","changes","version","friends");
+
+            Toggle("custom");
+            require(!Save().IsEnabled && Title().MaxLength == 40 && Code().MaxLength == HomeCardSpec.MaxMarkup,
+                "custom editor requires a title and bounds both fields");
+            Title().Text = "冒险计划";
+            foreach (var invalid in new[] { "<TextBlock", "<Image />",
+                "<local:MyButton EventType=\"打开网页\" EventData=\"http://example.org/\" />" })
+            {
+                var previous = Preview().Child;
+                Code().Text = invalid;
+                PreviewChange(() => Preview().Child != previous && !Save().IsEnabled &&
+                    Visible<TextBlock>(Preview()).Any(t => t.Text?.Contains("HTTPS") == true),
+                    "reject unsupported markup and insecure links: " + invalid);
+                require(Saved().Length == 6,"invalid preview never adds a card");
+            }
+            const string note = "出发前，记得带上地图和火把。";
+            const string markup = "<TextBlock Text=\"" + note + "\" />";
+            Code().Text = markup;
+            Press(Button("HomeIcon_version"));
+            Wait(() => Save().IsEnabled && Has(Preview(),note) && Has(Preview(),"冒险计划"),"live custom card preview");
+            Shot("card-editor");
+            Press(Save());
+            Settle();
+            var expected = new HomeCardSpec("custom","冒险计划",markup,"version");
+            require(Saved()[^1] == expected && Has(Board(),note) && Has(Board(),expected.Title),
+                "custom title, icon and content rendered and saved");
+            var edit = Named<Button>(w,"EditHomeCard");
+            edit.BringIntoView();
+            pump(40);
+            click(edit);
+            Wait(() => Visible<TextBox>(picker).Any(b => b.Name == "HomeCardTitle"),"edit from the home card");
+            require(Palette() == picker && Title().Text == expected.Title && Code().Text == markup,
+                "reuse the picker and load the original fields");
+            Title().Text = "远行清单";
+            PreviewChange(() => Save().IsEnabled && Has(Preview(),"远行清单"),"preview edits");
+            Press(Save());
+            Press(SavedToggle());
+            Press(Button("EditSavedCard"));
+            const string revised = "<TextBlock Text=\"记得带指南针。\" />";
+            Code().Text = revised;
+            PreviewChange(() => Save().IsEnabled && Has(Preview(),"记得带指南针。"),"edit a hidden card");
+            Press(Save());
+            expected = expected with { Title = "远行清单",Markup = revised,Hidden = true };
+            require(Saved() is { Length:7 } saved && saved[^1] == expected && !Has(Board(),expected.Title),
+                "repeat edits preserve hidden status and icon without appending duplicates");
+            Press(SavedToggle());
+            CheckOrder("shortcuts","news","tips","changes","version","friends","custom");
+            require(Has(Board(),"记得带指南针。") && !Has(Board(),note),"restore updated card body");
+        }
+        finally
+        {
+            Palette()?.Close();
+            Wait(() => Palette() == null,"close the owned window");
+            var old = Board();
+            ctx.Settings.HomeCards.Clear();
+            ctx.Save();
+            w.ShowHome();
+            Wait(() => !old.IsAttachedToVisualTree() && Visible<Button>(w).Any(b => b.Name == "BtnAddHomeCard"),
+                "return to the original home page");
+            Settle();
+            require(Saved().Length == 0 && !Board().IsVisible && Has(w,"Demo"),"restore the empty demo dashboard");
+        }
+    }
+}

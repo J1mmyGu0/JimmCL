@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.IO.Compression;
 using Avalonia.Controls;
 using Avalonia.Headless;
 using Avalonia.Threading;
@@ -25,6 +26,66 @@ internal static class OnlineEditionChecks
             check(parse(next,"2.0.0r") == null, "online edition detected a standard upgrade");
             check(parse(next,"2.0.0")?.Tag == "v2.0.1", "standard upgrade was lost");
         }
+        if (!LaunchPolicy.OnlineOnly) CheckUnixUpdateLayout(check);
+    }
+
+    private static void CheckUnixUpdateLayout(Action<bool,string> check)
+    {
+        var root = Directory.CreateTempSubdirectory("jimmcl-update-");
+        try
+        {
+            string prefix = OperatingSystem.IsMacOS() ? "JimmCL.app/Contents/MacOS/" : "";
+            string folder = root.CreateSubdirectory("Installed App/" + prefix).FullName;
+            if (OperatingSystem.IsMacOS()) File.WriteAllText(Path.Combine(folder, "..", "Info.plist"), "plist");
+            string launcher = Path.Combine(folder, "JimmCL");
+            string native = launcher + ".native";
+            void RejectIncomplete()
+            {
+                try { UpdateInstaller.UnixTargetPath(native); }
+                catch (IOException) { return; }
+                check(false, "accepted an incomplete or linked lite launcher");
+            }
+            File.WriteAllText(launcher, "entry");
+            File.WriteAllText(launcher + ".dll", "assembly");
+            check(UpdateInstaller.UnixTargetPath(launcher) == launcher, "changed the self-contained update target");
+            File.WriteAllText(native, "apphost");
+            RejectIncomplete();
+            File.WriteAllText(launcher + ".portable.json", "{}");
+            check(UpdateInstaller.UnixTargetPath(native) == launcher, "lite update targeted the private apphost");
+            check(UpdateInstaller.UnixTargetPath(native + ".test") == native + ".test", "redirected an unrelated host");
+            if (OperatingSystem.IsWindows()) return;
+
+            foreach (bool lite in new[] { true, false })
+            {
+                string archive = Path.Combine(root.FullName, $"{lite}.zip");
+                using (var zip = ZipFile.Open(archive, ZipArchiveMode.Create))
+                {
+                    void Add(string name)
+                    {
+                        var entry = zip.CreateEntry(name);
+                        entry.ExternalAttributes = 0x1A4 << 16; // 0644, exercise mode restoration
+                        using var stream = entry.Open();
+                        stream.WriteByte(1);
+                    }
+                    if (OperatingSystem.IsMacOS()) Add("JimmCL.app/Contents/Info.plist");
+                    Add(prefix + "JimmCL");
+                    Add(prefix + "JimmCL.dll");
+                    Add(prefix + "JimmCL.portable.json");
+                    if (lite) Add(prefix + "JimmCL.native");
+                }
+                var payload = UpdateInstaller.ExtractAsync(archive, archive + ".out", launcher, default)
+                    .GetAwaiter().GetResult();
+                string entrypoint = Path.Combine(payload.PayloadRoot, payload.LauncherRelative);
+                check(payload.LauncherRelative == (OperatingSystem.IsMacOS() ? "Contents/MacOS/JimmCL" : "JimmCL") &&
+                    File.GetUnixFileMode(entrypoint).HasFlag(UnixFileMode.UserExecute) &&
+                    (!lite || File.GetUnixFileMode(entrypoint + ".native").HasFlag(UnixFileMode.UserExecute)),
+                    "wrong Unix launcher path or missing executable bit after update");
+            }
+            File.Delete(launcher);
+            File.CreateSymbolicLink(launcher, native);
+            RejectIncomplete();
+        }
+        finally { root.Delete(recursive: true); }
     }
 
     private sealed class OfflineHandler : HttpMessageHandler
@@ -39,7 +100,7 @@ internal static class OnlineEditionChecks
 
     internal static void Run(Action<bool,string> check)
     {
-        check(UpdateReleaseParser.CurrentVersion() == "2.0.0r", "wrong online version");
+        check(UpdateReleaseParser.CurrentVersion() == "2.0.001r", "wrong online version");
         var folder = Directory.CreateTempSubdirectory("jimmcl-online-");
         var root = folder.FullName;
         MainWindow? window = null;

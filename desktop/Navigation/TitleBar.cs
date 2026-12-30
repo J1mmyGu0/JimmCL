@@ -202,7 +202,6 @@ public sealed partial class MainWindow
         strip.HorizontalAlignment = HorizontalAlignment.Center;
         foreach (var group in groups)
         {
-            string id = group.Pages[0].Id;
             var (index,size) = group.Key switch
             {
                 "home" => (0,14.4), "install" => (1,14.4), "rooms" or "servers" => (2,16.8),
@@ -216,7 +215,7 @@ public sealed partial class MainWindow
             text.RenderTransform = offset;
             var glyph = group.Key == "rooms" ? FriendsGlyph(18) : Glyph("BtnTitleSelect" + index,size);
             // The play triangle carries more visual weight near its left edge.
-            if (id == "home") glyph.RenderTransform = new TranslateTransform(2.5,0);
+            if (group.Key == "home") glyph.RenderTransform = new TranslateTransform(2.5,0);
             var symbol = new Grid { Width = 32, Children = { glyph } };
             var tab = Bare("chrome",group.Label,Line(0,symbol,text));
             tab.IsVisible = !Hidden("top-" + group.Key) && group.Pages.Any(SectionShown);
@@ -245,9 +244,12 @@ public sealed partial class MainWindow
             };
             tab.Click += async (_,_) =>
             {
-                var target = lastPage.GetValueOrDefault(id,id);
+                var target = lastPage.GetValueOrDefault(group.Key);
+                if (!group.Pages.Any(s => s.Id == target && SectionShown(s)))
+                    target = group.Pages.FirstOrDefault(SectionShown)?.Id;
+                if (target == null) return;
                 if (target == current) { ReturnToCurrentPage(); return; }
-                await Navigate(group.Pages.Any(s => s.Id == target) ? target : id);
+                await Navigate(target);
             };
             tabs.Add(entry);
             strip.Children.Add(tab);
@@ -348,7 +350,7 @@ public sealed partial class MainWindow
             Bitmap? next = null;
             if (titleLogoImageValue.Length != 0 && File.Exists(titleLogoImageValue))
             {
-                try { next = new Bitmap(titleLogoImageValue); }
+                try { next = LoadDisplayImage(titleLogoImageValue,615,102); }
                 catch { next = null; }
             }
             var old = titleLogoBitmap;
@@ -426,9 +428,17 @@ public sealed partial class MainWindow
             }
         }
         if (id == "lunar") return new PathIcon { Data = Geometry.Parse(Clients.InstanceIcons.Lunar),Width=17,Height=17 };
+        if (id == "horizon-mod")
+        {
+            // ItemMod's second contour cuts out the center. Keep the original outer silhouette.
+            var puzzle = PathGeometry.Parse(shapes["ItemMod"]);
+            if (puzzle.Figures is { Count: 2 } contours) contours.RemoveAt(1);
+            return new PathIcon { Data = puzzle, Width = 19, Height = 19, Foreground = Brushes.Black,
+                VerticalAlignment = VerticalAlignment.Center };
+        }
         var name = id switch
         {
-            "install" => "ItemInstall", "browse" or "horizon-mod" => "ItemMod", "pack" => "ItemPack", "datapack" => "ItemDataPack",
+            "install" => "ItemInstall", "browse" => "ItemMod", "pack" => "ItemPack", "datapack" => "ItemDataPack",
             "resourcepack" => "ItemResourcePack", "shader" => "ItemShader", "world" => "ItemWorld", "plugin" => "ItemPlugin",
             "skins" => "ItemSkin", "servers" => "ServerLogo", "rooms" or "link-settings" => "ItemLink", "settings" => "ItemLaunch",
             "appearance" => "ItemUI", "system" => "ItemSystem", "language" => "ItemLanguage", "updates" => "IconButtonRefresh",
@@ -440,6 +450,7 @@ public sealed partial class MainWindow
 
     sealed class SideEntry(string id, Button button, Border indicator)
     {
+        public Action? SelectionChanged { get; set; }
         readonly TitleTrack track = new();
         readonly TitleTrack hoverTrack = new();
         readonly SolidColorBrush tint = new(NavigationColor("ColorObject7",Color.Parse("#DEE9FD")));
@@ -493,6 +504,7 @@ public sealed partial class MainWindow
             bool selected = id == current;
             if (button.Classes.Contains("current") == selected) return;
             button.Classes.Set("current",selected);
+            SelectionChanged?.Invoke();
             double height = indicator.Height, alpha = indicator.Opacity;
             var from = ink.Color;
             var target = selected ? NavigationColor(button.Height >= 40 ? "ColorObject2" : "ColorObject3",Color.Parse("#2B4BAD"))
@@ -519,12 +531,11 @@ public sealed partial class MainWindow
     readonly List<SideEntry> sideEntries = [];
     void BuildSide(Group group)
     {
-        side.Margin = new Thickness(0,12,0,0);
-        sidebar.Width = double.NaN;
-        sidebar.MinWidth = group.Key switch
+        side.Margin = default;
+        sharedSidebar.Configure(this,group.Key switch
         {
             "settings" => 121, _ when S.Compact => 102, "help" => 135, "install" => 155, _ => 121
-        };
+        });
         if (ReferenceEquals(sideGroup,group))
         {
             foreach (var entry in sideEntries) entry.Select(current,S.Animations);
@@ -536,7 +547,11 @@ public sealed partial class MainWindow
         foreach (var item in group.Pages.Where(SectionShown))
         {
             if (item.Id == "browse")
-                side.Children.Add(new TextBlock { Text = T("社区资源","Community","社群資源"), Margin = new Thickness(13,20,5,4), Opacity = .6, FontSize = 12 });
+            {
+                var heading = new TextBlock { Text = T("社区资源","Community","社群資源"), Margin = new Thickness(13,20,5,4), Opacity = .6, FontSize = 12 };
+                OnSidebarMode(heading,compact => heading.IsVisible = !compact);
+                side.Children.Add(heading);
+            }
             var accent = new Border { Name = "RectCheck", Width = 5, Height = 0, CornerRadius = new CornerRadius(2), Background = Blue,
                 HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Center,
                 Margin = new Thickness(-1,0,0,0), Opacity = 0, IsHitTestVisible = false };
@@ -545,8 +560,16 @@ public sealed partial class MainWindow
             words.TextWrapping = TextWrapping.NoWrap;
             var label = Line(10,icon,words);
             label.Margin = new Thickness(14,0,S.Compact ? 12 : item.Id is "language" or "updates" or "migration" ? 4 : group.Key == "settings" ? 28 : 35,0);
+            var margin = label.Margin;
             var content = new Grid { Children = { accent, label } };
             var button = Bare("side",item.Label,content);
+            OnSidebarMode(button,compact =>
+            {
+                words.IsVisible = !compact;
+                label.HorizontalAlignment = compact ? HorizontalAlignment.Center : HorizontalAlignment.Stretch;
+                label.Margin = compact ? default : margin;
+                ToolTip.SetTip(button,compact ? item.Label : null);
+            });
             button.Click += async (_,_) =>
             {
                 if (item.Id == current) { ReturnToCurrentPage(); return; }
@@ -557,7 +580,7 @@ public sealed partial class MainWindow
             entry.Select(current,false);
             sideEntries.Add(entry);
             if (item.Id is "settings" or "link-settings" or "appearance" or "system")
-                side.Children.Add(WithReset(button,item.Id));
+                side.Children.Add(WithReset(button,icon,item.Id,entry));
             else side.Children.Add(button);
         }
     }
