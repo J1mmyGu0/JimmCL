@@ -185,10 +185,20 @@ public sealed partial class ResourcePages
             {
                 var required = new StackPanel();
                 var header = Label(T("前置资源", "Dependencies", "前置資源"), 14);
-                header.Margin = new Thickness(6, 2, 0, 5);
+                header.Margin = new Thickness(6, 2, 0, 0);
+                var installAll = ActionButton(T("一键安装前置", "Install dependencies", "一鍵安裝前置"), () =>
+                    work.Run(token => InstallDependenciesAsync(project, ids, dependencies, token)));
+                installAll.Margin = new Thickness(0);
+                ToolTip.SetTip(installAll, T("递归解析当前实例版本兼容的前置 Mod 并安装",
+                    "Resolve compatible required mods recursively for the current instance", "遞迴解析目前實例版本相容的前置 Mod 並安裝"));
+                var headerRow = new Grid { ColumnDefinitions = new("*,Auto"), Margin = new Thickness(0, 0, 6, 6) };
+                headerRow.Children.Add(header);
+                Grid.SetColumn(installAll, 1);
+                headerRow.Children.Add(installAll);
+                headerRow.IsVisible = false;
                 var versions = Label(T("版本列表", "Versions", "版本清單"), 14);
                 versions.Margin = new Thickness(6, 12, 0, 5);
-                body.Children.Add(header);
+                body.Children.Add(headerRow);
                 body.Children.Add(required);
                 body.Children.Add(versions);
                 CancellationTokenSource? pending = null;
@@ -212,7 +222,7 @@ public sealed partial class ResourcePages
                             }
                             required.Children.Add(D.Surface(ProjectSummary(item, false), () => ShowProject(item, query)));
                         }
-                        header.IsVisible = versions.IsVisible = required.Children.Count > 0;
+                        headerRow.IsVisible = versions.IsVisible = required.Children.Count > 0;
                         loaded = true;
                     }
                     catch (Exception) when (request.IsCancellationRequested) { }

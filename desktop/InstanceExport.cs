@@ -50,7 +50,10 @@ public sealed partial class MainWindow
             name.CaretIndex = original.Length;
         };
         var tree = new StackPanel();
-        var contents = SetupCard(T("导出内容列表", "Export contents", "匯出內容清單"), tree, new Thickness(25, 38, 15, 15));
+        var exportBody = new StackPanel { Spacing = 12 };
+        exportBody.Children.Add(BuildInstanceBackupCard(id, instance));
+        exportBody.Children.Add(tree);
+        var contents = SetupCard(T("导出内容列表", "Export contents", "匯出內容清單"), exportBody, new Thickness(25, 38, 15, 15));
         var advanced = new StackPanel { Margin = new Thickness(25, 0, 23, 20) };
         var optionsCard = MyCard.Collapsible(T("高级选项", "Advanced options", "進階選項"), advanced);
         optionsCard.IsEnabled = false;
@@ -174,6 +177,7 @@ public sealed partial class MainWindow
             warning.Margin = new Thickness(0, 2, 0, 8);
             warning.IsVisible = false;
             advanced.Children.Add(warning);
+            var diffOnly = Choice(advanced, T("只导出与上次导出不同的文件", "Only export files changed since the last export", "只匯出自上次匯出後變更的檔案"), selected: false);
             var offline = Choice(advanced, T("打包资源文件，以避免在导入时下载", "Bundle resources to avoid downloads on import", "打包資源檔案，以避免匯入時下載"), selected: false);
             var modrinth = Choice(advanced, T("仅从 Modrinth 下载资源文件","Download resources only from Modrinth","僅從 Modrinth 下載資源檔案"), selected:false);
             var hint = D.Hint(D.HintText(T("若不勾选 “JimmCL 启动器程序”，导出时才能在 “保存类型” 中选择 .mrpack 格式！",
@@ -204,7 +208,7 @@ public sealed partial class MainWindow
                     bool preferModrinth = !includeLauncher && modrinth.IsChecked == true;
                     string suggestion = Packs.SafeName(title + (number.Length == 0 ? "" : " " + number)) + (preferModrinth ? ".mrpack" : ".zip");
                     var options = new PackExport(title, number.Length == 0 ? "1.0.0" : number, [], false, false, offline.IsChecked == true,
-                        selection(), includeLauncher, includeLauncher && custom.IsChecked == true);
+                        selection(), includeLauncher, includeLauncher && custom.IsChecked == true, diffOnly.IsChecked == true);
                     if (await (chooseOutput != null ? chooseOutput(suggestion) : ChooseExportPath(suggestion, includeLauncher, preferModrinth)) is not { } path) return;
                     if (ctx.Version != id || ctx.Instance != instance) return;
                     await Run(ct => new Packs(ctx, new Catalog(ctx)).Export(Path.GetDirectoryName(path)!, options, ct, Path.GetFileName(path)));

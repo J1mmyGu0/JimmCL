@@ -133,23 +133,49 @@ public sealed partial class MainWindow
         {
             Server = address, ServerPort = port, OfflineSkinPath = ctx.Account.Type == "legacy" ? ctx.OfflineSkinPath : null
         };
+        Report(T("正在备份存档与配置…","Backing up saves and config…","正在備份存檔與設定…"));
+        Maintenance.InstanceBackupInfo? launchBackup = null;
+        string instanceDir = Maintenance.InstanceBackups.InstanceDirectory(ctx, id);
+        try
+        {
+            if (Maintenance.InstanceBackups.PendingCrash(ctx, id, instanceDir) is { } crash)
+            {
+                bool restore = await ctx.ConfirmAsync(
+                    T("检测到上次游戏异常退出。是否一键回滚存档与配置到启动前的自动备份？",
+                        "The previous game session exited abnormally. Roll saves and config back to the pre-launch backup?",
+                        "偵測到上次遊戲異常結束。是否一鍵還原存檔與設定到啟動前的自動備份？"),
+                    T("异常退出恢复","Crash recovery","異常結束復原"), T("一键回滚","Roll back","一鍵還原"));
+                if (restore)
+                {
+                    int restored = await Task.Run(() => Maintenance.InstanceBackups.RestoreAsync(ctx, id, instanceDir, crash, token), token);
+                    Maintenance.InstanceBackups.DismissCrash(ctx, id);
+                    Report(T($"已回滚 {restored} 个文件","Rolled back "+restored+" files","已還原 "+restored+" 個檔案"), HintKind.Green);
+                }
+                else Maintenance.InstanceBackups.DismissCrash(ctx, id);
+            }
+            launchBackup = await Task.Run(() => Maintenance.InstanceBackups.CreateBackup(ctx, id, instanceDir, true, token), token);
+        }
+        catch (OperationCanceledException) { throw; }
+        catch (Exception ex) { Report(T("自动备份存档失败：","Automatic save backup failed: ","自動備份存檔失敗：") + ex.Message, HintKind.Red); }
         Report(T("正在准备游戏…","Preparing Minecraft…","正在準備遊戲…"));
         var process = await engine.LaunchAsync(id, options, ctx.GetAccountAsync,
             TaskProgress(), run, token);
+Maintenance.InstanceBackups.MarkRunning(ctx, id, launchBackup?.Archive, process.Id);
         gamePresence.Started(run);
         OnSocialGameChanged();
         playlist.OnGameStarted();
         Report(T("游戏已启动","Minecraft started","遊戲已啟動") + " · " + id, HintKind.Green);
         var visibility = S.VisibilityMode ?? (S.HideDuringPlay ? 2 : 4);
+        _ = WaitForGame();
         if (visibility == 0) { Close(); return; }
         if (visibility is 1 or 2) Hide();
         if (visibility == 3) WindowState = WindowState.Minimized;
-        _ = WaitForGame();
         async Task WaitForGame()
         {
             try
             {
                 await process.WaitForExitAsync(closing.Token);
+                Maintenance.InstanceBackups.MarkExited(ctx, id, process.Id, process.ExitCode);
                 if (disposed) return;
                 gamePresence.Exited(run);
                 OnSocialGameChanged();
@@ -158,7 +184,18 @@ public sealed partial class MainWindow
                 if (!IsVisible && runningGames == 0) Show();
                 Report($"{id} · {T("游戏已退出","Game exited","遊戲已結束")} ({process.ExitCode})");
             }
-            catch (OperationCanceledException) { }
+            catch (OperationCanceledException)
+            {
+                // The launcher is closing while the game may still be running. Stop
+                // treating this session as crash-monitored so a normal exit later is
+                // not reported as a crash on the next launch.
+                try
+                {
+                    if (process.HasExited) Maintenance.InstanceBackups.MarkExited(ctx, id, process.Id, process.ExitCode);
+                    else Maintenance.InstanceBackups.DismissCrash(ctx, id);
+                }
+                catch (Exception ex) when (ex is IOException or InvalidOperationException) { }
+            }
             catch (Exception ex) { Report(ex.Message, HintKind.Red); }
         }
     }

@@ -24,6 +24,12 @@ internal static class LayoutTests
             "a legacy override changed the JimmCL registration");
         Environment.SetEnvironmentVariable("JIMMCL_CURSEFORGE_API_KEY",null,EnvironmentVariableTarget.Process);
         Environment.SetEnvironmentVariable("JIMMCL_BUILDER_MOD_API_KEY",null,EnvironmentVariableTarget.Process);
+        if (args.Contains("--transfer-only"))
+        {
+            TransferChecks.Run(Require);
+            Console.WriteLine($"PASS {checks} transfer assertions");
+            return;
+        }
         Require(!typeof(DesktopContext).Assembly.GetManifestResourceNames().Contains("JimmCL.CurseForge.zlib"),
             "ordinary source builds should not contain a distribution key");
         AppBuilder.Configure<App>().UseSkia().UseHeadless(new AvaloniaHeadlessPlatformOptions
@@ -97,7 +103,7 @@ internal static class LayoutTests
             Console.WriteLine($"PASS {checks} Microsoft account assertions");
             return;
         }
-        Require(JimmCL.Desktop.Updates.UpdateReleaseParser.CurrentVersion() == "2.0.003" &&
+Require(JimmCL.Desktop.Updates.UpdateReleaseParser.CurrentVersion() == "2.1.0" &&
             JimmCL.Desktop.Updates.UpdateReleaseParser.IsNewerVersion("2.0.003","1.3.007") &&
             JimmCL.Desktop.Updates.UpdateReleaseParser.IsNewerVersion("2.0.003","2.0.0") &&
             JimmCL.Desktop.Updates.UpdateReleaseParser.IsNewerVersion("2.0.003","2.0.001") &&

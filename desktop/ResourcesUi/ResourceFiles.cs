@@ -10,6 +10,18 @@ internal static class ResourceFiles
 {
     public static readonly StringComparison IgnoreCase = StringComparison.OrdinalIgnoreCase;
     private const long MaxDownload = 4L * 1024 * 1024 * 1024;
+    // Number of resource files that may download at the same time. Configured by Setup.
+    public static int ResourceParallelism { get; set; } = 3;
+
+    internal static bool IsTransient(Exception ex) => ex switch
+    {
+        HttpRequestException { StatusCode: null } => true,
+        HttpRequestException { StatusCode: { } status } => status is System.Net.HttpStatusCode.RequestTimeout
+            or System.Net.HttpStatusCode.TooManyRequests || (int)status is 425 || (int)status >= 500,
+        TaskCanceledException => true,
+        IOException => true,
+        _ => false
+    };
 
     public static string Leaf(string name)
     {
@@ -47,6 +59,45 @@ internal static class ResourceFiles
     }
 
     public static string TempIn(string folder) => Path.Combine(folder, ".jimmcl-" + Guid.NewGuid().ToString("N"));
+
+    // Runs independent file downloads with bounded concurrency. The first failure
+    // cancels the remaining work so callers can clean their staging folder safely.
+    public static async Task ForEachParallelAsync<T>(IReadOnlyList<T> items, int parallelism,
+        Func<T, int, CancellationToken, Task> action, CancellationToken ct)
+    {
+        if (items.Count == 0) return;
+        int limit = Math.Clamp(parallelism, 1, 8);
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        var semaphore = new SemaphoreSlim(limit, limit);
+        var tasks = new Task[items.Count];
+        for (int i = 0; i < items.Count; i++)
+        {
+            int index = i;
+            tasks[i] = Task.Run(async () =>
+            {
+                await semaphore.WaitAsync(linked.Token).ConfigureAwait(false);
+                try
+                {
+                    linked.Token.ThrowIfCancellationRequested();
+                    await action(items[index], index, linked.Token).ConfigureAwait(false);
+                }
+                catch
+                {
+                    linked.Cancel();
+                    throw;
+                }
+                finally { semaphore.Release(); }
+            }, linked.Token);
+        }
+        try { await Task.WhenAll(tasks).ConfigureAwait(false); }
+        catch
+        {
+            var failure = tasks.Where(t => t.IsFaulted).SelectMany(t => t.Exception!.InnerExceptions)
+                .FirstOrDefault(e => e is not OperationCanceledException);
+            if (failure != null) throw failure;
+            throw;
+        }
+    }
     public static bool IsMod(string filename) => Path.GetExtension(filename).ToLowerInvariant() is ".jar" or ".zip" or ".litemod";
 
     public static void VerifyArchive(string filename, Kind kind)
@@ -61,6 +112,9 @@ internal static class ResourceFiles
         }
     }
 
+    // Downloads support HTTP Range resume: a partial file left by a failed attempt
+    // (or a previous launch) is continued instead of restarting from zero. Transient
+    // network/HTTP errors are retried automatically with short backoff.
     public static async Task Fetch(HttpClient client, ResourceFile file, string target, CancellationToken ct, Game.TaskTransfer? transfer = null)
     {
         if (!Uri.TryCreate(file.Url, UriKind.Absolute, out var link) ||
@@ -71,29 +125,130 @@ internal static class ResourceFiles
         if (file.Hash.Length is not (40 or 128) || !file.Hash.All(Uri.IsHexDigit))
             throw new InvalidDataException("Missing file checksum: " + file.Name);
         if (file.Size > MaxDownload || file.Size < 0) throw new InvalidDataException(file.Name);
-        using var response = await client.GetAsync(link, HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false);
-        response.EnsureSuccessStatusCode();
-        if (response.Content.Headers.ContentLength > MaxDownload) throw new InvalidDataException(file.Name);
+
+        const int attempts = 3;
+        Exception? last = null;
+        for (int attempt = 0; attempt < attempts; attempt++)
+        {
+            ct.ThrowIfCancellationRequested();
+            if (attempt > 0) await Task.Delay(400 * attempt, ct).ConfigureAwait(false);
+            try
+            {
+                await FetchAttempt(client, link, file, target, ct, transfer).ConfigureAwait(false);
+                return;
+            }
+            catch (Exception ex) when (!ct.IsCancellationRequested && IsTransient(ex))
+            {
+                last = ex;
+                if (attempt < attempts - 1) continue;
+                throw;
+            }
+            catch (InvalidDataException)
+            {
+                // A bad/partial response is never resumed: remove it before retrying or failing.
+                try { File.Delete(target); } catch (Exception) { }
+                throw;
+            }
+            catch (HttpRequestException)
+            {
+                try { File.Delete(target); } catch (Exception) { }
+                throw;
+            }
+        }
+        throw last ?? new InvalidOperationException(file.Name);
+    }
+
+    private static async Task FetchAttempt(HttpClient client, Uri link, ResourceFile file, string target, CancellationToken ct,
+        Game.TaskTransfer? transfer)
+    {
+        long existing = File.Exists(target) ? new FileInfo(target).Length : 0;
+        if (existing > 0)
+        {
+            if ((file.Size > 0 && existing > file.Size) || existing > MaxDownload)
+            {
+                File.Delete(target);
+                existing = 0;
+            }
+            else if (file.Size > 0 && existing == file.Size && await HashMatches(target, file, ct).ConfigureAwait(false))
+            {
+                transfer?.FileProgress(existing, existing);
+                return;
+            }
+        }
+        using var request = new HttpRequestMessage(HttpMethod.Get, link);
+        if (existing > 0) request.Headers.Range = new System.Net.Http.Headers.RangeHeaderValue(existing, null);
+        using var response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false);
+        if (existing > 0 && response.StatusCode == System.Net.HttpStatusCode.RequestedRangeNotSatisfiable)
+        {
+            // Server no longer accepts our partial range (file changed or stale part): restart cleanly.
+            File.Delete(target);
+            throw new HttpRequestException("Range restart");
+        }
+        long offset = 0;
+        if (existing > 0 && response.StatusCode == System.Net.HttpStatusCode.PartialContent)
+        {
+            var range = response.Content.Headers.ContentRange;
+            if (range?.From != existing)
+            {
+                File.Delete(target);
+                throw new HttpRequestException("Invalid partial response");
+            }
+            offset = existing;
+        }
+        else
+        {
+            response.EnsureSuccessStatusCode();
+            if (existing > 0) File.Delete(target);
+        }
+        if (response.Content.Headers.ContentLength is > MaxDownload) throw new InvalidDataException(file.Name);
+        if (file.Size > 0 && offset + response.Content.Headers.ContentLength > file.Size)
+            throw new InvalidDataException("File verification failed: " + file.Name);
         using var hash = IncrementalHash.CreateHash(file.Hash.Length == 40 ? HashAlgorithmName.SHA1 : HashAlgorithmName.SHA512);
-        await using var input = await response.Content.ReadAsStreamAsync(ct).ConfigureAwait(false);
-        await using var output = new FileStream(target, FileMode.CreateNew, FileAccess.Write, FileShare.None, 81920, true);
         byte[] buffer = new byte[81920];
-        long size = 0;
+        if (offset > 0)
+        {
+            await using var previous = File.OpenRead(target);
+            int carried;
+            while ((carried = await previous.ReadAsync(buffer, ct).ConfigureAwait(false)) > 0)
+                hash.AppendData(buffer, 0, carried);
+        }
+        await using var input = await response.Content.ReadAsStreamAsync(ct).ConfigureAwait(false);
+        await using var output = new FileStream(target, FileMode.OpenOrCreate, FileAccess.Write, FileShare.None, 81920, true);
+        output.SetLength(offset);
+        output.Position = offset;
+        long size = offset;
+        long total = file.Size > 0 ? file.Size : offset + response.Content.Headers.ContentLength ?? 0;
+        transfer?.FileProgress(size, total);
         int read;
         while ((read = await input.ReadAsync(buffer, ct).ConfigureAwait(false)) > 0)
         {
             transfer?.RecordDownload(read);
             size += read;
-            transfer?.FileProgress(size, file.Size > 0 ? file.Size : response.Content.Headers.ContentLength ?? 0);
+            transfer?.FileProgress(size, total);
             if (size > MaxDownload || (file.Size > 0 && size > file.Size)) throw new InvalidDataException(file.Name);
             hash.AppendData(buffer, 0, read);
             await output.WriteAsync(buffer.AsMemory(0, read), ct).ConfigureAwait(false);
         }
+        await output.FlushAsync(ct).ConfigureAwait(false);
         if (size == 0 || (file.Size > 0 && size != file.Size) || !Convert.ToHexString(hash.GetHashAndReset()).Equals(file.Hash, IgnoreCase))
             throw new InvalidDataException("File verification failed: " + file.Name);
     }
 
-    public static async Task<string> Download(HttpClient client, ResourceFile file, string dest, Kind kind, CancellationToken ct, Game.TaskTransfer? transfer = null)
+    private static async Task<bool> HashMatches(string path, ResourceFile file, CancellationToken ct)
+    {
+        try
+        {
+            await using var stream = File.OpenRead(path);
+            byte[] digest = file.Hash.Length == 40
+                ? await SHA1.HashDataAsync(stream, ct).ConfigureAwait(false)
+                : await SHA512.HashDataAsync(stream, ct).ConfigureAwait(false);
+            return Convert.ToHexString(digest).Equals(file.Hash, IgnoreCase);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return false; }
+    }
+
+    public static async Task<string> Download(HttpClient client, ResourceFile file, string dest, Kind kind, CancellationToken ct, Game.TaskTransfer? transfer = null,
+        bool resetBatch = true)
     {
         string name = Leaf(file.Name);
         bool allowed = kind switch
@@ -106,10 +261,12 @@ internal static class ResourceFiles
         if (!allowed) throw new InvalidDataException(name);
         string path = Resolve(dest, name);
         if (File.Exists(path)) throw new IOException("File exists: " + path);
-        string temp = TempIn(dest);
+        // Stable partial path lets a cancelled/interrupted download resume on the next attempt.
+        string temp = path + ".jimmcl-part";
+        bool keepPartial = false;
         try
         {
-            transfer?.BeginBatch(1);
+            if (resetBatch) transfer?.BeginBatch(1);
             await Fetch(client, file, temp, ct, transfer);
             VerifyArchive(temp, kind);
             ct.ThrowIfCancellationRequested();
@@ -117,7 +274,12 @@ internal static class ResourceFiles
             transfer?.CompleteFile();
             return path;
         }
-        finally { File.Delete(temp); }
+        catch (Exception ex) when (ex is OperationCanceledException || IsTransient(ex))
+        {
+            keepPartial = true;
+            throw;
+        }
+        finally { if (!keepPartial) File.Delete(temp); }
     }
 
     public static async Task<string> Sha1(string path, CancellationToken ct)

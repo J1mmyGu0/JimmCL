@@ -55,6 +55,8 @@ public sealed partial class DesktopSettings
     public string Arguments { get; set; } = "";
     public int WindowMode { get; set; }
     public int DownloadThreads { get; set; } = 64;
+    // Parallelism for resource/mod/modpack file downloads (not game asset threads).
+    public int ResourceDownloadThreads { get; set; } = 3;
     public int DownloadSpeed { get; set; } = 42;
     public int DownloadSource { get; set; } = 1;
     public int VersionSource { get; set; } = 1;
@@ -145,6 +147,7 @@ public sealed partial class DesktopSettings
     {
         Theme = Theme == 0 ? 0 : 42;
         DownloadThreads = Math.Clamp(DownloadThreads, 1, 256);
+        ResourceDownloadThreads = Math.Clamp(ResourceDownloadThreads, 1, 8);
         DownloadSpeed = Math.Clamp(DownloadSpeed, 0, 42);
         if (DownloadSource is < 0 or > 2) DownloadSource = 1;
         if (VersionSource is < 0 or > 2) VersionSource = 1;

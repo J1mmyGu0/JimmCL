@@ -7,7 +7,8 @@ using static JimmCL.Desktop.ResourcesUi.ResourceFiles;
 namespace JimmCL.Desktop.ResourcesUi;
 
 internal sealed record PackExport(string Name, string Version, string[] Folders, bool IncludeSettings, bool IncludeWorlds,
-    bool Offline, IReadOnlySet<string>? Selection = null, bool IncludeLauncher = false, bool IncludeCustom = false);
+    bool Offline, IReadOnlySet<string>? Selection = null, bool IncludeLauncher = false, bool IncludeCustom = false,
+    bool DiffOnly = false);
 
 internal sealed class Packs(DesktopContext context, Catalog catalog)
 {
@@ -201,23 +202,22 @@ internal sealed class Packs(DesktopContext context, Catalog catalog)
         string description = context.T("仅安装可信来源的整合包。将创建独立实例", "Install packs from trusted sources only. Create isolated instance",
             "只安裝可信來源的整合包。將建立獨立實例");
         if (!await context.ConfirmAsync($"{description}\n{name} · Minecraft {mc}  {loader} {version}\n{items.Length} files")) return;
-        var staging = TempIn(versions);
+        // Keep a per-archive staging folder until the pack is installed so interrupted
+        // parallel downloads can resume from their partial files on the next attempt.
+        var archiveInfo = new FileInfo(archive);
+        string stamp = $"{archiveInfo.FullName}|{archiveInfo.Length}|{archiveInfo.LastWriteTimeUtc.Ticks}";
+        string stagingKey = Convert.ToHexString(System.Security.Cryptography.SHA1.HashData(System.Text.Encoding.UTF8.GetBytes(stamp)))[..16];
+        string staging = Resolve(versions, ".jimmcl-pack-" + stagingKey);
         Directory.CreateDirectory(staging);
-        try
-        {
-            int i = 0;
-            long downloadSize = 0;
+        long declaredSize = 0;
             var downloads = items.Where(item => modrinth
                 ? item["env"].Field("client") is not ("unsupported" or "optional")
                 : !item.Field("required").Equals("false", IgnoreCase)).ToArray();
-            var transfer = context.Window.TaskProgress();
-            transfer.BeginBatch(downloads.Length);
+            var jobs = new List<(ResourceFile File, string Relative)>();
             foreach (var item in downloads)
             {
-                ct.ThrowIfCancellationRequested();
-                transfer.Report($"{name} · {++i}/{downloads.Length}");
-                ResourceFile file;
                 string relative;
+                ResourceFile file;
                 if (modrinth)
                 {
                     relative = item.Field("path");
@@ -232,15 +232,28 @@ internal sealed class Packs(DesktopContext context, Catalog catalog)
                     string assetFolder = IsMod(file.Name) && !file.Name.EndsWith(".zip", IgnoreCase) ? "mods" : "resourcepacks";
                     relative = assetFolder + "/" + Leaf(file.Name);
                 }
-                if (file.Size > MaxUnpacked - downloadSize) throw new InvalidDataException(relative);
-                string dest = PackPath(staging, relative);
-                Directory.CreateDirectory(Path.GetDirectoryName(dest)!);
-                await Fetch(context.Http, file, dest, ct, transfer);
-                downloadSize += new FileInfo(dest).Length;
-                if (downloadSize > MaxUnpacked) throw new InvalidDataException(relative);
-                if (relative.StartsWith("mods/", IgnoreCase)) VerifyArchive(dest, Kind.Mod);
-                transfer.CompleteFile();
+                if (file.Size > MaxUnpacked - declaredSize) throw new InvalidDataException(relative);
+                declaredSize += file.Size;
+                _ = PackPath(staging, relative); // validate the relative path before starting workers
+                jobs.Add((file, relative));
             }
+            var transfer = context.Window.TaskProgress();
+            transfer.BeginBatch(jobs.Count);
+            int completed = 0;
+            long downloadSize = 0;
+            await ForEachParallelAsync(jobs, ResourceParallelism, async (job, _, token) =>
+            {
+                token.ThrowIfCancellationRequested();
+                string dest = PackPath(staging, job.Relative);
+                Directory.CreateDirectory(Path.GetDirectoryName(dest)!);
+                await Fetch(context.Http, job.File, dest, token, transfer);
+                long actual = new FileInfo(dest).Length;
+                if (Interlocked.Add(ref downloadSize, actual) > MaxUnpacked) throw new InvalidDataException(job.Relative);
+                if (job.Relative.StartsWith("mods/", IgnoreCase)) VerifyArchive(dest, Kind.Mod);
+                int done = Interlocked.Increment(ref completed);
+                transfer.Report($"{name} · {done}/{jobs.Count}");
+                transfer.CompleteFile();
+            }, ct);
             transfer.BeginBatch(0);
             await Extract(zip, basePath + overrides + "/", staging, false, true, ct);
             if (modrinth) await Extract(zip, basePath + "client-overrides/", staging, false, true, ct);
@@ -257,8 +270,6 @@ internal sealed class Packs(DesktopContext context, Catalog catalog)
             context.Status(destination, HintKind.Green);
             context.Refresh();
         }
-        finally { if (Directory.Exists(staging)) Directory.Delete(staging, true); }
-    }
 
     private static bool IsPackSource(string url) => Uri.TryCreate(url, UriKind.Absolute, out var uri) &&
         uri.Scheme == Uri.UriSchemeHttps && uri.IsDefaultPort && uri.UserInfo.Length == 0 &&
@@ -304,9 +315,10 @@ internal sealed class Packs(DesktopContext context, Catalog catalog)
         });
         // Re-enumerate at export time. Neither a preset nor stale UI state can supply
         // arbitrary paths. Large worlds must not stall the window's animation clock.
-        var items = await Task.Run(async () =>
+        var (items, digests) = await Task.Run(async () =>
         {
             var selection = PackItem.Scan(instance, javaPath).Where(Selected).ToArray();
+            var hashes = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
             long total = 0;
             foreach (var item in selection)
             {
@@ -321,12 +333,32 @@ internal sealed class Packs(DesktopContext context, Catalog catalog)
                     if (files.Count >= 99999 || size > MaxUnpacked - total || entry.EndsWith(".txt", IgnoreCase) && size > 4194304)
                         throw new InvalidDataException(context.T("导出内容过多。", "Pack is too large.", "匯出內容過多。"));
                     total += size;
-                    string hash = !options.Offline && item.Hosted ? await Sha1(source, ct) : "";
+                    string digest = await Sha1(source, ct);
+                    hashes[entry] = digest;
+                    string hash = !options.Offline && item.Hosted ? digest : "";
                     files.Add((entry, hash, size));
                 }
             }
-            return selection;
+            return (selection, hashes);
         }, ct);
+        var allFiles = files.ToList();
+        string baselinePath = Path.Combine(context.Data, "export-baseline", SafeName(context.Version) + ".json");
+        int skippedDiff = 0;
+        if (options.DiffOnly)
+        {
+            var baseline = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            try
+            {
+                if (File.Exists(baselinePath) && JsonSerializer.Deserialize<Dictionary<string, string>>(await File.ReadAllTextAsync(baselinePath, ct)) is { } loaded)
+                    foreach (var pair in loaded) baseline[pair.Key] = pair.Value;
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException) { }
+            files = allFiles.Where(f => !baseline.TryGetValue(f.Entry, out string? old) ||
+                old != $"{f.Size}:{digests.GetValueOrDefault(f.Entry, "")}").ToList();
+            skippedDiff = allFiles.Count - files.Count;
+        }
+        Dictionary<string, string>? baselineSnapshot = allFiles.Count == 0 ? null :
+            allFiles.ToDictionary(f => f.Entry, f => $"{f.Size}:{digests.GetValueOrDefault(f.Entry, "")}", StringComparer.OrdinalIgnoreCase);
         var links = options.Offline ? new Dictionary<string, string>() :
             await catalog.HostedFiles(files.Where(x => x.Hash.Length != 0).Select(x => x.Hash), ct);
         var downloads = new List<object>();
@@ -345,6 +377,10 @@ internal sealed class Packs(DesktopContext context, Catalog catalog)
         var message = context.T($"整合包内含 {bundled.Count} 个文件，另有 {downloads.Count} 项需下载。分享前请核对分发许可。",
             $"Bundle {bundled.Count} files and link {downloads.Count} downloads. Check redistribution rights before sharing.",
             $"整合包內含 {bundled.Count} 個檔案，另有 {downloads.Count} 項需下載。分享前請核對散佈許可。");
+        if (options.DiffOnly)
+            message += "\n" + context.T($"只导出差异文件：导出 {files.Count} 个，跳过 {skippedDiff} 个未变化文件。",
+                $"Diff-only export: {files.Count} changed files, {skippedDiff} unchanged skipped.",
+                $"只匯出差異檔案：匯出 {files.Count} 個，略過 {skippedDiff} 個未變更檔案。");
         if (items.Any(i => i.Section == PackSection.Worlds))
             message += "\n" + context.T("已选择世界存档，可能包含玩家数据。", "World saves may include player data.", "已選擇世界存檔，可能包含玩家資料。");
         if (options.IncludeCustom || items.Any(i => i.Section is PackSection.Screenshots or PackSection.Personal or PackSection.Servers or PackSection.Maps))
@@ -401,6 +437,17 @@ internal sealed class Packs(DesktopContext context, Catalog catalog)
                 finally { File.Delete(outer); }
             }
             else File.Move(tmp, path);
+            if (baselineSnapshot != null)
+            {
+                try
+                {
+                    Directory.CreateDirectory(Path.GetDirectoryName(baselinePath)!);
+                    string tempBaseline = baselinePath + "." + Guid.NewGuid().ToString("N") + ".tmp";
+                    await File.WriteAllTextAsync(tempBaseline, JsonSerializer.Serialize(baselineSnapshot), ct);
+                    File.Move(tempBaseline, baselinePath, true);
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+            }
             context.Status(path, HintKind.Green);
         }
         finally { File.Delete(tmp); }

@@ -130,7 +130,7 @@ public sealed partial class MainWindow
                 break;
             case "system":
                 S.DownloadSource = S.VersionSource = S.DownloadNameFormat = 1;
-                S.DownloadSpeed = 42; S.DownloadThreads = 64;
+                S.DownloadSpeed = 42; S.DownloadThreads = 64; S.ResourceDownloadThreads = 3;
                 S.CommunitySource = 2; S.ModNameStyle = 0;
                 S.UpdateSnapshot = S.UpdateRelease = false;
                 S.Animations = true;

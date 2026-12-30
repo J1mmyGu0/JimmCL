@@ -703,6 +703,7 @@ public sealed partial class MainWindow
     {
         GameEngine.ConfigureLimits(S.DownloadThreads, S.DownloadSpeed);
         GameEngine.ConfigureSources(S.DownloadSource, S.VersionSource);
+        JimmCL.Desktop.ResourcesUi.ResourceFiles.ResourceParallelism = S.ResourceDownloadThreads;
     }
 
     Control DownloadSettings()
@@ -753,19 +754,22 @@ public sealed partial class MainWindow
             i => S.DownloadThreads = i+1, i => (i+1).ToString(CultureInfo.CurrentCulture));
         var speed = Limit("SliderDownloadSpeed",0,42,S.DownloadSpeed,i => S.DownloadSpeed = i,
             i => i == 42 ? T("无限制","Unlimited","無限制") : $"{GameEngine.SpeedLimitBytes(i) / 1048576d:0.#} M/s");
+        var resourceThreads = Limit("SliderResourceDownloadThreads",1,8,S.ResourceDownloadThreads,
+            i => S.ResourceDownloadThreads = i, i => i.ToString(CultureInfo.CurrentCulture));
         var fields = SetupRows(
             (T("文件下载源","File source","檔案下載源"), files),
             (T("版本列表源","Version list source","版本清單源"), versions),
             (T("最大线程数","Max threads","最大執行緒數"), threads),
-            (T("速度限制","Speed limit","速度限制"), speed));
-        fields.RowDefinitions = new("28,7,28,7,27,0,27,0,Auto");
+            (T("速度限制","Speed limit","速度限制"), speed),
+            (T("资源并行下载数","Resource downloads","資源並行下載數"), resourceThreads));
+        fields.RowDefinitions = new("28,7,28,7,27,7,27,7,27,0,Auto");
         if (ctx.Language != "en-US") fields.ColumnDefinitions[0].Width = new GridLength(105);
-        Cell(fields,SetupLabel(T("目标文件夹","Destination","目標資料夾")),8,0);
+        Cell(fields,SetupLabel(T("目标文件夹","Destination","目標資料夾")),10,0);
         var help = Text(T("请在 启动 → 版本选择 → 文件夹列表 中更改下载目标文件夹。\n在某个文件夹或游戏版本上右键，即可选择打开对应文件夹。",
             "Change the destination under Play → Select version → Folders. Right-click a folder or game version to open it.",
             "請在 啟動 → 版本選擇 → 資料夾清單 中更改下載目標資料夾。\n在資料夾或版本上按右鍵即可開啟。"));
         help.Opacity = .5;
-        Cell(fields,help,8,1);
+        Cell(fields,help,10,1);
         return SetupCard(T("下载","Download","下載"),fields,new Thickness(25,37,25,20));
     }
 
