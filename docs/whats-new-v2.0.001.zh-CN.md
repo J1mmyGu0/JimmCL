@@ -99,9 +99,9 @@ v2.0.0 里关掉启动器就会清空的私聊，现在**按群组、按对象�
 - **熟悉的蓝色。** [星空蓝和原版蓝](../assets/screenshots/avalonia/theme.png)都在。确认、输入、登录和首次使用网络时的提示，照着旧版的标题、分隔线、按钮和开合动画重新做过。文字渲染、下拉箭头和小按钮也有调整。「功能隐藏」能分开隐藏社交及其子页，按 F12 可以临时找回来。
 - **原来的世界。** 可以继续使用旧 JimmCL 记录的游戏目录、各版本的独立存档和 Mod 目录。相对路径、背景图、音乐、衣柜备份、已有服务器、插件和 Horizon 目录也有对应的读取处理。已有的新版设置优先。导入偏好不会复制旧账号的登录凭据，必要时要重新登录。
 - **找资源。** Mod 管理能重新显示模组包里提供的图标，Horizon Mod 的标志也调整了。Modrinth、CurseForge、构筑者、世界安装、LittleSkin 衣柜、Horizon 多实例和 Lunar 配置在 v1.3.007 就有，老玩家可以照旧用。
-- **运行环境。** 本次发布面向 Windows x64，使用 .NET 10 运行时。缺少运行环境或小蓝盾时，提示会按系统给出对应指引。本次没有发布 macOS 或 Linux 安装包。正版与离线入口都保留了。
+- **运行环境。** Windows x64 使用 .NET 10 运行时。Mac 版按 Apple 芯片和 Intel 分开打包，解压后可看到 JimmCL.app，内含运行时，尚未通过 Apple 公证。小蓝盾仅支持 Windows。正版与离线入口都保留了。
 
-如果你还在用 **v2.0.0**，它的更新器可能找不到这次的安装文件，请到 [GitHub](https://github.com/J1mmyGu0/JimmCL/releases/tag/v2.0.001) 或 [GitCode](https://gitcode.com/J1mmyGu0/JimmCL/releases) 下载新版 EXE。沿用原来的目录即可，重要存档记得先备份。
+今后 Windows 会自动选择 EXE，Mac 会选择适合这台电脑的应用包。如果 **v2.0.0 或早期的 v2.0.001** 仍提示缺少 Windows ZIP，请到 [GitHub](https://github.com/J1mmyGu0/JimmCL/releases/tag/v2.0.001) 或 [GitCode](https://gitcode.com/J1mmyGu0/JimmCL/releases) 下载新版 EXE。沿用原来的目录即可，重要存档记得先备份。
 
 至于屋顶，Maple 回消息了。
 

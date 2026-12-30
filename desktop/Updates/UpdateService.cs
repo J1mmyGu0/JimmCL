@@ -400,7 +400,7 @@ public sealed class UpdateService(DesktopContext context)
                 }
                 var candidate = platform == null ? null : UpdateReleaseParser.MatchCandidate(release, platform);
                 if (candidate != null) return (source, release, candidate);
-                // The legacy EXE channel may be ahead of the desktop channel. Never use it as a substitute.
+                // A mirror may still be publishing the package for this platform.
                 if (missing == null || UpdateReleaseParser.IsNewerVersion(release.Version, missing.Version))
                     missing = release;
             }
@@ -445,9 +445,9 @@ public sealed class UpdateService(DesktopContext context)
             string channel = source == 2 ? "GitCode" : "GitHub";
             string platform = UpdatePlatform.Current()?.Id ?? System.Runtime.InteropServices.RuntimeInformation.RuntimeIdentifier;
             SetStatus(
-                $"{channel} 的 JimmCL {release.Tag} 未提供适用于 {platform} 的桌面 ZIP。当前版本保持不变。",
-                $"JimmCL {release.Tag} on {channel} has no desktop ZIP for {platform}. The current version will be kept.",
-                $"{channel} 的 JimmCL {release.Tag} 未提供適用於 {platform} 的桌面 ZIP。目前版本保持不變。", notify: manual);
+                $"{channel} 暂未提供适合这台电脑的 JimmCL {release.Tag} 更新包（{platform}），已保留当前版本。",
+                $"{channel} has no JimmCL {release.Tag} update for this computer ({platform}). Your current version is unchanged.",
+                $"{channel} 暫未提供適合這台電腦的 JimmCL {release.Tag} 更新套件（{platform}），已保留目前版本。", notify: manual);
             return;
         }
 
@@ -594,6 +594,15 @@ public sealed class UpdateService(DesktopContext context)
 
     private static bool IsLauncherProcess(string path)
     {
+        if (OperatingSystem.IsWindows())
+        {
+            // Only the standalone Windows host sets the desktop entry assembly and
+            // identifies itself as WindowsHost, even if the user renamed the file.
+            return System.Reflection.Assembly.GetEntryAssembly() == typeof(UpdateService).Assembly &&
+                string.Equals(path, Environment.ProcessPath, StringComparison.OrdinalIgnoreCase) &&
+                string.Equals(System.Diagnostics.FileVersionInfo.GetVersionInfo(path).OriginalFilename,
+                    "JimmCL.WindowsHost.dll", StringComparison.OrdinalIgnoreCase);
+        }
         string stem = Path.GetFileNameWithoutExtension(path);
         if (!stem.StartsWith("JimmCL", StringComparison.OrdinalIgnoreCase)) return false;
         string lower = stem.ToLowerInvariant();

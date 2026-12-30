@@ -16,7 +16,11 @@ internal sealed record UpdateReleaseInfo(string Tag, string Version, string Page
 }
 
 internal sealed record UpdateCandidate(UpdateReleaseInfo Release, UpdateAsset Archive,
-    UpdateAsset Checksum, string Platform, string Sha256);
+    UpdateAsset Checksum, string Platform, string Sha256)
+{
+    internal bool IsWindowsExe => Platform.StartsWith("win-", StringComparison.Ordinal) &&
+        Archive.Name.EndsWith(".exe", StringComparison.OrdinalIgnoreCase);
+}
 
 internal sealed class UpdatePlatform
 {
@@ -56,8 +60,10 @@ internal sealed class UpdatePlatform
         };
         if (os is null || arch is null) return null;
         string id = os + "-" + arch;
-        return Supported.FirstOrDefault(platform => platform.Id == id);
+        return ForId(id);
     }
+
+    internal static UpdatePlatform? ForId(string id) => Supported.FirstOrDefault(platform => platform.Id == id);
 
     public static bool MatchesAsset(string assetName, UpdatePlatform current)
     {
@@ -239,9 +245,12 @@ internal static class UpdateReleaseParser
 
     internal static UpdateCandidate? MatchCandidate(UpdateReleaseInfo release, UpdatePlatform platform)
     {
-        var matches = release.Assets
-            .Where(asset => IsCompatibleArchive(asset.Name, release.Tag, release.Version, platform))
-            .ToList();
+        bool windows = platform.Id.StartsWith("win-", StringComparison.Ordinal);
+        // The public Windows build has always used one unsuffixed x64 EXE.
+        // Never install an alternate edition, Windows ZIP or source archive.
+        var matches = release.Assets.Where(asset => windows
+            ? platform.Id == "win-x64" && asset.Name == $"JimmCL-{release.Tag}.exe"
+            : IsCompatibleArchive(asset.Name, release.Tag, release.Version, platform)).ToList();
         if (matches.Count > 1) throw new InvalidDataException("Ambiguous platform update asset");
         if (matches.Count == 0) return null;
 
@@ -251,8 +260,9 @@ internal static class UpdateReleaseParser
         string fullSidecar = archive.Name + ".sha256";
         string shortSidecar = Path.GetFileNameWithoutExtension(archive.Name) + ".sha256";
         var sidecars = release.Assets
-            .Where(asset => string.Equals(asset.Name, fullSidecar, StringComparison.Ordinal) ||
-                            string.Equals(asset.Name, shortSidecar, StringComparison.Ordinal))
+            .Where(asset => windows
+                ? asset.Name == "SHA256SUMS.txt"
+                : asset.Name == fullSidecar || asset.Name == shortSidecar)
             .ToList();
         if (sidecars.Count != 1)
             throw new InvalidDataException("The update requires exactly one matching SHA-256 asset");
@@ -263,8 +273,8 @@ internal static class UpdateReleaseParser
         ValidateAssetUrl(release, checksum);
 
         string? inlineDigest = null;
-        if (release.FromGitCode && string.IsNullOrEmpty(archive.Digest))
-            throw new InvalidDataException("GitCode release metadata has no SHA-256 digest");
+        if ((release.FromGitCode || windows) && string.IsNullOrEmpty(archive.Digest))
+            throw new InvalidDataException("Release metadata has no SHA-256 digest");
         if (!string.IsNullOrEmpty(archive.Digest))
         {
             if (!DigestText.IsMatch(archive.Digest))
@@ -308,7 +318,8 @@ internal static class UpdateReleaseParser
         var match = ChecksumLine.Match(lines[0]);
         if (!match.Success) throw new InvalidDataException("Invalid SHA-256 file");
         string fileName = match.Groups[2].Success ? match.Groups[2].Value.Trim() : "";
-        if (fileName.Length > 0 && !string.Equals(fileName, expectedFileName, StringComparison.Ordinal))
+        if ((fileName.Length > 0 || expectedFileName.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)) &&
+            !string.Equals(fileName, expectedFileName, StringComparison.Ordinal))
             throw new InvalidDataException("SHA-256 file names another asset");
         return match.Groups[1].Value.ToLowerInvariant();
     }
