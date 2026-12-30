@@ -2,6 +2,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Avalonia.Threading;
 using JimmCL.Desktop.Game;
 using JimmCL.Desktop.Clients;
 using JimmCL.Desktop.Social;
@@ -165,6 +166,7 @@ Maintenance.InstanceBackups.MarkRunning(ctx, id, launchBackup?.Archive, process.
         OnSocialGameChanged();
         playlist.OnGameStarted();
         Report(T("游戏已启动","Minecraft started","遊戲已啟動") + " · " + id, HintKind.Green);
+        var playStarted = DateTime.Now;
         var visibility = S.VisibilityMode ?? (S.HideDuringPlay ? 2 : 4);
         _ = WaitForGame();
         if (visibility == 0) { Close(); return; }
@@ -197,6 +199,15 @@ Maintenance.InstanceBackups.MarkRunning(ctx, id, launchBackup?.Archive, process.
                 catch (Exception ex) when (ex is IOException or InvalidOperationException) { }
             }
             catch (Exception ex) { Report(ex.Message, HintKind.Red); }
+            finally
+            {
+                PlaytimeStore.AddSession(ctx.Data, id, playStarted, DateTime.Now);
+                Avalonia.Threading.Dispatcher.UIThread.Post(() =>
+                {
+                    if (!disposed && !closing.IsCancellationRequested && current == "home" && launchingHome == null)
+                        ctx.Refresh();
+                }, Avalonia.Threading.DispatcherPriority.Background);
+            }
         }
     }
 

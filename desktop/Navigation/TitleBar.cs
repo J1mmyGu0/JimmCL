@@ -8,7 +8,7 @@ using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using JimmCL.Desktop.Motion;
-using JimmCL.Desktop.Navigation;
+using D = JimmCL.Desktop.ResourcesUi.DownloadStyle;
 using Shape = Avalonia.Controls.Shapes.Path;
 
 namespace JimmCL.Desktop;
@@ -52,7 +52,7 @@ public sealed partial class MainWindow
         return new Shape
         {
             Name = key, Data = data, Width = width, Height = 20, Stretch = Stretch.None,
-            Stroke = Brushes.White, StrokeThickness = pen, StrokeLineCap = PenLineCap.Round,
+            Stroke = Ink("#F2F4F6"), StrokeThickness = pen, StrokeLineCap = PenLineCap.Round,
             StrokeJoin = PenLineJoin.Round, IsHitTestVisible = false, UseLayoutRounding = false
         };
     }
@@ -138,8 +138,8 @@ public sealed partial class MainWindow
         readonly TitleTrack track = new();
         readonly TitleTrack colorTrack = new();
         readonly SolidColorBrush fill = new(Colors.Transparent);
-        readonly SolidColorBrush ink = new(Colors.White);
-        readonly Color tint = NavigationColor("ColorObject8",Color.Parse("#F3F6FC"));
+        readonly SolidColorBrush ink = new(Color.Parse("#667085"));
+        readonly Color tint = NavigationColor("ColorObject7",Color.Parse("#FCE7F3"));
         public void Attach(bool motion)
         {
             fill.Color = Color.FromArgb(1,tint.R,tint.G,tint.B);
@@ -164,9 +164,13 @@ public sealed partial class MainWindow
             bool selected = button.Classes.Contains("current");
             var oldFill = fill.Color;
             var oldInk = ink.Color;
-            var targetInk = selected ? NavigationColor("ColorObject3",Color.Parse("#2B4BAD")) : Colors.White;
-            var targetFill = selected ? Colors.White
-                : Color.FromArgb(button.IsPressed ? (byte)120 : button.IsPointerOver ? (byte)50 : (byte)1,tint.R,tint.G,tint.B);
+            // Circular icon rail: active tab is filled with the accent,
+            // inactive icons stay muted and gain a soft accent tint on hover.
+            var accent = NavigationColor("ColorObject3",Color.Parse("#DB2777"));
+            var targetInk = selected ? Colors.White
+                : button.IsPointerOver || button.IsPressed ? accent : Color.Parse("#667085");
+            var targetFill = selected ? (button.IsPressed ? NavigationColor("ColorObject2",Color.Parse("#BE185D")) : accent)
+                : Color.FromArgb(button.IsPressed ? (byte)145 : button.IsPointerOver ? (byte)95 : (byte)1,tint.R,tint.G,tint.B);
             double duration = selected ? 120 : button.IsPressed ? 60 : button.IsPointerOver ? 90 : 150;
             colorTrack.Run(button,motion,duration,ms =>
             {
@@ -260,26 +264,35 @@ public sealed partial class MainWindow
     List<Group>? titleGroups;
     Grid outerBar = null!, innerBar = null!;
     TextBlock innerCaption = null!;
+    TextBlock? breadcrumbText;
     Control? titleBrand;
-    TextBlock? titleLogoText;
-    Image? titleLogoImage;
-    Bitmap? titleLogoBitmap;
-    string titleLogoTextValue = "", titleLogoImageValue = "", titleLogoImagePath = "";
-    int titleLogoMode = 1;
-    bool titleLogoClosed;
-    readonly TitleTrack titleSwap = new(), captionSwap = new();
-    void BuildTitleLayers()
+    Button TopBarGlyph(string label,string path,Action click,double size = 16)
     {
-        titleGroups = groups;
+        var icon = D.Glyph(path,size,size);
+        icon.Stroke = Ink("#AEB6C3");
+        icon.StrokeThickness = 1.55;
+        icon.StrokeLineCap = PenLineCap.Round;
+        icon.StrokeJoin = PenLineJoin.Round;
+        icon.HorizontalAlignment = HorizontalAlignment.Center;
+        icon.VerticalAlignment = VerticalAlignment.Center;
+        var button = Bare("chrome",label,icon);
+        button.Width = button.Height = 28;
+        button.UseLayoutRounding = false;
+        button.Click += (_,_) => click();
+        ToolTip.SetTip(button,label);
+        AutomationProperties.SetName(button,label);
+        return button;
+    }
+    Control BuildTitleLayersCore()
+    {
         var bar = new Grid { Background = Brushes.Transparent, ClipToBounds = true };
-        if (S.Theme == 42) bar.Children.Add(new TitleSnow(S.Animations));
         outerBar = new Grid { RenderTransform = new TranslateTransform() };
         titleBrand = Brand(outerBar);
         titleLogoText = new TextBlock
         {
             IsVisible = false, MaxWidth = 205, HorizontalAlignment = HorizontalAlignment.Left,
             VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(18,0,0,0),
-            Foreground = Brushes.White, FontSize = 17, TextTrimming = TextTrimming.CharacterEllipsis,
+            Foreground = Ink("#F2F4F6"), FontSize = 17, TextTrimming = TextTrimming.CharacterEllipsis,
             TextWrapping = TextWrapping.NoWrap, IsHitTestVisible = false
         };
         titleLogoImage = new Image
@@ -291,23 +304,63 @@ public sealed partial class MainWindow
         outerBar.Children.Add(titleBrand);
         outerBar.Children.Add(titleLogoText);
         outerBar.Children.Add(titleLogoImage);
-        outerBar.Children.Add(TabStrip());
+        // Compact breadcrumb: back/forward arrows, a home glyph and the
+        // current section name. Top-level navigation lives in the left icon rail.
+        var backTop = TopBarGlyph(T("返回","Back","返回"), "M11 4 L5 10 L11 16", Back, 15);
+        var forwardTop = TopBarGlyph(T("前进","Forward","前進"), "M5 4 L11 10 L5 16", () => {}, 15);
+        forwardTop.IsEnabled = false;
+        forwardTop.Opacity = .32;
+        var crumbIcon = D.Glyph("M3 10 L10 3 L17 10 M5 9 V17 H15 V9",15,15);
+        crumbIcon.Stroke = Ink("#D9DEE6");
+        crumbIcon.StrokeThickness = 1.55;
+        crumbIcon.StrokeLineCap = PenLineCap.Round;
+        crumbIcon.StrokeJoin = PenLineJoin.Round;
+        breadcrumbText = Text(T("主页","Home","主頁"),13);
+        breadcrumbText.Foreground = Ink("#E2E6EC");
+        breadcrumbText.FontWeight = FontWeight.Medium;
+        var crumb = Line(5,backTop,forwardTop,new Border { Width = 4 },crumbIcon,breadcrumbText);
+        crumb.Margin = new Thickness(100,0,0,0);
+        crumb.HorizontalAlignment = HorizontalAlignment.Left;
+        outerBar.Children.Add(crumb);
         innerCaption = Text("",15);
         innerCaption.TextTrimming = TextTrimming.CharacterEllipsis;
         innerCaption.TextWrapping = TextWrapping.NoWrap;
-        innerCaption.Foreground = Brushes.White;
-        innerCaption.Margin = new Thickness(47,0,88,0);
+        innerCaption.Foreground = Ink("#F2F4F6");
+        innerCaption.Margin = new Thickness(47,0,350,0);
         var back = ChromeButton(T("返回","Back","返回"),"BtnTitleInner",Back,15.6);
         back.HorizontalAlignment = HorizontalAlignment.Left;
         back.Margin = new Thickness(12,0,0,0);
         innerBar = new Grid { RenderTransform = new TranslateTransform(), Children = { innerCaption,back } };
         bar.Children.Add(outerBar);
         bar.Children.Add(innerBar);
-        var controls = Line(4,
-            ChromeButton(T("最小化","Minimize","最小化"),"BtnTitleMin",() => WindowState = WindowState.Minimized),
-            ChromeButton(T("关闭","Close","關閉"),"BtnTitleClose",Close));
+        var bell = TopBarGlyph(T("任务记录","Activity","工作記錄"),
+            "M10 3 C7 3 5 5 5 8 V12 L3 15 H17 L15 12 V8 C15 5 13 3 10 3 Z M8 17 H12", () => OpenPage("activity"));
+        var docs = TopBarGlyph(T("帮助","Help","說明"),
+            "M4 4 H9 L10 5 L11 4 H16 V16 H11 L10 17 L9 16 H4 Z M10 5 V16", () => OpenPage("help"));
+        var downloads = TopBarGlyph(T("下载任务","Downloads","下載工作"),
+            "M10 3 V13 M6 9 L10 13 L14 9 M4 17 H16", () => OpenPage("activity"));
+        var statusDot = new Border { Width = 6, Height = 6, CornerRadius = new CornerRadius(3),
+            Background = Ink("#8B93A1"), VerticalAlignment = VerticalAlignment.Center };
+        var statusText = Text(T("没有运行中的实例","No instance running","沒有執行中的實例"),11.5);
+        statusText.Foreground = Ink("#C1C7D1");
+        var statusPill = new Border
+        {
+            Name = "TopRunStatus", CornerRadius = new CornerRadius(13), Background = Ink("#22262D"),
+            BorderBrush = Ink("#323843"), BorderThickness = new Thickness(1), Padding = new Thickness(10,4),
+            Child = Line(6,statusDot,statusText)
+        };
+        topRunDot = statusDot;
+        topRunText = statusText;
+        UpdateTopRunStatus();
+        var minimize = ChromeButton(T("最小化","Minimize","最小化"),"BtnTitleMin",() => WindowState = WindowState.Minimized);
+        var maximize = TopBarGlyph(T("最大化","Maximize","最大化"), "M4 4 H16 V16 H4 Z", () =>
+            WindowState = WindowState == WindowState.Maximized ? WindowState.Normal : WindowState.Maximized, 13);
+        maximize.Name = "BtnTitleMax";
+        ToolTip.SetTip(maximize,T("最大化 / 还原","Maximize / restore","最大化 / 還原"));
+        var close = ChromeButton(T("关闭","Close","關閉"),"BtnTitleClose",Close);
+        var controls = Line(5,bell,docs,downloads,new Border { Width = 6 },statusPill,new Border { Width = 6 },minimize,maximize,close);
         controls.HorizontalAlignment = HorizontalAlignment.Right;
-        controls.Margin = new Thickness(0,0,12,0);
+        controls.Margin = new Thickness(0,0,10,0);
         bar.Children.Add(controls);
         header.Child = bar;
         if (!titleLogoClosed)
@@ -321,6 +374,38 @@ public sealed partial class MainWindow
             };
         }
         RefreshTitleLogo();
+        return bar;
+    }
+    TextBlock? titleLogoText;
+    Image? titleLogoImage;
+    Bitmap? titleLogoBitmap;
+    Border? topRunDot;
+    TextBlock? topRunText;
+    void UpdateTopRunStatus()
+    {
+        if (topRunDot == null || topRunText == null) return;
+        int count = gamePresence.Count;
+        if (count == 0)
+        {
+            topRunText.Text = T("没有运行中的实例","No instance running","沒有執行中的實例");
+            topRunDot.Background = Ink("#8B93A1");
+        }
+        else
+        {
+            topRunText.Text = count == 1
+                ? T("正在运行：","Running: ","正在執行：") + gamePresence.Current
+                : T($"{count} 个实例运行中",$"{count} instances running",$"{count} 個實例執行中");
+            topRunDot.Background = Blue;
+        }
+    }
+    string titleLogoTextValue = "", titleLogoImageValue = "", titleLogoImagePath = "";
+    int titleLogoMode = 1;
+    bool titleLogoClosed;
+    readonly TitleTrack titleSwap = new(), captionSwap = new();
+    void BuildTitleLayers()
+    {
+        titleGroups = groups;
+        _ = BuildTitleLayersCore();
     }
     void ApplyTitleLogo(int mode,string text,string image)
     {
@@ -408,11 +493,83 @@ public sealed partial class MainWindow
         }
         innerTitle = title;
         if (rebuild || switching) SwitchTitleLayers(inner,!rebuild && S.Animations);
+        if (!ReferenceEquals(railGroups,groups) || railEntries.Count == 0) BuildRail();
+        UpdateBreadcrumb();
         SelectTab(Where(current),!rebuild);
+    }
+    void UpdateBreadcrumb()
+    {
+        if (breadcrumbText == null) return;
+        int where = Where(current);
+        string label = current == "home" || where < 0 ? T("主页","Home","主頁")
+            : where == 0 ? T("启动","Play","啟動") : groups[where].Label;
+        if (breadcrumbText.Text != label) breadcrumbText.Text = label;
     }
     void SelectTab(int selected,bool animate = true)
     {
         for (int i = 0; i < tabs.Count; i++) tabs[i].Select(i == selected,animate && S.Animations);
+        string active = ActiveRailId();
+        foreach (var (id,button) in railEntries)
+        {
+            bool currentEntry = id == active;
+            if (button.Classes.Contains("current") == currentEntry) continue;
+            button.Classes.Set("current",currentEntry);
+            if (button.Content is Avalonia.Controls.Shapes.Path glyph)
+                glyph.Stroke = currentEntry ? Ink("#1F160D") : Ink("#8D96A4");
+        }
+    }
+    string ActiveRailId()
+    {
+        if (current == "home") return "home";
+        if (current is "instances" or "instance") return "instances";
+        if (current is "mods" or "browse" or "pack" or "datapack" or "resourcepack" or "shader" or "world" or "plugin" or "skins" or "horizon-mod") return "browse";
+        if (current is "friends") return "friends";
+        if (current is "rooms" or "servers" or "online-tasks" or "link-settings") return "rooms";
+        if (current is "install" or "horizon" or "lunar") return "install";
+        if (current is "settings" or "appearance" or "system" or "language" or "updates") return "settings";
+        if (current is "help" or "about" or "tools" or "migration") return "help";
+        return "home";
+    }
+    void BuildRail()
+    {
+        railGroups = groups;
+        rail.Children.Clear();
+        railEntries.Clear();
+        var top = new StackPanel { Spacing = 5, HorizontalAlignment = HorizontalAlignment.Center };
+        Grid.SetRow(top,0);
+        rail.Children.Add(top);
+        void Add(string id,string label,string path,Panel host,string? target = null)
+        {
+            string destination = target ?? id;
+            if (Where(destination) < 0) return;
+            var icon = D.Glyph(path,20,20);
+            icon.Stroke = Ink("#8D96A4");
+            icon.StrokeThickness = 1.65;
+            icon.StrokeLineCap = PenLineCap.Round;
+            icon.StrokeJoin = PenLineJoin.Round;
+            var button = Bare("rail",label,icon);
+            button.Name = "Rail_" + id;
+            AutomationProperties.SetName(button,label);
+            ToolTip.SetTip(button,label);
+            button.Click += async (_,_) =>
+            {
+                if (destination == current && details.Count == 0) { ReturnToCurrentPage(); return; }
+                await Navigate(destination);
+            };
+            railEntries.Add((id,button));
+            host.Children.Add(button);
+        }
+        Add("home",T("主页","Home","主頁"),"M3 10 L10 3 L17 10 M5 9 V17 H15 V9",top);
+        Add("instances",T("版本选择","Versions","版本選擇"),"M4 6 L10 3 L16 6 V14 L10 17 L4 14 Z M4 7 L10 10 L16 7 M10 10 V17",top);
+        Add("install",T("下载游戏","Download","下載遊戲"),"M10 3 V13 M6 9 L10 13 L14 9 M4 17 H16",top);
+        Add("browse",T("资源与 Mod","Resources & Mods","資源與 Mod"),"M3 3 H9 V9 H3 Z M11 3 H17 V9 H11 Z M3 11 H9 V17 H3 Z M11 11 H17 V17 H11 Z",top);
+        Add("rooms",T("联机","Multiplayer","連線"),"M8 12 L12 8 M6 10 L4 12 L8 16 L10 14 M10 6 L12 4 L16 8 L14 10",top);
+        Add("friends",T("好友","Friends","好友"),"M5 6 H9 V10 H5 Z M3 16 C3 13 11 13 11 16 M14 5 H18 V9 H14 Z M13 16 C13 14 19 14 19 16",top);
+        Add("help",T("更多","More","更多"),"M3 4 H9 V17 H3 Z M11 4 H17 V17 H11 Z M3 8 H9 M11 8 H17",top);
+        var bottom = new StackPanel { HorizontalAlignment = HorizontalAlignment.Center };
+        Grid.SetRow(bottom,2);
+        rail.Children.Add(bottom);
+        Add("settings",T("设置","Settings","設定"),"M4 6 H16 M4 10 H16 M4 14 H16 M7 4 V8 M13 8 V12 M9 12 V16",bottom,"appearance");
     }
 
     Control SideIcon(string id)
@@ -453,19 +610,27 @@ public sealed partial class MainWindow
         public Action? SelectionChanged { get; set; }
         readonly TitleTrack track = new();
         readonly TitleTrack hoverTrack = new();
-        readonly SolidColorBrush tint = new(NavigationColor("ColorObject7",Color.Parse("#DEE9FD")));
-        readonly SolidColorBrush ink = new(NavigationColor("ColorObject1",Color.Parse("#2F323B")));
+        readonly SolidColorBrush tint = new(NavigationColor("ColorObject7",Color.Parse("#FCE7F3")));
+        readonly SolidColorBrush ink = new(NavigationColor("ColorObject1",Color.Parse("#1A202C")));
+        readonly LinearGradientBrush activeFill = new()
+        {
+            StartPoint = new RelativePoint(0,.5,RelativeUnit.Relative), EndPoint = new RelativePoint(1,.5,RelativeUnit.Relative),
+            GradientStops =
+            [
+                new GradientStop(NavigationColor("ColorObject4",Color.Parse("#EC4899")),0),
+                new GradientStop(NavigationColor("ColorObject3",Color.Parse("#DB2777")),1)
+            ]
+        };
         readonly Border back = new()
         {
             Name = "RectBack", Opacity = 0, IsHitTestVisible = false,
-            BorderBrush = new SolidColorBrush(NavigationColor("ColorObject6",Color.Parse("#D5E6FD")))
+            CornerRadius = new CornerRadius(10), Margin = new Thickness(8,2)
         };
         bool motionEnabled;
         public void Attach(Grid content, bool motion)
         {
-            // Side rows use MyListItem.IsScaleAnimationEnabled = False.
-            // The fill spans all 36 DIP. Only RectCheck is inset by 6 on each
-            // edge. Keep the button's transform free for PageLeft's slide.
+            // Rounded pill row with an inset gradient fill.
+            // Keep the button's transform free for PageLeft's slide.
             motionEnabled = motion;
             back.Background = tint;
             content.Children.Insert(0, back);
@@ -484,18 +649,16 @@ public sealed partial class MainWindow
         }
         void Paint()
         {
+            if (button.Classes.Contains("current")) return;
             bool hovered = button.IsPointerOver && button.RenderTransform is not TranslateTransform;
-            bool pressed = button.IsPressed && !button.Classes.Contains("current");
+            bool pressed = button.IsPressed;
             double duration = hovered ? 120 : 180;
-            back.BorderThickness = new Thickness(1/(TopLevel.GetTopLevel(button)?.RenderScaling ?? 1));
             double startAlpha = back.Opacity;
-            Color from = tint.Color;
-            var target = pressed ? NavigationColor("ColorObject6",Color.Parse("#D5E6FD"))
-                                 : NavigationColor("ColorObjectBg1",Color.Parse("#BEDEECFD"));
+            back.Background = pressed
+                ? new SolidColorBrush(NavigationColor("ColorObject6",Color.Parse("#FBCFE8"))) : tint;
             hoverTrack.Run(button,motionEnabled,duration,ms =>
             {
                 double t = ms / duration;
-                if (hovered) tint.Color = LerpColor(from,target,t);
                 back.Opacity = hovered ? TitleMix(startAlpha,1,TabSlideEase.Ease(t)) : startAlpha*(1-t);
             });
         }
@@ -505,24 +668,24 @@ public sealed partial class MainWindow
             if (button.Classes.Contains("current") == selected) return;
             button.Classes.Set("current",selected);
             SelectionChanged?.Invoke();
-            double height = indicator.Height, alpha = indicator.Opacity;
+            indicator.Opacity = 0;
+            if (selected) back.Background = activeFill;
             var from = ink.Color;
-            var target = selected ? NavigationColor(button.Height >= 40 ? "ColorObject2" : "ColorObject3",Color.Parse("#2B4BAD"))
-                                  : NavigationColor("ColorObject1",Color.Parse("#2F323B"));
-            track.Run(button,animate,selected ? 300 : 120,ms =>
+            var fromAlpha = back.Opacity;
+            var target = selected ? Color.Parse("#22160D") : NavigationColor("ColorObject1",Color.Parse("#F2F4F6"));
+            track.Run(button,animate,selected ? 260 : 150,ms =>
             {
-                ink.Color = LerpColor(from,target,Math.Min(1,ms/(selected ? 200 : 120)));
-                if (selected)
-                {
-                    double progress = .4*TitleSoftOut.Ease(ms/200) + .6*TitleBack.Ease(ms/300);
-                    indicator.Height = height + ((button.Height >= 40 ? 28 : 24)-height)*progress;
-                    indicator.Opacity = TitleMix(alpha,1,ms/30);
-                }
+                double t = Math.Clamp(selected ? ms/220 : ms/150,0,1);
+                ink.Color = LerpColor(from,target,t);
+                if (selected) back.Opacity = TitleMix(fromAlpha,1,TabSlideEase.Ease(t));
                 else
                 {
-                    double t = ms/120;
-                    indicator.Height = height*(1-t*t);
-                    indicator.Opacity = TitleMix(alpha,0,(ms-40)/70);
+                    back.Opacity = TitleMix(fromAlpha,0,TitleSoftOut.Ease(t));
+                    if (ms >= 150 && !button.Classes.Contains("current"))
+                    {
+                        back.Opacity = button.IsPointerOver ? back.Opacity : 0;
+                        back.Background = tint;
+                    }
                 }
             });
         }
@@ -548,7 +711,7 @@ public sealed partial class MainWindow
         {
             if (item.Id == "browse")
             {
-                var heading = new TextBlock { Text = T("社区资源","Community","社群資源"), Margin = new Thickness(13,20,5,4), Opacity = .6, FontSize = 12 };
+                var heading = new TextBlock { Text = T("社区资源","Community","社群資源"), Margin = new Thickness(20,18,5,4), Opacity = .55, FontSize = 11.5, FontWeight = FontWeight.SemiBold };
                 OnSidebarMode(heading,compact => heading.IsVisible = !compact);
                 side.Children.Add(heading);
             }
@@ -556,10 +719,11 @@ public sealed partial class MainWindow
                 HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Center,
                 Margin = new Thickness(-1,0,0,0), Opacity = 0, IsHitTestVisible = false };
             var icon = new Grid { Width = 20, Children = { SideIcon(item.Id) } };
-            var words = Text(item.Label,14);
+            var words = Text(item.Label,13.5);
             words.TextWrapping = TextWrapping.NoWrap;
+            words.FontWeight = FontWeight.Medium;
             var label = Line(10,icon,words);
-            label.Margin = new Thickness(14,0,S.Compact ? 12 : item.Id is "language" or "updates" or "migration" ? 4 : group.Key == "settings" ? 28 : 35,0);
+            label.Margin = new Thickness(18,0,S.Compact ? 12 : item.Id is "language" or "updates" or "migration" ? 4 : group.Key == "settings" ? 28 : 35,0);
             var margin = label.Margin;
             var content = new Grid { Children = { accent, label } };
             var button = Bare("side",item.Label,content);

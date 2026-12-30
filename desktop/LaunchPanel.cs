@@ -17,6 +17,7 @@ using JimmCL.Desktop.Game;
 using JimmCL.Desktop.Motion;
 using JimmCL.Desktop.ResourcesUi;
 using JimmCL.Desktop.Skins;
+using D = JimmCL.Desktop.ResourcesUi.DownloadStyle;
 using Rectangle = Avalonia.Controls.Shapes.Rectangle;
 
 namespace JimmCL.Desktop;
@@ -120,7 +121,7 @@ public sealed partial class MainWindow
     }
     // Returning from another tab during a launch must recover the same run
     // and cancel button. Outside that interval the home page is not cached.
-    SplitPage? launchingHome;
+    Control? launchingHome;
     Control Home()
     {
         if (launchingHome != null) return launchingHome;
@@ -147,7 +148,7 @@ public sealed partial class MainWindow
             T("未找到可用的游戏版本","No game version found","未找到可用的遊戲版本"));
         var left = new Border { Name = "PanLaunchLeft" };
         var compactHost = new Grid { Name = "PanLaunchCompact" };
-        var view = new SplitPage(300,left,HomeDashboard(),scaleLeft:true,compact:compactHost);
+        SplitPage? view = null;
         CompactLaunch? compact = null;
         var panel = new Grid { Name = "PanInput", RowDefinitions = new("49,*,54,10,35,20"), Margin = new Thickness(20,0) };
         left.Child = panel;
@@ -266,7 +267,7 @@ public sealed partial class MainWindow
         var version = Text(caption,11);
         version.TextTrimming = TextTrimming.CharacterEllipsis;
         version.TextWrapping = TextWrapping.NoWrap;
-        version.Foreground = Ink("#909090");
+        version.Foreground = Ink("#E6FFFFFF");
         version.HorizontalAlignment = HorizontalAlignment.Center;
         var label = Column(game,version);
         label.Spacing = 2;
@@ -309,38 +310,208 @@ public sealed partial class MainWindow
             CompactGameActions(compact,game.Text!,caption,available,StartSelected);
             compactHost.Children.Insert(0,compact);
         };
-        launch.Content = label;
-        launch.HorizontalContentAlignment = HorizontalAlignment.Stretch;
-        launch.HorizontalAlignment = HorizontalAlignment.Stretch;
-        launch.Padding = new Thickness(12,0);
-        launch.Height = 54;
+        var playIcon = Glyph("ItemLaunch",15);
+        playIcon.Foreground = Ink("#21160D");
+        var launchText = new TextBlock { Text = game.Text!, FontSize = 14, FontWeight = FontWeight.SemiBold,
+            Foreground = Ink("#21160D"), VerticalAlignment = VerticalAlignment.Center };
+        launch.Content = Line(8,playIcon,launchText);
+        launch.HorizontalContentAlignment = HorizontalAlignment.Center;
+        launch.HorizontalAlignment = HorizontalAlignment.Left;
+        launch.VerticalAlignment = VerticalAlignment.Center;
+        launch.Padding = new Thickness(20,0);
+        launch.MinWidth = 148;
+        launch.Height = 44;
+        launch.CornerRadius = new CornerRadius(22);
         launch.UseLayoutRounding = false;
-        launch.BorderBrush = new SolidColorBrush(LaunchColor(2));
+        launch.BorderThickness = new Thickness(0);
         AutomationProperties.SetName(launch,game.Text!);
         ToolTip.SetTip(launch,caption);
-        Cell(panel,launch,2);
-        var select = ActionButton(T("版本选择","Select version","版本選擇"),() => Navigate("instances"));
-        select.HorizontalAlignment = HorizontalAlignment.Stretch;
-        select.Height = 35;
+
+        var switchLabel = T("切换实例","Switch instance","切換實例");
+        var select = ActionButton(switchLabel,() => Navigate("instances"));
+        var folderIcon = D.Glyph("M3 6 H8 L9.5 8 H17 V16 H3 Z",15,13);
+        folderIcon.Stroke = Ink("#E6EAF0");
+        folderIcon.StrokeThickness = 1.7;
+        select.Content = Line(7,folderIcon,new TextBlock { Text = switchLabel, FontSize = 13,
+            Foreground = Ink("#E6EAF0"), VerticalAlignment = VerticalAlignment.Center });
+        select.Height = 44;
+        select.CornerRadius = new CornerRadius(22);
+        select.Padding = new Thickness(18,0);
+        select.Background = Ink("#2B3038");
+        select.BorderBrush = Ink("#3A414C");
+        select.BorderThickness = new Thickness(1);
+        select.HorizontalAlignment = HorizontalAlignment.Left;
+        select.VerticalAlignment = VerticalAlignment.Center;
         select.UseLayoutRounding = false;
-        var buttons = new Grid { UseLayoutRounding = false, ColumnDefinitions = new(available ? "*,10,*" : "*") };
-        buttons.Children.Add(select);
+        ToolTip.SetTip(select,switchLabel);
+
+        Button? configure = null;
         if (available)
         {
-            var configure = ActionButton(T("版本设置","Version settings","版本設定"),() => Navigate("instance"));
-            configure.Padding = select.Padding = new Thickness(4,0);
-            configure.Height = 35;
+            configure = ActionButton(T("版本设置","Version settings","版本設定"),() => Navigate("instance"));
+            var gearIcon = D.Glyph("M4 6 H16 M4 10 H16 M4 14 H16 M7 4 V8 M13 8 V12 M9 12 V16",16,16);
+            gearIcon.Stroke = Ink("#E6EAF0");
+            gearIcon.StrokeThickness = 1.6;
+            configure.Content = gearIcon;
+            configure.Width = 44;
+            configure.Height = 44;
+            configure.Padding = default;
+            configure.CornerRadius = new CornerRadius(22);
+            configure.Background = Ink("#2B3038");
+            configure.BorderBrush = Ink("#3A414C");
+            configure.BorderThickness = new Thickness(1);
+            configure.HorizontalAlignment = HorizontalAlignment.Left;
+            configure.VerticalAlignment = VerticalAlignment.Center;
             configure.UseLayoutRounding = false;
-            configure.HorizontalAlignment = HorizontalAlignment.Stretch;
-            Cell(buttons,configure,0,2);
+            AutomationProperties.SetName(configure,T("版本设置","Version settings","版本設定"));
+            ToolTip.SetTip(configure,T("版本设置","Version settings","版本設定"));
         }
-        buttons.IsVisible = !Hidden("version");
-        Cell(panel,buttons,4);
+
         if (player != null) player.KeyDown += (_,e) =>
         {
             if (e.Key == Key.Enter && !player.IsDropDownOpen) { e.Handled = true; launch.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent)); }
         };
-        return view;
+
+        // ---- Home launch deck (PanLaunchLeft keeps the launch animation/cancel swap) ----
+        panel.Children.Clear();
+        panel.RowDefinitions = new("Auto,Auto,Auto");
+        panel.Margin = new Thickness(0);
+        var now = DateTime.Now;
+        string weekday = T("星期日","Sunday","星期日");
+        if (now.DayOfWeek == DayOfWeek.Monday) weekday = T("星期一","Monday","星期一");
+        else if (now.DayOfWeek == DayOfWeek.Tuesday) weekday = T("星期二","Tuesday","星期二");
+        else if (now.DayOfWeek == DayOfWeek.Wednesday) weekday = T("星期三","Wednesday","星期三");
+        else if (now.DayOfWeek == DayOfWeek.Thursday) weekday = T("星期四","Thursday","星期四");
+        else if (now.DayOfWeek == DayOfWeek.Friday) weekday = T("星期五","Friday","星期五");
+        else if (now.DayOfWeek == DayOfWeek.Saturday) weekday = T("星期六","Saturday","星期六");
+        var dateText = new TextBlock { Text = $"{now.Month}月{now.Day}日 {weekday}", FontSize = 12, Foreground = Ink("#B7B3AD") };
+        var deckLabel = new TextBlock { Text = T("JIMMCL 启动台","JIMMCL LAUNCH DECK","JIMMCL 啟動台"), FontSize = 11.5,
+            FontWeight = FontWeight.SemiBold, Foreground = Ink("#E6B27D"), VerticalAlignment = VerticalAlignment.Center };
+        var deckBadge = new Border
+        {
+            CornerRadius = new CornerRadius(11), Background = Ink("#2A2928"), BorderBrush = Ink("#493B2E"),
+            BorderThickness = new Thickness(1), Padding = new Thickness(10,4,11,4),
+            HorizontalAlignment = HorizontalAlignment.Left,
+            Child = Line(6,new Border { Width = 5, Height = 5, CornerRadius = new CornerRadius(3),
+                Background = Blue, VerticalAlignment = VerticalAlignment.Center },deckLabel)
+        };
+        var dateBadge = new Border
+        {
+            CornerRadius = new CornerRadius(11), Background = Ink("#1E232B"), BorderBrush = Ink("#343C49"),
+            BorderThickness = new Thickness(1), Padding = new Thickness(10,4,10,4), Child = dateText,
+            HorizontalAlignment = HorizontalAlignment.Right
+        };
+        var heroTop = new Grid { ColumnDefinitions = new("*,Auto") };
+        heroTop.Children.Add(deckBadge);
+        Grid.SetColumn(dateBadge,1);
+        heroTop.Children.Add(dateBadge);
+        panel.Children.Add(heroTop);
+
+        string meta = "";
+        if (external is { } ext) meta = ext.Name;
+        else if (available)
+        {
+            try
+            {
+                var info = ctx.Describe(S.Version);
+                var parts = new List<string>();
+                if (!string.IsNullOrWhiteSpace(info.Loader)) parts.Add(info.Loader);
+                if (!string.IsNullOrWhiteSpace(info.Minecraft)) parts.Add("Minecraft " + info.Minecraft);
+                meta = string.Join(" · ",parts);
+            }
+            catch { }
+        }
+        if (meta.Length == 0) meta = T("Minecraft 实例","Minecraft instance","Minecraft 實例");
+        var art = new Border
+        {
+            Width = 82, Height = 82, CornerRadius = new CornerRadius(18),
+            Background = Ink("#252C36"), BorderBrush = Ink("#35404F"), BorderThickness = new Thickness(1),
+            Child = D.Icon("Blocks/Grass",64), HorizontalAlignment = HorizontalAlignment.Right,
+            VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(12,0,0,0)
+        };
+        var accentBrush = Blue;
+        var stateLabel = new TextBlock { Text = T("当前选择的版本","Selected version","目前選擇的版本"), FontSize = 11.5,
+            Foreground = accentBrush, FontWeight = FontWeight.Medium, VerticalAlignment = VerticalAlignment.Center };
+        var stateRow = Line(6,new Border { Width = 6, Height = 6, CornerRadius = new CornerRadius(3),
+            Background = accentBrush, VerticalAlignment = VerticalAlignment.Center },stateLabel);
+        var titleText = new TextBlock { Text = caption, FontSize = 27, FontWeight = FontWeight.Bold,
+            Foreground = Ink("#F5F6F8"), TextTrimming = TextTrimming.CharacterEllipsis, TextWrapping = TextWrapping.NoWrap };
+        var metaText = new TextBlock { Text = meta, FontSize = 12.5, Foreground = Ink("#B1B8C3"),
+            TextTrimming = TextTrimming.CharacterEllipsis, TextWrapping = TextWrapping.NoWrap };
+        var subText = new TextBlock
+        {
+            Text = available ? T("账号就绪后即可从这里进入游戏","Your account and version are ready when you are",
+                    "帳號就緒後即可從這裡進入遊戲")
+                : T("先选择一个已安装版本，或前往下载页面","Select an installed version or visit Downloads",
+                    "先選擇一個已安裝版本，或前往下載頁面"),
+            FontSize = 12, Foreground = Ink("#8E96A3")
+        };
+        var infoStack = new StackPanel
+        {
+            Spacing = 5, VerticalAlignment = VerticalAlignment.Center,
+            Children = { stateRow, titleText, metaText, subText }
+        };
+        var infoGrid = new Grid { ColumnDefinitions = new("*,Auto"), Margin = new Thickness(0,16,0,0) };
+        infoGrid.Children.Add(infoStack);
+        Grid.SetColumn(art,1);
+        infoGrid.Children.Add(art);
+        Cell(panel,infoGrid,1);
+
+        var actionRow = new Grid { ColumnDefinitions = new("Auto,10,Auto,8,Auto,*,Auto"), Margin = new Thickness(0,18,0,0) };
+        void AddAction(Control control,int column) { Grid.SetColumn(control,column); actionRow.Children.Add(control); }
+        AddAction(launch,0);
+        if (!Hidden("version"))
+        {
+            AddAction(select,2);
+            if (configure != null) AddAction(configure,4);
+        }
+        var recentBlocks = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 5,
+            VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Right };
+        recentBlocks.Children.Add(new TextBlock { Text = T("最近使用","Recent","最近使用"), FontSize = 11,
+            Foreground = Ink("#8E96A3"), VerticalAlignment = VerticalAlignment.Center });
+        recentBlocks.Children.Add(new Border { Width = 4 });
+        foreach (string block in new[] { "Blocks/Grass", "Blocks/CobbleStone", "Blocks/Anvil" })
+        {
+            var blockIcon = D.Icon(block,18);
+            blockIcon.Opacity = .86;
+            recentBlocks.Children.Add(blockIcon);
+        }
+        AddAction(recentBlocks,6);
+        Cell(panel,actionRow,2);
+
+        left.Background = new LinearGradientBrush
+        {
+            StartPoint = new RelativePoint(0,0,RelativeUnit.Relative),
+            EndPoint = new RelativePoint(1,1,RelativeUnit.Relative),
+            GradientStops = [new(Color.Parse("#1C2633"),0),new(Color.Parse("#202831"),.58),new(Color.Parse("#342B23"),1)]
+        };
+        left.BorderBrush = Ink("#39414D");
+        left.BorderThickness = new Thickness(1);
+        left.CornerRadius = new CornerRadius(18);
+        left.Padding = new Thickness(24,21,24,21);
+        left.MinHeight = 268;
+
+        // Login controls sit in their own compact card in the side column.
+        modeHost.HorizontalAlignment = HorizontalAlignment.Left;
+        modeHost.Margin = new Thickness(0,8,0,10);
+        modes.HorizontalAlignment = HorizontalAlignment.Left;
+        profile.HorizontalAlignment = HorizontalAlignment.Stretch;
+        profile.VerticalAlignment = VerticalAlignment.Top;
+        profile.Margin = new Thickness(0);
+        var accountTitle = new TextBlock { Text = T("启动账号","Launch account","啟動帳號"), FontSize = 13,
+            FontWeight = FontWeight.SemiBold, Foreground = Ink("#ECEEF2") };
+        var accountSub = new TextBlock { Text = T("确认身份后直接在主页启动游戏","Confirm your identity, then launch from Home",
+                "確認身分後直接在主頁啟動遊戲"), FontSize = 11, Foreground = Ink("#858E9C"),
+            TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0,2,0,0) };
+        var accountBody = new StackPanel { Spacing = 0, Children = { accountTitle, accountSub, modeHost, profile } };
+        var accountCard = new Border { Name = "HomeAccountCard", CornerRadius = new CornerRadius(16),
+            Background = Ink("#1E232B"), BorderBrush = Ink("#303845"), BorderThickness = new Thickness(1),
+            Padding = new Thickness(16,14,16,12), Child = accountBody };
+
+        string[] installed = [];
+        try { installed = Game.Installed().Where(x => !string.IsNullOrWhiteSpace(x)).Take(8).ToArray(); }
+        catch { }
+        return BuildDashboardHome(left,accountCard,installed,caption,available,HomeDashboard(true));
     }
     Border ModeSingle(string id,string name)
     {
@@ -665,13 +836,15 @@ public sealed partial class MainWindow
         abort.VerticalAlignment = VerticalAlignment.Bottom;
         abort.Margin = new Thickness(20, 0, 20, 20);
         launching.Children.Add(abort);
-        var home = left.FindAncestorOfType<SplitPage>();
-        var compactHost = home?.CompactLeft as Grid;
+        Control? home = left.FindAncestorOfType<SplitPage>();
+        home ??= left.GetVisualAncestors().OfType<Control>().FirstOrDefault(c => c.Name == "DashboardHomeRoot");
+        var splitHome = home as SplitPage;
+        var compactHost = splitHome?.CompactLeft as Grid;
         Grid? compactLayer = null;
         Action<double,string>? updateCompact = null;
-        if (home != null && compactHost != null)
+        if (splitHome != null && compactHost != null)
         {
-            (compactLayer,updateCompact) = CompactLaunching(home,launching,caption,abort);
+            (compactLayer,updateCompact) = CompactLaunching(splitHome,launching,caption,abort);
             compactHost.Children.Add(compactLayer);
         }
         string StageName(LaunchRunSnapshot snapshot)
@@ -951,7 +1124,7 @@ public sealed partial class MainWindow
         // Adapted from PCL-CE PageLoginProfileSkin (120 ms tray fade, menu-open/
         // pointer-inside hide guard, edit/skin menus) and WPF PageLoginMsSkin
         // (layout, #eaf2fe PanButtons, 10,3,9,3 padding, tooltips and links).
-        var data = new Grid { RowDefinitions = new("75,30,13,30,19"), Margin = new Thickness(0,60,0,5), Background = Brushes.Transparent };
+        var data = new Grid { RowDefinitions = new("66,26,8,28,8"), Margin = new Thickness(0,4,0,2), Background = Brushes.Transparent };
         var face = Avatar(microsoft);
         // PageLoginMsSkin routes clicks through the hover tray.
         face.IsHitTestVisible = false;
@@ -1363,7 +1536,7 @@ public sealed partial class MainWindow
         };
         return button;
     }
-    Control MicrosoftLogin(SplitPage view,out Func<Control> compact)
+    Control MicrosoftLogin(SplitPage? view,out Func<Control> compact)
     {
         // Adapted from WPF PageLoginMs: PanEmpty 0,10,0,0 margin, 25 px logo gap,
         // 30 px link row gap, 0.3 link opacity and WPF MyTextButton link motion.

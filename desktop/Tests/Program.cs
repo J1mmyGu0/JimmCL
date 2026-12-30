@@ -36,6 +36,11 @@ internal static class LayoutTests
         {
             UseHeadlessDrawing = false, OverlayPopups = true, ShouldRenderOnUIThread = true
         }).SetupWithoutStarting();
+        if (args.Contains("--dashboard-preview"))
+        {
+            PreviewDashboard();
+            return;
+        }
         WindowChromeChecks.Run(Require);
         if (args.Contains("--window-chrome-only"))
         {
@@ -240,6 +245,86 @@ Require(JimmCL.Desktop.Updates.UpdateReleaseParser.CurrentVersion() == "2.1.0" &
         }
     }
 
+    private static void PreviewDashboard()
+    {
+        var root = Directory.CreateDirectory(Path.Combine(AppContext.BaseDirectory,"dashboard-preview-"+Guid.NewGuid().ToString("N")));
+        var settings = LocalState.Load(root.FullName);
+        settings.UpdateMode = 2;
+        settings.Language = "zh-CN";
+        settings.Animations = false;
+        settings.Theme = 42;
+        settings.Microsoft = true;
+        settings.PreferMicrosoft = true;
+        settings.ProfileName = "Demo";
+        settings.ProfileIssuer = Accounts.Client;
+        settings.Version = "Fabric 1.21.11";
+        settings.HomeCards = [new("version"), new("shortcuts")];
+        foreach (string name in new[] { "Fabric 1.21.11", "1.21.4", "Paper 1.21.11", "Quilt 1.21.4" })
+        {
+            var dir = Directory.CreateDirectory(Path.Combine(settings.Root,"versions",name));
+            File.WriteAllText(Path.Combine(dir.FullName,name + ".json"),
+                "{\"id\":\"" + name + "\",\"type\":\"release\",\"mainClass\":\"net.minecraft.client.main.Main\",\"libraries\":[]}");
+        }
+        // Fixture saves let the pinned-world card resolve real local folders.
+        foreach (var (version, folder, label) in new[]
+        {
+            ("Fabric 1.21.11","生存世界","生存世界"),
+            ("1.21.4","创造测试","创造测试")
+        })
+        {
+            var save = Directory.CreateDirectory(Path.Combine(settings.Root,"versions",version,"saves",folder));
+            File.WriteAllBytes(Path.Combine(save.FullName,"level.dat"),[0x0A,0x00,0x00,0x00]);
+            WorldBookmarks.Toggle(root.FullName,version,folder,label);
+        }
+        // Fixture play sessions exercise the real local statistics card and chart.
+        var now = DateTime.Now;
+        var today = now.Date;
+        PlaytimeStore.AddSession(root.FullName,"Fabric 1.21.11",today.AddDays(-1).AddHours(19),today.AddDays(-1).AddHours(21.5));
+        PlaytimeStore.AddSession(root.FullName,"Fabric 1.21.11",today.AddDays(-2).AddHours(14),today.AddDays(-2).AddHours(15.4));
+        PlaytimeStore.AddSession(root.FullName,"1.21.4",today.AddDays(-4).AddHours(20),today.AddDays(-4).AddHours(23.2));
+        PlaytimeStore.AddSession(root.FullName,"Fabric 1.21.11",now.AddHours(-1.4),now.AddMinutes(-5));
+        File.WriteAllText(Path.Combine(root.FullName,"launcher-consent.v1"),"1");
+        File.WriteAllText(Path.Combine(root.FullName,"launcher-consent.v2"),"1");
+        File.WriteAllText(Path.Combine(root.FullName,"resources-consent.v1"),"1");
+        LocalState.Save(root.FullName,settings);
+        var w = new MainWindow(root.FullName);
+        w.SetRenderScaling(1);
+        w.Show();
+        for (int i = 0; i < 240; i++)
+        {
+            Dispatcher.UIThread.RunJobs();
+            w.UpdateLayout();
+            AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+            Thread.Sleep(8);
+        }
+        string dirOut = Environment.GetEnvironmentVariable("JIMMCL_CAPTURE_DIR") ?? AppContext.BaseDirectory;
+        Directory.CreateDirectory(dirOut);
+        void Shot(string name)
+        {
+            for (int i = 0; i < 70; i++)
+            {
+                Dispatcher.UIThread.RunJobs();
+                w.UpdateLayout();
+                AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+                Thread.Sleep(8);
+            }
+            using var frame = w.CaptureRenderedFrame();
+            using var buffer = File.Create(Path.Combine(dirOut,name + ".png"));
+            frame!.Save(buffer,new PngBitmapEncoderOptions());
+            Console.WriteLine("SAVED " + Path.Combine(dirOut,name + ".png"));
+        }
+        Shot("dashboard-home");
+        foreach (var (rail, file) in new[] { ("Rail_instances","dashboard-instances"), ("Rail_settings","dashboard-settings"), ("Rail_install","dashboard-download"), ("Rail_browse","dashboard-browse"), ("Rail_rooms","dashboard-rooms"), ("Rail_friends","dashboard-friends") })
+        {
+            var button = w.GetVisualDescendants().OfType<Button>().FirstOrDefault(b => b.Name == rail && b.IsEffectivelyVisible);
+            if (button == null) { Console.WriteLine("MISSING " + rail); continue; }
+            button.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            Thread.Sleep(500);
+            Shot(file);
+        }
+        w.Close();
+    }
+
     private static void Inspect(double scale,bool motion,bool modsOnly = false,bool sidebarOnly = false)
     {
         // Use a fresh window and profile. Never launch a game, request a real code,
@@ -393,7 +478,8 @@ Require(JimmCL.Desktop.Updates.UpdateReleaseParser.CurrentVersion() == "2.1.0" &
             if (motion)
                 Require(widths.Where(v => v > 32.1 && v < tab.Bounds.Width-.1).Distinct().Count() >= 2,
                     "title tab skipped intermediate widths");
-            Require(tab.Presenter?.Background is ISolidColorBrush bg && bg.Color == Colors.White,
+            var activeAccent = (Color)Application.Current!.Resources["ColorObject3"]!;
+            Require(tab.Presenter?.Background is ISolidColorBrush bg && bg.Color == activeAccent,
                 "Fluent hover palette leaked onto active tab");
             Capture("tab-expanded");
             w.MouseMove(pointerAway);
@@ -702,7 +788,7 @@ Require(JimmCL.Desktop.Updates.UpdateReleaseParser.CurrentVersion() == "2.1.0" &
             var button = ButtonNamed("确定");
             var caption = card.GetVisualDescendants().OfType<SelectableTextBlock>().Single();
             Require(Math.Abs(card.Bounds.Width - 400) < 2 && Math.Abs(card.Bounds.Height - 162) < 3 &&
-                card.CornerRadius == new CornerRadius(7) && caption.FontSize == 15 && caption.LineHeight == 18 &&
+                card.CornerRadius == new CornerRadius(16) && caption.FontSize == 15 && caption.LineHeight == 18 &&
                 Math.Abs(button.Bounds.Height - 31) < 1 && button.Classes.Contains("highlight"),
                 $"classic confirmation metrics: {card.Bounds.Size}, {button.Bounds.Size}");
             Require(card.GetVisualDescendants().OfType<Border>().Any(b => b.Height == 2 &&

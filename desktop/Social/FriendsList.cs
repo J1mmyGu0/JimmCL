@@ -24,12 +24,12 @@ public sealed partial class MainWindow
     string StatusOf(Conversation chat) => !chat.Online ? OfflineTitle :
         chat.Game == "" ? OnlineTitle : T("正在玩 ","Playing ","正在玩 ") + chat.Game;
 
-    // Keep the same semantic colors on white and on the two blue title gradients.
+    // Dark theme headers keep the semantic status colors readable.
     IBrush PresenceBrush(bool online,string game,bool onBlue = false)
     {
-        if (!online) return onBlue ? Ink("#DFE3EC") : D.Grey;
-        if (game.Length > 0) return onBlue ? Ink("#A0FFBB") : Ink("#18764C");
-        return onBlue ? Ink("#A6E2FF") : Blue;
+        if (!online) return D.Grey;
+        if (game.Length > 0) return Ink("#18764C");
+        return Blue;
     }
 
     Control Face(int index,int size)
@@ -90,7 +90,7 @@ public sealed partial class MainWindow
     static TextBlock SnowText(string value,double size = 13)
     {
         var label = D.Caption(value,size);
-        label.Foreground = Brushes.White;
+        label.Foreground = Ink("#F2F4F6");
         return label;
     }
 
@@ -152,7 +152,7 @@ public sealed partial class MainWindow
         var guide = GuideLink(GuideTitle,() => { quickJoin = false; GoToStep(GuideStep.Choose); });
         var foot = new Border
         {
-            BorderBrush = Ink("#E5E9F2"), BorderThickness = new Thickness(0,1,0,0),
+            BorderBrush = Ink("#2E343E"), BorderThickness = new Thickness(0,1,0,0),
             Padding = new Thickness(17,5), Child = D.Line("*,Auto",connection,Line(13,explain,guide))
         };
         var list = VerticalRows("Auto,*,Auto",toolbar,scroll,foot);

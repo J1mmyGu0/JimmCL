@@ -41,20 +41,24 @@ internal static class SkinActionChecks
         var apply = buttons.Single(b => b.Content as string == "应用皮肤");
         Color Theme(string key) => ((ISolidColorBrush)Application.Current!.Resources[key]!).Color;
         static bool Matches(Button button, Color expected) =>
-            button.Foreground is ISolidColorBrush fg && fg.Color == expected &&
-            button.BorderBrush is ISolidColorBrush border && border.Color == expected;
+            button.Foreground is ISolidColorBrush fg && fg.Color == expected;
         var idle = Theme("ColorBrush1");
+        var stroke = Color.Parse("#E3E6EC");
         var blue = Theme("JimmBlue");
-        require(buttons.Length == 5 && buttons.All(b => Matches(b, idle)), "skin action highlighted at rest");
+        require(buttons.Length == 5 && buttons.All(b => Matches(b, idle) &&
+            b.BorderBrush is ISolidColorBrush border && border.Color == stroke), "skin action highlighted at rest");
         capture("skin-idle");
         w.MouseMove(apply.TranslatePoint(new Point(apply.Bounds.Width / 2, apply.Bounds.Height / 2), w)!.Value);
         pump(motion ? 180 : 30);
-        require(apply.IsPointerOver && idle != blue && buttons.All(b => Matches(b, b == apply ? blue : idle)),
-            "only the hovered skin action should turn blue");
+        require(apply.IsPointerOver && idle != blue && buttons.All(b => Matches(b, b == apply ? blue : idle)) &&
+            apply.BorderBrush is ISolidColorBrush hoverBorder && hoverBorder.Color != stroke,
+            "only the hovered skin action should turn accent-colored");
         capture("skin-hover");
         w.MouseMove(away);
         pump(motion ? 180 : 30);
-        require(!apply.IsPointerOver && Matches(apply, idle), "skin action stayed blue after pointer exit");
+        require(!apply.IsPointerOver && Matches(apply, idle) &&
+            apply.BorderBrush is ISolidColorBrush restBorder && restBorder.Color == stroke,
+            "skin action stayed highlighted after pointer exit");
         capture("skin-exit");
         w.Back();
         Wait(() => !page.IsAttachedToVisualTree() && w.GetVisualDescendants().OfType<Button>()

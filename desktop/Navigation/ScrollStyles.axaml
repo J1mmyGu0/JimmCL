@@ -22,12 +22,11 @@
         <!-- WPF: ColorBrushSemiTransparent -->
         <SolidColorBrush x:Key="PclScrollBarTrackBrush"
                          Color="#01eaf2fe" />
-        <!-- WPF: ColorBrush4（空闲/悬浮外/拖动） -->
+        <!-- Neutral charcoal scrollbar thumbs, independent of the warm accent. -->
         <SolidColorBrush x:Key="PclScrollBarThumbBrush"
-                         Color="{DynamicResource ColorObject4}" />
-        <!-- WPF: ColorBrush3（悬浮） -->
+                         Color="#3D4552" />
         <SolidColorBrush x:Key="PclScrollBarThumbHoverBrush"
-                         Color="{DynamicResource ColorObject3}" />
+                         Color="#566172" />
 
         <!-- 来源：CE ScrollBars.axaml 的 MyScrollBarPageButton（透明翻页命中区） -->
         <ControlTheme x:Key="PclScrollBarPageButton"

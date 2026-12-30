@@ -87,9 +87,9 @@ public sealed partial class MainWindow
             var initials = D.Caption(group.Name[..1],16);
             initials.FontWeight = FontWeight.SemiBold;
             initials.HorizontalAlignment = HorizontalAlignment.Center;
-            initials.Foreground = active ? Brushes.White : Blue;
+            initials.Foreground = active ? Ink("#F7BD7E") : Blue;
             var tile = new Border { Width = 38, Height = 38, CornerRadius = new(7), Child = initials,
-                Background = active ? Blue : Ink("#E7EDFF"), HorizontalAlignment = HorizontalAlignment.Left };
+                Background = active ? Blue : Ink("#332920"), HorizontalAlignment = HorizontalAlignment.Left };
             var title = D.Caption(group.Name,15);
             title.FontWeight = FontWeight.SemiBold;
             if (active) title.Foreground = Blue;
@@ -104,7 +104,7 @@ public sealed partial class MainWindow
             var row = D.Surface(layout,() => SelectGroup(group.Id));
             AutomationProperties.SetName(row,group.Name);
             ToolTip.SetTip(row,group.Name + " · " + by);
-            return new Border { Child = row, Background = Ink(active ? "#EEF3FF" : "#F7F9FE"),CornerRadius = new(6) };
+            return new Border { Child = row, Background = Ink(active ? "#332920" : "#242830"),CornerRadius = new(6) };
         }
         var current = new Border();
         rows.Children.Add(current);
@@ -169,7 +169,7 @@ public sealed partial class MainWindow
             edit.SelectAll();
         });
         modify.IsVisible = owner;
-        var currentCard = new Border { Background = Ink("#F7F9FE"),CornerRadius = new(6),Padding = new Thickness(13,10),
+        var currentCard = new Border { Background = Ink("#242830"),CornerRadius = new(12),Padding = new Thickness(13,10),
             Child = Column(D.Line("*,Auto",heading,modify),editor,instructions,invitation) };
         void Refresh()
         {

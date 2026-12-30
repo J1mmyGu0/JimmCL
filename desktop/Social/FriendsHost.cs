@@ -113,7 +113,11 @@ public sealed partial class MainWindow
         strip.Show(kind,S.Animations);
     }
 
-    partial void OnSocialGameChanged() => Friends.SetGame(SocialGame,gamePresence.CurrentRun?.World);
+    partial void OnSocialGameChanged()
+    {
+        UpdateTopRunStatus();
+        Friends.SetGame(SocialGame,gamePresence.CurrentRun?.World);
+    }
 
     bool ChatVisible(string pin) => selectedFriend == pin && friendScreen == FriendScreen.Chat &&
         TopLevel.GetTopLevel(friendContent) is Window { IsVisible:true, IsActive:true, WindowState: not WindowState.Minimized } &&
@@ -238,7 +242,7 @@ public sealed partial class MainWindow
         if (friendsHost.Child is MyCard previous) previous.Child = null;
         if (floatingHost != null) floatingHost.Child = null;
         if (friendContent.Parent is Grid old) old.Children.Clear();
-        var body = new Grid { RowDefinitions = new("*,Auto"), Background = Brushes.White };
+        var body = new Grid { RowDefinitions = new("*,Auto"), Background = Ink("#1B1F25") };
         Grid.SetRow(feedbackSlot,1);
         body.Children.Add(friendContent);
         body.Children.Add(feedbackSlot);
@@ -346,11 +350,7 @@ public sealed partial class MainWindow
         UpdateDesktopNoticeTheme();
         if (socialHeader is not { } bar) return;
         bar.Background = header.Background;
-        if (bar.Children[0] is TitleSnow snow)
-        {
-            if (S.Theme != 42) bar.Children.Remove(snow);
-        }
-        else if (S.Theme == 42) bar.Children.Insert(0,new TitleSnow(S.Animations));
+        if (bar.Children[0] is TitleSnow snow) bar.Children.Remove(snow);
     }
 
     Grid FriendSurface(Control top,Control bottom)
@@ -392,7 +392,7 @@ public sealed partial class MainWindow
     {
         var back = ChromeButton(T("返回","Back","返回"),"BtnTitleInner",FriendsBack,15.6);
         var label = D.Caption(title,14);
-        label.Foreground = Brushes.White;
+        label.Foreground = Ink("#F2F4F6");
         label.Margin = new Thickness(7,0,4,0);
         var line = D.Line("Auto,*,Auto",back,label,FriendWindowActions());
         line.Height = 48;

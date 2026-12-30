@@ -20,7 +20,7 @@ public sealed partial class MainWindow
         // Skia rounds the last advance up and places the baseline one DIP lower
         // than WPF Display. Compensate inside the original 18-DIP line box.
         Text = text, Padding = new Thickness(1,0,0,2), FontSize = 15, LineHeight = 18,
-        Foreground = Ink("#5C5C5C"), TextWrapping = TextWrapping.Wrap,
+        Foreground = Ink("#A9AFB9"), TextWrapping = TextWrapping.Wrap,
         TextTrimming = TextTrimming.None, VerticalAlignment = VerticalAlignment.Top
     };
 
@@ -136,14 +136,13 @@ public sealed partial class MainWindow
             Cell(rows,actions,4);
 
             dimmer = new Border { Background = Ink(warning ? "#8C500000" : "#5A000000") };
-            var shadow = NavigationColor("ColorObject1",Color.Parse("#2F323B"));
-            card = new Border
+                        card = new Border
             {
                 Name = "PanBorder", MinWidth = 400, Margin = new Thickness(25),
                 HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
-                CornerRadius = new CornerRadius(7), Background = Ink("#FBFBFB"),
-                BoxShadow = new BoxShadows(new BoxShadow { OffsetX = 2, OffsetY = 2, Blur = 22,
-                    Color = Color.FromArgb(204,shadow.R,shadow.G,shadow.B) }),
+                CornerRadius = new CornerRadius(16), Background = Ink("#20242B"),
+                BoxShadow = new BoxShadows(new BoxShadow { OffsetX = 0, OffsetY = 8, Blur = 28,
+                    Color = Color.FromArgb(150,0,0,0) }),
                 RenderTransformOrigin = new RelativePoint(0,.5,RelativeUnit.Relative),
                 RenderTransform = new TransformGroup { Children = { rotate,slide } },
                 Child = rows

@@ -50,11 +50,10 @@ public sealed partial class MainWindow
                 }
                 win.Classes.Set("motion",owner.S.Animations);
                 var bar = new Grid { Background = owner.header.Background };
-                if (owner.S.Theme == 42) bar.Children.Add(new TitleSnow(owner.S.Animations));
                 var icon = Glyph("BtnTitleSelect4",16);
-                icon.Foreground = Brushes.White;
+                icon.Foreground = Ink("#F2F4F6");
                 heading = CardHeading(AddTitle,15);
-                heading.Foreground = Brushes.White;
+                heading.Foreground = Ink("#F2F4F6");
                 var controls = Line(4,
                     owner.ChromeButton(T("最小化","Minimize","最小化"),"BtnTitleMin",() => win.WindowState = WindowState.Minimized),
                     owner.ChromeButton(T("关闭","Close","關閉"),"BtnTitleClose",win.Close));
@@ -62,7 +61,7 @@ public sealed partial class MainWindow
                 title.Margin = new Thickness(18,0,12,0);
                 bar.Children.Add(title);
                 LauncherChrome.AttachTitleBar(win,bar);
-                var wrap = new Grid { RowDefinitions = new("48,*"), Background = Ink("#F5F5F5") };
+                var wrap = new Grid { RowDefinitions = new("48,*"), Background = Ink("#13161A") };
                 Cell(wrap,bar,0);
                 pageHost = new Border();
                 Cell(wrap,pageHost,1);
@@ -172,7 +171,7 @@ public sealed partial class MainWindow
             var label = CardHeading(name);
             var text = Words(label,D.Caption(custom ? owner.CardName("custom") : CardDescription(kind),12,true));
             text.Spacing = 3;
-            var symbol = new Border { Width = 36, Height = 36, CornerRadius = new(6),
+            var symbol = new Border { Width = 36, Height = 36, CornerRadius = new(10),
                 Background = (IBrush)Application.Current!.Resources["ColorBrush8"]!,
                 Child = owner.CardSymbol(custom ? item!.Icon : kind,19) };
             void Toggle()
@@ -195,7 +194,13 @@ public sealed partial class MainWindow
             {
                 var plus = D.Glyph("M7 2 V12 M2 7 H12",13,13);
                 plus.Stroke = owner.Blue;
-                mark = plus;
+                mark = new Border
+                {
+                    Width = 32, Height = 18, CornerRadius = new(9),
+                    Background = (IBrush)Application.Current!.Resources["ColorBrush7"]!,
+                    HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
+                    Child = plus
+                };
                 row.IsEnabled = Items.Count(c => c.Kind == "custom") < HomeCardSpec.MaxCustom;
             }
             else

@@ -135,8 +135,10 @@ internal static class InstanceMotionChecks
         else require(!old.IsAttachedToVisualTree() && Ready(host), "motion-off delayed the swap");
         Settle();
         require(Has("启动选项") && !Has("高级管理") && Ready(host), "settings did not settle");
-        require(ReferenceEquals(settings,Tab("设置")) && indicator.Height is > 23.9 and < 24.1 &&
-            indicator.Opacity == 1 && !overview.Classes.Contains("current"), "sidebar selection was rebuilt or lost");
+        require(ReferenceEquals(settings,Tab("设置")) && settings.Classes.Contains("current") &&
+            !overview.Classes.Contains("current") && indicator.Opacity == 0 &&
+            settings.GetVisualDescendants().OfType<Border>().Any(b => b.Name == "RectBack" && b.Opacity > .99),
+            "sidebar capsule selection was rebuilt or lost");
         capture("instance-settings");
         var scroll = (ScrollViewer)host.Children.Single();
         host.GetVisualDescendants().OfType<MyCard>().Single(c => !c.IsExpanded).Expand(true);

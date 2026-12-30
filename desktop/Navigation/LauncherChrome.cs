@@ -18,7 +18,7 @@ internal static class LauncherChrome
     internal static Grid Create(Window window, Border frame, Control? overlay, bool nativeBorder)
     {
         window.CanResize = true;
-        window.CanMaximize = false;
+        window.CanMaximize = true;
         window.Background = Brushes.Transparent;
         window.TransparencyLevelHint = [WindowTransparencyLevel.Transparent];
 
@@ -38,7 +38,7 @@ internal static class LauncherChrome
 
         var shadow = new MyDropShadow
         {
-            Color = Color.Parse("#21000000"), CenterTransparent = true, Child = frame
+            Color = Color.Parse("#66000000"), CenterTransparent = true, Child = frame
         };
         root.Children.Add(shadow);
         if (overlay != null) root.Children.Add(overlay);
@@ -56,7 +56,7 @@ internal static class LauncherChrome
         {
             bool expanded = window.WindowState is WindowState.Maximized or WindowState.FullScreen;
             frame.Margin = new Thickness(expanded ? 0 : EdgeSize);
-            frame.CornerRadius = new CornerRadius(expanded ? 0 : 6);
+            frame.CornerRadius = new CornerRadius(expanded ? 0 : 12);
             shadow.ShadowRadius = expanded ? 0 : EdgeSize;
             shadow.CornerRadius = frame.CornerRadius;
             foreach (var grip in grips) grip.IsVisible = !expanded && window.CanResize;

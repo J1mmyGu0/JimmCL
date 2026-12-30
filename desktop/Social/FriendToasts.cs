@@ -96,7 +96,7 @@ public sealed partial class MainWindow
         {
             Name = "FriendToast", Tag = tag, Width = 266, Padding = new Thickness(10,8),
             Child = body, CornerRadius = new CornerRadius(7), BorderThickness = new Thickness(1),
-            Background = Brushes.White, BorderBrush = Ink("#C2D0F5"),
+            Background = Ink("#20242B"), BorderBrush = Ink("#4B5B78"),
             BoxShadow = BoxShadows.Parse("0 2 10 0 #33243665"),
             RenderTransform = slide, IsHitTestVisible = false
         };
@@ -135,7 +135,7 @@ public sealed partial class MainWindow
         var card = new Border
         {
             Name = "FriendToast", Tag = tag, CornerRadius = new CornerRadius(6),
-            Background = Brushes.White, BoxShadow = BoxShadows.Parse("0 2 10 0 #40243665"),
+            Background = Ink("#20242B"), BoxShadow = BoxShadows.Parse("0 2 10 0 #40243665"),
             Child = new Grid { Children = { stripe,body } }
         };
         var root = new DesktopCard(stripe) { Height = DesktopCardHeight, Tag = tag, Children = { card } };

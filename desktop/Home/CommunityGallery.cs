@@ -87,7 +87,7 @@ public sealed partial class MainWindow
             var frame = new Border
             {
                 Margin = new(4,4), CornerRadius = new(5), ClipToBounds = true, BorderThickness = new(1),
-                BorderBrush = Ink("#E4EAF4"), Background = Ink(skins ? "#EDF3FB" : "#FBFCFE"),Child = button
+                BorderBrush = Ink("#323843"), Background = Ink("#20242B"),Child = button
             };
             return frame;
         }

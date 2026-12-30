@@ -65,7 +65,7 @@ public sealed partial class MainWindow : Window
     internal MainWindow(string? dataDirectory, DesktopSettings? initial = null, HttpMessageHandler? handler = null)
     {
         Title = "JimmCL";
-        Width = 831; Height = 555; MinWidth = 810; MinHeight = 470;
+        Width = 1280; Height = 780; MinWidth = 1060; MinHeight = 640;
         WindowStartupLocation = WindowStartupLocation.CenterScreen;
         var icon = Path.Combine(AppContext.BaseDirectory,"JimmCL.ico");
         if (File.Exists(icon)) Icon = new WindowIcon(icon);

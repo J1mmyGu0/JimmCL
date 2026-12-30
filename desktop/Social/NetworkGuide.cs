@@ -69,7 +69,7 @@ public sealed partial class MainWindow
                 : "M2 4H22V20H2Z M4 8V18H20V8L12 14Z M5 6L12 11.4L19 6Z")
         };
         var tile = new Border { Width = 42, Height = 42, CornerRadius = new(8), Child = icon,
-            Background = Ink("#E7EDFF"), HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Center };
+            Background = Ink("#332920"), HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Center };
         var heading = Text(title,17);
         heading.FontSize = 15;
         var sub = FriendHelp(description);
@@ -90,7 +90,7 @@ public sealed partial class MainWindow
         });
         AutomationProperties.SetName(choice,title);
         choice.CornerRadius = new(6);
-        return new Border { Background = Ink("#F7F9FE"),CornerRadius = new(6), Child = choice };
+        return new Border { Background = Ink("#242830"),CornerRadius = new(12), Child = choice };
     }
 
     Control ChooseGuide()
@@ -124,14 +124,14 @@ public sealed partial class MainWindow
             var number = D.Caption(index < active ? "✓" : (index+1).ToString(),12);
             number.HorizontalAlignment = HorizontalAlignment.Center;
             number.Foreground = index <= active ? Brushes.White : D.Grey;
-            var dot = new Border { Background = index <= active ? Blue : Ink("#EDF0F6"), Child = number,
+            var dot = new Border { Background = index <= active ? Blue : Ink("#353B45"), Child = number,
                 Width = 21, Height = 21, CornerRadius = new(12) };
             var name = D.Caption(labels[index],12);
             name.Foreground = index <= active ? Blue : D.Grey;
             if (index == active) name.FontWeight = FontWeight.SemiBold;
             return Line(5,dot,name);
         }
-        Border Rule(int n) => new() { Margin = new Thickness(7,0), Height = 1, Background = n < active ? Blue : Ink("#DBE1F2") };
+        Border Rule(int n) => new() { Margin = new Thickness(7,0), Height = 1, Background = n < active ? Blue : Ink("#353B45") };
         var steps = D.Line("Auto,*,Auto,*,Auto",Label(0),Rule(0),Label(1),Rule(1),Label(2));
         steps.Margin = new Thickness(19,16,19,0);
         return steps;
@@ -159,7 +159,7 @@ public sealed partial class MainWindow
     {
         var footer = new Border
         {
-            Background = Brushes.White, BorderBrush = Ink("#E5E9F2"), BorderThickness = new Thickness(0,1,0,0),
+            Background = Ink("#1B1F25"), BorderBrush = Ink("#2E343E"), BorderThickness = new Thickness(0,1,0,0),
             Padding = new Thickness(19,10), Child = actions
         };
         return VerticalRows("*,Auto",body,footer);

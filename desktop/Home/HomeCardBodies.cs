@@ -46,7 +46,7 @@ public sealed partial class MainWindow
         var overview = new StackPanel { Name = "SimpleHome", Spacing = 12, Children = { HomeVersion() } };
         if (!Hidden("top-install"))
         {
-            overview.Children.Add(new Border { Height = 1, Background = Ink("#E5E9F2") });
+            overview.Children.Add(new Border { Height = 1, Background = Ink("#343A44") });
             overview.Children.Add(HomeShortcuts());
         }
         return SimpleWelcome(overview);

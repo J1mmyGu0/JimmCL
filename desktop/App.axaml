@@ -1,33 +1,53 @@
 <Application xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-             x:Class="JimmCL.Desktop.App" RequestedThemeVariant="Light">
+             x:Class="JimmCL.Desktop.App" RequestedThemeVariant="Dark">
   <Application.Resources>
     <SolidColorBrush x:Key="ColorBrushWhite">White</SolidColorBrush>
-    <SolidColorBrush x:Key="ColorBrush8">#F3F6FC</SolidColorBrush>
-    <Color x:Key="ColorObject3">#2B4BAD</Color>
-    <SolidColorBrush x:Key="JimmBlue">#2B4BAD</SolidColorBrush>
-    <Color x:Key="SystemAccentColor">#2B4BAD</Color>
+    <SolidColorBrush x:Key="ColorBrush8">#22262D</SolidColorBrush>
+    <Color x:Key="ColorObject3">#F2A45C</Color>
+    <SolidColorBrush x:Key="JimmBlue">#F2A45C</SolidColorBrush>
+    <Color x:Key="SystemAccentColor">#F2A45C</Color>
     <SolidColorBrush x:Key="SystemControlHighlightAccentBrush" Color="{DynamicResource ColorObject3}"/>
     <SolidColorBrush x:Key="SystemControlForegroundAccentBrush" Color="{DynamicResource ColorObject3}"/>
+    <!-- Subtle neutral scrollbar thumbs on charcoal surfaces. -->
+    <SolidColorBrush x:Key="ScrollBarThumbFill" Color="#3D4552"/>
+    <SolidColorBrush x:Key="ScrollBarThumbFillPointerOver" Color="#576172"/>
+    <SolidColorBrush x:Key="ScrollBarThumbFillPressed" Color="#737F92"/>
+    <SolidColorBrush x:Key="ScrollBarPanningThumbBackground" Color="#4B5564"/>
+    <SolidColorBrush x:Key="ScrollBarTrackFill" Color="Transparent"/>
+    <SolidColorBrush x:Key="ScrollBarTrackFillPointerOver" Color="Transparent"/>
+    <SolidColorBrush x:Key="ScrollBarThumbBackground" Color="#3D4552"/>
+    <SolidColorBrush x:Key="ScrollBarThumbBackgroundPointerOver" Color="#576172"/>
+    <SolidColorBrush x:Key="ScrollBarThumbBackgroundPressed" Color="#737F92"/>
+    <SolidColorBrush x:Key="ScrollBarBackground" Color="Transparent"/>
+    <SolidColorBrush x:Key="ScrollBarTrackBackground" Color="Transparent"/>
   </Application.Resources>
   <Application.Styles>
     <FluentTheme />
     <Style Selector="Window">
-      <Setter Property="Background" Value="#F5F5F5" />
+      <Setter Property="Background" Value="#13161A" />
       <Setter Property="Foreground" Value="{DynamicResource ColorBrush1}" />
       <Setter Property="FontSize" Value="13" />
+    </Style>
+    <Style Selector="ScrollBar">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="Foreground" Value="#4A5563" />
+    </Style>
+    <Style Selector="ScrollBar Thumb">
+      <Setter Property="Background" Value="#454E5C" />
+      <Setter Property="BorderBrush" Value="Transparent" />
     </Style>
     <Style Selector="TextBlock.versionHeading">
       <Setter Property="FontFamily" Value="{DynamicResource JimmVersionFont}" />
     </Style>
     <Style Selector="Button">
-      <Setter Property="CornerRadius" Value="3" />
+      <Setter Property="CornerRadius" Value="8" />
       <Setter Property="MinHeight" Value="28" />
       <Setter Property="Padding" Value="13,3" />
       <Setter Property="FontSize" Value="13" />
-      <Setter Property="Background" Value="#80FFFFFF" />
+      <Setter Property="Background" Value="#23272E" />
       <Setter Property="Foreground" Value="{DynamicResource ColorBrush1}" />
-      <Setter Property="BorderBrush" Value="{Binding Foreground, RelativeSource={RelativeSource Self}}" />
+      <Setter Property="BorderBrush" Value="#343A44" />
       <Setter Property="BorderThickness" Value="1" />
       <Setter Property="HorizontalContentAlignment" Value="Center" />
       <Setter Property="VerticalContentAlignment" Value="Center" />
@@ -57,8 +77,23 @@
         </Transitions>
       </Setter>
     </Style>
-    <Style Selector="Button.primary, Button.link">
+    <Style Selector="Button.primary">
+      <Setter Property="Foreground" Value="#22160D" />
+      <Setter Property="Background" Value="{DynamicResource JimmBlue}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource JimmBlue}" />
+    </Style>
+    <Style Selector="Button.link">
       <Setter Property="Foreground" Value="{DynamicResource JimmBlue}" />
+    </Style>
+    <Style Selector="Button.sideToggle">
+      <Setter Property="Foreground" Value="{DynamicResource ColorBrush1}" />
+      <Setter Property="Background" Value="#23272E" />
+      <Setter Property="BorderBrush" Value="#343A44" />
+    </Style>
+    <Style Selector="Button.sideToggle:pointerover">
+      <Setter Property="Foreground" Value="{DynamicResource JimmBlue}" />
+      <Setter Property="Background" Value="#332920" />
+      <Setter Property="BorderBrush" Value="#F2A45C" />
     </Style>
     <Style Selector="Button.flat, Button.link, Button.side, Button.pill, Button.chrome">
       <Setter Property="BorderThickness" Value="0" />
@@ -70,9 +105,12 @@
       <Setter Property="HorizontalAlignment" Value="Stretch" />
       <Setter Property="HorizontalContentAlignment" Value="Stretch" />
       <Setter Property="Height" Value="36" />
-      <Setter Property="CornerRadius" Value="0" />
+      <Setter Property="CornerRadius" Value="10" />
     </Style>
-    <Style Selector="Button.side.current, Button.pill">
+    <Style Selector="Button.side.current">
+      <Setter Property="Foreground" Value="#22160D" />
+    </Style>
+    <Style Selector="Button.pill">
       <Setter Property="Foreground" Value="{DynamicResource JimmBlue}" />
     </Style>
     <Style Selector="Button.side:pointerover, Button.side:pressed">
@@ -80,7 +118,7 @@
       <Setter Property="Background" Value="Transparent" />
     </Style>
     <Style Selector="Button.side.current:pointerover, Button.side.current:pressed">
-      <Setter Property="Foreground" Value="{DynamicResource JimmBlue}" />
+      <Setter Property="Foreground" Value="#22160D" />
       <Setter Property="Background" Value="Transparent" />
     </Style>
     <Style Selector="Button.pill, Button.chrome">
@@ -92,19 +130,42 @@
       <Setter Property="Padding" Value="12,0" />
     </Style>
     <Style Selector="Button:pointerover">
-      <Setter Property="Background" Value="#142F56BE" />
+      <Setter Property="Background" Value="#2A3039" />
       <Setter Property="Foreground" Value="{DynamicResource JimmBlue}" />
+      <Setter Property="BorderBrush" Value="#5B4632" />
     </Style>
     <Style Selector="Button:pressed">
-      <Setter Property="Background" Value="#302F56BE"/>
+      <Setter Property="Background" Value="#352B21"/>
+      <Setter Property="Foreground" Value="{DynamicResource ColorBrush4}" />
+    </Style>
+    <Style Selector="Button.primary:pointerover">
+      <Setter Property="Background" Value="{DynamicResource ColorBrush4}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource ColorBrush4}" />
+      <Setter Property="Foreground" Value="#22160D" />
+    </Style>
+    <Style Selector="Button.primary:pressed">
+      <Setter Property="Background" Value="{DynamicResource ColorBrush2}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource ColorBrush2}" />
+      <Setter Property="Foreground" Value="#22160D" />
     </Style>
     <!-- MyButton uses dark ink for single actions and ColorBrush2 for a choice. -->
     <Style Selector="Button.dialogAction.highlight">
-      <Setter Property="Foreground" Value="{DynamicResource ColorBrush2}"/>
+      <Setter Property="Foreground" Value="#22160D"/>
+      <Setter Property="Background" Value="{DynamicResource JimmBlue}"/>
+      <Setter Property="BorderBrush" Value="{DynamicResource JimmBlue}"/>
+    </Style>
+    <Style Selector="Button.dialogAction.highlight:pointerover">
+      <Setter Property="Foreground" Value="#22160D"/>
+      <Setter Property="Background" Value="{DynamicResource ColorBrush4}"/>
+      <Setter Property="BorderBrush" Value="{DynamicResource ColorBrush4}"/>
+    </Style>
+    <Style Selector="Button.dialogAction.highlight:pressed">
+      <Setter Property="Foreground" Value="#22160D"/>
+      <Setter Property="Background" Value="{DynamicResource ColorBrush2}"/>
     </Style>
     <Style Selector="Button.dialogAction:pointerover">
       <Setter Property="Foreground" Value="{DynamicResource ColorBrush3}"/>
-      <Setter Property="Background" Value="#80FFFFFF"/>
+      <Setter Property="Background" Value="#1F242B"/>
     </Style>
     <Style Selector="Button.dialogAction:pressed">
       <Setter Property="Background" Value="{DynamicResource ColorBrush7}"/>
@@ -119,10 +180,10 @@
       <Setter Property="Background" Value="#80FBDDDD"/>
     </Style>
     <Style Selector="Button.dialogLink">
-      <Setter Property="Foreground" Value="#0066CC"/>
+      <Setter Property="Foreground" Value="#F2A45C"/>
     </Style>
     <Style Selector="Button.dialogLink:pointerover">
-      <Setter Property="Foreground" Value="#FF0000"/>
+      <Setter Property="Foreground" Value="#FFD08A"/>
       <Setter Property="Background" Value="Transparent"/>
     </Style>
     <Style Selector="Button.surface:pointerover">
@@ -149,25 +210,53 @@
       </Setter>
     </Style>
     <Style Selector="Button.chrome">
-      <Setter Property="Foreground" Value="White" />
+      <Setter Property="Foreground" Value="#A7AFBC" />
+    </Style>
+    <Style Selector="Button.rail">
+      <Setter Property="Width" Value="42" />
+      <Setter Property="Height" Value="42" />
+      <Setter Property="CornerRadius" Value="21" />
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="Foreground" Value="#8D96A4" />
+      <Setter Property="BorderThickness" Value="0" />
+      <Setter Property="Padding" Value="0" />
+      <Setter Property="HorizontalAlignment" Value="Center" />
+      <Setter Property="HorizontalContentAlignment" Value="Center" />
+      <Setter Property="VerticalContentAlignment" Value="Center" />
+    </Style>
+    <Style Selector="Button.rail:pointerover">
+      <Setter Property="Background" Value="#252B34" />
+      <Setter Property="Foreground" Value="#F7BD7E" />
+      <Setter Property="BorderBrush" Value="Transparent" />
+    </Style>
+    <Style Selector="Button.rail:pressed">
+      <Setter Property="Background" Value="#332920" />
+      <Setter Property="Foreground" Value="#F7BD7E" />
+    </Style>
+    <Style Selector="Button.rail.current, Button.rail.current:pointerover, Button.rail.current:pressed">
+      <Setter Property="Background" Value="{DynamicResource JimmBlue}" />
+      <Setter Property="Foreground" Value="#1F160D" />
+      <Setter Property="BorderBrush" Value="Transparent" />
     </Style>
     <Style Selector="Button.chrome:pointerover">
-      <Setter Property="Foreground" Value="White" />
-      <Setter Property="Background" Value="#36FFFFFF" />
+      <Setter Property="Foreground" Value="{DynamicResource ColorBrush1}" />
+      <Setter Property="Background" Value="#242932" />
+      <Setter Property="BorderBrush" Value="Transparent" />
     </Style>
     <Style Selector="Button.chrome.current">
-      <Setter Property="Background" Value="White" />
-      <Setter Property="Foreground" Value="{DynamicResource JimmBlue}" />
+      <Setter Property="Background" Value="{DynamicResource JimmBlue}" />
+      <Setter Property="Foreground" Value="#22160D" />
     </Style>
     <Style Selector="Button.friendPopOut">
       <Setter Property="Margin" Value="8,0,0,0" />
       <Setter Property="Padding" Value="10,3" />
-      <Setter Property="Background" Value="#1FFFFFFF" />
-      <Setter Property="BorderBrush" Value="#CCFFFFFF" />
-      <Setter Property="Foreground" Value="White" />
+      <Setter Property="Background" Value="#22F2A45C" />
+      <Setter Property="BorderBrush" Value="#5B4632" />
+      <Setter Property="Foreground" Value="{DynamicResource JimmBlue}" />
     </Style>
     <Style Selector="Button.friendPopOut:pointerover">
-      <Setter Property="Background" Value="White" />
+      <Setter Property="Background" Value="#2A3039" />
+      <Setter Property="BorderBrush" Value="#F2A45C" />
       <Setter Property="Foreground" Value="{DynamicResource JimmBlue}" />
     </Style>
     <Style Selector="Button.friendPopOut:pressed">
@@ -176,17 +265,17 @@
     </Style>
     <Style Selector="Button.pill.current">
       <Setter Property="Background" Value="{DynamicResource JimmBlue}" />
-      <Setter Property="Foreground" Value="White" />
+      <Setter Property="Foreground" Value="#22160D" />
     </Style>
     <Style Selector="Button:disabled">
       <Setter Property="Opacity" Value="0.5" />
     </Style>
     <Style Selector="TextBox, ComboBox, AutoCompleteBox, NumericUpDown">
-      <Setter Property="CornerRadius" Value="3" />
+      <Setter Property="CornerRadius" Value="8" />
       <Setter Property="FontSize" Value="13" />
       <Setter Property="MinHeight" Value="28" />
-      <Setter Property="Background" Value="Transparent"/>
-      <Setter Property="BorderBrush" Value="#8396DA"/>
+      <Setter Property="Background" Value="#20242B"/>
+      <Setter Property="BorderBrush" Value="#353B45"/>
       <Setter Property="BorderThickness" Value="1"/>
       <Setter Property="Padding" Value="7,3"/>
     </Style>

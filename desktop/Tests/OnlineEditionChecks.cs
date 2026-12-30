@@ -118,6 +118,7 @@ internal static class OnlineEditionChecks
                 OfflineName = "OldPlayer", OfflineNames = ["OldPlayer"], UpdateMode = 2
             };
             File.WriteAllText(Path.Combine(root, "launcher-consent.v1"), "1");
+            File.WriteAllText(Path.Combine(root, "launcher-consent.v2"), "1");
             window = new MainWindow(root, settings, new OfflineHandler());
             var http = new OfflineHandler();
             using var context = new DesktopContext(window,root,settings,http);

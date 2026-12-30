@@ -70,6 +70,7 @@ internal static class FriendWindowChecks
         config.OfflineName = "OakPlayer";
         config.UpdateMode = 2;
         File.WriteAllText(Path.Combine(home,"launcher-consent.v1"),"1");
+            File.WriteAllText(Path.Combine(home,"launcher-consent.v2"),"1");
         var window = new MainWindow(home,config);
         var peers = new List<(DesktopContext Context,SocialService Friends)>();
         var capture = Environment.GetEnvironmentVariable("JIMMCL_SOCIAL_CAPTURE");
@@ -164,16 +165,15 @@ internal static class FriendWindowChecks
                 var mainHeader = MainButton("启动","chrome")!.GetVisualAncestors().OfType<Border>()
                     .First(b => b.Background is LinearGradientBrush);
                 check(mainHeader.Background is LinearGradientBrush main && header.Background is LinearGradientBrush social &&
-                    main.GradientStops.Count == 3 && main.GradientStops[1].Color == Color.Parse(id == 0 ? "#1277DD" : "#2A4AA8") &&
+                    main.GradientStops.Count == 3 && main.GradientStops[1].Color == Color.Parse(id == 0 ? "#F8F9FB" : "#FCF9FB") &&
                     main.GradientStops.Select(s => (s.Offset,s.Color)).SequenceEqual(social.GradientStops.Select(s => (s.Offset,s.Color))),
                     "the floating header follows the launcher gradient " + id);
-                int layers = id == 42 ? 1 : 0;
-                check(header.GetVisualDescendants().OfType<TitleSnow>().Count() == layers &&
-                    mainHeader.GetVisualDescendants().OfType<TitleSnow>().Count() == layers,
-                    "both headers use exactly one snow overlay only in star blue");
+                check(header.GetVisualDescendants().OfType<TitleSnow>().Count() == 0 &&
+                    mainHeader.GetVisualDescendants().OfType<TitleSnow>().Count() == 0,
+                    "dark theme headers omit snow overlays in both themes");
                 if (chat == null)
                 {
-                    var accent = Color.Parse(id == 0 ? "#127AE1" : "#2B4BAD");
+                    var accent = Color.Parse(id == 0 ? "#2B79CC" : "#DB2777");
                     bool Tinted(string label) => Get<TextBlock>().Any(t => t.Text == label &&
                         t.Foreground is ISolidColorBrush ink && ink.Color == accent);
                     check(Ready("我的群组") && Tinted("我的群组") && Tinted("在线成员") && Tinted("方块猫") && Tinted("在线"),
@@ -353,7 +353,7 @@ internal static class FriendWindowChecks
                 kai.Profile!.Contacts.Length == 5 && !host.Chats.Values.Last().Online,"non-owner roster and direct member links");
             Pump();
             Color Foreground(TextBlock t) => ((ISolidColorBrush)t.Foreground!).Color;
-            bool BlueText(TextBlock t) => Foreground(t).B > Foreground(t).G && Foreground(t).B > Foreground(t).R;
+            bool BlueText(TextBlock t) => Foreground(t) == Color.Parse(config.Theme == 0 ? "#2B79CC" : "#DB2777");
             bool GreenText(TextBlock t) => Foreground(t).G > Foreground(t).B && Foreground(t).G > Foreground(t).R;
             bool Colored(string label,Func<TextBlock,bool> match)
             {
@@ -748,6 +748,7 @@ internal static class FriendWindowChecks
             guestConfig.UpdateMode = 2;
             guestConfig.OfflineName = "小山";
             File.WriteAllText(Path.Combine(guestHome,"launcher-consent.v1"),"1");
+            File.WriteAllText(Path.Combine(guestHome,"launcher-consent.v2"),"1");
             void StartGuestWindow()
             {
                 window = new MainWindow(guestHome,guestConfig);
@@ -886,6 +887,7 @@ internal static class FriendWindowChecks
         config.Theme = 0;
         config.Animations = true;
         File.WriteAllText(Path.Combine(folder.FullName,"launcher-consent.v1"),"1");
+            File.WriteAllText(Path.Combine(folder.FullName,"launcher-consent.v2"),"1");
         var window = new MainWindow(folder.FullName,config);
         void Pump(int duration,Func<bool>? until = null)
         {

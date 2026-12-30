@@ -16,8 +16,8 @@ namespace JimmCL.Desktop;
 
 internal sealed class MyCard : Grid
 {
-    const double DropShadowIdleOpacity = 0.07;
-    const double DropShadowHoverOpacity = 0.4;
+    const double DropShadowIdleOpacity = 0.05;
+    const double DropShadowHoverOpacity = 0.14;
     const int ShadowColorTime = 90;
     const double SwappedHeight = 40;
     static readonly FluentEaseOut SmallSwapEase = new(EasePower.ExtraStrong);
@@ -81,8 +81,8 @@ internal sealed class MyCard : Grid
 
     readonly CardShadow chrome = new()
     {
-        CornerRadius = new CornerRadius(5), ShadowBlur = 3, Opacity = DropShadowIdleOpacity,
-        Color = Color.FromRgb(47,50,59), IsHitTestVisible = false
+        CornerRadius = new CornerRadius(14), ShadowBlur = 6, Opacity = DropShadowIdleOpacity,
+        Color = Color.FromRgb(0,0,0), IsHitTestVisible = false
     };
     // As in CE's MyCard.MeasureOverride, measure the contents at their natural
     // height during a reveal. Keep that same slot for arrange too. Only the
@@ -102,7 +102,7 @@ internal sealed class MyCard : Grid
 
     readonly CardSurface surface = new()
     {
-        CornerRadius = new CornerRadius(5), Background = new SolidColorBrush(Color.FromArgb(245,255,255,255))
+        CornerRadius = new CornerRadius(14), Background = new SolidColorBrush(Color.FromArgb(255,29,33,40))
     };
     Control? swapControl;
     RotateTransform? rotation;
@@ -185,13 +185,13 @@ internal sealed class MyCard : Grid
     }
     void AnimateShadow(bool hover)
     {
-        var fallback = Color.FromRgb(47,50,59);
+        var fallback = Color.FromRgb(242,244,246);
         chrome.Color = this.TryFindResource(hover ? "ColorObject4" : "ColorObject1",out var color)
             && color is Color theme ? theme : fallback;
         chrome.Opacity = hover ? DropShadowHoverOpacity : DropShadowIdleOpacity;
         if (titleText == null && swapIndicator == null) return;
         var ink = this.TryFindResource(hover ? "ColorBrush2" : "ColorBrush1",out var resource)
-            && resource is IBrush brush ? brush : Brush.Parse(hover ? "#0B5BCB" : "#2F323B");
+            && resource is IBrush brush ? brush : Brush.Parse(hover ? "#F7BD7E" : "#F2F4F6");
         if (titleText != null) titleText.Foreground = ink;
         if (swapIndicator != null) swapIndicator.Foreground = ink;
     }
@@ -285,7 +285,7 @@ internal sealed class MyCard : Grid
     {
         var label = new TextBlock { Text = title, VerticalAlignment = VerticalAlignment.Center, FontWeight = FontWeight.Bold,
             FontSize = 13, Margin = new Thickness(15,0,14,0), TextTrimming = TextTrimming.CharacterEllipsis,
-            Foreground = Brush.Parse("#343D4A") };
+            Foreground = Brush.Parse("#F2F4F6") };
         // PCL English only ships a regular face. Skia's synthetic bold loses
         // the diagonal of the digit 2. Use a real bold face for version headings.
         if (title.Any(char.IsDigit)) label.Classes.Add("versionHeading");
@@ -296,7 +296,7 @@ internal sealed class MyCard : Grid
             Data = Geometry.Parse("M2,4 l-2,2 10,10 10,-10 -2,-2 -8,8 -8,-8 z"),
             Width = 10, Height = 6, Margin = new Thickness(0,0,16,0), RenderTransform = rotation,
             RenderTransformOrigin = RelativePoint.Center, VerticalAlignment = VerticalAlignment.Center,
-            Foreground = Brush.Parse("#343D4A")
+            Foreground = Brush.Parse("#F2F4F6")
         };
         var row = new Grid { ColumnDefinitions = new("Auto,*,Auto"), Children = { label } };
         if (detail != null)

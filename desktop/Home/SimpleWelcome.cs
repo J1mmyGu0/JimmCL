@@ -60,7 +60,7 @@ public sealed partial class MainWindow
         var root = new StackPanel { Name = "SimpleWelcome", Spacing = 10, Children =
         {
             welcome, calendar, message, D.Line("*,*", about, refresh),
-            new Border { Height = 1, Background = Ink("#E5E9F2") }, shortcuts
+            new Border { Height = 1, Background = Ink("#343A44") }, shortcuts
         } };
 
         void Page(StackPanel body, string group, string key, string icon, string title, string info)

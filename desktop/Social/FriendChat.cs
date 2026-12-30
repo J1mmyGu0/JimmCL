@@ -194,7 +194,7 @@ public sealed partial class MainWindow
         var message = new SelectableTextBlock { Text = line.Text, TextWrapping = TextWrapping.Wrap, FontSize = 14 };
         var bubble = new Border
         {
-            Background = incoming ? Ink("#F5F5F5") : (IBrush)Application.Current!.Resources["ColorBrush7"]!,
+            Background = incoming ? Ink("#292E36") : (IBrush)Application.Current!.Resources["ColorBrush7"]!,
             CornerRadius = new(5), HorizontalAlignment = align, Padding = new Thickness(11,7), Child = message
         };
         var content = Words(time,bubble);

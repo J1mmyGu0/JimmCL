@@ -111,9 +111,9 @@ public sealed partial class MainWindow
                 new PathIcon { Data = Geometry.Parse(InstanceIcons.Setup), Width = 19, Height = 19 },() => Navigate("instance")));
     }
 
-    static void RevealAccountField(SplitPage view,ComboBox field)
+    static void RevealAccountField(SplitPage? view,ComboBox field)
     {
-        view.SetCollapsed(false);
+        view?.SetCollapsed(false);
         Dispatcher.UIThread.Post(() =>
         {
             if (!field.IsAttachedToVisualTree() || !field.IsEffectivelyVisible) return;
@@ -220,7 +220,7 @@ public sealed partial class MainWindow
         return new Grid { Children = { more,popup } };
     }
 
-    Control CompactOffline(SplitPage view,ComboBox player,Button portrait)
+    Control CompactOffline(SplitPage? view,ComboBox player,Button portrait)
     {
         var face = CompactAvatar(portrait,T("离线皮肤","Offline skin","離線皮膚"),() => Navigate("settings"));
         string change = T("修改玩家名","Change player name","修改玩家名稱");

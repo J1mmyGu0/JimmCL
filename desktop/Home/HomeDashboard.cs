@@ -61,7 +61,7 @@ public sealed partial class DesktopSettings
 
 public sealed partial class MainWindow
 {
-    Control HomeDashboard() => new HomeBoard(this).Root;
+    Control HomeDashboard(bool embedded = false) => new HomeBoard(this, embedded).Root;
 
     string CardName(string kind) => kind switch
     {
@@ -125,20 +125,82 @@ public sealed partial class MainWindow
         bool Available(string kind) => kind != "friends" || !owner.Hidden("friends");
         bool Shown(HomeCardSpec item) => !item.Hidden && Available(item.Kind);
 
-        public HomeBoard(MainWindow owner)
+        public HomeBoard(MainWindow owner,bool embedded = false)
         {
             this.owner = owner;
             var body = D.Sheet();
-            body.Margin = new Thickness(25);
+            body.Margin = embedded ? new Thickness(0) : new Thickness(25);
+            if (embedded) cards.Spacing = 12;
             View = new ScrollViewer { Name = "HomeDashboard", Content = body };
             marker.Background = owner.Blue;
+            marker.Margin = embedded ? new Thickness(0) : new Thickness(25,0);
             Root.Children.Add(View);
             Root.Children.Add(marker);
             View.DetachedFromVisualTree += (_,_) => palette?.Close();
             foreach (var item in Items.Where(Shown)) cards.Children.Add(MakeCard(item));
+            if (embedded && !owner.Hidden("home-add")) AddCardHeader(body);
             body.Children.Add(cards);
-            if (!owner.Hidden("home-add")) AddCardButton(body);
+            if (!embedded && !owner.Hidden("home-add")) AddCardButton(body);
             UpdateControls();
+        }
+
+        void AddCardHeader(StackPanel body)
+        {
+            var title = CardHeading(T("卡片中心","Card center","卡片中心"));
+            title.FontSize = 14;
+            var subtitle = new TextBlock
+            {
+                Text = cards.Children.Count == 0
+                    ? T("还没有卡片，点击右侧「添加卡片」布置常用功能","No cards yet. Use “Add card” on the right to start.",
+                        "還沒有卡片，點擊右側「新增卡片」佈置常用功能")
+                    : T("常用功能按自己的习惯排列，拖动即可调整顺序","Arrange the cards you use most; drag to reorder",
+                        "常用功能按自己的習慣排列，拖曳即可調整順序"),
+                FontSize = 10.5, Foreground = new SolidColorBrush(Color.Parse("#858E9C")),
+                TextTrimming = TextTrimming.CharacterEllipsis, TextWrapping = TextWrapping.NoWrap
+            };
+            var icon = D.Glyph("M2 3 H14 V15 H2 Z M2 7 H14 M6 7 V15",14,14);
+            icon.Stroke = owner.Blue;
+            icon.StrokeThickness = 1.6;
+            var titleRow = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 7, Children = { icon, title } };
+            var left = new StackPanel
+            {
+                Spacing = 3, VerticalAlignment = VerticalAlignment.Center,
+                Children = { titleRow, new Border { Width = 14 }, subtitle }
+            };
+            var actions = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, VerticalAlignment = VerticalAlignment.Center };
+            var plus = D.Glyph("M10 1 V19 M1 10 H19",12,12);
+            plus.Stroke = owner.Blue;
+            plus.StrokeThickness = 1.8;
+            var label = D.Caption(T("添加卡片","Add card","新增卡片"),12);
+            label.Foreground = owner.Blue;
+            var add = D.Surface(new StackPanel { Orientation = Orientation.Horizontal, Spacing = 5, Children = { plus, label } },
+                () => ShowPalette());
+            add.Name = "BtnAddHomeCard";
+            add.Height = 30;
+            add.Padding = new Thickness(4,0);
+            add.CornerRadius = new(8);
+            AutomationProperties.SetName(add,AddTitle);
+            var row = new Grid { ColumnDefinitions = new("*,Auto"), Margin = new Thickness(0,0,0,12) };
+            var hide = D.Surface(D.Glyph("M1 1 L9 9 M9 1 L1 9",9,9),() =>
+            {
+                owner.SetHomeAddHidden(true);
+                row.Children.Remove(actions);
+                bool reveal = owner.Hidden("top-settings") || owner.Hidden("appearance");
+                string first = reveal ? T("先按 F12，再","Press F12. ","先按 F12，再") : "";
+                owner.EnqueueHint(T($"已隐藏「添加卡片」，{first}到「设置 → 个性化 → 主页」取消勾选即可恢复喵",
+                    $"{first}Restore “Add cards” in Settings → Personalization → Home.",
+                    $"已隱藏「新增卡片」，{first}到「設定 → 個人化 → 首頁」取消勾選即可恢復喵"),HintKind.Blue);
+            });
+            hide.Name = "BtnHideAddHomeCard";
+            hide.Width = hide.Height = 26;
+            hide.CornerRadius = new(7);
+            HomeTip(hide,owner.HideAddCardLabel);
+            actions.Children.Add(add);
+            actions.Children.Add(hide);
+            row.Children.Add(left);
+            Grid.SetColumn(actions,1);
+            row.Children.Add(actions);
+            body.Children.Add(row);
         }
 
         void AddCardButton(StackPanel body)

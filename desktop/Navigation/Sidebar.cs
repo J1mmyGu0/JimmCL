@@ -76,7 +76,7 @@ public sealed partial class MainWindow
                 Width = 36, Height = 30, VerticalAlignment = VerticalAlignment.Top,
                 HorizontalAlignment = key == "folders" ? HorizontalAlignment.Left : HorizontalAlignment.Right
             };
-            toggle.Classes.Add("primary");
+            toggle.Classes.Add("sideToggle");
             toggle.Click += (_,_) => SetCollapsed(!collapsed);
             Children.Add(toggle);
             AttachedToVisualTree += (_,_) =>

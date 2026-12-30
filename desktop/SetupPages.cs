@@ -437,13 +437,13 @@ public sealed partial class MainWindow
                 EndPoint = new RelativePoint(1, 0.5, RelativeUnit.Relative),
                 GradientStops =
                 [
-                    new GradientStop(Color.Parse("#2B4BAD"), 0),
-                    new GradientStop(Color.Parse("#243C8A"), 0.5)
+                    new GradientStop(Color.Parse("#F2A45C"), 0),
+                    new GradientStop(Color.Parse("#D98840"), 0.5)
                 ]
             }
         }, 1, 0);
         Cell(ramBar, new Border { Background = Blue, Opacity = 0.5 }, 1, 1);
-        Cell(ramBar, new Border { Background = Ink("#D6DFF7"), Opacity = 0.7 }, 1, 2);
+        Cell(ramBar, new Border { Background = Ink("#5B4531"), Opacity = 0.7 }, 1, 2);
         var usedValue = new TextBlock { FontSize = 16, VerticalAlignment = VerticalAlignment.Center };
         var totalValue = new TextBlock { FontSize = 16, VerticalAlignment = VerticalAlignment.Center };
         var usedLine = new StackPanel
@@ -585,11 +585,12 @@ public sealed partial class MainWindow
 
     Control Appearance()
     {
-        var announcement = Text(T("蓝色，蓝色，还是蓝色！想要更多主题？请使用 PCL 官方快照版！",
-            "Blue, blue and more blue! For more themes, try the official PCL snapshot.",
-            "藍色，藍色，還是藍色！想要更多主題？請使用 PCL 官方快照版！"));
+        var announcement = Text(T("选择暖橙暗夜或极光蓝主题，调整启动器界面的强调色。",
+            "Choose Amber Night or Aurora Blue for the interface accent.",
+            "選擇暖橙暗夜或極光藍主題，調整啟動器介面的強調色。"));
         announcement.TextAlignment = TextAlignment.Center;
         announcement.Margin = new Thickness(0,0,0,12);
+        announcement.Foreground = Ink("#CDBDAE");
         var official = Click(T("获取官方快照版","Get the official snapshot","取得官方快照版"),
             () => ctx.Open("https://meloong.com/afd/a/LTCat"));
         official.MinWidth = 210;
@@ -598,7 +599,9 @@ public sealed partial class MainWindow
         official.HorizontalAlignment = HorizontalAlignment.Center;
         var promo = new Border
         {
-            Background = Ink("#087F7F7F"), CornerRadius = new CornerRadius(4), Padding = new Thickness(18,15),
+            Background = (IBrush)Application.Current!.Resources["ColorBrush7"]!,
+            BorderBrush = (IBrush)Application.Current!.Resources["ColorBrush6"]!, BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(14), Padding = new Thickness(18,15),
             Margin = new Thickness(0,8,0,14), Child = new StackPanel { Children = { announcement,official } }
         };
         var themes = new Grid { Height = 34, ColumnDefinitions = new("Auto,*,*"), Margin = new Thickness(0,0,0,7) };
@@ -629,8 +632,8 @@ public sealed partial class MainWindow
             };
             Cell(themes,radio,0,col);
         }
-        Theme(1,0,T("原版蓝","Original Blue","原版藍"));
-        Theme(2,42,T("星空蓝","Star Blue","星空藍"));
+        Theme(1,0,T("极光蓝","Aurora Blue","極光藍"));
+        Theme(2,42,T("暖橙暗夜","Amber Night","暖橙暗夜"));
         var splash = Check(T("打开启动器时显示 JimmCL 图标","Show the JimmCL icon on startup","開啟啟動器時顯示 JimmCL 圖示"),S.ShowStartupLogo);
         splash.MinHeight = 0;
         splash.Height = 22;

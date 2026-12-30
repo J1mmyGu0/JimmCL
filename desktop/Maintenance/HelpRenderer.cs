@@ -214,7 +214,7 @@ internal sealed class HelpRenderer
         if (element.Attribute("Theme")?.Value == "Blue" ||
             string.Equals(element.Attribute("IsWarn")?.Value,"False",StringComparison.OrdinalIgnoreCase))
         {
-            hint.Background = Brush.Parse("#D9ECFF");
+            hint.Background = Brush.Parse("#332920");
             hint.BorderBrush = Brush.Parse("#1172D4");
             label.Foreground = Brush.Parse("#0F64B8");
         }

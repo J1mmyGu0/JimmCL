@@ -33,14 +33,17 @@ public sealed partial class MainWindow
     };
     static SolidColorBrush Ink(string color) => new(Color.Parse(color));
     IBrush Blue => (IBrush)Application.Current!.Resources["JimmBlue"]!;
-    readonly Border frame = new() { CornerRadius = new CornerRadius(6), ClipToBounds = true };
+    readonly Border frame = new() { CornerRadius = new CornerRadius(12), ClipToBounds = true };
     readonly Stack<(Control Body, string Title, bool Side)> details = new();
     readonly Dictionary<string,string> lastPage = new();
     readonly Dictionary<string,Bitmap> icons = new();
     string innerTitle = "";
     bool isLaunching;
-    readonly Border leftFill = new() { Name = "RectLeftBackground", Background = Ink("#F1FFFFFF"), Width = 0 };
+    readonly Border leftFill = new() { Name = "RectLeftBackground", Background = Ink("#FBFBFC"), Width = 0 };
     readonly Border leftShadow = Divider();
+    readonly Grid rail = new() { Name = "NavRail", RowDefinitions = new("Auto,*,Auto"), Margin = new Thickness(0,10,0,10) };
+    readonly List<(string Id, Button Button)> railEntries = [];
+    List<Group>? railGroups;
     readonly TitleTrack leftResize = new();
 
     // The tab strip and sidebar backing each occupy a full-width grid cell.
@@ -78,20 +81,18 @@ public sealed partial class MainWindow
             if (sidebar.IsVisible && !sharedSidebar.Resizing && e.NewSize.Width > 0 && e.WidthChanged)
                 ResizeLeft(e.NewSize.Width,true);
         };
-        var middle = new Grid { ColumnDefinitions = new("Auto,*") };
-        var backing = new WidthLane
+        // Dark dashboard layout: a permanent 64 DIP icon rail, an optional secondary
+        // list sidebar for grouped pages, and the page canvas.
+        var middle = new Grid { ColumnDefinitions = new("64,Auto,*") };
+        var railHost = new Border
         {
-            IsHitTestVisible = false,
-            Child = new StackPanel
-            {
-                Orientation = Orientation.Horizontal,
-                Children = { leftFill, leftShadow }
-            }
+            Name = "NavRailHost", Width = 64, Background = Ink("#171A1F"),
+            BorderBrush = Ink("#252A32"), BorderThickness = new Thickness(0,0,1,0), Child = rail
         };
-        Grid.SetColumnSpan(backing,2);
-        middle.Children.Add(backing);
+        middle.Children.Add(railHost);
+        Grid.SetColumn(sidebar,1);
         middle.Children.Add(sidebar);
-        Grid.SetColumn(page,1);
+        Grid.SetColumn(page,2);
         middle.Children.Add(page);
         var all = new Grid { RowDefinitions = new("48,*") };
         Grid.SetRow(middle,1); all.Children.Add(middle);
@@ -104,7 +105,7 @@ public sealed partial class MainWindow
         var root = LauncherChrome.Create(this,frame);
         Content = root;
         PrepareWindowMotion(root);
-        TransparencyBackgroundFallback = Ink("#F5F5F5");
+        TransparencyBackgroundFallback = Ink("#13161A");
         LauncherChrome.AttachTitleBar(this,header);
         KeyDown += ToggleHiddenFeatures;
         KeyDown += (_,e) =>
@@ -128,13 +129,13 @@ public sealed partial class MainWindow
     }
     static Border Divider() => new() { Width = 4, HorizontalAlignment = HorizontalAlignment.Left,
         IsHitTestVisible = false, Background = new LinearGradientBrush { EndPoint = new RelativePoint(1,.5,RelativeUnit.Relative),
-            StartPoint = new RelativePoint(0,.5,RelativeUnit.Relative), GradientStops = [new(Color.FromArgb(10,0,0,0),0),new(Colors.Transparent,1)] } };
+            StartPoint = new RelativePoint(0,.5,RelativeUnit.Relative), GradientStops = [new(Color.FromArgb(14,26,32,44),0),new(Colors.Transparent,1)] } };
     void ApplyPalette()
     {
-        // ModSecret.ThemeRefresh + MyColor.FromHSL2, evaluated for the two supported themes.
+        // Charcoal dashboard palette with a warm amber accent.
         string[] palette = S.Theme == 0
-            ? ["#333E48","#0F64B8","#127AE1","#3C96EF","#90C3F6","#CDE4FB","#E3F0FD","#EEF6FE"]
-            : ["#2F323B","#203981","#2B4BAD","#3D62CF","#9AADE6","#D6DEF5","#ECEFFA","#F3F6FC"];
+            ? ["#EEF2F7","#4A7FC1","#6B9EE0","#8FB7EC","#BCD4F4","#3A4E68","#202A38","#22262D"]
+            : ["#F2F4F6","#D98840","#F2A45C","#F7BD7E","#FAD3A8","#5B4531","#332920","#22262D"];
         var accent = Color.Parse(palette[2]);
         var res = Application.Current!.Resources;
         // Code-created controls (including an open chat) hold the actual brush.
@@ -151,20 +152,17 @@ public sealed partial class MainWindow
             res[$"ColorObject{i+1}"] = color;
             SetBrush($"ColorBrush{i+1}",color);
         }
-        var background = Color.Parse("#BE" + palette[6][1..]);
+        var background = Color.Parse("#CC1D2127");
         res["ColorObjectBg1"] = background;
         SetBrush("ColorBrushBg1",background);
         res["SystemAccentColor"] = accent;
         SetBrush("JimmBlue",accent);
         res["JimmMotion"] = S.Animations;
         Classes.Set("motion",S.Animations);
-        res["JimmCardGlow"] = Color.FromRgb((byte)((accent.R + 255) / 2),(byte)((accent.G + 255) / 2),(byte)((accent.B + 255) / 2));
-        var edge = Color.Parse(S.Theme == 0 ? "#106AC4" : "#243E8E");
-        header.Background = new LinearGradientBrush
-        {
-            StartPoint = new RelativePoint(0,.5,RelativeUnit.Relative), EndPoint = new RelativePoint(1,.5,RelativeUnit.Relative),
-            GradientStops = [new(edge,0),new(Color.Parse(S.Theme == 0 ? "#1277DD" : "#2A4AA8"),.5),new(edge,1)]
-        };
+        res["JimmCardGlow"] = Color.FromRgb((byte)((accent.R + 80) / 2),(byte)((accent.G + 80) / 2),(byte)((accent.B + 80) / 2));
+        header.Background = Ink("#171A1F");
+        header.BorderBrush = Ink("#252A32");
+        header.BorderThickness = new Thickness(0,0,0,1);
         UpdateSocialHeader();
     }
     void ApplyPresentation()
@@ -236,7 +234,7 @@ public sealed partial class MainWindow
     void SetSurface(bool home)
     {
         frame.Background = wallpaper != null ? new ImageBrush(wallpaper) { Stretch = Stretch.UniformToFill }
-            : Ink("#F5F5F5");
+            : Ink("#13161A");
     }
     int Where(string id) => groups.FindIndex(g => g.Pages.Any(p => p.Id == id));
     bool SectionShown(Section section) => section.Id != "friends" || FriendsWindow == null;

@@ -35,7 +35,7 @@ internal sealed class MyLoading : Grid
     private readonly Path cross;
     private readonly Rectangle line;
     private readonly TextBlock label;
-    private IBrush foreground = new SolidColorBrush(Color.Parse("#1370F3"));
+    private IBrush foreground = new SolidColorBrush(Color.Parse("#F2A45C"));
     private TopLevel? clock;
     private long started;
     private bool looping;
@@ -50,7 +50,7 @@ internal sealed class MyLoading : Grid
     {
         MinWidth = 50;
         MinHeight = 50;
-        Background = new SolidColorBrush(Color.Parse("#01EAF2FE"));
+        Background = new SolidColorBrush(Color.Parse("#011D2026"));
         RowDefinitions = new RowDefinitions("*,Auto,Auto,*");
 
         pickaxe = new Path

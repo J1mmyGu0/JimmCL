@@ -42,7 +42,7 @@ internal static class AppearanceChecks
 
         require(Has("启动游戏"), "appearance check should start at home");
         w.OpenPage("appearance");
-        Wait(() => Has("原版蓝") && Has("星空蓝"), "theme choices");
+        Wait(() => Has("经典蓝") && Has("樱花粉"), "theme choices");
         Settle();
         var blue = Choice(0);
         var star = Choice(42);
@@ -59,7 +59,7 @@ internal static class AppearanceChecks
             int id = ctx.Settings.Theme == 0 ? 42 : 0;
             var next = id == 0 ? blue : star;
             var other = id == 0 ? star : blue;
-            var expected = Color.Parse(id == 0 ? "#127AE1" : "#2B4BAD");
+            var expected = Color.Parse(id == 0 ? "#2B79CC" : "#DB2777");
             click(next);
             pump(motion ? 300 : 35);
             require(ctx.Settings.Theme == id && LocalState.Load(ctx.Data).Theme == id &&
@@ -149,7 +149,11 @@ internal static class AppearanceChecks
         require(Math.Abs(dot.R-expected.R) < 5 && Math.Abs(dot.G-expected.G) < 5 &&
             Math.Abs(dot.B-expected.B) < 5, $"theme dot did not render in the active color ({dot})");
         foreach (var (x,y) in new[] { (0,-1), (0,1), (-1,0), (1,0) })
-            require(new[] { 7.5, 8, 8.5, 9 }.Any(r => Pixel(x*r,y*r).R < 200), "theme ring clipped");
+            require(new[] { 7.5, 8, 8.5, 9 }.Any(r =>
+            {
+                var edge = Pixel(x*r,y*r);
+                return Math.Min(edge.R, Math.Min(edge.G, edge.B)) < 180;
+            }), "theme ring clipped");
     }
 
     private static void CheckStartupLogoBackup(MainWindow w, string parent, Action<bool,string> require)

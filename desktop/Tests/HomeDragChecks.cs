@@ -82,6 +82,7 @@ internal static class HomeDragChecks
         settings.UpdateMode = 2;
         settings.HomeCards = [new("shortcuts"),new("friends",Hidden:true),new("version")];
         File.WriteAllText(Path.Combine(root.FullName,"launcher-consent.v1"),"ok");
+            File.WriteAllText(Path.Combine(root.FullName,"launcher-consent.v2"),"ok");
         var w = new MainWindow(root.FullName,settings);
         void Pump(int ms = 60)
         {

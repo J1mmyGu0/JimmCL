@@ -651,6 +651,7 @@ internal static class SocialServiceChecks
         settings.Language = "zh-CN";
         settings.Animations = false;
         File.WriteAllText(Path.Combine(first.Data,"launcher-consent.v1"),"1");
+            File.WriteAllText(Path.Combine(first.Data,"launcher-consent.v2"),"1");
         var window = new MainWindow(first.Data,settings);
         try
         {

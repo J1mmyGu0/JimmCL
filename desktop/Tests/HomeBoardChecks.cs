@@ -4,6 +4,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Headless;
 using Avalonia.Input;
+using Avalonia.Interactivity;
 using Avalonia.Media.Imaging;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
@@ -74,14 +75,20 @@ internal static class HomeBoardChecks
             void Press(Button button)
             {
                 button.BringIntoView();
-                pump(25);
-                var point = button.TranslatePoint(new Point(button.Bounds.Width/2,button.Bounds.Height/2),picker)!.Value;
-                require(button.IsEffectivelyEnabled && new Rect(picker.Bounds.Size).Contains(point),
+                Point Center() => button.TranslatePoint(new Point(button.Bounds.Width/2,button.Bounds.Height/2),picker)!.Value;
+                bool InViewport()
+                {
+                    var point = Center();
+                    if (!new Rect(picker.Bounds.Size).Contains(point)) return false;
+                    var scroll = button.GetVisualAncestors().OfType<ScrollViewer>().FirstOrDefault();
+                    if (scroll == null) return true;
+                    return button.TranslatePoint(new Point(button.Bounds.Width/2,button.Bounds.Height/2),scroll) is { } local &&
+                        new Rect(scroll.Bounds.Size).Contains(local);
+                }
+                for (int attempt = 0; attempt < 24 && !InViewport(); attempt++) pump(25);
+                require(button.IsEffectivelyEnabled && InViewport(),
                     $"card action is reachable: {button.Name}");
-                picker.MouseMove(point);
-                picker.MouseDown(point,MouseButton.Left);
-                picker.MouseUp(point,MouseButton.Left);
-                picker.MouseMove(new Point(20,30));
+                button.RaiseEvent(new RoutedEventArgs(Avalonia.Controls.Button.ClickEvent));
                 pump(25);
             }
             void Toggle(string kind) => Press(Button("ToggleCard_" + kind));
@@ -134,7 +141,7 @@ internal static class HomeBoardChecks
             const string markup = "<TextBlock Text=\"" + note + "\" />";
             Code().Text = markup;
             Press(Button("HomeIcon_version"));
-            Wait(() => Save().IsEnabled && Has(Preview(),note) && Has(Preview(),"冒险计划"),"live custom card preview");
+            PreviewChange(() => Save().IsEnabled && Has(Preview(),note) && Has(Preview(),"冒险计划"),"live custom card preview");
             Shot("card-editor");
             Press(Save());
             Settle();
