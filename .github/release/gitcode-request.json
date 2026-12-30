@@ -1,4 +1,6 @@
 {
   "tag": "v2.0.001",
-  "attempt": 1
+  "attempt": 2,
+  "replaceRelease": 503211668,
+  "withdrawAfterPublish": "v2.0.0"
 }

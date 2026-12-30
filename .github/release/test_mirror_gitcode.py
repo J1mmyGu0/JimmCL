@@ -7,6 +7,43 @@ spec=importlib.util.spec_from_file_location('mirror',root/'.github/release/mirro
 m=importlib.util.module_from_spec(spec);spec.loader.exec_module(m)
 
 class MirrorTests(unittest.TestCase):
+    def test_withdrawal_only_removes_verified_old_pair(self):
+        latest = dict(tag_name='v2.0.001', release_status='latest', prerelease=False)
+        old = dict(tag_name='v2.0.0', name='v2.0.0', release_status='none', assets=[
+            dict(id=510043, name='JimmCL-v2.0.0.exe', size=16991282,
+                 digest='sha256:e36f60030225a4a3629a4de11026de43993b0865e4e015a51e8b0b54d7bcecd3'),
+            dict(id=510044, name='SHA256SUMS.txt', size=84,
+                 digest='sha256:bf58dd06fbb2a51bfdc7cf7de649fb1ee65a7886ab341e21730ea4a0b8d7dbf3'),
+            dict(name='v2.0.0.zip')])
+        writes = []
+        def api(url, headers, method='GET', payload=None, **kwargs):
+            if url.endswith('/latest'):
+                return latest
+            self.assertEqual(url, m.API + '/releases/v2.0.0')
+            if method == 'PATCH':
+                self.assertEqual(set(payload), {'name', 'body'})
+                writes.append('notice')
+                old.update(payload)
+            return old
+        def request(url, method, headers):
+            self.assertEqual(method, 'DELETE')
+            self.assertTrue(url.startswith(m.API + '/releases/v2.0.0/attach_files/'))
+            identity = int(url.rsplit('/', 1)[1])
+            writes.append(identity)
+            old['assets'] = [a for a in old['assets'] if a.get('id') != identity]
+        with patch.object(m, 'api', api), patch.object(m, 'request', request):
+            latest['tag_name'] = 'v2.0.0'
+            self.assertRaises(m.MirrorError, m.retire_previous, {})
+            latest['tag_name'] = 'v2.0.001'
+            old['assets'][1]['id'] = 1
+            self.assertRaises(m.MirrorError, m.retire_previous, {})
+            self.assertEqual(writes, [])
+            old['assets'][1]['id'] = 510044
+            m.retire_previous({})
+            m.retire_previous({})
+            self.assertEqual(writes, ['notice', 510043, 510044])
+            self.assertEqual(old['assets'], [dict(name='v2.0.0.zip')])
+
     def run_flow(self,pre=False,existing=False,conflict=False,tag='v1.0.9',
                  mac=False,missing_asset=None,bad_hash=False,bad_metadata=None,
                  correction=False,scenario=None):
