@@ -12,6 +12,12 @@ internal static class PlatformUpdateChecks
         const string arm = package + "-osx-arm64.zip";
         const string intel = package + "-osx-x64.zip";
         const string linux = package + "-linux-x64.zip";
+        const string linuxArm = package + "-linux-arm64.zip";
+        string[] installers = [
+            package + "-linux-x64.deb", package + "-linux-x64.rpm", package + "-linux-x64.AppImage",
+            package + "-linux-arm64.deb", package + "-linux-arm64.rpm", package + "-linux-arm64.AppImage",
+            "jimmcl-2.0.003-1-x86_64.pkg.tar.zst", "jimmcl-2.0.003-1-aarch64.pkg.tar.zst"
+        ];
         string hash = new('a', 64);
 
         void Reject(Action action, string message)
@@ -25,7 +31,9 @@ internal static class PlatformUpdateChecks
         {
             string site = gitCode ? UpdateReleaseParser.GitCodeReleasesUrl : UpdateReleaseParser.DefaultReleasesUrl;
             string[] names = [exe, sums, arm, arm + ".sha256", intel, intel + ".sha256",
-                linux, linux + ".sha256", package + "-win-x64.zip", package + "r.exe", tag + ".zip"];
+                linux, linux + ".sha256", linuxArm, linuxArm + ".sha256",
+                .. installers.SelectMany(name => new[] { name, name + ".sha256" }),
+                package + "-win-x64.zip", package + "r.exe", tag + ".zip"];
             var json = JsonSerializer.Serialize(new
             {
                 tag_name = tag,
@@ -47,7 +55,7 @@ internal static class PlatformUpdateChecks
             var windows = Match("win-x64");
             check(windows is { IsWindowsExe: true, Archive.Name: exe, Checksum.Name: sums } &&
                   windows.Sha256 == hash, "Windows needs the original EXE and its checksum");
-            foreach (var (rid, file) in new[] { ("osx-arm64", arm), ("osx-x64", intel), ("linux-x64", linux) })
+            foreach (var (rid, file) in new[] { ("osx-arm64", arm), ("osx-x64", intel), ("linux-x64", linux), ("linux-arm64", linuxArm) })
             {
                 var unix = Match(rid);
                 check(unix is { IsWindowsExe: false } && unix.Archive.Name == file &&
@@ -64,7 +72,7 @@ internal static class PlatformUpdateChecks
                 check(UpdateReleaseParser.ParseChecksum(hash + "  " + file + "\n", file) == hash,
                     $"invalid {rid} checksum parsing");
             }
-            foreach (string rid in new[] { "linux-arm64", "linux-arm", "win-x86", "win-arm64" })
+            foreach (string rid in new[] { "linux-arm", "win-x86", "win-arm64" })
                 check(Match(rid) == null, "offered an incompatible package on " + rid);
             var binary = release.Assets[0];
             var checksum = release.Assets[1];

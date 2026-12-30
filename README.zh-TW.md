@@ -9,7 +9,24 @@
 
 JimmCL 是由 **叶满径** 以 **龙腾猫跃** 的 [Plain Craft Launcher](https://github.com/Meloong-Git/PCL) 為基礎，獨立維護的 Minecraft Java 版啟動器。**2.0 已將桌面介面移植到 Avalonia**，可以繼續使用原有的遊戲資料夾、存檔和版本隔離設定。
 
-**[v2.0.003](https://github.com/J1mmyGu0/JimmCL/releases/latest) · Windows x64（EXE，.NET 10）· macOS（Apple 晶片和 Intel）· Linux x64（ZIP，內含執行階段）**
+**[v2.0.003](https://github.com/J1mmyGu0/JimmCL/releases/latest) · Windows x64（EXE，.NET 10）· macOS（Apple 晶片和 Intel）· Linux x64 和 ARM64**
+
+<details>
+<summary>Linux 該下載哪個檔案？</summary>
+
+用 `uname -m` 查看處理器架構，`x86_64` 選 **x64**，`aarch64` 選 **ARM64**，所有版本都內含 .NET 10 喵
+
+| 系統或使用方式 | 下載檔案 |
+|---|---|
+| Ubuntu、Debian | `.deb` |
+| Fedora 等相容的 RPM 系統 | `.rpm` |
+| Arch Linux、Arch Linux ARM | `.pkg.tar.zst` |
+| 單一檔案執行 | `.AppImage`，先在檔案屬性中允許執行 |
+| 可攜版，支援程式內更新 | `.zip`，完整解壓縮後執行 `./JimmCL` |
+
+同名的 `.sha256` 檔案用來驗證下載。使用系統套件或 AppImage 時，建議將更新設為「僅通知」，有新版時安裝新套件或替換 AppImage 喵
+
+</details>
 
 [從 v1.3.007 到 v2.0.001，找朋友挖礦少問了哪三句話？（簡體中文）](docs/whats-new-v2.0.001.zh-CN.md)
 

@@ -82,6 +82,31 @@ if ($hasLinux) {
     $binaries += $manifest.linux[0]
 }
 
+# Additional Linux artifacts are complete sets. Only the portable ZIP for
+# each architecture is eligible for the launcher's in-place update flow.
+$withPackages = $null -ne $manifest.PSObject.Properties['linuxPackages']
+$append003 = $withPackages -and $tag -ceq 'v2.0.003'
+if ($withPackages) {
+    $names = @("JimmCL-$tag-linux-arm64.zip")
+    foreach ($arch in 'x64', 'arm64') {
+        foreach ($format in 'deb', 'rpm', 'AppImage') {
+            $names += "JimmCL-$tag-linux-$arch.$format"
+        }
+    }
+    foreach ($arch in 'x86_64', 'aarch64') {
+        $names += "jimmcl-$($tag.Substring(1))-1-$arch.pkg.tar.zst"
+    }
+    if (!$hasLinux -or $replace -or $manifest.linuxPackages -isnot [array] -or
+        $manifest.linuxPackages.Count -ne $names.Count) {
+        throw 'Incomplete Linux package set.'
+    }
+    foreach ($name in $names) {
+        $match = @($manifest.linuxPackages | Where-Object { $_.assetName -is [string] -and $_.assetName -ceq $name })
+        if ($match.Count -ne 1) { throw "Expected exactly one Linux package named $name" }
+        $binaries += $match[0]
+    }
+}
+
 function Assert-Binary($binary) {
     if ($binary.sha256 -isnot [string] -or $binary.sha256 -cnotmatch '\A[0-9a-fA-F]{64}\z' -or $binary.size -notmatch '\A[1-9][0-9]*\z' -or
         [long]$binary.size -gt 1GB -or $binary.parts -isnot [array] -or !$binary.parts.Count) {
@@ -263,6 +288,20 @@ if ($replace) {
     if ($release) { Assert-Release $release }
 }
 $published = $release -and !$release.draft
+if ($append003) {
+    if (!$published -or $release.immutable -or $env:GITHUB_REPOSITORY_ID -cne '1495679693' -or
+        $release.id -ne 503423222 -or $manifest.sourceCommit -cne '47d5f030b7475645aed590dab0c0ca5f676f2fe9') {
+        throw 'Expected the original public v2.0.003 release.'
+    }
+    # Assert-Release has already compared the sizes and digests. An existing
+    # attachment must never disappear or be replaced while adding packages.
+    foreach ($binary in (@($manifest) + $manifest.macOS + $manifest.linux)) {
+        $sidecar = if ($binary.assetName -ceq $manifest.assetName) { 'SHA256SUMS.txt' } else { "$($binary.assetName).sha256" }
+        if ($release.assets.name -cnotcontains $binary.assetName -or $release.assets.name -cnotcontains $sidecar) {
+            throw 'Missing original Linux, macOS or Windows attachment.'
+        }
+    }
+}
 if ($published -and !$hasMac) {
     Write-Output "Release already published and verified: $($release.html_url)"
     exit 0
