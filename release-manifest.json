@@ -2,236 +2,549 @@
   "tag": "v2.0.001",
   "title": "v2.0.001",
   "assetName": "JimmCL-v2.0.001.exe",
-  "size": 16266806,
-  "sha256": "9a053cd269dae604bda2775bcf94aa2e36b419c898a01ccf85898ca8716c1ebd",
+  "size": 16267318,
+  "sha256": "1949c2e56168ce353373dc218fe19806b5a04effa0b51d5c22da78b1e4e20a8f",
   "prerelease": false,
-  "sourceCommit": "849b6edbb1109bd017e96f1fd21cfc85fecc20a4",
-  "notes": "Collapse the sidebar and arrange home cards by dragging. Private chats now keep the last 100 messages encrypted on this PC, and offline members keep their avatars. Social networking is still in beta. Windows x64 requires .NET 10. For v2.0.0, download the EXE from this release.\n\n侧栏可以收起来了，主页卡片也能随手拖动喵\n每段私聊会在本机加密保留最近 100 条消息，朋友离线后也认得出头像了喵\n网络功能仍在 Beta 阶段。Windows x64 需要 .NET 10。使用 v2.0.0 的玩家请从本页下载新版 EXE。\n\n側邊欄可以收合了，首頁卡片也能隨手拖曳喵\n每段私訊會在這台電腦加密保留最近 100 則訊息，朋友離線後也認得出頭像了喵\n網路功能仍在 Beta 階段。Windows x64 需要 .NET 10。使用 v2.0.0 的玩家請從本頁下載新版 EXE。\n\nRemoved Herobrine. / 移除了 Herobrine。",
+  "sourceCommit": "615bccac32543efeb931794be3cc478563d56b14",
+  "notes": "Collapse the sidebar, arrange home cards and keep the last 100 private messages per conversation encrypted on this device. Windows x64 updates now use the EXE. Mac updates select the app for your chip.\nWindows requires .NET 10. If your launcher still looks for a Windows ZIP, download the EXE once. The Mac apps are not notarized by Apple. Radmin LAN and built-in CurseForge catalog access are Windows-only. Social networking is in beta.\n\n简体：\n侧栏能收起来，主页卡片可以拖动排序，每段私聊会在本机加密保留最近 100 条消息喵\nWindows 现在会更新 EXE，Mac 会按芯片选择对应的应用喵\nWindows x64 需要 .NET 10。还在提示缺少 Windows ZIP 的玩家请手动换一次新版 EXE。Mac 版尚未通过 Apple 公证。小蓝盾和内置的 CurseForge 目录服务仅限 Windows 版。网络功能仍在 Beta 阶段。\n\n繁體：\n側邊欄能收合，首頁卡片可以拖曳排序，每段私訊會在這台電腦加密保留最近 100 則訊息喵\nWindows 現在會更新 EXE，Mac 會依晶片選擇對應的應用程式喵\nWindows x64 需要 .NET 10。仍提示缺少 Windows ZIP 的玩家請手動換一次新版 EXE。Mac 版尚未通過 Apple 公證。小藍盾與內建的 CurseForge 目錄服務僅限 Windows 版。網路功能仍處於 Beta 階段。\n\nRemoved Herobrine. / 移除了 Herobrine。",
   "parts": [
     {
-      "sha": "b7580985c750a46ee89cf87cd9086c43a0c853e4",
-      "size": 368640,
+      "sha": "db1764a1d18b80134370a0c5ad3d8a5992713008",
+      "size": 1105920,
       "offset": 0
     },
     {
-      "sha": "0d9cbc2c18ccba1dca6bf59ce0b87cf5c051af03",
-      "size": 368640,
-      "offset": 368640
-    },
-    {
-      "sha": "32633b4e0dde1b7c9488975bfcba18ace3354d38",
-      "size": 368640,
-      "offset": 737280
-    },
-    {
-      "sha": "7b4e0758f5a84190a6f6a751502ed6b23de21c80",
-      "size": 368640,
+      "sha": "105c8fae61faff868753ae6fc355c5eb275b88dc",
+      "size": 1105920,
       "offset": 1105920
     },
     {
-      "sha": "e4280a228530a787148f5f85b2c47c93f519cb44",
-      "size": 368640,
-      "offset": 1474560
-    },
-    {
-      "sha": "5ecc025400ba49c0770a0470684a4418a62c2c68",
-      "size": 368640,
-      "offset": 1843200
-    },
-    {
-      "sha": "3ce732a59c1bc21e7da3ad0219939dc53ef9e56b",
-      "size": 368640,
+      "sha": "9cb3bda5d34896a39ead720495d8c35617c482e4",
+      "size": 1105920,
       "offset": 2211840
     },
     {
-      "sha": "3f1d889cb21fa87bf7e8590a6c8f73ba75ea39e9",
-      "size": 368640,
-      "offset": 2580480
-    },
-    {
-      "sha": "cbe79eaf845116996dcc1bbc4d33e122873edb80",
-      "size": 368640,
-      "offset": 2949120
-    },
-    {
-      "sha": "33ef0ceb895e8c483910e1f4187cd5d4e984bfb8",
-      "size": 368640,
+      "sha": "b50bc9be839d7ddf7a2a5e622294e7da56224855",
+      "size": 1105920,
       "offset": 3317760
     },
     {
-      "sha": "9db3dd41031bebbc1db50e5f2cc61c16d1e06d5e",
-      "size": 368640,
-      "offset": 3686400
-    },
-    {
-      "sha": "af1bfb665dca1e31ca0941d8be8e3e175ac7ee2d",
-      "size": 368640,
-      "offset": 4055040
-    },
-    {
-      "sha": "7ecb7f40a5ab544fbf38bc45803d9f947537acf1",
-      "size": 368640,
+      "sha": "cc1038e5b0f0fcd9da66222b6e9fbaab0c2fae4c",
+      "size": 1105920,
       "offset": 4423680
     },
     {
-      "sha": "5b12715a293f8b9db17f562d9e85d6134a80f89c",
-      "size": 368640,
-      "offset": 4792320
-    },
-    {
-      "sha": "e9436992a27f46a13faf4740576d161460795224",
-      "size": 368640,
-      "offset": 5160960
-    },
-    {
-      "sha": "c0165e7b413f7c6ff8856eb2e9cc3b7f942a4777",
-      "size": 368640,
+      "sha": "c64e8e1c79f314db49057ab8378b8f5483683ebf",
+      "size": 1105920,
       "offset": 5529600
     },
     {
-      "sha": "22f7d7f4d21b25d7eb4777d253d2c9bc8ab5efc7",
-      "size": 368640,
-      "offset": 5898240
-    },
-    {
-      "sha": "852fe30c01a7458a65c5f8c3d4901eec6860bdc2",
-      "size": 368640,
-      "offset": 6266880
-    },
-    {
-      "sha": "b9dc6fa02c90209d0618e0245941199344d550e6",
-      "size": 368640,
+      "sha": "f08d732b7908e9f7e53d4c7a20ecca6203c46892",
+      "size": 1105920,
       "offset": 6635520
     },
     {
-      "sha": "9067ef93fed840ca75a4ba98dec3ac3a17d9f8d9",
-      "size": 368640,
-      "offset": 7004160
-    },
-    {
-      "sha": "8e3fd2e339f2664b188f4cee083d944a657192b0",
-      "size": 368640,
-      "offset": 7372800
-    },
-    {
-      "sha": "22a86c841192db8dea702ef17a31d106e1854fbf",
-      "size": 368640,
+      "sha": "7596df15cc5e3abe6f191b1397b6b6b8333d2dd1",
+      "size": 1105920,
       "offset": 7741440
     },
     {
-      "sha": "238b786bd73b30b3ab5a18c63a32aed37874b0d0",
-      "size": 368640,
-      "offset": 8110080
-    },
-    {
-      "sha": "2c0c0f2e5fec6e708c49584fe79a485e6b716260",
-      "size": 368640,
-      "offset": 8478720
-    },
-    {
-      "sha": "37b921cd0dd8dc4777fb50aea6c5d1e0376c573f",
-      "size": 368640,
+      "sha": "ecd0e29ca48d8c32559bb31caf3f544adc2afaf3",
+      "size": 1105920,
       "offset": 8847360
     },
     {
-      "sha": "2dc393be7a198ca41bca6e5633679997a672c663",
-      "size": 368640,
-      "offset": 9216000
-    },
-    {
-      "sha": "152548dd5f5ae28866ced499d146ca44e95003b0",
-      "size": 368640,
-      "offset": 9584640
-    },
-    {
-      "sha": "9903359a6d07a5bae19cc47fd6749d0a5a5b513d",
-      "size": 368640,
+      "sha": "a26df98f1e4b88d3bb42e3a990d9dc3f82e8d85d",
+      "size": 1105920,
       "offset": 9953280
     },
     {
-      "sha": "23e14cf6c6ae484b3d4498b2ef93f3be274693af",
-      "size": 368640,
-      "offset": 10321920
-    },
-    {
-      "sha": "cf04d26448b8a3396ba8f1db98c64e311b23116e",
-      "size": 368640,
-      "offset": 10690560
-    },
-    {
-      "sha": "e34f76777fd9943e78610442a87a23da15dae648",
-      "size": 368640,
+      "sha": "37e52868f6d5f5337ae649fa1082186cc1065f04",
+      "size": 1105920,
       "offset": 11059200
     },
     {
-      "sha": "4ceae53d03bb35756e55d81a1b99adfe64c95e3d",
-      "size": 368640,
-      "offset": 11427840
-    },
-    {
-      "sha": "ea052208f7d2aa414ff18b161d1743d0cf750890",
-      "size": 368640,
-      "offset": 11796480
-    },
-    {
-      "sha": "ccc0190c7bcd69f0d743f3ada1386ef21db894a9",
-      "size": 368640,
+      "sha": "958e50b08903ab12040de7a76eefcfdea624b4d9",
+      "size": 1105920,
       "offset": 12165120
     },
     {
-      "sha": "55e3f372441dea1a6349a3602ac942b204cfc9d5",
-      "size": 368640,
-      "offset": 12533760
-    },
-    {
-      "sha": "0c9d2930ab6d8dfaca93f249dc73a3fd9ed13309",
-      "size": 368640,
-      "offset": 12902400
-    },
-    {
-      "sha": "99f771b7accaa9314a5e596b093267c2f8114ffa",
-      "size": 368640,
+      "sha": "27c3c8d6c7a4d38d58e4c966e37408bd6456a55a",
+      "size": 1105920,
       "offset": 13271040
     },
     {
-      "sha": "96c6a7bef3fc63d82d496aea88f3cc3daa4aa272",
-      "size": 368640,
-      "offset": 13639680
-    },
-    {
-      "sha": "5026a5841edc985e49648b87dcbbf4d64cef004a",
-      "size": 368640,
-      "offset": 14008320
-    },
-    {
-      "sha": "66f1f594da89afc7b6bd8cabfe20749d43c2cc6a",
-      "size": 368640,
+      "sha": "88d5ea9f677495c0fc0d3c998d35bc00d99b87e3",
+      "size": 1105920,
       "offset": 14376960
     },
     {
-      "sha": "47a2e38cb79e6c35d2679f7661709c21b1c86bcc",
-      "size": 368640,
-      "offset": 14745600
-    },
-    {
-      "sha": "c9b89b644ecb6f33ec38c7b40ea0b1c64127035a",
-      "size": 368640,
-      "offset": 15114240
-    },
-    {
-      "sha": "bd71e9420fa1747a23251df5cc9dcf7854a2f686",
-      "size": 368640,
+      "sha": "d066fec6bc6e1e2a5260039d54ffe566b18bb437",
+      "size": 784438,
       "offset": 15482880
-    },
-    {
-      "sha": "49f84ad3e1733700e65af1b290d6bd902662f1f7",
-      "size": 368640,
-      "offset": 15851520
-    },
-    {
-      "sha": "52aad1b81c920b9dca83028038e4dd4442ad028c",
-      "size": 46646,
-      "offset": 16220160
     }
-  ]
+  ],
+  "macOS": [
+    {
+      "assetName": "JimmCL-v2.0.001-osx-arm64.zip",
+      "sha256": "353f980f4aa90166407be56ee01d87a224a9783d26af7e49b75a14f6cfb965be",
+      "size": 46785117,
+      "parts": [
+        {
+          "sha": "281e82345998ea1694327978cbe65c9695c08825",
+          "size": 1105920,
+          "offset": 0
+        },
+        {
+          "sha": "002b6fe7f181e6ff861cc46b17a53e150f4032a3",
+          "size": 1105920,
+          "offset": 1105920
+        },
+        {
+          "sha": "7c5f371f6fecd251fa9725fd7dc393799434595c",
+          "size": 1105920,
+          "offset": 2211840
+        },
+        {
+          "sha": "2929702032968d61f4f7e1f94fbf8ae40bb6118c",
+          "size": 1105920,
+          "offset": 3317760
+        },
+        {
+          "sha": "e2b4fde7002a3c8d9719365c4a7838c2a8374286",
+          "size": 1105920,
+          "offset": 4423680
+        },
+        {
+          "sha": "b920f93ead7a9da2012c615b4e99f7b06d93ae83",
+          "size": 1105920,
+          "offset": 5529600
+        },
+        {
+          "sha": "6d512fd302faae3ea6a71bc860868bcf78578213",
+          "size": 1105920,
+          "offset": 6635520
+        },
+        {
+          "sha": "b1bd1ac7bd2debff9752d5762e1db6255fca8505",
+          "size": 1105920,
+          "offset": 7741440
+        },
+        {
+          "sha": "61eee3862737a4da228c9e4fffacedd23f70a30a",
+          "size": 1105920,
+          "offset": 8847360
+        },
+        {
+          "sha": "b2d319003068aa37c1600253421175d7de4b13bd",
+          "size": 1105920,
+          "offset": 9953280
+        },
+        {
+          "sha": "44e393065e8a8e76d959a827f83e82a889a00b72",
+          "size": 1105920,
+          "offset": 11059200
+        },
+        {
+          "sha": "f8f9d6b0757a05413f681500117fddebb6fd7598",
+          "size": 1105920,
+          "offset": 12165120
+        },
+        {
+          "sha": "25d4974bc109b73b1e4b6e080822e57f3386ec58",
+          "size": 1105920,
+          "offset": 13271040
+        },
+        {
+          "sha": "8b31d9af4900c5df0646e9b65acfbe9e1dd09c5c",
+          "size": 1105920,
+          "offset": 14376960
+        },
+        {
+          "sha": "9e70e5e74bb81b440328e2fb6250e3e2ad17ccab",
+          "size": 1105920,
+          "offset": 15482880
+        },
+        {
+          "sha": "84764e7420eb874d5ee3446f26f59c9e8c176a38",
+          "size": 1105920,
+          "offset": 16588800
+        },
+        {
+          "sha": "ff55cdbb579574456b2c3a2217e13917bf64a8a4",
+          "size": 1105920,
+          "offset": 17694720
+        },
+        {
+          "sha": "5893b5bb3c1cba2f1a5127d47a3735bb4302c850",
+          "size": 1105920,
+          "offset": 18800640
+        },
+        {
+          "sha": "a8b9b30ab7b408f8e6efe3f0ab62dc13c35f7f9f",
+          "size": 1105920,
+          "offset": 19906560
+        },
+        {
+          "sha": "b7f06588c6b75be83c525e748bbf79578d04b259",
+          "size": 1105920,
+          "offset": 21012480
+        },
+        {
+          "sha": "d7045821082b99bc62ce479829af28ef4eb61aad",
+          "size": 1105920,
+          "offset": 22118400
+        },
+        {
+          "sha": "80e1a24ee33f7c188b06984750978401feb95a83",
+          "size": 1105920,
+          "offset": 23224320
+        },
+        {
+          "sha": "0e3d861e7fe5c9583fa0fc569cf09a4b39a1016c",
+          "size": 1105920,
+          "offset": 24330240
+        },
+        {
+          "sha": "ef0cbed21bb3c1d16d934235c6654cdcbc9e2f73",
+          "size": 1105920,
+          "offset": 25436160
+        },
+        {
+          "sha": "ee67750c574b14f469bcef7f7577fed52ec19fdc",
+          "size": 1105920,
+          "offset": 26542080
+        },
+        {
+          "sha": "b2d4b104e792d77f8ec5db2168225166dd8e6a3a",
+          "size": 1105920,
+          "offset": 27648000
+        },
+        {
+          "sha": "43a6d36e3462f2c4c455da3c24a31440ff088d09",
+          "size": 1105920,
+          "offset": 28753920
+        },
+        {
+          "sha": "9f9c0a4834fe1a29a0e8a1b0e71b20406e967b57",
+          "size": 1105920,
+          "offset": 29859840
+        },
+        {
+          "sha": "da59add0c6405fb10471d19c1730f27b76811aae",
+          "size": 1105920,
+          "offset": 30965760
+        },
+        {
+          "sha": "0b94bebf624e4f489b0f95d094a28a17ee7c3a22",
+          "size": 1105920,
+          "offset": 32071680
+        },
+        {
+          "sha": "28202b0c3b0ee34b163844c6cc888acdcc8bea73",
+          "size": 1105920,
+          "offset": 33177600
+        },
+        {
+          "sha": "1ee54dade8f7070e9572127fba68ff0c7b0d8e61",
+          "size": 1105920,
+          "offset": 34283520
+        },
+        {
+          "sha": "4077c0b21ad9b2f05828cc35a64e360461c0b9c0",
+          "size": 1105920,
+          "offset": 35389440
+        },
+        {
+          "sha": "163dd1279080164de39048307d024be0f4745529",
+          "size": 1105920,
+          "offset": 36495360
+        },
+        {
+          "sha": "e8336f86e4884ac6a1f3501ab859e2f3b91407b4",
+          "size": 1105920,
+          "offset": 37601280
+        },
+        {
+          "sha": "694dac4ab8dc96fcb27109c6cbf5a3cecaca3673",
+          "size": 1105920,
+          "offset": 38707200
+        },
+        {
+          "sha": "cf931f72ab6532afb260c0fe47efc917e70982e4",
+          "size": 1105920,
+          "offset": 39813120
+        },
+        {
+          "sha": "5b7b5f31205b4751e4f5c621f4485c6395f453c1",
+          "size": 1105920,
+          "offset": 40919040
+        },
+        {
+          "sha": "1baa79bf7581b66c58191dec02b42e80b15d992d",
+          "size": 1105920,
+          "offset": 42024960
+        },
+        {
+          "sha": "a0e4c2d911441c0f96effc3825244f0c19a71331",
+          "size": 1105920,
+          "offset": 43130880
+        },
+        {
+          "sha": "d869a844fd6a56729fffcd4b4d7f50154374d9a0",
+          "size": 1105920,
+          "offset": 44236800
+        },
+        {
+          "sha": "d69fe901bc66f0f70af2a0c8f85a17e0c551d443",
+          "size": 1105920,
+          "offset": 45342720
+        },
+        {
+          "sha": "ab6451d273d9024e9192e2fd1e3eb152fdc4438b",
+          "size": 336477,
+          "offset": 46448640
+        }
+      ]
+    },
+    {
+      "assetName": "JimmCL-v2.0.001-osx-x64.zip",
+      "sha256": "0a55d237e031fc82cf8bba42c62229044738f136b007f3daab51ca829300732c",
+      "size": 49627588,
+      "parts": [
+        {
+          "sha": "f50a97cd11eac9d39a07925236fe33b12d7039b0",
+          "size": 1105920,
+          "offset": 0
+        },
+        {
+          "sha": "002b6fe7f181e6ff861cc46b17a53e150f4032a3",
+          "size": 1105920,
+          "offset": 1105920
+        },
+        {
+          "sha": "7c5f371f6fecd251fa9725fd7dc393799434595c",
+          "size": 1105920,
+          "offset": 2211840
+        },
+        {
+          "sha": "2929702032968d61f4f7e1f94fbf8ae40bb6118c",
+          "size": 1105920,
+          "offset": 3317760
+        },
+        {
+          "sha": "e2b4fde7002a3c8d9719365c4a7838c2a8374286",
+          "size": 1105920,
+          "offset": 4423680
+        },
+        {
+          "sha": "e531bf1ed1ffa197c882462aec7c031b56019532",
+          "size": 1105920,
+          "offset": 5529600
+        },
+        {
+          "sha": "4020aa7547be541e2d1a25c1ee4dc33c91d1e7c9",
+          "size": 1105920,
+          "offset": 6635520
+        },
+        {
+          "sha": "fde418d66da1a944cdc83d6d11a3df2bd3335d01",
+          "size": 1105920,
+          "offset": 7741440
+        },
+        {
+          "sha": "d198a6e6205d1e69fe763362910f23d6e3af5616",
+          "size": 1105920,
+          "offset": 8847360
+        },
+        {
+          "sha": "481ba655da6c0961268af35ed5b1c15da09a6430",
+          "size": 1105920,
+          "offset": 9953280
+        },
+        {
+          "sha": "e7b5684ded912060c7306ca396501adc5d3b95b4",
+          "size": 1105920,
+          "offset": 11059200
+        },
+        {
+          "sha": "49d4b38ede6a58d682210204198f93eb4732c3d0",
+          "size": 1105920,
+          "offset": 12165120
+        },
+        {
+          "sha": "2094ce07254d8a5e42d245608cbeda94d6be84dd",
+          "size": 1105920,
+          "offset": 13271040
+        },
+        {
+          "sha": "acfd4db7aa6ee0604eee465670e77ad9d84bb53c",
+          "size": 1105920,
+          "offset": 14376960
+        },
+        {
+          "sha": "8ea501829235b822e3f213925fad0246713bb67e",
+          "size": 1105920,
+          "offset": 15482880
+        },
+        {
+          "sha": "0ac9234b217be0fe5ccae2458296c9b46ac30588",
+          "size": 1105920,
+          "offset": 16588800
+        },
+        {
+          "sha": "4a6d4f0f5558e8636831cdfe3440f23caf900890",
+          "size": 1105920,
+          "offset": 17694720
+        },
+        {
+          "sha": "28a0f24ff8a7909674a0fcf71a04330785313c90",
+          "size": 1105920,
+          "offset": 18800640
+        },
+        {
+          "sha": "cedfab8446fecd1ac3ef3d7c4eba11f0b6dc866a",
+          "size": 1105920,
+          "offset": 19906560
+        },
+        {
+          "sha": "fe7d23f81f18e206e33d86f6882567a225a65cd3",
+          "size": 1105920,
+          "offset": 21012480
+        },
+        {
+          "sha": "c53ea205322b03146889257c7f014fec44ccc619",
+          "size": 1105920,
+          "offset": 22118400
+        },
+        {
+          "sha": "feb04551369fbf3e1aa0d2dc748fe52a60461f7d",
+          "size": 1105920,
+          "offset": 23224320
+        },
+        {
+          "sha": "1b21c9bdb2aafd9a5d25182f199aeb9f03e6817f",
+          "size": 1105920,
+          "offset": 24330240
+        },
+        {
+          "sha": "55b26e1e0bd50cb359171dab690ce9fa14bed298",
+          "size": 1105920,
+          "offset": 25436160
+        },
+        {
+          "sha": "70d870cbe4ef6f3d8b548fbc0c5ad111ade8cd60",
+          "size": 1105920,
+          "offset": 26542080
+        },
+        {
+          "sha": "f15062567140befacf93c94677edd7d69d9d6bef",
+          "size": 1105920,
+          "offset": 27648000
+        },
+        {
+          "sha": "390fb2257aaf86148c802710e4ddc62fd8028209",
+          "size": 1105920,
+          "offset": 28753920
+        },
+        {
+          "sha": "3ecc4c5433ed36619ccd12f9004618d622144a54",
+          "size": 1105920,
+          "offset": 29859840
+        },
+        {
+          "sha": "9463ed5b309723f391829c13acaca99d343721dc",
+          "size": 1105920,
+          "offset": 30965760
+        },
+        {
+          "sha": "215aa26905e45024592419a39decbf12e807fb01",
+          "size": 1105920,
+          "offset": 32071680
+        },
+        {
+          "sha": "47eff3226e37c6975082eca89f6718c3dcc87d4f",
+          "size": 1105920,
+          "offset": 33177600
+        },
+        {
+          "sha": "6ee8c20e49a21debebfcf56dad976e2c457c6fcf",
+          "size": 1105920,
+          "offset": 34283520
+        },
+        {
+          "sha": "0118181137d8914917b4988dcbb08988a40b2ce2",
+          "size": 1105920,
+          "offset": 35389440
+        },
+        {
+          "sha": "0a5ef8ec5cd3d7c2134dff6ecf4b98f6208b48a9",
+          "size": 1105920,
+          "offset": 36495360
+        },
+        {
+          "sha": "c300d76ff197d82d232f13f764fd22557263ab9f",
+          "size": 1105920,
+          "offset": 37601280
+        },
+        {
+          "sha": "a6917b988217b729ece4ba048dfdda762634d7f7",
+          "size": 1105920,
+          "offset": 38707200
+        },
+        {
+          "sha": "a72959428a8455895983fe040bcbf1172f66a8d0",
+          "size": 1105920,
+          "offset": 39813120
+        },
+        {
+          "sha": "ab1a944d4cfc4a060465a006155a5b014a422153",
+          "size": 1105920,
+          "offset": 40919040
+        },
+        {
+          "sha": "4ef42bee318401a31aab656f17192b463abb4a05",
+          "size": 1105920,
+          "offset": 42024960
+        },
+        {
+          "sha": "7104972306223ea92b424a5df20967d7b65d9bc4",
+          "size": 1105920,
+          "offset": 43130880
+        },
+        {
+          "sha": "d000085b98551c0cb4017e067a44f0f40728230b",
+          "size": 1105920,
+          "offset": 44236800
+        },
+        {
+          "sha": "e0325e7bfd7345b42928adc8fe2988179961d4bd",
+          "size": 1105920,
+          "offset": 45342720
+        },
+        {
+          "sha": "787258f0092e755b8b7401d6e9ab3687f404d53a",
+          "size": 1105920,
+          "offset": 46448640
+        },
+        {
+          "sha": "aa4383baaf1fca1d0874c86293d959f9a80b3b4d",
+          "size": 1105920,
+          "offset": 47554560
+        },
+        {
+          "sha": "6745f84f7a7ed6f6fc6b31a84444dc4c88742da0",
+          "size": 967108,
+          "offset": 48660480
+        }
+      ]
+    }
+  ],
+  "replaceRelease": {
+    "id": 503211668,
+    "commit": "849b6edbb1109bd017e96f1fd21cfc85fecc20a4",
+    "sha256": "9a053cd269dae604bda2775bcf94aa2e36b419c898a01ccf85898ca8716c1ebd",
+    "checksumSha256": "b4a5d88394a46be857557267e5d0e54875b0bc71192e2be047df76801a4c70c2"
+  },
+  "withdrawAfterPublish": "v2.0.0"
 }

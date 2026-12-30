@@ -1,5 +1,6 @@
 """Publish verified JimmCL attachments to GitCode."""
 import hashlib
+import http.client
 import json
 import os
 import re
@@ -13,6 +14,15 @@ REPOSITORY_ID = 1495679693
 DESTINATION = 'J1mmyGu0/JimmCL'
 API = 'https://api.gitcode.com/api/v5/repos/' + DESTINATION
 MAX_BYTES = 100 * 1024 * 1024
+
+# One-time correction of the published Windows pair. Never infer permission
+# to replace an attachment from its name, tag, or a general overwrite flag.
+CORRECTION_TAG = 'v2.0.001'
+CORRECTION_RELEASE = 503211668
+ORIGINAL_WINDOWS = {
+    'JimmCL-v2.0.001.exe': (511461, '9a053cd269dae604bda2775bcf94aa2e36b419c898a01ccf85898ca8716c1ebd'),
+    'SHA256SUMS.txt': (511463, 'b4a5d88394a46be857557267e5d0e54875b0bc71192e2be047df76801a4c70c2'),
+}
 
 
 class MirrorError(Exception):
@@ -62,7 +72,7 @@ def request(url, *, method='GET', data=None, headers=None, redirects=False, miss
                     detail = ': ' + reason
                     break
         raise MirrorError(f'Remote request failed (HTTP {exc.code}){detail}') from None
-    except urllib.error.URLError:
+    except (OSError, http.client.HTTPException):
         raise MirrorError('Remote connection failed') from None
 
 
@@ -131,18 +141,139 @@ def upload_target(result):
     return url, headers
 
 
-def download_github(asset, repo):
+def download_github(asset, repo, tag):
     url = asset['browser_download_url']
-    prefix = f'https://github.com/{repo}/releases/download/'
-    if not url.startswith(prefix):
+    if url != f'https://github.com/{repo}/releases/download/{tag}/{asset["name"]}':
         raise MirrorError('Unexpected GitHub attachment URL')
+    if not 0 < asset['size'] <= MAX_BYTES:
+        raise MirrorError('Invalid GitHub attachment size')
     data = request(url, redirects=True)
     if len(data) != asset['size'] or 'sha256:' + digest(data) != asset.get('digest'):
         raise MirrorError('GitHub attachment size or SHA-256 mismatch')
     return data
 
 
-def mirror(tag, gh_token, gc_token):
+def mac_attachments(source, repo, tag):
+    names = [f'JimmCL-{tag}-osx-{arch}.zip' for arch in ('arm64', 'x64')]
+    # v2.0.0 and earlier releases shipped without macOS. Never mirror a
+    # partial set while the GitHub publisher is still appending attachments.
+    required = not source.get('prerelease') and tag.startswith('v2.') and tag != 'v2.0.0'
+    if not required and not any(one_asset(source, n) for name in names
+                                for n in (name, name + '.sha256')):
+        return {}
+    checksums, archives = {}, {}
+    for name in names:
+        sidecar = name + '.sha256'
+        archive, checksum = one_asset(source, name), one_asset(source, sidecar)
+        if not archive or not checksum or checksum['size'] > 4096:
+            raise MirrorError('Incomplete desktop attachment and checksum set')
+        checksums[sidecar] = download_github(checksum, repo, tag)
+        archives[name] = download_github(archive, repo, tag)
+        expected = (digest(archives[name]) + '  ' + name).encode('ascii')
+        if checksums[sidecar].splitlines() != [expected]:
+            raise MirrorError('Desktop checksum does not match the GitHub attachment')
+    # Sidecars first, so a newly visible package already has its checksum.
+    return {**checksums, **archives}
+
+
+def verify_desktop_metadata(release_url, gc_headers, tag, files):
+    # Old updaters require the browser URL, size and ZIP digest in GitCode's
+    # public API. A successful download from the separate file API isn't enough.
+    for attempt in range(12):
+        release = api(release_url, gc_headers)
+        if release.get('tag_name') != tag:
+            raise MirrorError('Unexpected GitCode release identity')
+        for name, data in files.items():
+            asset = one_asset(release, name)
+            if not asset or not asset.get('digest') or not asset.get('browser_download_url'):
+                break
+            url = f'https://gitcode.com/{DESTINATION}/releases/download/{tag}/{name}'
+            if (asset['browser_download_url'] != url or asset['digest'] != 'sha256:' + digest(data)
+                    or str(asset.get('size')) != str(len(data))):
+                raise MirrorError('GitCode attachment metadata mismatch')
+        else:
+            return
+        if attempt < 11:
+            time.sleep(5)
+    raise MirrorError('GitCode update metadata is incomplete')
+
+
+def correction_requested(path, manifest, override):
+    if 'replaceRelease' not in manifest:
+        return False
+    value = manifest['replaceRelease']
+    if (path != '.github/release/gitcode-request.json' or override
+            or manifest.get('tag') != CORRECTION_TAG or type(value) is not int
+            or value != CORRECTION_RELEASE):
+        raise MirrorError('Invalid GitCode correction request')
+    return True
+
+
+def require_latest(release):
+    if (not release or release.get('tag_name') != CORRECTION_TAG
+            or release.get('release_status') != 'latest' or release.get('prerelease') is not False):
+        raise MirrorError('Correction requires the existing latest stable GitCode release')
+
+
+def matches_original(name, asset, data):
+    if not asset or name not in ORIGINAL_WINDOWS:
+        return False
+    file_id, sha = ORIGINAL_WINDOWS[name]
+    return (str(asset.get('id')) == str(file_id) and asset.get('digest') == 'sha256:' + sha
+            and str(asset.get('size')) == str(len(data)) and digest(data) == sha)
+
+
+def upload(release_url, gc_headers, name, data):
+    presigned = api(release_url + '/upload_url?' + urllib.parse.urlencode({'file_name': name}), gc_headers)
+    target, headers = upload_target(presigned)
+    request(target, method='PUT', data=data, headers=headers)
+
+
+def correct_windows(release_url, gc_headers, name, original, data):
+    # Recheck just before deleting by immutable ID. A previous attempt may
+    # already have changed the attachment while the Mac files were uploading.
+    if release_url != API + '/releases/' + CORRECTION_TAG:
+        raise MirrorError('Unexpected GitCode correction target')
+    release = api(release_url, gc_headers)
+    require_latest(release)
+    if not matches_original(name, one_asset(release, name), original):
+        raise MirrorError('GitCode original changed during preflight')
+    file_id = ORIGINAL_WINDOWS[name][0]
+    try:
+        request(f'{release_url}/attach_files/{file_id}', method='DELETE', headers=gc_headers)
+    except MirrorError:
+        # A disconnected DELETE may still have succeeded. Do not repeat it.
+        release = api(release_url, gc_headers)
+        require_latest(release)
+        if one_asset(release, name):
+            raise
+    for _ in range(3):
+        try:
+            upload(release_url, gc_headers, name, data)
+            return
+        except MirrorError:
+            # Never overwrite a concurrent upload, even on an ambiguous PUT.
+            time.sleep(3)
+            release = api(release_url, gc_headers)
+            require_latest(release)
+            current = one_asset(release, name)
+            if current:
+                if current.get('digest') == 'sha256:' + digest(data):
+                    return  # Caller still checks the public download.
+                raise MirrorError('GitCode correction interrupted by a conflicting attachment') from None
+    # A failed upload left a confirmed empty slot. Recover the verified
+    # original bytes, never deleting a new attachment to roll back.
+    try:
+        upload(release_url, gc_headers, name, original)
+        url = release_url + '/attach_files/' + urllib.parse.quote(name, safe='') + '/download'
+        if request(url, redirects=True) != original:
+            raise MirrorError('Restored file differs')
+    except MirrorError:
+        raise MirrorError(f'Correction and recovery could not be verified for {name}. Retry required') from None
+    raise MirrorError(f'Correction failed for {name}. Original restored, review its new ID before retry')
+
+
+def mirror(tag, gh_token, gc_token, *, correction=False):
     gh_headers = {'Authorization': 'Bearer ' + gh_token, 'Accept': 'application/vnd.github+json'}
     gc_headers = {'PRIVATE-TOKEN': gc_token, 'Accept': 'application/json'}
     repo_info = api(f'https://api.github.com/repositories/{REPOSITORY_ID}', gh_headers)
@@ -151,26 +282,36 @@ def mirror(tag, gh_token, gc_token):
     repo = repo_info['full_name']
     escaped = urllib.parse.quote(tag, safe='')
     source = api(f'https://api.github.com/repos/{repo}/releases/tags/{escaped}', gh_headers)
+    if source.get('tag_name') != tag:
+        raise MirrorError('Unexpected GitHub release identity')
+    if correction and (tag != CORRECTION_TAG or source.get('id') != CORRECTION_RELEASE
+                       or source.get('prerelease') is not False):
+        raise MirrorError('Unexpected GitHub correction release')
     exe_name = f'JimmCL-{tag}.exe'
     exe = one_asset(source, exe_name)
     sums = one_asset(source, 'SHA256SUMS.txt')
     if not exe or not sums:
         raise MirrorError('Source release lacks EXE or checksum attachment')
-    checksums = download_github(sums, repo)
+    checksums = download_github(sums, repo, tag)
     expected = validate_source(source, exe, checksums)
-    content = download_github(exe, repo)
+    content = download_github(exe, repo, tag)
     if digest(content) != expected:
         raise MirrorError('Source EXE checksum mismatch')
+    mac_files = mac_attachments(source, repo, tag)
+    files = {**mac_files, 'SHA256SUMS.txt': checksums, exe_name: content}
 
     release_url = API + '/releases/' + escaped
     existing = api(release_url, gc_headers, missing=True)
+    if correction:
+        require_latest(existing)
+        require_latest(api(API + '/releases/latest', gc_headers))
     prerelease = bool(source.get('prerelease'))
     metadata = {'name': source.get('name') or tag, 'body': source.get('body') or '',
                 'release_status': 'pre' if prerelease else 'latest'}
     pending_body = metadata['body'] + '\n\n[Mirror upload pending verification]'
     if not prerelease:
         latest = api(f'https://api.github.com/repos/{repo}/releases/latest', gh_headers)
-        if latest.get('tag_name') != tag:
+        if latest.get('tag_name') != tag or (correction and latest.get('id') != CORRECTION_RELEASE):
             raise MirrorError('Refusing to promote an older stable release over GitHub latest')
     if existing and existing.get('prerelease') != prerelease:
         if not (existing.get('prerelease') and existing.get('body') == pending_body):
@@ -208,24 +349,38 @@ def mirror(tag, gh_token, gc_token):
                                         target_commitish=default_branch))
         except MirrorError as exc:
             raise MirrorError(f'GitCode release creation failed: {exc}') from None
-    # Upload is idempotent; never overwrite an existing different binary.
-    for name, data in ((exe_name, content), ('SHA256SUMS.txt', checksums)):
+    # Check the entire destination before uploading anything. A partial retry
+    # may already have some of the ZIPs, or just the original EXE and sums.
+    urls = {name: release_url + '/attach_files/' + urllib.parse.quote(name, safe='') + '/download'
+            for name in files}
+    missing = set()
+    originals = {}
+    for name, data in files.items():
         found = one_asset(existing, name)
-        download_url = release_url + '/attach_files/' + urllib.parse.quote(name, safe='') + '/download'
         if found:
-            current = request(download_url, headers=gc_headers, redirects=True)
-            if digest(current) != digest(data):
-                raise MirrorError('Existing destination attachment differs; refusing replacement')
+            current = request(urls[name], headers=gc_headers, redirects=True)
+            if current != data:
+                if not correction or not matches_original(name, found, current):
+                    raise MirrorError('Existing destination attachment differs; refusing replacement')
+                originals[name] = current
         else:
+            missing.add(name)
+    for name, data in files.items():
+        download_url = urls[name]
+        if correction and name == 'SHA256SUMS.txt':
+            # Check that the new Mac packages are discoverable by updaters
+            # before deleting either of the published Windows files.
+            verify_desktop_metadata(release_url, gc_headers, tag, mac_files)
+        if name in originals:
+            correct_windows(release_url, gc_headers, name, originals[name], data)
+        elif name in missing:
             try:
-                presigned = api(release_url + '/upload_url?' + urllib.parse.urlencode({'file_name': name}), gc_headers)
-                target, headers = upload_target(presigned)
-                request(target, method='PUT', data=data, headers=headers)
+                upload(release_url, gc_headers, name, data)
             except MirrorError as exc:
                 raise MirrorError(f'GitCode attachment upload failed for {name}: {exc}') from None
         for attempt in range(12):
             downloaded = request(download_url, redirects=True, missing=True)
-            if downloaded is not None:
+            if downloaded is not None and downloaded != originals.get(name):
                 if len(downloaded) != len(data) or digest(downloaded) != digest(data):
                     raise MirrorError('Destination download failed size/SHA-256 verification')
                 break
@@ -233,9 +388,16 @@ def mirror(tag, gh_token, gc_token):
                 raise MirrorError('Uploaded attachment is not downloadable yet')
             time.sleep(5)
         print('Verified GitCode attachment:', name, digest(data))
+    if mac_files:
+        verify_desktop_metadata(release_url, gc_headers, tag, files)
+    if correction:
+        require_latest(api(API + '/releases/latest', gc_headers))
     final = api(release_url, gc_headers, method='PATCH', payload=metadata)
     if final.get('tag_name') != tag or bool(final.get('prerelease')) != prerelease:
         raise MirrorError('Destination release metadata verification failed')
+    if correction:
+        require_latest(api(release_url, gc_headers))
+        require_latest(api(API + '/releases/latest', gc_headers))
     print('Verified GitCode release:', tag, '(test build)' if prerelease else '(stable)')
 
 
@@ -243,15 +405,17 @@ def main():
     token = os.environ.get('GITCODE_TOKEN', '')
     if not token:
         raise MirrorError('GitCode publishing is not configured: set the GITCODE_TOKEN repository secret.')
-    with open(os.environ['MANIFEST_PATH'], encoding='utf-8-sig') as f:
+    path = os.environ['MANIFEST_PATH']
+    with open(path, encoding='utf-8-sig') as f:
         manifest = json.load(f)
     tag = os.environ.get('MIRROR_TAG', '')
+    correction = correction_requested(path, manifest, tag)
     if not tag:
         if manifest.get('withdrawTags'):
             print('No release to mirror for a withdrawal-only manifest.')
             return
         tag = manifest['tag']
-    mirror(tag, os.environ['GH_TOKEN'], token)
+    mirror(tag, os.environ['GH_TOKEN'], token, correction=correction)
 
 
 if __name__ == '__main__':
