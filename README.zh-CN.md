@@ -9,7 +9,7 @@
 
 JimmCL 是 **叶满径** 基于 **龙腾猫跃** 的 [Plain Craft Launcher](https://github.com/Meloong-Git/PCL) 独立维护的 Minecraft Java 版启动器。**2.0 已将桌面界面移植到 Avalonia**，可以继续使用原来的游戏目录、存档和版本隔离设置。
 
-**[v2.0.002](https://github.com/J1mmyGu0/JimmCL/releases/latest) · Windows x64（EXE，.NET 10）· macOS（Apple 芯片和 Intel）· Linux x64（ZIP，自带运行时）**
+**[v2.0.003](https://github.com/J1mmyGu0/JimmCL/releases/latest) · Windows x64（EXE，.NET 10）· macOS（Apple 芯片和 Intel）· Linux x64（ZIP，自带运行时）**
 
 [从 v1.3.007 到 v2.0.001，约朋友挖个矿少问了哪三句话？](docs/whats-new-v2.0.001.zh-CN.md)
 
