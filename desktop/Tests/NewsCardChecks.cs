@@ -87,6 +87,9 @@ internal static class NewsCardChecks
             require(calls.IsEmpty,"constructing feed cards does not fetch content");
             host.Content = new StackPanel { Children = { articles,releases } };
             Wait(() => Refresh(articles).IsEnabled && Has(articles,"Story"),"read the Mojang news fixture");
+            require(Has(releases,"v2.0.002") && Has(releases,"Linux x64 support") &&
+                Has(releases,"Mac window resizing") && Has(releases,"Version picker arrow"),
+                "offline release highlights should show the current desktop changes");
             require(calls.SequenceEqual(["https://launchercontent.mojang.com/v2/news.json"]) &&
                 !Has(articles,"Blocked") && !Has(articles,"Insecure") && !Has(articles,"Duplicate"),
                 "allow only official articles and omit duplicate links and automatic release checks");

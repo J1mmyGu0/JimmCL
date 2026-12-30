@@ -4,13 +4,16 @@
     python desktop/packaging/package.py --rid osx-arm64 --rid linux-x64
     python desktop/packaging/package.py --rid osx-arm64 --framework-dependent
     python desktop/packaging/package.py --windows-single
-    python desktop/packaging/package.py --rid all --output ./desktop/bin/packages
+    python desktop/packaging/package.py --rid all --output ../JimmCL-packages
 
 Windows and Linux have the launcher in the ZIP root. macOS has JimmCL.app.
 For a localized --windows-single runtime prompt, build on Windows with
 Visual Studio C++ tools for the target architecture and the Windows SDK.
 Other builders use the .NET SDK's standard runtime download prompt.
-Output is for local development. This command never publishes a release.
+A provisioned Windows builder uses its current-user DPAPI distribution profile
+for every package. Other builders can pipe a distributable key once for all RIDs.
+Packaged keys are extractable. Never use personal tokens or runtime credentials.
+This command never publishes a release.
 """
 from __future__ import annotations
 
@@ -38,6 +41,66 @@ HERE = Path(__file__).resolve().parent
 PROJECT = HERE.parent / "JimmCL.Desktop.csproj"
 LOGO = HERE.parent.parent / "assets" / "jimmcl-logo.png"
 RIDS = [f"{system}-{arch}" for system in ("win", "osx", "linux") for arch in ("x64", "arm64")]
+
+
+def local_catalog_key() -> bytes | None:
+    """Use only a dedicated build profile. Never read the launcher's account vault."""
+    if os.name != "nt" or not os.environ.get("LOCALAPPDATA"):
+        return None
+    profile = Path(os.environ["LOCALAPPDATA"]) / "JimmCL.Build"
+    if not profile.exists():
+        return None
+    # Once provisioned, a missing or unreadable key must stop packaging.
+    import ctypes
+    from ctypes import wintypes
+
+    class Blob(ctypes.Structure):
+        _fields_ = [("size", wintypes.DWORD), ("data", ctypes.c_void_p)]
+
+    sealed = (profile / "curseforge.dpapi").read_bytes()
+    source = ctypes.create_string_buffer(sealed)
+    encrypted = Blob(len(sealed), ctypes.addressof(source))
+    plain = Blob()
+    if not ctypes.windll.crypt32.CryptUnprotectData(
+            ctypes.byref(encrypted), None, None, None, None, 1, ctypes.byref(plain)):
+        raise ValueError("Cannot open the local CurseForge distribution profile")
+    try:
+        return ctypes.string_at(plain.data, plain.size)
+    finally:
+        ctypes.memset(plain.data, 0, plain.size)
+        ctypes.windll.kernel32.LocalFree(ctypes.c_void_p(plain.data))
+
+
+def catalog_resource(use_stdin: bool) -> bytes | None:
+    if use_stdin:
+        if sys.stdin.isatty():
+            raise ValueError("Provide the distribution key through a pipe")
+        key = sys.stdin.buffer.read(1027).rstrip(b"\r\n")
+    else:
+        key = local_catalog_key()
+    if key is None:
+        return None
+    if not re.fullmatch(rb"[!-~]{1,1024}", key):
+        raise ValueError("Invalid CurseForge distribution key input")
+    return zlib.compress(key, level=9)
+
+
+def catalog_flags(temp: Path, resource: bytes | None) -> list[str]:
+    if resource is None:
+        return []
+    # This file lives outside the source, publish tree and archive.
+    path = temp / "catalog.zlib"
+    path.write_bytes(resource)
+    return [f"-p:JimmCLCatalogResource={path}"]
+
+
+def verify_catalog(target: Path, resource: bytes | None) -> None:
+    assembly = (target / "JimmCL.dll").read_bytes()
+    present = b"JimmCL.CurseForge.zlib" in assembly
+    if (present != (resource is not None) or
+            (resource is not None and struct.pack("<I", len(resource)) + resource not in assembly) or
+            any(target.rglob("catalog.zlib"))):
+        raise ValueError("Unexpected CurseForge resource in desktop publish output")
 
 
 def include_pcl_help(output: Path) -> None:
@@ -200,7 +263,8 @@ def zip_tree(source: Path, archive: Path) -> None:
                 shutil.copyfileobj(src, dest, 1024 * 1024)
 
 
-def package(rid: str, output: Path, version: str, label: str, framework_dependent: bool = False) -> None:
+def package(rid: str, output: Path, version: str, label: str, framework_dependent: bool = False,
+            catalog: bytes | None = None) -> None:
     suffix = "-lite" if framework_dependent else ""
     name = f"JimmCL-v{label}-{rid}{suffix}.zip"
     with tempfile.TemporaryDirectory(prefix="jimmcl-", dir=output) as work:
@@ -211,8 +275,10 @@ def package(rid: str, output: Path, version: str, label: str, framework_dependen
             "dotnet", "publish", str(PROJECT), "-c", "Release", "-r", rid,
             "--self-contained", str(not framework_dependent).lower(), "--artifacts-path", str(temp / "obj"),
             "--output", str(target), "-p:UseAppHost=true", "-p:PublishTrimmed=false",
-            "-p:DebugType=None", "-p:DebugSymbols=false", "-p:PublishSingleFile=false"
+            "-p:DebugType=None", "-p:DebugSymbols=false", "-p:PublishSingleFile=false",
+            *catalog_flags(temp, catalog)
         ], cwd=PROJECT.parent, check=True)
+        verify_catalog(target, catalog)
         # Skia and HarfBuzz ship native symbols as runtime assets even with DebugSymbols=false.
         for symbol in ("libHarfBuzzSharp.pdb", "libSkiaSharp.pdb"):
             (target / symbol).unlink(missing_ok=True)
@@ -276,7 +342,7 @@ def runtime_prompt_flags(rid: str) -> list[str]:
 
 
 def windows_single(rid: str, output: Path, version: str, label: str, *,
-                   catalog_stdin: bool = False, online_only: bool = False) -> None:
+                   catalog: bytes | None = None, online_only: bool = False) -> None:
     """One Windows GUI executable. Requires the matching .NET 10 Runtime."""
     with tempfile.TemporaryDirectory(prefix="jimmcl-", dir=output) as work:
         temp = Path(work)
@@ -287,19 +353,10 @@ def windows_single(rid: str, output: Path, version: str, label: str, *,
         desktop_flags = [f"-p:JimmCLOnlineOnly={str(online_only).lower()}"]
         if online_only:
             label = version + "r"
-        if catalog_stdin:
-            # Opt in for distributable client keys only. Compression is not secrecy.
-            # Keep the value out of arguments, MSBuild properties, logs and source files.
-            if sys.stdin.isatty():
-                raise ValueError("Provide the distribution key through a pipe")
-            key = sys.stdin.buffer.read(1027).rstrip(b"\r\n")
-            if not re.fullmatch(rb"[!-~]{1,1024}", key):
-                raise ValueError("Invalid CurseForge distribution key input")
-            resource = temp / "catalog.zlib"
-            resource.write_bytes(zlib.compress(key, level=9))
-            desktop_flags.append(f"-p:JimmCLCatalogResource={resource}")
+        desktop_flags.extend(catalog_flags(temp, catalog))
         subprocess.run(["dotnet", "publish", str(PROJECT), *flags, *desktop_flags, "--output", str(tree),
                         "-p:PublishSingleFile=false", "-p:UseAppHost=false"], check=True)
+        verify_catalog(tree, catalog)
         include_pcl_help(tree)
         # The SDK's normal framework-dependent apphost cannot read compressed
         # bundle entries. Compress only private application files, never .NET.
@@ -345,15 +402,19 @@ def main() -> None:
     parser.add_argument("--online-only", action="store_true",
                         help="Build the Microsoft-only edition (Windows EXE only)")
     parser.add_argument("--curseforge-key-stdin", action="store_true",
-                        help="Embed a redistributable CurseForge key from a pipe in the Windows EXE (extractable)")
+                        help="Read one redistributable key from a pipe for all requested packages (extractable)")
     parser.add_argument("--framework-dependent", action="store_true", help="Lite ZIP requiring .NET 10 Runtime")
     parser.add_argument("--rid", action="append", choices=["native", "all", *RIDS])
-    parser.add_argument("--output", type=Path, default=PROJECT.parent / "bin" / "packages")
+    parser.add_argument("--output", type=Path)
     args = parser.parse_args()
     if args.online_only and not args.windows_single:
         parser.error("--online-only requires --windows-single")
-    output = args.output.resolve()
-    if args.curseforge_key_stdin and output.is_relative_to(HERE.parent.parent):
+    catalog = catalog_resource(args.curseforge_key_stdin)
+    default = (Path.home() / "Documents" / "JimmCL 本地构建" / "Desktop" if catalog is not None
+               else PROJECT.parent / "bin" / "packages")
+    output = (args.output or default).resolve()
+    if catalog is not None and (output.is_relative_to(HERE.parent.parent) or
+                                any((folder / ".git").exists() for folder in (output, *output.parents))):
         parser.error("Select an --output directory outside the source tree for a keyed build")
     output.mkdir(parents=True, exist_ok=True)
     project = ElementTree.parse(PROJECT)
@@ -365,15 +426,13 @@ def main() -> None:
         targets = args.rid or ["win-x64"]
         if len(targets) != 1 or targets[0] not in {"win-x64", "win-arm64"}:
             parser.error("--windows-single requires a single Windows RID")
-        windows_single(targets[0], output, version, label, catalog_stdin=args.curseforge_key_stdin,
+        windows_single(targets[0], output, version, label, catalog=catalog,
                        online_only=args.online_only)
         return
-    if args.curseforge_key_stdin:
-        parser.error("--curseforge-key-stdin requires --windows-single")
     requested = args.rid or ["native"]
     targets = RIDS if "all" in requested else [host_rid() if r == "native" else r for r in requested]
     for target in dict.fromkeys(targets):
-        package(target, output, version, label, args.framework_dependent)
+        package(target, output, version, label, args.framework_dependent, catalog)
 
 
 if __name__ == "__main__":

@@ -5,11 +5,13 @@ internal static class PlatformUpdateChecks
 {
     internal static void Run(Action<bool, string> check)
     {
-        const string tag = "v2.0.001";
-        const string exe = "JimmCL-v2.0.001.exe";
+        const string tag = "v2.0.002";
+        const string package = "JimmCL-" + tag;
+        const string exe = package + ".exe";
         const string sums = "SHA256SUMS.txt";
-        const string arm = "JimmCL-v2.0.001-osx-arm64.zip";
-        const string intel = "JimmCL-v2.0.001-osx-x64.zip";
+        const string arm = package + "-osx-arm64.zip";
+        const string intel = package + "-osx-x64.zip";
+        const string linux = package + "-linux-x64.zip";
         string hash = new('a', 64);
 
         void Reject(Action action, string message)
@@ -23,7 +25,7 @@ internal static class PlatformUpdateChecks
         {
             string site = gitCode ? UpdateReleaseParser.GitCodeReleasesUrl : UpdateReleaseParser.DefaultReleasesUrl;
             string[] names = [exe, sums, arm, arm + ".sha256", intel, intel + ".sha256",
-                "JimmCL-v2.0.001-win-x64.zip", "JimmCL-v2.0.001r.exe", "v2.0.001.zip"];
+                linux, linux + ".sha256", package + "-win-x64.zip", package + "r.exe", tag + ".zip"];
             var json = JsonSerializer.Serialize(new
             {
                 tag_name = tag,
@@ -37,23 +39,32 @@ internal static class PlatformUpdateChecks
             UpdateReleaseInfo? Parse(string current) => gitCode
                 ? UpdateReleaseParser.ParseGitCodeLatest(json, current)
                 : UpdateReleaseParser.ParseLatest(json, current);
-            var release = Parse("2.0.0") ?? throw new Exception("Update not detected");
-            check(Parse("2.0.001") == null, "same version was offered again");
+            var release = Parse("2.0.001") ?? throw new Exception("Update not detected");
+            check(Parse("2.0.002") == null, "same version was offered again");
             UpdateCandidate? Match(string rid, params UpdateAsset[] assets) =>
                 UpdateReleaseParser.MatchCandidate(assets.Length == 0 ? release : release with { Assets = assets },
                     UpdatePlatform.ForId(rid)!);
             var windows = Match("win-x64");
             check(windows is { IsWindowsExe: true, Archive.Name: exe, Checksum.Name: sums } &&
                   windows.Sha256 == hash, "Windows needs the original EXE and its checksum");
-            foreach (var (rid, file) in new[] { ("osx-arm64", arm), ("osx-x64", intel) })
+            foreach (var (rid, file) in new[] { ("osx-arm64", arm), ("osx-x64", intel), ("linux-x64", linux) })
             {
-                var mac = Match(rid);
-                check(mac is { IsWindowsExe: false } && mac.Archive.Name == file &&
-                    mac.Checksum.Name == file + ".sha256", $"wrong Mac app selected for {rid}");
+                var unix = Match(rid);
+                check(unix is { IsWindowsExe: false } && unix.Archive.Name == file &&
+                    unix.Checksum.Name == file + ".sha256" && unix.Sha256 == hash,
+                    $"wrong ZIP or checksum selected for {rid}");
                 check(Match(rid, release.Assets.Where(a => a.Name != file).ToArray()) == null,
-                    "a different Mac architecture was substituted");
+                    $"a different platform was substituted for {rid}");
+                Reject(() => Match(rid, release.Assets.Where(a => a.Name != file + ".sha256").ToArray()),
+                    $"missing {rid} checksum accepted");
+                Reject(() => Match(rid, release.Assets.Append(unix!.Archive).ToArray()),
+                    $"ambiguous {rid} ZIP accepted");
+                Reject(() => Match(rid, release.Assets.Append(unix!.Checksum).ToArray()),
+                    $"ambiguous {rid} checksum accepted");
+                check(UpdateReleaseParser.ParseChecksum(hash + "  " + file + "\n", file) == hash,
+                    $"invalid {rid} checksum parsing");
             }
-            foreach (string rid in new[] { "linux-x64", "win-x86", "win-arm64" })
+            foreach (string rid in new[] { "linux-arm64", "linux-arm", "win-x86", "win-arm64" })
                 check(Match(rid) == null, "offered an incompatible package on " + rid);
             var binary = release.Assets[0];
             var checksum = release.Assets[1];
@@ -71,6 +82,7 @@ internal static class PlatformUpdateChecks
         check(UpdateReleaseParser.ParseChecksum(hash + "  " + exe + "\n", exe) == hash, "EXE checksum");
         Reject(() => UpdateReleaseParser.ParseChecksum(hash, exe), "unnamed EXE checksum accepted");
         Reject(() => UpdateReleaseParser.ParseChecksum(hash + "  " + arm, exe), "wrong checksum name");
+        Reject(() => UpdateReleaseParser.ParseChecksum(hash + "  " + intel, linux), "Mac checksum used on Linux");
         Reject(() => UpdateInstaller.ValidateWindowsExecutable(typeof(PlatformUpdateChecks).Assembly.Location,
             "win-x64"), "managed library accepted as native launcher");
     }

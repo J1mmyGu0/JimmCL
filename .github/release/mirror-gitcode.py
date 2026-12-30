@@ -153,11 +153,13 @@ def download_github(asset, repo, tag):
     return data
 
 
-def mac_attachments(source, repo, tag):
+def desktop_attachments(source, repo, tag):
     names = [f'JimmCL-{tag}-osx-{arch}.zip' for arch in ('arm64', 'x64')]
-    # v2.0.0 and earlier releases shipped without macOS. Never mirror a
-    # partial set while the GitHub publisher is still appending attachments.
+    # v2.0.0 shipped Windows only, v2.0.001 added both Macs. Never mirror
+    # a partial stable release, even if both Linux files are absent.
     required = not source.get('prerelease') and tag.startswith('v2.') and tag != 'v2.0.0'
+    if required and tag != 'v2.0.001':
+        names.append(f'JimmCL-{tag}-linux-x64.zip')
     if not required and not any(one_asset(source, n) for name in names
                                 for n in (name, name + '.sha256')):
         return {}
@@ -297,8 +299,8 @@ def mirror(tag, gh_token, gc_token, *, correction=False):
     content = download_github(exe, repo, tag)
     if digest(content) != expected:
         raise MirrorError('Source EXE checksum mismatch')
-    mac_files = mac_attachments(source, repo, tag)
-    files = {**mac_files, 'SHA256SUMS.txt': checksums, exe_name: content}
+    desktop_files = desktop_attachments(source, repo, tag)
+    files = {**desktop_files, 'SHA256SUMS.txt': checksums, exe_name: content}
 
     release_url = API + '/releases/' + escaped
     existing = api(release_url, gc_headers, missing=True)
@@ -370,7 +372,7 @@ def mirror(tag, gh_token, gc_token, *, correction=False):
         if correction and name == 'SHA256SUMS.txt':
             # Check that the new Mac packages are discoverable by updaters
             # before deleting either of the published Windows files.
-            verify_desktop_metadata(release_url, gc_headers, tag, mac_files)
+            verify_desktop_metadata(release_url, gc_headers, tag, desktop_files)
         if name in originals:
             correct_windows(release_url, gc_headers, name, originals[name], data)
         elif name in missing:
@@ -388,7 +390,7 @@ def mirror(tag, gh_token, gc_token, *, correction=False):
                 raise MirrorError('Uploaded attachment is not downloadable yet')
             time.sleep(5)
         print('Verified GitCode attachment:', name, digest(data))
-    if mac_files:
+    if desktop_files:
         verify_desktop_metadata(release_url, gc_headers, tag, files)
     if correction:
         require_latest(api(API + '/releases/latest', gc_headers))
