@@ -100,7 +100,7 @@ internal static class OnlineEditionChecks
 
     internal static void Run(Action<bool,string> check)
     {
-        check(UpdateReleaseParser.CurrentVersion() == "2.0.001r", "wrong online version");
+        check(UpdateReleaseParser.CurrentVersion() == "2.0.002r", "wrong online version");
         var folder = Directory.CreateTempSubdirectory("jimmcl-online-");
         var root = folder.FullName;
         MainWindow? window = null;

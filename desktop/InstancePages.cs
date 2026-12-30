@@ -69,12 +69,12 @@ public sealed partial class MainWindow
         return string.IsNullOrWhiteSpace(saved) ? DefaultIcon(ctx.Describe(id).Loader) : saved;
     }
 
-    static Control VersionSplit(int width, StackPanel menu, Control content)
+    static Control VersionSplit(int width, StackPanel menu, Control content, bool folders = false)
         => new SplitPage(width,new ScrollViewer
         {
             Name = "PanVersionLeft", Content = menu,
-            Margin = width >= 250 ? new Thickness(0,0,0,5) : default
-        },content,scaleLeft:false,key:width >= 250 ? "folders" : "instance");
+            Margin = folders ? new Thickness(0,0,0,5) : default
+        },content,scaleLeft:false,key:folders ? "folders" : "instance");
 
     static int VersionLabelWidth(string value, int size)
     {
@@ -518,7 +518,7 @@ public sealed partial class MainWindow
         }
         BuildMenu();
         var width = S.Folders.Select(path => VersionLabelWidth(path,12) + 44).DefaultIfEmpty(250).Max();
-        var screen = VersionSplit(Math.Clamp(width,250,300),menu,body);
+        var screen = VersionSplit(Math.Clamp(width,250,300),menu,body,folders:true);
         void HotKey(object? sender,KeyEventArgs e)
         {
             if (!screen.IsEffectivelyEnabled || changingPage || OverlayHost.Children.Count != 1) return;

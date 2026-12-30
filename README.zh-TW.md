@@ -7,9 +7,11 @@
 <p align="center"><strong>把自己想用的小功能塞進 PCL，慢慢改成順手的樣子喵</strong></p>
 <p align="center"><a href="https://github.com/J1mmyGu0/JimmCL/releases/latest">GitHub 下載</a>　·　<a href="https://gitcode.com/J1mmyGu0/JimmCL/releases">GitCode 下載</a>　·　<a href="https://github.com/J1mmyGu0/JimmCL/issues">回報問題</a></p>
 
-JimmCL 是由 **叶满径** 以 **龙腾猫跃** 的 [Plain Craft Launcher](https://github.com/Meloong-Git/PCL) 為基礎，獨立維護的 Minecraft Java 版啟動器。**2.0 已將桌面介面移植到 Avalonia**，在 Windows 上可以繼續使用原有的遊戲資料夾、存檔和版本隔離設定。
+JimmCL 是由 **叶满径** 以 **龙腾猫跃** 的 [Plain Craft Launcher](https://github.com/Meloong-Git/PCL) 為基礎，獨立維護的 Minecraft Java 版啟動器。**2.0 已將桌面介面移植到 Avalonia**，可以繼續使用原有的遊戲資料夾、存檔和版本隔離設定。
 
-**v2.0.001 · Windows x64（.NET 10）· macOS（Apple 晶片和 Intel）**　[從 v1.3.007 到現在，找朋友挖礦少問了哪三句話？（簡體中文）](docs/whats-new-v2.0.001.zh-CN.md)
+**[v2.0.002](https://github.com/J1mmyGu0/JimmCL/releases/latest) · Windows x64（EXE，.NET 10）· macOS（Apple 晶片和 Intel）· Linux x64（ZIP，內含執行階段）**
+
+[從 v1.3.007 到 v2.0.001，找朋友挖礦少問了哪三句話？（簡體中文）](docs/whats-new-v2.0.001.zh-CN.md)
 
 <details>
 <summary>Mac 提示「JimmCL 已損毀，無法打開」？查看修復指令</summary>
@@ -55,7 +57,7 @@ xattr -dr com.apple.quarantine "/Applications/JimmCL.app"
 - [陶瓦](https://github.com/burningtnt/Terracotta) 連線和 Java 伺服器管理都在「社交」裡。需要 Lolia 轉發時請用自己的帳號。
 - 可切換[原版藍與星空藍](assets/screenshots/avalonia/theme.png)，支援繁體中文、简体中文與 English。匯入偏好設定時會保留原始檔案，不會一併匯入登入憑證。
 
-截圖使用範例玩家、對話與遊戲資料。社群卡片的內容取決於來源網站。Windows 更新使用 EXE。若提示缺少 Windows ZIP，請從發行頁面手動換一次新版 EXE。Mac 的 arm64（Apple 晶片）和 x64（Intel）壓縮檔內含 JimmCL.app 與執行階段，尚未通過 Apple 公證。小藍盾與內建的 CurseForge 目錄金鑰僅限 Windows 版。回報問題前記得遮住邀請碼和帳號資訊喵
+截圖使用範例玩家、對話與遊戲資料。社群卡片的內容取決於來源網站。Windows 更新使用 EXE。若提示缺少 Windows ZIP，請從發行頁面手動換一次新版 EXE。Mac 的 arm64（Apple 晶片）和 x64（Intel）壓縮檔內含 JimmCL.app 與執行階段，尚未通過 Apple 公證。三個平台都能直接搜尋 CurseForge 資源。小藍盾仍僅支援 Windows。回報問題前記得遮住邀請碼和帳號資訊喵
 
 ## 感謝
 

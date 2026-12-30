@@ -8,11 +8,11 @@
     <AssemblyName>JimmCL</AssemblyName>
     <RootNamespace>JimmCL.Desktop</RootNamespace>
     <ApplicationIcon>../upstream/Plain Craft Launcher 2/Images/Branding/JimmCL.ico</ApplicationIcon>
-    <Version>2.0.001</Version>
-    <!-- Match the updater's 2.0.0 < 2.0.001 < 2.0.1 ordering in Windows file properties. -->
-    <AssemblyVersion>2.0.0.1</AssemblyVersion>
+    <Version>2.0.002</Version>
+    <!-- Match the updater's 2.0.0 < 2.0.002 < 2.0.1 ordering in Windows file properties. -->
+    <AssemblyVersion>2.0.0.2</AssemblyVersion>
     <FileVersion>$(AssemblyVersion)</FileVersion>
-    <InformationalVersion>2.0.001</InformationalVersion>
+    <InformationalVersion>2.0.002</InformationalVersion>
     <DefineConstants Condition="'$(JimmCLOnlineOnly)' == 'true'">$(DefineConstants);JIMMCL_ONLINE_ONLY</DefineConstants>
     <InformationalVersion Condition="'$(JimmCLOnlineOnly)' == 'true'">$(Version)r</InformationalVersion>
     <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
@@ -47,7 +47,8 @@
     <Content Include="../upstream/Plain Craft Launcher 2/Images/Branding/JimmCL.ico" Link="JimmCL.ico" CopyToOutputDirectory="PreserveNewest" />
     <AvaloniaResource Include="../upstream/Plain Craft Launcher 2/Resources/Font.ttf" Link="Fonts/Font.ttf" />
     <EmbeddedResource Include="$(JimmCLCatalogResource)" LogicalName="JimmCL.CurseForge.zlib"
-        Condition="'$(JimmCLCatalogResource)' != '' and '$(Configuration)' == 'Release' and ('$(RuntimeIdentifier)' == 'win-x64' or '$(RuntimeIdentifier)' == 'win-arm64')" />
+        Condition="'$(JimmCLCatalogResource)' != '' and '$(Configuration)' == 'Release' and
+                   $([System.Text.RegularExpressions.Regex]::IsMatch('$(RuntimeIdentifier)', '^(win|osx|linux)-(x64|arm64)$'))" />
     <EmbeddedResource Include="Navigation/OriginalPaths.json" LogicalName="JimmCL.OriginalPaths.json" />
     <Content Include="../upstream/Plain Craft Launcher 2/Images/Blocks/*.*" Link="Images/Blocks/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="../upstream/Plain Craft Launcher 2/Images/Heads/*.*" Link="Images/Heads/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />

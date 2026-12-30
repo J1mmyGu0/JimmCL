@@ -46,15 +46,17 @@ class MirrorTests(unittest.TestCase):
 
     def run_flow(self,pre=False,existing=False,conflict=False,tag='v1.0.9',
                  mac=False,missing_asset=None,bad_hash=False,bad_metadata=None,
-                 correction=False,scenario=None):
+                 correction=False,scenario=None,linux=False):
         name=f'JimmCL-{tag}.exe'; data=b'verified binary'; sha=m.digest(data)
         sums=(sha+'  '+name+'\n').encode(); payloads={name:data,'SHA256SUMS.txt':sums}
         win_files = dict(payloads)
         packages = ['osx-arm64.zip','osx-x64.zip'] if mac else []
+        if linux:
+            packages.append('linux-x64.zip')
         for suffix in packages:
             filename = f'JimmCL-{tag}-{suffix}'
             payloads[filename] = suffix.encode()
-            value = 'f'*64 if bad_hash else m.digest(payloads[filename])
+            value = 'f'*64 if bad_hash is True or bad_hash == suffix else m.digest(payloads[filename])
             payloads[filename+'.sha256'] = (value+'  '+filename+'\n').encode()
         if missing_asset:
             del payloads[f'JimmCL-{tag}-{missing_asset}']
@@ -66,6 +68,8 @@ class MirrorTests(unittest.TestCase):
             state['files']=win_files
         if existing=='partial':
             del state['files'][f'JimmCL-{tag}-osx-arm64.zip']
+        if existing=='linux-sidecar':
+            del state['files'][f'JimmCL-{tag}-linux-x64.zip']
         previous={name:b'original EXE','SHA256SUMS.txt':b'previous sums'}
         known={n:(file_id,m.digest(previous[n])) for n,file_id in [(name,511461),('SHA256SUMS.txt',511463)]}
         deleted=[]
@@ -77,7 +81,7 @@ class MirrorTests(unittest.TestCase):
             if scenario=='interrupted':del state['files']['SHA256SUMS.txt']
             if scenario=='resumed':state['files']['SHA256SUMS.txt']=sums
         if conflict:
-            state['files'][f'JimmCL-{tag}-osx-x64.zip' if mac else name]=b'different binary'
+            state['files'][f'JimmCL-{tag}-{packages[-1]}' if packages else name]=b'different binary'
         needed = {n for n,b in payloads.items() if state['files'].get(n)!=b}
         def fake_api(url,headers,method='GET',payload=None,missing=False):
             if url.endswith('/repositories/1495679693'):return dict(id=1495679693,private=False,full_name='J1mmyGu0/JimmCL')
@@ -234,7 +238,24 @@ class MirrorTests(unittest.TestCase):
     def test_existing_identical_files_are_not_uploaded(self):self.run_flow(existing=True)
     def test_conflicting_binary_is_not_replaced(self):self.run_flow(existing=True,conflict=True)
     def test_add_mac_to_existing_windows_release(self):self.run_flow(tag='v2.0.001',mac=True,existing='win')
-    def test_complete_desktop_release(self):self.run_flow(tag='v2.0.1',mac=True)
+    def test_complete_desktop_release(self):
+        for tag in ('v2.0.002', 'v2.0.1', 'v2.1.0'):
+            with self.subTest(tag=tag):
+                self.run_flow(tag=tag,mac=True,linux=True)
+    def test_resume_linux_and_repeat_full_release(self):
+        for state in ('linux-sidecar', True):
+            with self.subTest(existing=state):
+                self.run_flow(tag='v2.0.002',mac=True,linux=True,existing=state)
+    def test_linux_conflict_blocks_other_missing_uploads(self):
+        self.run_flow(tag='v2.0.002',mac=True,linux=True,existing='partial',conflict=True)
+    def test_require_linux_archive_and_checksum(self):
+        with self.assertRaisesRegex(m.MirrorError,'Incomplete desktop'):
+            self.run_flow(tag='v2.0.002',mac=True)
+        for missing in ['linux-x64.zip','linux-x64.zip.sha256']:
+            with self.subTest(missing=missing):
+                self.run_flow(tag='v2.0.002',mac=True,linux=True,missing_asset=missing)
+    def test_invalid_linux_checksum_blocks_mirroring(self):
+        self.run_flow(tag='v2.0.002',mac=True,linux=True,bad_hash='linux-x64.zip')
     def test_repeat_mac_release(self):self.run_flow(tag='v2.0.001',mac=True,existing=True)
     def test_resume_previous_mac_upload(self):self.run_flow(tag='v2.0.001',mac=True,existing='partial')
     def test_conflict_blocks_other_missing_mac_upload(self):
@@ -248,7 +269,7 @@ class MirrorTests(unittest.TestCase):
     def test_reject_wrong_sidecar_even_if_github_digest_matches(self):
         self.run_flow(tag='v2.0.001',mac=True,bad_hash=True)
     def test_reject_wrong_gitcode_digest_before_promotion(self):
-        self.run_flow(tag='v2.0.1',mac=True,bad_metadata='sha256:'+'0'*64)
+        self.run_flow(tag='v2.0.1',mac=True,linux=True,bad_metadata='sha256:'+'0'*64)
     def test_upload_destination_and_credentials(self):
         for url in ['http://release.myhuaweicloud.com/x','https://myhuaweicloud.com.evil.test/x','https://evil.test/x']:
             with self.assertRaises(m.MirrorError):m.upload_target({'url':url,'headers':{}})

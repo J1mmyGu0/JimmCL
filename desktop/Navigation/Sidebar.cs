@@ -73,8 +73,8 @@ public sealed partial class MainWindow
             toggle = new Button
             {
                 Name = "BtnToggleSidebar", Content = arrow, Padding = default, CornerRadius = new(6),
-                Width = 36, Height = 30, HorizontalAlignment = HorizontalAlignment.Right,
-                VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(0,10,10,0)
+                Width = 36, Height = 30, VerticalAlignment = VerticalAlignment.Top,
+                HorizontalAlignment = key == "folders" ? HorizontalAlignment.Left : HorizontalAlignment.Right
             };
             toggle.Classes.Add("primary");
             toggle.Click += (_,_) => SetCollapsed(!collapsed);
@@ -134,7 +134,9 @@ public sealed partial class MainWindow
             }
             SetValue(SidebarCollapsedProperty,collapsed);
             toggle.Width = collapsed ? 44 : 36;
-            toggle.Margin = new Thickness(0,10,collapsed ? 14 : 10,0);
+            double inset = collapsed ? (CompactSidebarWidth - toggle.Width) / 2 : 10;
+            toggle.Margin = toggle.HorizontalAlignment == HorizontalAlignment.Left
+                ? new Thickness(inset,10,0,0) : new Thickness(0,10,inset,0);
             UpdateLabel(owner);
             double start = turn.Angle;
             Resizing = animate && changing && from > 0;

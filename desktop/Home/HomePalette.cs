@@ -29,8 +29,7 @@ public sealed partial class MainWindow
                 {
                     Name = "HomeCardWindow", Title = AddTitle, Icon = owner.Icon, FontFamily = owner.FontFamily,
                     Width = 360, Height = 625, MinWidth = 344, MinHeight = 380,
-                    Background = Brushes.Transparent, TransparencyLevelHint = [WindowTransparencyLevel.Transparent],
-                    WindowDecorations = WindowDecorations.None, WindowStartupLocation = WindowStartupLocation.CenterOwner
+                    WindowStartupLocation = WindowStartupLocation.CenterOwner
                 };
                 // Prefer the free space alongside the launcher, including on a
                 // secondary display whose origin or scale differs from the primary.
@@ -62,23 +61,15 @@ public sealed partial class MainWindow
                 var title = D.Line("Auto,*,Auto",Line(10,icon,heading),new Border(),controls);
                 title.Margin = new Thickness(18,0,12,0);
                 bar.Children.Add(title);
-                bar.PointerPressed += (_,e) =>
-                {
-                    if (e.Handled || !e.GetCurrentPoint(win).Properties.IsLeftButtonPressed ||
-                        e.Source is Control source && source.GetSelfAndVisualAncestors().OfType<Button>().Any()) return;
-                    win.BeginMoveDrag(e);
-                    e.Handled = true;
-                };
+                LauncherChrome.AttachTitleBar(win,bar);
                 var wrap = new Grid { RowDefinitions = new("48,*"), Background = Ink("#F5F5F5") };
                 Cell(wrap,bar,0);
                 pageHost = new Border();
                 Cell(wrap,pageHost,1);
-                var border = new Border { CornerRadius = new(6), ClipToBounds = true, Margin = new Thickness(10), Child = wrap };
+                var border = new Border { ClipToBounds = true, Child = wrap };
                 TextOptions.SetTextRenderingMode(border,TextRenderingMode.Antialias);
                 TextOptions.SetTextHintingMode(border,TextHintingMode.Light);
-                var root = new Grid { Children = { new MyDropShadow { Color = Color.Parse("#21000000"),
-                    ShadowRadius = 10, CornerRadius = new(6), CenterTransparent = true, Child = border } } };
-                AddResizeGrips(win,root);
+                var root = LauncherChrome.Create(win,border);
                 win.Content = root;
                 owner.PrepareAuxiliaryWindowMotion(win,root,() => palette == win);
                 win.KeyDown += (_,e) =>

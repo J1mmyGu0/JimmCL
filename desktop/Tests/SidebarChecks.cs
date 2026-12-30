@@ -171,7 +171,18 @@ internal static class SidebarChecks
             SettlePage();
             var split = Visible<MainWindow.SplitPage>().Single();
             var right = split.Right;
+            void CheckTogglePosition(bool compact)
+            {
+                var button = Toggle();
+                double x = button.TranslatePoint(default,Rail())!.Value.X;
+                double space = Rail().Bounds.Width - button.Bounds.Width;
+                double expected = compact ? space / 2 : page == "instances" ? 10 : space - 10;
+                require(Math.Abs(x-expected) < 1,$"{page} toggle at {x}, expected {expected}");
+            }
+            CheckTogglePosition(false);
+            if (page == "instances") capture("version-picker-expanded");
             ToggleTo(true);
+            CheckTogglePosition(true);
             require(ReferenceEquals(right,split.Right) && right?.IsEffectivelyVisible == true,"right pane stays mounted on " + page);
             if (page == "instances")
             {
@@ -189,6 +200,7 @@ internal static class SidebarChecks
             if (page == "instance") require(Item("概览").Classes.Contains("current"),"compact version tab remains selected");
             capture("sidebar-"+page);
             ToggleTo(false);
+            CheckTogglePosition(false);
         }
         w.ShowHome();
         SettlePage();

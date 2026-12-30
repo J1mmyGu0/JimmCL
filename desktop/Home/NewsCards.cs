@@ -243,21 +243,21 @@ public sealed partial class MainWindow
                   "走進冰洞，收集新的建築方塊。探索時記得躲開迎面飛來的冰球。"),
                 MinecraftSite + "/en-us/article/minecraft-java-edition-26-4")
         ];
-        var page = index + "/tag/v2.0.001";
+        var page = index + "/tag/v2.0.002";
         return
         [
-            new("v2.0.001",T("主页卡片和可收起的侧栏","Home cards and collapsible sidebars","首頁卡片與可收合的側欄"),
-                T("挑选新闻、版本和快捷入口，拖动卡片调整顺序。侧栏也能收起来喵",
-                  "Pick news, versions and shortcuts, drag cards into place and collapse the sidebar.",
-                  "挑選新聞、版本與快速入口，拖曳卡片調整順序。側欄也能收起來喵"),page),
-            new("v2.0.001",T("退出后也能看私聊","Private history after restart","離開後也能看私訊"),
-                T("每段私聊最近 100 条消息加密保存在本机。离线成员也能显示上次的头像喵",
-                  "The last 100 messages per chat stay encrypted on this device. Offline members keep their last known avatar.",
-                  "每段私訊最近 100 則訊息加密儲存在本機。離線成員也會顯示上次的頭像喵"),page),
-            new("v2.0.0",T("保留衣柜和本地媒体","Keeping skins and media","保留衣櫃和本機媒體"),
-                T("新版会查找原有的皮肤备份、图片和音乐目录。请保留原来的 JimmCL 文件夹。",
-                  "The launcher looks for your existing skin backups, images and music. Keep the old JimmCL folder in place.",
-                  "新版會尋找原有的造型備份、圖片和音樂目錄。請保留原來的 JimmCL 資料夾。"),index + "/tag/v2.0.0")
+            new("v2.0.002",T("Linux x64 版来了","Linux x64 support","推出 Linux x64 版"),
+                T("Linux x64 压缩包自带运行时。现在 Mac 和 Linux 上也能直接搜索 CurseForge 资源喵",
+                  "The Linux x64 ZIP includes the runtime. You can now search CurseForge directly on Mac and Linux.",
+                  "Linux x64 壓縮檔內含執行階段。現在 Mac 和 Linux 上也能直接搜尋 CurseForge 資源喵"),page),
+            new("v2.0.002",T("Mac 窗口调整","Mac window resizing","Mac 視窗調整"),
+                T("在 Mac 上可以拖动窗口边缘调整大小，双击标题栏也不会再缩放窗口喵",
+                  "Drag the window edges to resize on Mac. Double-clicking the title bar no longer zooms the window.",
+                  "在 Mac 上可以拖曳視窗邊緣調整大小，按兩下標題列也不會再縮放視窗喵"),page),
+            new("v2.0.002",T("版本选择页的箭头","Version picker arrow","版本選擇頁的箭頭"),
+                T("版本选择页的侧栏箭头移到了左边，展开和收起时都能在同一侧找到它喵",
+                  "The sidebar arrow stays on the left of the version picker whether the sidebar is open or closed.",
+                  "版本選擇頁的側欄箭頭移到了左邊，展開和收合時都能在同一側找到它喵"),page)
         ];
     }
 }

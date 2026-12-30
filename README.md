@@ -7,9 +7,11 @@
 <p align="center"><strong>A few things I wanted in PCL, one small change at a time.</strong></p>
 <p align="center"><a href="https://github.com/J1mmyGu0/JimmCL/releases/latest">Download on GitHub</a> · <a href="https://gitcode.com/J1mmyGu0/JimmCL/releases">GitCode mirror</a> · <a href="https://github.com/J1mmyGu0/JimmCL/issues">Report an issue</a></p>
 
-JimmCL is a Minecraft Java Edition launcher for Windows and macOS. **叶满径** maintains this independent fork of [Plain Craft Launcher](https://github.com/Meloong-Git/PCL) by **龙腾猫跃**. **Version 2.0 moves the desktop interface to Avalonia** and keeps support for existing Minecraft folders, saves and per-instance isolation.
+JimmCL is a Minecraft Java Edition launcher for Windows, macOS and Linux. **叶满径** maintains this independent fork of [Plain Craft Launcher](https://github.com/Meloong-Git/PCL) by **龙腾猫跃**. **Version 2.0 moves the desktop interface to Avalonia** and keeps support for existing Minecraft folders, saves and per-instance isolation.
 
-**v2.0.001 · Windows x64 (.NET 10) · macOS (Apple silicon and Intel)**　[What changed since v1.3.007? (简体中文)](docs/whats-new-v2.0.001.zh-CN.md)
+**[v2.0.002](https://github.com/J1mmyGu0/JimmCL/releases/latest) · Windows x64 (EXE, .NET 10) · macOS (Apple silicon and Intel) · Linux x64 (self-contained ZIP)**
+
+[What changed from v1.3.007 to v2.0.001? (简体中文)](docs/whats-new-v2.0.001.zh-CN.md)
 
 <details>
 <summary>Mac says “JimmCL is damaged and can’t be opened”</summary>
@@ -55,7 +57,7 @@ In **Social → Networks**, blue means online, green means in game and gray mean
 - [Terracotta](https://github.com/burningtnt/Terracotta) rooms and Java server management are still under **Social**. Lolia access uses your own account.
 - Switch between [Original Blue and Star Blue](assets/screenshots/avalonia/theme.png). English, Simplified Chinese and Traditional Chinese are available. Preference imports leave the original files in place and exclude sign-in credentials.
 
-Screenshots use sample players, messages and game data. Community cards depend on their providers. Windows updates use the EXE. If your copy looks for a Windows ZIP, download the new EXE once. On Mac, the arm64 (Apple silicon) and x64 (Intel) ZIPs contain JimmCL.app and the runtime. These builds are not notarized by Apple. Radmin LAN and the bundled CurseForge catalog key are Windows-only. Please remove invite codes and account details before reporting issues.
+Screenshots use sample players, messages and game data. Community cards depend on their providers. Windows updates use the EXE. If your copy looks for a Windows ZIP, download the new EXE once. On Mac, the arm64 (Apple silicon) and x64 (Intel) ZIPs contain JimmCL.app and the runtime. These builds are not notarized by Apple. All three platforms include built-in access to the CurseForge catalog. Radmin LAN remains Windows-only. Please remove invite codes and account details before reporting issues.
 
 ## Credits
 
