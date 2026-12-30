@@ -9,7 +9,7 @@
 
 JimmCL is a Minecraft Java Edition launcher for Windows. **叶满径** maintains this independent fork of [Plain Craft Launcher](https://github.com/Meloong-Git/PCL) by **龙腾猫跃**. **Version 2.0 moves the desktop interface to Avalonia** and keeps support for existing Minecraft folders, saves and per-instance isolation.
 
-**v2.0.001 · Windows x64 · .NET 10 Runtime**　[What changed since v1.3.007? (简体中文)](docs/whats-new-v2.0.001.zh-CN.md)
+**v2.0.001 · Windows x64 (.NET 10) · macOS (Apple silicon and Intel)**　[What changed since v1.3.007? (简体中文)](docs/whats-new-v2.0.001.zh-CN.md)
 
 ![JimmCL home with Fabric 26.3 selected, download shortcuts and a custom note](assets/screenshots/avalonia/home.png)
 
@@ -42,7 +42,7 @@ In **Social → Networks**, blue means online, green means in game and gray mean
 - [Terracotta](https://github.com/burningtnt/Terracotta) rooms and Java server management are still under **Social**. Lolia access uses your own account.
 - Switch between [Original Blue and Star Blue](assets/screenshots/avalonia/theme.png). English, Simplified Chinese and Traditional Chinese are available. Preference imports leave the original files in place and exclude sign-in credentials.
 
-Screenshots use sample players, messages and game data. Community cards depend on their providers. If you're on v2.0.0, download the new EXE from the release page. Please remove invite codes and account details before reporting issues.
+Screenshots use sample players, messages and game data. Community cards depend on their providers. Windows updates use the EXE. If your copy looks for a Windows ZIP, download the new EXE once. On Mac, the arm64 (Apple silicon) and x64 (Intel) ZIPs contain JimmCL.app and the runtime. These builds are not notarized by Apple. Radmin LAN and the bundled CurseForge catalog key are Windows-only. Please remove invite codes and account details before reporting issues.
 
 ## Credits
 

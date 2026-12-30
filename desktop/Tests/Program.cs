@@ -31,6 +31,12 @@ internal static class LayoutTests
             UseHeadlessDrawing = false, OverlayPopups = true, ShouldRenderOnUIThread = true
         }).SetupWithoutStarting();
         OnlineEditionChecks.CheckChannels(Require);
+        PlatformUpdateChecks.Run(Require);
+        if (args.Contains("--platform-updates-only"))
+        {
+            Console.WriteLine($"PASS {checks} update channel and platform assertions");
+            return;
+        }
         if (args.Contains("--online-only"))
         {
             Require(LaunchPolicy.OnlineOnly, "build with -p:JimmCLOnlineOnly=true");

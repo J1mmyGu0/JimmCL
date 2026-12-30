@@ -9,7 +9,7 @@
 
 JimmCL 是 **叶满径** 基于 **龙腾猫跃** 的 [Plain Craft Launcher](https://github.com/Meloong-Git/PCL) 独立维护的 Minecraft Java 版启动器。**2.0 已将桌面界面移植到 Avalonia**，在 Windows 上可以继续使用原来的游戏目录、存档和版本隔离设置。
 
-**v2.0.001 · Windows x64 · .NET 10 运行时**　[从 v1.3.007 到现在，约朋友挖个矿少问了哪三句话？](docs/whats-new-v2.0.001.zh-CN.md)
+**v2.0.001 · Windows x64（.NET 10）· macOS（Apple 芯片和 Intel）**　[从 v1.3.007 到现在，约朋友挖个矿少问了哪三句话？](docs/whats-new-v2.0.001.zh-CN.md)
 
 ![星空蓝主页，选中了 Fabric 26.3，放着下载入口和一张树屋施工备忘](assets/screenshots/avalonia/home.png)
 
@@ -42,7 +42,7 @@ JimmCL 是 **叶满径** 基于 **龙腾猫跃** 的 [Plain Craft Launcher](http
 - [陶瓦](https://github.com/burningtnt/Terracotta) 联机和 Java 服务器管理都在「社交」里。需要 Lolia 映射时使用自己的账号。
 - [原版蓝和星空蓝](assets/screenshots/avalonia/theme.png)可以切换，支持简体中文、繁體中文和 English。导入偏好时会保留原文件，账号凭据不会随偏好导入。
 
-截图使用示例玩家、对话和游戏资料。社区卡片的内容取决于来源网站。仍在用 v2.0.0 的玩家请从发布页下载新版 EXE。反馈问题前记得遮住邀请码和账号信息喵
+截图使用示例玩家、对话和游戏资料。社区卡片的内容取决于来源网站。Windows 更新使用 EXE。若提示缺少 Windows ZIP，请从发布页手动换一次新版 EXE。Mac 的 arm64（Apple 芯片）和 x64（Intel）压缩包内含 JimmCL.app 和运行时，尚未通过 Apple 公证。小蓝盾和内置的 CurseForge 目录密钥仅限 Windows 版。反馈问题前记得遮住邀请码和账号信息喵
 
 ## 感谢
 

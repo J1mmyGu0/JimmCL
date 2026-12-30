@@ -131,67 +131,15 @@ def upload_target(result):
     return url, headers
 
 
-def download_github(asset, repo, tag):
+def download_github(asset, repo):
     url = asset['browser_download_url']
-    if url != f'https://github.com/{repo}/releases/download/{tag}/{asset["name"]}':
+    prefix = f'https://github.com/{repo}/releases/download/'
+    if not url.startswith(prefix):
         raise MirrorError('Unexpected GitHub attachment URL')
-    if not 0 < asset['size'] <= MAX_BYTES:
-        raise MirrorError('Invalid GitHub attachment size')
     data = request(url, redirects=True)
     if len(data) != asset['size'] or 'sha256:' + digest(data) != asset.get('digest'):
         raise MirrorError('GitHub attachment size or SHA-256 mismatch')
     return data
-
-
-def desktop_attachments(source, repo, tag):
-    def present(name):
-        return one_asset(source, name) or one_asset(source, name + '.sha256')
-
-    mac = [f'JimmCL-{tag}-osx-{arch}.zip' for arch in ('arm64', 'x64')]
-    # v2.0.0 and earlier releases shipped without macOS. Never mirror a
-    # partial set while the GitHub publisher is still appending attachments.
-    required = not source.get('prerelease') and tag.startswith('v2.') and tag != 'v2.0.0'
-    names = mac if required or any(present(n) for n in mac) else []
-    # The original Windows EXE and its SHA256SUMS.txt are immutable.
-    # A separately named Windows revision needs its own checksum.
-    windows = f'JimmCL-{tag}-win-x64.exe'
-    if present(windows):
-        names.append(windows)
-    checksums, archives = {}, {}
-    for name in names:
-        sidecar = name + '.sha256'
-        archive, checksum = one_asset(source, name), one_asset(source, sidecar)
-        if not archive or not checksum or checksum['size'] > 4096:
-            raise MirrorError('Incomplete desktop attachment and checksum set')
-        checksums[sidecar] = download_github(checksum, repo, tag)
-        archives[name] = download_github(archive, repo, tag)
-        expected = (digest(archives[name]) + '  ' + name).encode('ascii')
-        if checksums[sidecar].splitlines() != [expected]:
-            raise MirrorError('Desktop checksum does not match the GitHub attachment')
-    # Sidecars first, so a newly visible package already has its checksum.
-    return {**checksums, **archives}
-
-
-def verify_desktop_metadata(release_url, gc_headers, tag, files):
-    # Old updaters require the browser URL, size and ZIP digest in GitCode's
-    # public API. A successful download from the separate file API isn't enough.
-    for attempt in range(12):
-        release = api(release_url, gc_headers)
-        if release.get('tag_name') != tag:
-            raise MirrorError('Unexpected GitCode release identity')
-        for name, data in files.items():
-            asset = one_asset(release, name)
-            if not asset or not asset.get('digest') or not asset.get('browser_download_url'):
-                break
-            url = f'https://gitcode.com/{DESTINATION}/releases/download/{tag}/{name}'
-            if (asset['browser_download_url'] != url or asset['digest'] != 'sha256:' + digest(data)
-                    or str(asset.get('size')) != str(len(data))):
-                raise MirrorError('GitCode attachment metadata mismatch')
-        else:
-            return
-        if attempt < 11:
-            time.sleep(5)
-    raise MirrorError('GitCode update metadata is incomplete')
 
 
 def mirror(tag, gh_token, gc_token):
@@ -203,20 +151,16 @@ def mirror(tag, gh_token, gc_token):
     repo = repo_info['full_name']
     escaped = urllib.parse.quote(tag, safe='')
     source = api(f'https://api.github.com/repos/{repo}/releases/tags/{escaped}', gh_headers)
-    if source.get('tag_name') != tag:
-        raise MirrorError('Unexpected GitHub release identity')
     exe_name = f'JimmCL-{tag}.exe'
     exe = one_asset(source, exe_name)
     sums = one_asset(source, 'SHA256SUMS.txt')
     if not exe or not sums:
         raise MirrorError('Source release lacks EXE or checksum attachment')
-    checksums = download_github(sums, repo, tag)
+    checksums = download_github(sums, repo)
     expected = validate_source(source, exe, checksums)
-    content = download_github(exe, repo, tag)
+    content = download_github(exe, repo)
     if digest(content) != expected:
         raise MirrorError('Source EXE checksum mismatch')
-    desktop = desktop_attachments(source, repo, tag)
-    files = {'SHA256SUMS.txt': checksums, exe_name: content, **desktop}
 
     release_url = API + '/releases/' + escaped
     existing = api(release_url, gc_headers, missing=True)
@@ -264,22 +208,15 @@ def mirror(tag, gh_token, gc_token):
                                         target_commitish=default_branch))
         except MirrorError as exc:
             raise MirrorError(f'GitCode release creation failed: {exc}') from None
-    # Check the entire destination before uploading anything. A partial retry
-    # may already have some of the ZIPs, or just the original EXE and sums.
-    urls = {name: release_url + '/attach_files/' + urllib.parse.quote(name, safe='') + '/download'
-            for name in files}
-    missing = set()
-    for name, data in files.items():
+    # Upload is idempotent; never overwrite an existing different binary.
+    for name, data in ((exe_name, content), ('SHA256SUMS.txt', checksums)):
         found = one_asset(existing, name)
+        download_url = release_url + '/attach_files/' + urllib.parse.quote(name, safe='') + '/download'
         if found:
-            current = request(urls[name], headers=gc_headers, redirects=True)
-            if current != data:
+            current = request(download_url, headers=gc_headers, redirects=True)
+            if digest(current) != digest(data):
                 raise MirrorError('Existing destination attachment differs; refusing replacement')
         else:
-            missing.add(name)
-    for name, data in files.items():
-        download_url = urls[name]
-        if name in missing:
             try:
                 presigned = api(release_url + '/upload_url?' + urllib.parse.urlencode({'file_name': name}), gc_headers)
                 target, headers = upload_target(presigned)
@@ -296,8 +233,6 @@ def mirror(tag, gh_token, gc_token):
                 raise MirrorError('Uploaded attachment is not downloadable yet')
             time.sleep(5)
         print('Verified GitCode attachment:', name, digest(data))
-    if desktop:
-        verify_desktop_metadata(release_url, gc_headers, tag, files)
     final = api(release_url, gc_headers, method='PATCH', payload=metadata)
     if final.get('tag_name') != tag or bool(final.get('prerelease')) != prerelease:
         raise MirrorError('Destination release metadata verification failed')
