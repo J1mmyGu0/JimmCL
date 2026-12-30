@@ -1,10 +1,12 @@
 using System.Diagnostics;
+using System.Runtime.InteropServices;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Presenters;
 using Avalonia.Headless;
 using Avalonia.Input;
 using Avalonia.Media;
+using Avalonia.Media.Imaging;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using JimmCL.Desktop;
@@ -112,5 +114,81 @@ internal static class InputFocusChecks
             field.ContextFlyout?.Hide();
         }
         finally { window.Close(); }
+
+        foreach (double scale in new[] { 1.0, 1.5 })
+            CheckEditableCombo(scale,require);
+    }
+
+    static void CheckEditableCombo(double scale, Action<bool,string> require)
+    {
+        var combo = new ComboBox
+        {
+            IsEditable = true, IsTextSearchEnabled = false, Text = "Player",
+            ItemsSource = new[] { "Player", "Maple" }, Height = 28,
+            HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Stretch
+        };
+        var window = new Window
+        {
+            Width = 288, Height = 60, Background = Brushes.White,
+            Content = new Border { Padding = new Thickness(14,16), Child = combo }
+        };
+        try
+        {
+            window.Show();
+            window.SetRenderScaling(scale);
+            window.UpdateLayout();
+            using var initial = window.CaptureRenderedFrame();
+            var editor = combo.GetVisualDescendants().OfType<TextBox>().Single(t => t.Name == "PART_EditableTextBox");
+            // Inspect the final brushes independently of the headless animation clock.
+            editor.Transitions = null;
+            var text = combo.TranslatePoint(new Point(30,14),window)!.Value;
+            var arrow = combo.TranslatePoint(new Point(combo.Bounds.Width-12,14),window)!.Value;
+            window.MouseMove(text);
+            CheckOutline("text");
+            require(editor.IsPointerOver && !editor.IsFocused,"hover reaches the player name without focusing");
+            window.MouseMove(arrow);
+            CheckOutline("arrow");
+            require(combo.IsPointerOver && !editor.IsPointerOver,"hover moves from the editor to the arrow");
+            window.MouseMove(text);
+            window.MouseDown(text,MouseButton.Left);
+            window.MouseUp(text,MouseButton.Left);
+            window.MouseMove(new Point(2,2));
+            editor.SelectAll();
+            window.KeyTextInput("Maple");
+            CheckOutline("focus");
+            require(combo.Text == "Maple","typing updates the player name");
+            require(editor.IsFocused && !combo.IsPointerOver,"player name keeps keyboard focus after pointer exit");
+            window.MouseMove(arrow);
+            window.MouseDown(arrow,MouseButton.Left);
+            window.MouseUp(arrow,MouseButton.Left);
+            require(combo.IsDropDownOpen,"arrow still opens the name list");
+        }
+        finally { window.Close(); }
+
+        void CheckOutline(string state)
+        {
+            using var frame = window.CaptureRenderedFrame() ?? throw new InvalidOperationException("missing combo frame");
+            if (Environment.GetEnvironmentVariable("JIMMCL_CAPTURE_DIR") is { Length: > 0 } folder)
+            {
+                Directory.CreateDirectory(folder);
+                using var file = File.Create(Path.Combine(folder,$"combo-{state}-{scale*100}.png"));
+                frame.Save(file,new PngBitmapEncoderOptions());
+            }
+            using var buffer = frame.Lock();
+            var origin = combo.TranslatePoint(default,window)!.Value;
+            int Pixel(double x, double y) => Marshal.ReadInt32(buffer.Address,
+                (int)((origin.Y+y)*scale)*buffer.RowBytes + (int)((origin.X+x)*scale)*4);
+            // The arrow strip is outside the editor. Compare both the edge and
+            // the row just inside it to catch a missing edge or a second frame.
+            double middle = combo.Bounds.Width/2, right = combo.Bounds.Width-12;
+            foreach (bool top in new[] { true, false })
+            {
+                double edge = top ? 0.5 : combo.Bounds.Height-0.5;
+                double inside = top ? 1.75 : combo.Bounds.Height-1.75;
+                require(Pixel(middle,edge) == Pixel(right,edge) && Pixel(middle,edge) != Pixel(middle,5) &&
+                    Pixel(middle,inside) == Pixel(right,inside),
+                    $"editable combo outline mismatch at {state}, {scale}x, y={edge}");
+            }
+        }
     }
 }

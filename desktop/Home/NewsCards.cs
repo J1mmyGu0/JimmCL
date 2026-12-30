@@ -246,6 +246,10 @@ public sealed partial class MainWindow
         var page = index + "/tag/v2.0.002";
         return
         [
+            new("v2.0.003",T("玩家名输入框","Player name field","玩家名稱輸入框"),
+                T("鼠标移到玩家名上时边框不再断开，输入时也只保留一圈圆角边框喵",
+                  "The player name field keeps one continuous rounded border when you hover or type.",
+                  "滑鼠移到玩家名稱上時外框不再中斷，輸入時也只保留一圈圓角外框喵"),index + "/tag/v2.0.003"),
             new("v2.0.002",T("Linux x64 版来了","Linux x64 support","推出 Linux x64 版"),
                 T("Linux x64 压缩包自带运行时。现在 Mac 和 Linux 上也能直接搜索 CurseForge 资源喵",
                   "The Linux x64 ZIP includes the runtime. You can now search CurseForge directly on Mac and Linux.",
@@ -253,11 +257,7 @@ public sealed partial class MainWindow
             new("v2.0.002",T("Mac 窗口调整","Mac window resizing","Mac 視窗調整"),
                 T("在 Mac 上可以拖动窗口边缘调整大小，双击标题栏也不会再缩放窗口喵",
                   "Drag the window edges to resize on Mac. Double-clicking the title bar no longer zooms the window.",
-                  "在 Mac 上可以拖曳視窗邊緣調整大小，按兩下標題列也不會再縮放視窗喵"),page),
-            new("v2.0.002",T("版本选择页的箭头","Version picker arrow","版本選擇頁的箭頭"),
-                T("版本选择页的侧栏箭头移到了左边，展开和收起时都能在同一侧找到它喵",
-                  "The sidebar arrow stays on the left of the version picker whether the sidebar is open or closed.",
-                  "版本選擇頁的側欄箭頭移到了左邊，展開和收合時都能在同一側找到它喵"),page)
+                  "在 Mac 上可以拖曳視窗邊緣調整大小，按兩下標題列也不會再縮放視窗喵"),page)
         ];
     }
 }

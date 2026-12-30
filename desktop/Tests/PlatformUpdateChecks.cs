@@ -5,7 +5,7 @@ internal static class PlatformUpdateChecks
 {
     internal static void Run(Action<bool, string> check)
     {
-        const string tag = "v2.0.002";
+        const string tag = "v2.0.003";
         const string package = "JimmCL-" + tag;
         const string exe = package + ".exe";
         const string sums = "SHA256SUMS.txt";
@@ -39,8 +39,8 @@ internal static class PlatformUpdateChecks
             UpdateReleaseInfo? Parse(string current) => gitCode
                 ? UpdateReleaseParser.ParseGitCodeLatest(json, current)
                 : UpdateReleaseParser.ParseLatest(json, current);
-            var release = Parse("2.0.001") ?? throw new Exception("Update not detected");
-            check(Parse("2.0.002") == null, "same version was offered again");
+            var release = Parse("2.0.002") ?? throw new Exception("Update not detected");
+            check(Parse("2.0.003") == null, "same version was offered again");
             UpdateCandidate? Match(string rid, params UpdateAsset[] assets) =>
                 UpdateReleaseParser.MatchCandidate(assets.Length == 0 ? release : release with { Assets = assets },
                     UpdatePlatform.ForId(rid)!);
