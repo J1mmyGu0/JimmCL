@@ -30,12 +30,20 @@ if ($tag -isnot [string] -or $tag -cnotmatch '\Av(?:1\.[0-9]+\.[0-9]+[br]?|2\.[0
     throw 'Invalid release manifest identity.'
 }
 
-# Keep one canonical Windows EXE and SHA256SUMS.txt. Mac ZIPs each
+# Keep one canonical Windows EXE and SHA256SUMS.txt. Desktop ZIPs each
 # have their own checksum so the updater can verify the selected build.
 $binaries = @($manifest)
 $hasMac = $null -ne $manifest.PSObject.Properties['macOS']
+$hasLinux = $null -ne $manifest.PSObject.Properties['linux']
 $replace = $null -ne $manifest.PSObject.Properties['replaceRelease']
-if ($hasMac -and ($tag -cnotmatch '\Av2\.[0-9]+\.[0-9]+\z' -or $manifest.prerelease -isnot [bool] -or
+$stableDesktop = $tag -cmatch '\Av2\.[0-9]+\.[0-9]+\z'
+# v2.0.0 shipped Windows only, v2.0.001 added both Macs. All subsequent
+# stable desktop releases must include the full set before publication.
+$requiresLinux = $stableDesktop -and $tag -cnotin @('v2.0.0', 'v2.0.001')
+if ($hasLinux -ne $requiresLinux -or ($hasLinux -and !$hasMac)) {
+    throw 'Unexpected or incomplete desktop platform set.'
+}
+if ($hasMac -and (!$stableDesktop -or $manifest.prerelease -isnot [bool] -or
         $manifest.notes -isnot [string] -or [string]::IsNullOrWhiteSpace($manifest.notes))) {
     throw 'Platform updates require a stable desktop release and release notes.'
 }
@@ -65,6 +73,13 @@ if ($hasMac) {
         if ($entry.Count -ne 1) { throw "Expected one macOS ZIP for $rid." }
         $binaries += $entry[0]
     }
+}
+if ($hasLinux) {
+    if ($manifest.linux -isnot [array] -or $manifest.linux.Count -ne 1 -or
+        $manifest.linux[0].assetName -isnot [string] -or $manifest.linux[0].assetName -cne "JimmCL-$tag-linux-x64.zip") {
+        throw 'A Linux release requires exactly one Linux x64 ZIP.'
+    }
+    $binaries += $manifest.linux[0]
 }
 
 function Assert-Binary($binary) {
