@@ -67,7 +67,7 @@ internal static class StartupSettingsChecks
             {
                 Root = root, Version = "keep", Language = "zh-CN", Animations = false, UpdateMode = 2
             }));
-            File.WriteAllBytes(Path.Combine(data, "launcher-consent.v1"), [1]);
+            File.WriteAllBytes(Path.Combine(data, "launcher-consent.v2"), [1]);
             var window = new MainWindow(data);
             try
             {

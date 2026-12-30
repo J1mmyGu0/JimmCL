@@ -126,6 +126,12 @@ internal static class LayoutTests
         StartupSettingsChecks.Run(Require);
         var diagnostic = StartupTrace.Describe(new Exception("outer-private",new IOException("path-private")));
         Require(diagnostic.Contains(nameof(IOException)) && !diagnostic.Contains("private"),"startup log must omit messages");
+        Require(JimmCL.Desktop.ResourcesUi.BuilderApi.Redact("failed: secret-value", "secret-value") == "failed: [redacted]" &&
+            JimmCL.Desktop.ResourcesUi.BuilderApi.Redact("no credential", null) == "no credential" &&
+            JimmCL.Desktop.ResourcesUi.BuilderApi.Redact("github.example/path", "secret-value") == "github.example/path",
+            "catalog errors must redact credentials");
+        var builderCredential = JimmCL.Desktop.ResourcesUi.BuilderCredential.Reveal();
+        Require(builderCredential is { Length: 48 }, "hidden builder credential must be available");
         var defaults = new DesktopSettings();
         Require(defaults.LaunchWidth == 854 && defaults.LaunchHeight == 480,
             "fresh game window defaults should match WPF 854x480");

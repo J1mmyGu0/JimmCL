@@ -18,7 +18,8 @@ public sealed partial class ResourcePages
         sheet.Margin = new Thickness(25);
         var view = new ScrollViewer { Content = sheet };
         var links = new WrapPanel { Margin = new Thickness(0, 8, 0, 0) };
-        if (Uri.TryCreate(project.Url, UriKind.Absolute, out var url) && url.Scheme == "https")
+        if (Uri.TryCreate(project.Url, UriKind.Absolute, out var url) &&
+            (url.Scheme == "https" || (url.Scheme == "http" && url.Host.Equals(BuilderApi.Host, StringComparison.OrdinalIgnoreCase))))
             links.Children.Add(Command(T("转到 ", "Open ", "前往 ") + project.Source, () => context.Open(url.AbsoluteUri), true));
         if (project.WikiId > 0)
             links.Children.Add(Command(T("转到 MC 百科", "MCMod Wiki", "前往 MC 百科"),

@@ -112,7 +112,7 @@ public sealed partial class MainWindow : Window
 
     async Task<bool> AcceptTerms(bool resource)
     {
-        var path = Path.Combine(ctx.Data,resource ? "resources-consent.v1" : "launcher-consent.v1");
+        var path = Path.Combine(ctx.Data,resource ? "resources-consent.v1" : "launcher-consent.v2");
         if (File.Exists(path)) return true;
         var message = resource
             ? T("资源由各来源及创作者提供。使用前请阅读来源条款并遵守相应许可证。",

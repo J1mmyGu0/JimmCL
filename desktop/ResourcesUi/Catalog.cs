@@ -35,16 +35,16 @@ internal static class JsonValues
 
 // The Builder service uses the Modrinth v2 data model, but project IDs, credentials,
 // history and download trust boundaries remain independent for each catalogue.
+// Builder requests go through BuilderApi so credential handling lives in one module.
 internal sealed class Catalog(DesktopContext context)
 {
     private const int PageSize = 20;
-    private const string BuilderHost = "www.ddmine.qd.je";
     private static readonly HttpClient Api = new(new HttpClientHandler { AllowAutoRedirect = false, UseCookies = false })
     {
         Timeout = TimeSpan.FromSeconds(30), MaxResponseContentBufferSize = 32 * 1024 * 1024
     };
 
-    private string BuilderKey => context.BuilderKey.Trim();
+    private readonly BuilderApi Builder = new(context);
     private static string Escape(string argument) => Uri.EscapeDataString(argument);
 
     private static string Id(string id) => Regex.IsMatch(id, @"\A[A-Za-z0-9_-]{1,100}\z")
@@ -68,18 +68,22 @@ internal sealed class Catalog(DesktopContext context)
 
     private async Task<JsonNode> Send(Source source, string relative, CancellationToken ct, object? post, bool mirror)
     {
+        if (source == Source.Builder)
+        {
+            if (post != null) throw new InvalidOperationException(context.T("此站点不提供该操作", "This source does not support this action", "此網站不提供該操作"));
+            return await Builder.GetAsync(relative, ct).ConfigureAwait(false);
+        }
         string origin = source switch
         {
             Source.CurseForge => "https://api.curseforge.com/v1/",
-            Source.Builder => $"https://{BuilderHost}/api/launcher/v2/",
             Source.Modrinth => mirror ? "https://mod.mcimirror.top/modrinth/v2/" : "https://api.modrinth.com/v2/",
             _ => throw new ArgumentOutOfRangeException(nameof(source))
         };
         using var message = new HttpRequestMessage(post == null ? HttpMethod.Get : HttpMethod.Post, origin + relative);
         message.Headers.UserAgent.ParseAdd("J1mmyGu0/JimmCL (+https://github.com/J1mmyGu0/JimmCL)");
-        if (source is Source.Builder or Source.CurseForge)
+        if (source == Source.CurseForge)
         {
-            string key = source == Source.Builder ? BuilderKey : context.CurseForgeKey.Trim();
+            string key = context.CurseForgeKey.Trim();
             if (key.Length == 0)
                 throw new InvalidOperationException(context.T("缺少目录 API 密钥", "Missing catalog API key", "缺少目錄 API 金鑰"));
             message.Headers.Add("x-api-key", key);
@@ -108,7 +112,7 @@ internal sealed class Catalog(DesktopContext context)
         if (query.Kind != Kind.World) yield return Source.Modrinth;
         if (query.Kind == Kind.World || !query.Category.StartsWith('/') && !string.IsNullOrWhiteSpace(context.CurseForgeKey))
             yield return Source.CurseForge;
-        if (query.Kind == Kind.Mod && BuilderKey.Length > 0) yield return Source.Builder;
+        if (query.Kind == Kind.Mod && Builder.HasCredential) yield return Source.Builder;
     }
 
     public async Task<HitPage> SearchAsync(Query query, int page, CancellationToken ct)
@@ -179,7 +183,7 @@ internal sealed class Catalog(DesktopContext context)
         var projects = result["hits"].Rows().Select(hit => WikiAliases.Identify(new Project(q.Kind, source,
             Id(hit.Field("project_id").Length == 0 ? hit.Field("id") : hit.Field("project_id")), hit.Field("title"),
             hit.Field("author"), hit.Field("description"), hit.Number("downloads"),
-            source == Source.Builder ? $"https://{BuilderHost}/" : $"https://modrinth.com/{type}/{Escape(hit.Field("slug"))}", hit.Field("icon_url")), hit.Field("slug"), language)).ToList();
+            source == Source.Builder ? $"http://{BuilderApi.Host}/" : $"https://modrinth.com/{type}/{Escape(hit.Field("slug"))}", hit.Field("icon_url")), hit.Field("slug"), language)).ToList();
         return new(projects, projects.Count > 0 && offset + projects.Count < result.Number("total_hits"), []);
     }
 
@@ -193,7 +197,7 @@ internal sealed class Catalog(DesktopContext context)
                 row.Field("summary"), row.Number("downloadCount"), row["links"].Field("websiteUrl"), row["logo"].Field("thumbnailUrl"));
         }
         return new(Kind.Mod, source, id, data.Field("title"), data.Field("author"), data.Field("description"),
-            data.Number("downloads"), source == Source.Builder ? $"https://{BuilderHost}/" : $"https://modrinth.com/mod/{id}", data.Field("icon_url"));
+            data.Number("downloads"), source == Source.Builder ? $"http://{BuilderApi.Host}/" : $"https://modrinth.com/mod/{id}", data.Field("icon_url"));
     }
 
     public async Task<List<ResourceFile>> Versions(Project p, CancellationToken ct)
@@ -263,13 +267,13 @@ internal sealed class Catalog(DesktopContext context)
         string url = file.Field("url");
         if (builder)
         {
-            if (!Uri.TryCreate(url, UriKind.Absolute, out var address) || address.Host != BuilderHost || !address.IsDefaultPort ||
+            if (!Uri.TryCreate(url, UriKind.Absolute, out var address) || address.Host != BuilderApi.Host || !address.IsDefaultPort ||
                 address.UserInfo.Length != 0 || address.Scheme is not ("https" or "http") ||
                 !address.AbsolutePath.StartsWith("/links/dl/", StringComparison.Ordinal) ||
                 !address.AbsolutePath.EndsWith(".jar", StringComparison.OrdinalIgnoreCase) ||
                 file.Number("size") <= 0 || sha.Length is not (40 or 128) || !sha.All(Uri.IsHexDigit))
                 return null;
-            url = new UriBuilder(address) { Scheme = "https", Port = -1 }.Uri.AbsoluteUri;
+            url = new UriBuilder(address) { Scheme = "http", Port = -1 }.Uri.AbsoluteUri;
         }
         return new(row.Field("id"), row.Field("version_number"), file.Field("filename"), url, file.Number("size"), sha,
             row["game_versions"].Strings(), row["loaders"].Strings(), row.Field("date_published"), row.Field("version_type"),
