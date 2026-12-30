@@ -9,7 +9,24 @@
 
 JimmCL is a Minecraft Java Edition launcher for Windows, macOS and Linux. **叶满径** maintains this independent fork of [Plain Craft Launcher](https://github.com/Meloong-Git/PCL) by **龙腾猫跃**. **Version 2.0 moves the desktop interface to Avalonia** and keeps support for existing Minecraft folders, saves and per-instance isolation.
 
-**[v2.0.003](https://github.com/J1mmyGu0/JimmCL/releases/latest) · Windows x64 (EXE, .NET 10) · macOS (Apple silicon and Intel) · Linux x64 (self-contained ZIP)**
+**[v2.0.003](https://github.com/J1mmyGu0/JimmCL/releases/latest) · Windows x64 (EXE, .NET 10) · macOS (Apple silicon and Intel) · Linux x64 & ARM64**
+
+<details>
+<summary>Which Linux download should I choose?</summary>
+
+Run `uname -m` to check the CPU. Choose **x64** for `x86_64` and **ARM64** for `aarch64`. All packages include .NET 10.
+
+| System | Download |
+|---|---|
+| Ubuntu or Debian | `.deb` |
+| Fedora or compatible RPM systems | `.rpm` |
+| Arch Linux or Arch Linux ARM | `.pkg.tar.zst` |
+| Standalone file | `.AppImage` (allow execution before opening) |
+| Portable folder with in-app updates | `.zip` (extract everything and run `./JimmCL`) |
+
+The matching `.sha256` file verifies your download. For system packages and AppImage, select notification-only updates and install the next package or replace the AppImage yourself.
+
+</details>
 
 [What changed from v1.3.007 to v2.0.001? (简体中文)](docs/whats-new-v2.0.001.zh-CN.md)
 

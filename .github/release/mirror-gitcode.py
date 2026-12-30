@@ -153,22 +153,44 @@ def download_github(asset, repo, tag):
     return data
 
 
-def desktop_attachments(source, repo, tag):
+def linux_packages(tag):
+    return [
+        f'JimmCL-{tag}-linux-arm64.zip',
+        *(f'JimmCL-{tag}-linux-{arch}.{ext}' for arch in ('x64', 'arm64')
+          for ext in ('AppImage', 'deb', 'rpm')),
+        *(f'jimmcl-{tag[1:]}-1-{arch}.pkg.tar.zst' for arch in ('x86_64', 'aarch64')),
+    ]
+
+
+def desktop_attachments(source, repo, tag, *, require_linux_packages=False):
     names = [f'JimmCL-{tag}-osx-{arch}.zip' for arch in ('arm64', 'x64')]
     # v2.0.0 shipped Windows only, v2.0.001 added both Macs. Never mirror
     # a partial stable release, even if both Linux files are absent.
     required = not source.get('prerelease') and tag.startswith('v2.') and tag != 'v2.0.0'
     if required and tag != 'v2.0.001':
         names.append(f'JimmCL-{tag}-linux-x64.zip')
+        # The v2.0.003 expansion is mandatory even if the upload never started.
+        # Later ZIP-only releases remain valid until the first extra file appears.
+        packages = linux_packages(tag)
+        if tag == 'v2.0.003' or require_linux_packages or any(
+                one_asset(source, n) for name in packages for n in (name, name + '.sha256')):
+            names.extend(packages)
+    elif require_linux_packages:
+        raise MirrorError('Linux packages require a stable Linux desktop release')
     if not required and not any(one_asset(source, n) for name in names
                                 for n in (name, name + '.sha256')):
         return {}
-    checksums, archives = {}, {}
+    # Check the whole inventory before downloading hundreds of MB.
+    pairs = {}
     for name in names:
         sidecar = name + '.sha256'
         archive, checksum = one_asset(source, name), one_asset(source, sidecar)
         if not archive or not checksum or checksum['size'] > 4096:
             raise MirrorError('Incomplete desktop attachment and checksum set')
+        pairs[name] = archive, checksum
+    checksums, archives = {}, {}
+    for name, (archive, checksum) in pairs.items():
+        sidecar = name + '.sha256'
         checksums[sidecar] = download_github(checksum, repo, tag)
         archives[name] = download_github(archive, repo, tag)
         expected = (digest(archives[name]) + '  ' + name).encode('ascii')
@@ -275,7 +297,7 @@ def correct_windows(release_url, gc_headers, name, original, data):
     raise MirrorError(f'Correction failed for {name}. Original restored, review its new ID before retry')
 
 
-def mirror(tag, gh_token, gc_token, *, correction=False):
+def mirror(tag, gh_token, gc_token, *, correction=False, require_linux_packages=False):
     gh_headers = {'Authorization': 'Bearer ' + gh_token, 'Accept': 'application/vnd.github+json'}
     gc_headers = {'PRIVATE-TOKEN': gc_token, 'Accept': 'application/json'}
     repo_info = api(f'https://api.github.com/repositories/{REPOSITORY_ID}', gh_headers)
@@ -299,7 +321,7 @@ def mirror(tag, gh_token, gc_token, *, correction=False):
     content = download_github(exe, repo, tag)
     if digest(content) != expected:
         raise MirrorError('Source EXE checksum mismatch')
-    desktop_files = desktop_attachments(source, repo, tag)
+    desktop_files = desktop_attachments(source, repo, tag, require_linux_packages=require_linux_packages)
     files = {**desktop_files, 'SHA256SUMS.txt': checksums, exe_name: content}
 
     release_url = API + '/releases/' + escaped
@@ -461,12 +483,16 @@ def main():
         manifest = json.load(f)
     tag = os.environ.get('MIRROR_TAG', '')
     correction = correction_requested(path, manifest, tag)
+    require_packages = False
     if not tag:
         if manifest.get('withdrawTags'):
             print('No release to mirror for a withdrawal-only manifest.')
             return
         tag = manifest['tag']
-    mirror(tag, os.environ['GH_TOKEN'], token, correction=correction)
+        require_packages = manifest.get('linuxPackages', False)
+        if not isinstance(require_packages, bool):
+            raise MirrorError('Invalid linuxPackages request')
+    mirror(tag, os.environ['GH_TOKEN'], token, correction=correction, require_linux_packages=require_packages)
     if correction and manifest.get('withdrawAfterPublish') == 'v2.0.0':
         retire_previous({'PRIVATE-TOKEN': token, 'Accept': 'application/json'})
 

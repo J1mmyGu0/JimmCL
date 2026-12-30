@@ -9,7 +9,24 @@
 
 JimmCL 是 **叶满径** 基于 **龙腾猫跃** 的 [Plain Craft Launcher](https://github.com/Meloong-Git/PCL) 独立维护的 Minecraft Java 版启动器。**2.0 已将桌面界面移植到 Avalonia**，可以继续使用原来的游戏目录、存档和版本隔离设置。
 
-**[v2.0.003](https://github.com/J1mmyGu0/JimmCL/releases/latest) · Windows x64（EXE，.NET 10）· macOS（Apple 芯片和 Intel）· Linux x64（ZIP，自带运行时）**
+**[v2.0.003](https://github.com/J1mmyGu0/JimmCL/releases/latest) · Windows x64（EXE，.NET 10）· macOS（Apple 芯片和 Intel）· Linux x64 和 ARM64**
+
+<details>
+<summary>Linux 应该下载哪个文件？</summary>
+
+用 `uname -m` 看处理器架构，`x86_64` 选 **x64**，`aarch64` 选 **ARM64**，所有包都自带 .NET 10 喵
+
+| 系统或使用方式 | 下载文件 |
+|---|---|
+| Ubuntu、Debian | `.deb` |
+| Fedora 等兼容的 RPM 系统 | `.rpm` |
+| Arch Linux、Arch Linux ARM | `.pkg.tar.zst` |
+| 单文件运行 | `.AppImage`，先在文件属性里允许执行 |
+| 便携版，支持应用内更新 | `.zip`，完整解压后运行 `./JimmCL` |
+
+同名的 `.sha256` 文件用来校验下载。使用系统安装包或 AppImage 时，建议把更新设置为「仅通知」，有新版时安装新包或替换 AppImage 喵
+
+</details>
 
 [从 v1.3.007 到 v2.0.001，约朋友挖个矿少问了哪三句话？](docs/whats-new-v2.0.001.zh-CN.md)
 

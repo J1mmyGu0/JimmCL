@@ -6,6 +6,15 @@ root=Path(__file__).resolve().parents[2]
 spec=importlib.util.spec_from_file_location('mirror',root/'.github/release/mirror-gitcode.py')
 m=importlib.util.module_from_spec(spec);spec.loader.exec_module(m)
 
+def extra_linux_files(tag):
+    return (
+        f'JimmCL-{tag}-linux-arm64.zip',
+        f'JimmCL-{tag}-linux-x64.AppImage', f'JimmCL-{tag}-linux-arm64.AppImage',
+        f'JimmCL-{tag}-linux-x64.deb', f'JimmCL-{tag}-linux-arm64.deb',
+        f'JimmCL-{tag}-linux-x64.rpm', f'JimmCL-{tag}-linux-arm64.rpm',
+        f'jimmcl-{tag[1:]}-1-x86_64.pkg.tar.zst', f'jimmcl-{tag[1:]}-1-aarch64.pkg.tar.zst',
+    )
+
 class MirrorTests(unittest.TestCase):
     def test_withdrawal_only_removes_verified_old_pair(self):
         latest = dict(tag_name='v2.0.001', release_status='latest', prerelease=False)
@@ -46,7 +55,7 @@ class MirrorTests(unittest.TestCase):
 
     def run_flow(self,pre=False,existing=False,conflict=False,tag='v1.0.9',
                  mac=False,missing_asset=None,bad_hash=False,bad_metadata=None,
-                 correction=False,scenario=None,linux=False):
+                 correction=False,scenario=None,linux=False,expanded=False,require_packages=False):
         name=f'JimmCL-{tag}.exe'; data=b'verified binary'; sha=m.digest(data)
         sums=(sha+'  '+name+'\n').encode(); payloads={name:data,'SHA256SUMS.txt':sums}
         win_files = dict(payloads)
@@ -58,9 +67,21 @@ class MirrorTests(unittest.TestCase):
             payloads[filename] = suffix.encode()
             value = 'f'*64 if bad_hash is True or bad_hash == suffix else m.digest(payloads[filename])
             payloads[filename+'.sha256'] = (value+'  '+filename+'\n').encode()
+        original_files = dict(payloads)
+        extras = extra_linux_files(tag)
+        if expanded:
+            for filename in extras:
+                content = filename.encode()
+                value = 'f'*64 if bad_hash == filename else m.digest(content)
+                payloads[filename+'.sha256'] = (value+'  '+filename+'\n').encode()
+                if expanded == 'one-sidecar':
+                    break
+                payloads[filename] = content
         if missing_asset:
-            del payloads[f'JimmCL-{tag}-{missing_asset}']
+            del payloads[missing_asset if missing_asset in payloads else f'JimmCL-{tag}-{missing_asset}']
         assets=[dict(name=n,size=len(b),digest='sha256:'+m.digest(b),browser_download_url=f'https://github.com/J1mmyGu0/JimmCL/releases/download/{tag}/{n}') for n,b in payloads.items()]
+        if scenario=='duplicate package':
+            assets.append(dict(assets[-1]))
         source=dict(tag_name=tag,name=tag,body='Short notes',prerelease=pre,draft=False,assets=assets,
                     id=42 if scenario=='wrong source' else 503211668,release_status='latest')
         state={'uploads':0,'patches':0,'puts':[],'files':dict(payloads) if existing else {},'release':dict(source) if existing else None}
@@ -70,6 +91,11 @@ class MirrorTests(unittest.TestCase):
             del state['files'][f'JimmCL-{tag}-osx-arm64.zip']
         if existing=='linux-sidecar':
             del state['files'][f'JimmCL-{tag}-linux-x64.zip']
+        if existing in ('zip-only','resuming-linux'):
+            state['files']=original_files
+            if existing=='resuming-linux':
+                for key in (extras[0]+'.sha256', extras[0], extras[1]+'.sha256'):
+                    state['files'][key]=payloads[key]
         previous={name:b'original EXE','SHA256SUMS.txt':b'previous sums'}
         known={n:(file_id,m.digest(previous[n])) for n,file_id in [(name,511461),('SHA256SUMS.txt',511463)]}
         deleted=[]
@@ -81,7 +107,8 @@ class MirrorTests(unittest.TestCase):
             if scenario=='interrupted':del state['files']['SHA256SUMS.txt']
             if scenario=='resumed':state['files']['SHA256SUMS.txt']=sums
         if conflict:
-            state['files'][f'JimmCL-{tag}-{packages[-1]}' if packages else name]=b'different binary'
+            key = f'JimmCL-{tag}-{packages[-1]}' if packages else name
+            state['files'][extras[-1] if expanded else key]=b'different binary'
         needed = {n for n,b in payloads.items() if state['files'].get(n)!=b}
         def fake_api(url,headers,method='GET',payload=None,missing=False):
             if url.endswith('/repositories/1495679693'):return dict(id=1495679693,private=False,full_name='J1mmyGu0/JimmCL')
@@ -142,7 +169,8 @@ class MirrorTests(unittest.TestCase):
             if method=='PUT':
                 self.assertNotIn('PRIVATE-TOKEN',headers)
                 self.assertNotIn(n,state['files'])
-                if n.endswith('.zip'): self.assertIn(n+'.sha256',state['files'])
+                if n+'.sha256' in payloads:
+                    self.assertTrue(all(key in state['files'] for key in payloads if key.endswith('.sha256')))
                 if n in previous and data==payloads[n]:
                     attempts.append(n)
                     if scenario=='restore' or (scenario=='transient' and len(attempts)==1):
@@ -159,8 +187,9 @@ class MirrorTests(unittest.TestCase):
         with (patch.object(m,'api',fake_api),patch.object(m,'request',fake_request),
               patch.object(m.time,'sleep'),patch.object(m,'ORIGINAL_WINDOWS',known)):
             def run():
-                m.mirror(tag,'gh-secret','gc-secret',correction=correction)
+                m.mirror(tag,'gh-secret','gc-secret',correction=correction,require_linux_packages=require_packages)
             if (conflict or missing_asset or bad_hash or (existing=='old' and not correction)
+                    or scenario=='duplicate package'
                     or scenario in ('wrong id','wrong bytes','wrong digest','wrong source','not latest')):
                 with self.assertRaises(m.MirrorError):run()
                 self.assertEqual(deleted,[])
@@ -212,7 +241,21 @@ class MirrorTests(unittest.TestCase):
                   patch('builtins.open',mock_open(read_data=json.dumps(manifest))) as opened):
                 m.main()
                 opened.assert_called_once_with(path,encoding='utf-8-sig')
-                run.assert_called_once_with('v2.0.001','example-gh','example-gc',correction=flag)
+                run.assert_called_once_with('v2.0.001','example-gh','example-gc',correction=flag,
+                                            require_linux_packages=False)
+    def test_linux_package_request(self):
+        env={'MANIFEST_PATH':'.github/release/gitcode-request.json','GH_TOKEN':'example-gh','GITCODE_TOKEN':'example-gc'}
+        for value in (True, 'true', 1):
+            manifest={'tag':'v2.0.003','linuxPackages':value}
+            with (patch.dict(m.os.environ,env,clear=True),patch.object(m,'mirror') as run,
+                  patch('builtins.open',mock_open(read_data=json.dumps(manifest)))):
+                if value is True:
+                    m.main()
+                    run.assert_called_once_with('v2.0.003','example-gh','example-gc',correction=False,
+                                                require_linux_packages=True)
+                else:
+                    self.assertRaises(m.MirrorError,m.main)
+                    run.assert_not_called()
     def test_correction_preflight_rejects_changes(self):
         for scenario in ['wrong id','wrong bytes','wrong digest','wrong source','not latest','race','demoted',
                          'broken mac metadata']:
@@ -246,6 +289,29 @@ class MirrorTests(unittest.TestCase):
         for state in ('linux-sidecar', True):
             with self.subTest(existing=state):
                 self.run_flow(tag='v2.0.002',mac=True,linux=True,existing=state)
+    def test_append_resume_and_repeat_linux_packages(self):
+        for state in ('zip-only','resuming-linux',True):
+            with self.subTest(existing=state):
+                self.run_flow(tag='v2.0.003',mac=True,linux=True,expanded=True,existing=state)
+    def test_linux_package_pairs_are_required(self):
+        with self.assertRaisesRegex(m.MirrorError,'Incomplete desktop'):
+            self.run_flow(tag='v2.0.003',mac=True,linux=True)
+        for filename in extra_linux_files('v2.0.003'):
+            for missing in (filename, filename+'.sha256'):
+                with self.subTest(missing=missing):
+                    self.run_flow(tag='v2.0.003',mac=True,linux=True,expanded=True,
+                                  existing='zip-only',missing_asset=missing)
+    def test_future_stable_linux_packages_are_all_or_none(self):
+        self.run_flow(tag='v2.0.004',mac=True,linux=True)
+        self.run_flow(tag='v2.0.004',mac=True,linux=True,expanded=True)
+        for options in ({'expanded':'one-sidecar'}, {'require_packages':True}):
+            with self.subTest(options=options), self.assertRaisesRegex(m.MirrorError,'Incomplete desktop'):
+                self.run_flow(tag='v2.0.004',mac=True,linux=True,**options)
+    def test_linux_package_conflicts_before_writes(self):
+        for options in ({'bad_hash':'JimmCL-v2.0.003-linux-arm64.AppImage'},
+                        {'scenario':'duplicate package'}, {'conflict':True}):
+            with self.subTest(options=options):
+                self.run_flow(tag='v2.0.003',mac=True,linux=True,expanded=True,existing='zip-only',**options)
     def test_linux_conflict_blocks_other_missing_uploads(self):
         self.run_flow(tag='v2.0.002',mac=True,linux=True,existing='partial',conflict=True)
     def test_require_linux_archive_and_checksum(self):
