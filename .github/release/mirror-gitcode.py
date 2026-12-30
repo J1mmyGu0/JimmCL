@@ -401,6 +401,55 @@ def mirror(tag, gh_token, gc_token, *, correction=False):
     print('Verified GitCode release:', tag, '(test build)' if prerelease else '(stable)')
 
 
+def retire_previous(gc_headers):
+    # GitCode's release API supports attachment deletion, but has no draft state.
+    # The original pair remains on the GitHub draft and in the local archive.
+    tag = 'v2.0.0'
+    url = API + '/releases/' + tag
+    originals = {
+        'JimmCL-v2.0.0.exe': ('510043', 16991282, 'e36f60030225a4a3629a4de11026de43993b0865e4e015a51e8b0b54d7bcecd3'),
+        'SHA256SUMS.txt': ('510044', 84, 'bf58dd06fbb2a51bfdc7cf7de649fb1ee65a7886ab341e21730ea4a0b8d7dbf3'),
+    }
+    notice = ('此版已撤回。请下载 v2.0.001 或更新版本喵\n\n'
+              '此版已撤回。請下載 v2.0.001 或更新版本喵\n\n'
+              'Withdrawn. Please use v2.0.001 or later.')
+
+    def read():
+        require_latest(api(API + '/releases/latest', gc_headers))
+        prior = api(url, gc_headers, missing=True)
+        if prior is None:
+            return None
+        if (prior.get('tag_name') != tag or prior.get('name') != tag
+                or prior.get('release_status') not in ('none', 'pre')):
+            raise MirrorError('Unexpected previous GitCode release')
+        for name, (identity, size, sha) in originals.items():
+            asset = one_asset(prior, name)
+            if not asset and prior.get('body') == notice:
+                continue
+            if (not asset or str(asset.get('id')) != identity or str(asset.get('size')) != str(size)
+                    or asset.get('digest') != 'sha256:' + sha):
+                raise MirrorError('Previous GitCode files changed')
+        return prior
+
+    prior = read()
+    if prior is None:
+        return
+    if prior.get('body') != notice:
+        api(url, gc_headers, method='PATCH', payload={'name': tag, 'body': notice})
+    for name, (identity, _, _) in originals.items():
+        prior = read()
+        if prior is None:
+            return
+        if prior.get('body') != notice:
+            raise MirrorError('Withdrawal notice not confirmed')
+        if one_asset(prior, name):
+            request(f'{url}/attach_files/{identity}', method='DELETE', headers=gc_headers)
+    prior = read()
+    if prior and any(one_asset(prior, name) for name in originals):
+        raise MirrorError('Previous GitCode attachments are still present')
+    print('Verified GitCode withdrawal of v2.0.0 binaries')
+
+
 def main():
     token = os.environ.get('GITCODE_TOKEN', '')
     if not token:
@@ -416,6 +465,8 @@ def main():
             return
         tag = manifest['tag']
     mirror(tag, os.environ['GH_TOKEN'], token, correction=correction)
+    if correction and manifest.get('withdrawAfterPublish') == 'v2.0.0':
+        retire_previous({'PRIVATE-TOKEN': token, 'Accept': 'application/json'})
 
 
 if __name__ == '__main__':
