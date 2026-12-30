@@ -9,73 +9,40 @@
 
 JimmCL is a Minecraft Java Edition launcher for Windows. **叶满径** maintains this independent fork of [Plain Craft Launcher](https://github.com/Meloong-Git/PCL) by **龙腾猫跃**. **Version 2.0 moves the desktop interface to Avalonia** and keeps support for existing Minecraft folders, saves and per-instance isolation.
 
-Open **Social → Networks** to see who's playing, check their game version or pop a conversation out into a separate window.
+**v2.0.001 · Windows x64 · .NET 10 Runtime**　[What changed since v1.3.007? (简体中文)](docs/whats-new-v2.0.001.zh-CN.md)
 
-![In the Star Blue member list, Maple is playing Fabric 26.3 and accepting join requests](assets/screenshots/avalonia/network.png)
+![JimmCL home with Fabric 26.3 selected, download shortcuts and a custom note](assets/screenshots/avalonia/home.png)
 
-> These screenshots show the current source running on Windows with sample members, messages, search results and server settings. **The member-list join button, Enter to send and the revised online status checks are in testing.** The latest release may look different.
+## Make room for your world
 
-## Meet up in a group
+Collapse the sidebar to keep launch, version selection and settings within reach. Open **Add cards** in its own window and drag in Minecraft news, release notes or online friends. Reorder the cards or switch them off. For a personal note or link, the [custom card editor](assets/screenshots/avalonia/editor.png) previews a supported subset of XAML with your own title and icon.
 
-**Radmin LAN connects the computers. JimmCL manages the group.** Join the same private Radmin network, then have one person name a group in JimmCL and send its invite code privately. Everyone else can choose **I have an invite** in the setup guide.
-
-- **Presence** — Blue means online, green means playing and gray means offline. The test build waits for a status update from the other player's launcher. Opening Radmin LAN alone won't trigger a sign-in notification.
-- **Groups** — Create several groups and switch between them. Only the selected group is active. Switching groups leaves your Radmin networks unchanged. Right-click a member to pin them. Your nickname and avatar are saved and changes sync to online members. If you choose your Minecraft skin as your avatar, the launcher shares your public player name with group members so they can look up the skin.
-- **Chat** — Select a member for a private message or open group chat. Messages are end-to-end encrypted, reach online members only and clear when you exit the launcher. In the test build, Enter sends and multiline pastes become one line.
-
-| Members in a separate window | Group chat | Private chat and delivery status |
-| :---: | :---: | :---: |
-| ![Pinned members and player status](assets/screenshots/avalonia/members.png) | ![The group agrees on a meeting point](assets/screenshots/avalonia/group.png) | ![Checking game versions with Maple](assets/screenshots/avalonia/chat.png) |
-
-Desktop notifications appear in the bottom-right corner when a member comes online, starts playing, sends a message or invitation, or enters your world. Turn them off in **Network settings**.
-
-<p align="center"><img src="assets/screenshots/avalonia/online.png" width="332" alt="Online and in-game notifications"> <img src="assets/screenshots/avalonia/message.png" width="332" alt="Private message preview"></p>
-
-## When can I join a friend's world?
-
-Green means the game is running. To accept guests, the host must share their game version, allow joining in **Network settings**, then press Esc in a single-player world and select **Open to LAN**. With the updated launcher on both computers, JimmCL detects the world's port and connects through Radmin LAN.
-
-| Set joining permissions | Review a join request |
+| Compact sidebar | Card library |
 | :---: | :---: |
-| ![Profile and Ask first setting](assets/screenshots/avalonia/profile.png) | ![Approve or decline a request in private chat](assets/screenshots/avalonia/approval.png) |
+| ![The same home with more room for cards](assets/screenshots/avalonia/compact.png) | ![Built-in and community cards in a separate window](assets/screenshots/avalonia/cards.png) |
 
-**Ask first** lets the host approve each request. **Members can join** lets players join directly. Closing the world or choosing **Closed** removes the button. Install a matching game version and mod loader first. These settings control invitations and joining through JimmCL. Only open your world on a trusted network.
+## Who’s playing tonight?
 
-## Two more ways to play together
+In **Social → Networks**, blue means online, green means in game and gray means offline. Pin a regular teammate, switch groups or pop the member list out into a separate window. Sign-in, game, invitation and message notifications can be turned off.
 
-| [Terracotta](https://github.com/burningtnt/Terracotta) rooms | Java servers |
+![Maple is playing Fabric 26.3 and taking requests to join](assets/screenshots/avalonia/network.png)
+
+**Networks is in beta.** Join the same trusted Radmin LAN network, then exchange a JimmCL group invite privately. Only the selected group is active. Direct connections may expose your IP address. Using a Minecraft skin as your avatar shares your public player name with group members.
+
+| Pinned teammates | Private conversation |
 | :---: | :---: |
-| ![Create a room or join with an invite](assets/screenshots/avalonia/rooms.png) | ![Choose Paper, the game version and connection method](assets/screenshots/avalonia/server.png) |
+| <img src="assets/screenshots/avalonia/members.png" width="300" alt="Pinned, playing, online and offline members"> | <img src="assets/screenshots/avalonia/chat.png" width="300" alt="Private messages and delivery status"> |
 
-Use **Social → Multiplayer** to share a single-player world with a room code. **Social → Servers** lets you run a local Java server, install plugins and configure public access with your own Lolia account.
+- **Private messages** use end-to-end encryption. Press Enter to send while both players are online. The last 100 messages in each conversation are stored encrypted on this device, separately for each group. The last known avatar stays visible offline.
+- **Joining a world** requires a compatible game and loader. The host must share the version, allow requests or direct joins and open the world to LAN. JimmCL detects the LAN port. The host can [review a request](assets/screenshots/avalonia/approval.png) in private chat.
 
-## Get ready for your next world
+## Bring your existing setup
 
-| Search three mod catalogs | Skin wardrobe |
-| :---: | :---: |
-| ![Sample results from Modrinth, CurseForge and Builder](assets/screenshots/avalonia/mods.png) | ![Front and back skin previews](assets/screenshots/avalonia/wardrobe.png) |
+- Search Modrinth, CurseForge and Builder (构筑者), manage local mods, install worlds and keep skins in the LittleSkin wardrobe. Horizon instances have their own mods. Lunar Client profiles can launch here too.
+- [Terracotta](https://github.com/burningtnt/Terracotta) rooms and Java server management are still under **Social**. Lolia access uses your own account.
+- Switch between [Original Blue and Star Blue](assets/screenshots/avalonia/theme.png). English, Simplified Chinese and Traditional Chinese are available. Preference imports leave the original files in place and exclude sign-in credentials.
 
-- **Mods and worlds** — Search Modrinth, CurseForge and Builder (构筑者) together. Filter by Minecraft version and loader. Install a downloaded world into the selected instance's saves folder.
-- **Skins and capes** — Save LittleSkin finds to your wardrobe. Sign in with Microsoft to change your Minecraft skin or equip a cape you own.
-- **Other clients** — Install multiple Horizon instances with separate mods, or launch profiles created in Lunar Client. Horizon requires a Microsoft account that owns the game.
-
-## Keep your saves and settings
-
-Use **More → Migration** to preview settings and media from an older launcher. Importing preferences leaves the source intact and excludes accounts and sign-in tokens. Moving the game folder is optional. The standard and Microsoft-only r editions have separate update channels.
-
-| Launch and version selection | Preview an import |
-| :---: | :---: |
-| ![Fabric 26.3 selected in the standard edition](assets/screenshots/avalonia/home.png) | ![Select an older installation and optionally move the game folder](assets/screenshots/avalonia/migration.png) |
-
-| Star Blue and font settings | Update source and schedule |
-| :---: | :---: |
-| ![Original Blue and Star Blue with separate interface and MOTD fonts](assets/screenshots/avalonia/theme.png) | ![Update settings and release notes](assets/screenshots/avalonia/updates.png) |
-
-In [Language settings](assets/screenshots/avalonia/language.png), select English, Simplified Chinese or Traditional Chinese and choose regional formatting independently. The separate social window follows your theme.
-
-Choose GitHub, GitCode or automatic source selection for updates. You can also opt for notifications only. While downloads run, browse the original PCL community messages in the [Toolbox](assets/screenshots/avalonia/tools.png).
-
-Social features are in beta. To [report a problem](https://github.com/J1mmyGu0/JimmCL/issues), include your version and steps to reproduce it. Remove invitation codes and account details from screenshots.
+Screenshots use sample players, messages and game data. Community cards depend on their providers. If you're on v2.0.0, download the new EXE from the release page. Please remove invite codes and account details before reporting issues.
 
 ## Credits
 
