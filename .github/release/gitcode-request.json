@@ -1,3 +1,4 @@
 {
-  "tag": "v2.0.003"
+  "tag": "v2.0.003",
+  "linuxPackages": true
 }
