@@ -11,6 +11,19 @@ JimmCL 是由 **叶满径** 以 **龙腾猫跃** 的 [Plain Craft Launcher](http
 
 **v2.0.001 · Windows x64（.NET 10）· macOS（Apple 晶片和 Intel）**　[從 v1.3.007 到現在，找朋友挖礦少問了哪三句話？（簡體中文）](docs/whats-new-v2.0.001.zh-CN.md)
 
+<details>
+<summary>Mac 提示「JimmCL 已損毀，無法打開」？查看修復指令</summary>
+
+Mac 版尚未通過 Apple 公證。請先確認 ZIP 來自你信任的[專案發行頁面](https://github.com/J1mmyGu0/JimmCL/releases/latest)，且 SHA-256 與隨附的 `.zip.sha256` 檔案一致。解壓縮後將 `JimmCL.app` 拖到「應用程式」，在「終端機」貼上下面這行指令，按下 Return，再打開 JimmCL 喵
+
+```sh
+xattr -dr com.apple.quarantine "/Applications/JimmCL.app"
+```
+
+這行指令只會移除 JimmCL 的下載隔離標記，無法修復真正損毀的檔案。如果校驗值不符，或系統提示含有惡意軟體，請勿執行指令或打開應用程式。[查看 Apple 的安全說明](https://support.apple.com/zh-tw/102445)
+
+</details>
+
 ![星空藍首頁，選了 Fabric 26.3，還有下載捷徑和樹屋施工備忘](assets/screenshots/avalonia/home.png)
 
 ## 常用功能，放在順手的地方

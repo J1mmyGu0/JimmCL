@@ -7,9 +7,22 @@
 <p align="center"><strong>A few things I wanted in PCL, one small change at a time.</strong></p>
 <p align="center"><a href="https://github.com/J1mmyGu0/JimmCL/releases/latest">Download on GitHub</a> · <a href="https://gitcode.com/J1mmyGu0/JimmCL/releases">GitCode mirror</a> · <a href="https://github.com/J1mmyGu0/JimmCL/issues">Report an issue</a></p>
 
-JimmCL is a Minecraft Java Edition launcher for Windows. **叶满径** maintains this independent fork of [Plain Craft Launcher](https://github.com/Meloong-Git/PCL) by **龙腾猫跃**. **Version 2.0 moves the desktop interface to Avalonia** and keeps support for existing Minecraft folders, saves and per-instance isolation.
+JimmCL is a Minecraft Java Edition launcher for Windows and macOS. **叶满径** maintains this independent fork of [Plain Craft Launcher](https://github.com/Meloong-Git/PCL) by **龙腾猫跃**. **Version 2.0 moves the desktop interface to Avalonia** and keeps support for existing Minecraft folders, saves and per-instance isolation.
 
 **v2.0.001 · Windows x64 (.NET 10) · macOS (Apple silicon and Intel)**　[What changed since v1.3.007? (简体中文)](docs/whats-new-v2.0.001.zh-CN.md)
+
+<details>
+<summary>Mac says “JimmCL is damaged and can’t be opened”</summary>
+
+JimmCL for Mac is not notarized by Apple. Only use this command if you trust the [official release](https://github.com/J1mmyGu0/JimmCL/releases/latest) and the ZIP’s SHA-256 matches its `.zip.sha256` file. Extract the ZIP, move `JimmCL.app` to **Applications**, then run this in **Terminal** and reopen the app.
+
+```sh
+xattr -dr com.apple.quarantine "/Applications/JimmCL.app"
+```
+
+This removes the download quarantine attribute from JimmCL only. It cannot repair corrupt files. If the checksum differs or macOS warns of malware, do not run the command or open the app. [Apple’s security guidance](https://support.apple.com/en-us/102445)
+
+</details>
 
 ![JimmCL home with Fabric 26.3 selected, download shortcuts and a custom note](assets/screenshots/avalonia/home.png)
 
