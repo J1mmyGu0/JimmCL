@@ -24,8 +24,15 @@ internal static class LayoutTests
             "a legacy override changed the JimmCL registration");
         Environment.SetEnvironmentVariable("JIMMCL_CURSEFORGE_API_KEY",null,EnvironmentVariableTarget.Process);
         Environment.SetEnvironmentVariable("JIMMCL_BUILDER_MOD_API_KEY",null,EnvironmentVariableTarget.Process);
-        Require(!typeof(DesktopContext).Assembly.GetManifestResourceNames().Contains("JimmCL.CurseForge.zlib"),
-            "ordinary source builds should not contain a distribution key");
+        var resources = typeof(DesktopContext).Assembly.GetManifestResourceNames();
+        Require(!resources.Contains("JimmCL.CurseForge.zlib") && !resources.Contains("JimmCL.Builder.zlib"),
+            "ordinary source builds should not contain distribution keys");
+        CatalogChecks.CheckSourceKeys(Require);
+        if (args.Contains("--catalog-keys-only"))
+        {
+            Console.WriteLine($"PASS {checks} offline catalog key assertions");
+            return;
+        }
         AppBuilder.Configure<App>().UseSkia().UseHeadless(new AvaloniaHeadlessPlatformOptions
         {
             UseHeadlessDrawing = false, OverlayPopups = true, ShouldRenderOnUIThread = true

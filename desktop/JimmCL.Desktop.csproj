@@ -49,6 +49,9 @@
     <EmbeddedResource Include="$(JimmCLCatalogResource)" LogicalName="JimmCL.CurseForge.zlib"
         Condition="'$(JimmCLCatalogResource)' != '' and '$(Configuration)' == 'Release' and
                    $([System.Text.RegularExpressions.Regex]::IsMatch('$(RuntimeIdentifier)', '^(win|osx|linux)-(x64|arm64)$'))" />
+    <EmbeddedResource Include="$(JimmCLBuilderResource)" LogicalName="JimmCL.Builder.zlib"
+        Condition="'$(JimmCLBuilderResource)' != '' and '$(Configuration)' == 'Release' and
+                   $([System.Text.RegularExpressions.Regex]::IsMatch('$(RuntimeIdentifier)', '^(win|osx|linux)-(x64|arm64)$'))" />
     <EmbeddedResource Include="Navigation/OriginalPaths.json" LogicalName="JimmCL.OriginalPaths.json" />
     <Content Include="../upstream/Plain Craft Launcher 2/Images/Blocks/*.*" Link="Images/Blocks/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="../upstream/Plain Craft Launcher 2/Images/Heads/*.*" Link="Images/Heads/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />

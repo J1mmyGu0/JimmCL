@@ -10,14 +10,16 @@ Windows and Linux have the launcher in the ZIP root. macOS has JimmCL.app.
 For a localized --windows-single runtime prompt, build on Windows with
 Visual Studio C++ tools for the target architecture and the Windows SDK.
 Other builders use the .NET SDK's standard runtime download prompt.
-A provisioned Windows builder uses its current-user DPAPI distribution profile
-for every package. Other builders can pipe a distributable key once for all RIDs.
+A provisioned Windows builder requires both curseforge.dpapi and builder.dpapi
+in its current-user JimmCL.Build distribution profile. Other builders can
+still build without keys or pipe one distributable CurseForge key for all RIDs.
 Packaged keys are extractable. Never use personal tokens or runtime credentials.
 This command never publishes a release.
 """
 from __future__ import annotations
 
 import argparse
+from dataclasses import dataclass
 import hashlib
 import json
 import os
@@ -43,27 +45,47 @@ LOGO = HERE.parent.parent / "assets" / "jimmcl-logo.png"
 RIDS = [f"{system}-{arch}" for system in ("win", "osx", "linux") for arch in ("x64", "arm64")]
 
 
-def local_catalog_key() -> bytes | None:
+@dataclass(frozen=True, repr=False)
+class CatalogResources:
+    curseforge: bytes
+    builder: bytes | None
+
+
+# Keep the single compressed CurseForge input accepted by older packaging callers.
+CatalogInput = CatalogResources | bytes | None
+
+
+def distribution_profile() -> Path | None:
     """Use only a dedicated build profile. Never read the launcher's account vault."""
     if os.name != "nt" or not os.environ.get("LOCALAPPDATA"):
         return None
     profile = Path(os.environ["LOCALAPPDATA"]) / "JimmCL.Build"
-    if not profile.exists():
+    try:
+        profile.stat()
+    except FileNotFoundError:
         return None
-    # Once provisioned, a missing or unreadable key must stop packaging.
+    if not (profile / "builder.dpapi").is_file():
+        raise ValueError("Missing builder.dpapi in the provisioned JimmCL.Build distribution profile")
+    return profile
+
+
+def profile_key(profile: Path, provider: str) -> bytes:
     import ctypes
     from ctypes import wintypes
 
     class Blob(ctypes.Structure):
         _fields_ = [("size", wintypes.DWORD), ("data", ctypes.c_void_p)]
 
-    sealed = (profile / "curseforge.dpapi").read_bytes()
+    try:
+        sealed = (profile / f"{provider.lower()}.dpapi").read_bytes()
+    except OSError:
+        raise ValueError(f"Cannot read the local {provider} distribution profile") from None
     source = ctypes.create_string_buffer(sealed)
     encrypted = Blob(len(sealed), ctypes.addressof(source))
     plain = Blob()
     if not ctypes.windll.crypt32.CryptUnprotectData(
             ctypes.byref(encrypted), None, None, None, None, 1, ctypes.byref(plain)):
-        raise ValueError("Cannot open the local CurseForge distribution profile")
+        raise ValueError(f"Cannot open the local {provider} distribution profile")
     try:
         return ctypes.string_at(plain.data, plain.size)
     finally:
@@ -71,36 +93,74 @@ def local_catalog_key() -> bytes | None:
         ctypes.windll.kernel32.LocalFree(ctypes.c_void_p(plain.data))
 
 
-def catalog_resource(use_stdin: bool) -> bytes | None:
+def compressed_key(key: bytes, provider: str) -> bytes:
+    if not re.fullmatch(rb"[!-~]{1,1024}", key):
+        raise ValueError(f"Invalid {provider} distribution key input")
+    return zlib.compress(key, level=9)
+
+
+def catalog_resource(use_stdin: bool) -> CatalogResources | None:
+    profile = distribution_profile()
     if use_stdin:
         if sys.stdin.isatty():
             raise ValueError("Provide the distribution key through a pipe")
         key = sys.stdin.buffer.read(1027).rstrip(b"\r\n")
+    elif profile is not None:
+        key = profile_key(profile, "CurseForge")
     else:
-        key = local_catalog_key()
-    if key is None:
         return None
-    if not re.fullmatch(rb"[!-~]{1,1024}", key):
-        raise ValueError("Invalid CurseForge distribution key input")
-    return zlib.compress(key, level=9)
+    curseforge = compressed_key(key, "CurseForge")
+    builder = compressed_key(profile_key(profile, "Builder"), "Builder") if profile is not None else None
+    return CatalogResources(curseforge, builder)
 
 
-def catalog_flags(temp: Path, resource: bytes | None) -> list[str]:
-    if resource is None:
-        return []
-    # This file lives outside the source, publish tree and archive.
-    path = temp / "catalog.zlib"
-    path.write_bytes(resource)
-    return [f"-p:JimmCLCatalogResource={path}"]
+def catalog_entries(resource: CatalogInput):
+    if isinstance(resource, bytes):
+        resource = CatalogResources(resource, None)
+    yield "CurseForge", "JimmCLCatalogResource", "catalog.zlib", resource.curseforge if resource else None
+    yield "Builder", "JimmCLBuilderResource", "builder.zlib", resource.builder if resource else None
 
 
-def verify_catalog(target: Path, resource: bytes | None) -> None:
+def catalog_flags(temp: Path, resource: CatalogInput) -> list[str]:
+    flags = []
+    for _, prop, filename, data in catalog_entries(resource):
+        if data is not None:
+            # Only the paths, never the keys, reach MSBuild's command line.
+            path = temp / filename
+            path.write_bytes(data)
+            flags.append(f"-p:{prop}={path}")
+    return flags
+
+
+def verify_catalog(target: Path, resource: CatalogInput) -> None:
     assembly = (target / "JimmCL.dll").read_bytes()
-    present = b"JimmCL.CurseForge.zlib" in assembly
-    if (present != (resource is not None) or
-            (resource is not None and struct.pack("<I", len(resource)) + resource not in assembly) or
-            any(target.rglob("catalog.zlib"))):
-        raise ValueError("Unexpected CurseForge resource in desktop publish output")
+    forbidden = set()
+    plaintext = []
+    for provider, _, filename, data in catalog_entries(resource):
+        name = f"JimmCL.{provider}.zlib"
+        forbidden.update((filename, name.lower()))
+        present = name.encode("ascii") in assembly
+        if present != (data is not None) or (
+                data is not None and struct.pack("<I", len(data)) + data not in assembly):
+            raise ValueError(f"Unexpected {provider} resource in desktop publish output")
+        if data is not None:
+            key = zlib.decompress(data)
+            # Short synthetic inputs can occur naturally in runtime assemblies.
+            if len(key) >= 8:
+                plaintext.extend((key, key.decode("ascii").encode("utf-16le")))
+    # Scan in bounded chunks, including a match spanning a chunk boundary.
+    overlap = max(map(len, plaintext), default=1) - 1
+    for path in target.rglob("*"):
+        if path.is_symlink() or path.name.lower() in forbidden or path.suffix.lower() == ".dpapi":
+            raise ValueError("Unexpected distribution file or link in desktop publish output")
+        if plaintext and path.is_file():
+            with path.open("rb") as stream:
+                previous = b""
+                while chunk := stream.read(1024 * 1024):
+                    block = previous + chunk
+                    if any(value in block for value in plaintext):
+                        raise ValueError("Uncompressed distribution key in desktop publish output")
+                    previous = block[-overlap:]
 
 
 def include_pcl_help(output: Path) -> None:
@@ -264,7 +324,7 @@ def zip_tree(source: Path, archive: Path) -> None:
 
 
 def package(rid: str, output: Path, version: str, label: str, framework_dependent: bool = False,
-            catalog: bytes | None = None) -> None:
+            catalog: CatalogInput = None) -> None:
     suffix = "-lite" if framework_dependent else ""
     name = f"JimmCL-v{label}-{rid}{suffix}.zip"
     with tempfile.TemporaryDirectory(prefix="jimmcl-", dir=output) as work:
@@ -342,7 +402,7 @@ def runtime_prompt_flags(rid: str) -> list[str]:
 
 
 def windows_single(rid: str, output: Path, version: str, label: str, *,
-                   catalog: bytes | None = None, online_only: bool = False) -> None:
+                   catalog: CatalogInput = None, online_only: bool = False) -> None:
     """One Windows GUI executable. Requires the matching .NET 10 Runtime."""
     with tempfile.TemporaryDirectory(prefix="jimmcl-", dir=output) as work:
         temp = Path(work)
