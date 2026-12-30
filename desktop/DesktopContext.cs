@@ -30,24 +30,31 @@ public sealed class DesktopContext : IDisposable
     public string Language => Settings.LauncherLanguage;
     public string MotdFont => Settings.MotdFont;
     // Importing a pack can access the catalog before the download page has opened.
-    static readonly Lazy<string> packagedKey = new(PackagedCurseForgeKey);
+    static readonly (Lazy<string> CurseForge, Lazy<string> Builder) packaged =
+        PackagedCatalogKeys(typeof(DesktopContext).Assembly.GetManifestResourceStream);
     string curseForgeOverride = Environment.GetEnvironmentVariable("JIMMCL_CURSEFORGE_API_KEY") ?? "";
-    public string CurseForgeKey => string.IsNullOrWhiteSpace(curseForgeOverride) ? packagedKey.Value : curseForgeOverride;
-    internal string BuilderKey { get; private set; } = Environment.GetEnvironmentVariable("JIMMCL_BUILDER_MOD_API_KEY") ?? "";
-    static string PackagedCurseForgeKey()
+    string builderOverride = Environment.GetEnvironmentVariable("JIMMCL_BUILDER_MOD_API_KEY") ?? "";
+    public string CurseForgeKey => string.IsNullOrWhiteSpace(curseForgeOverride) ? packaged.CurseForge.Value : curseForgeOverride;
+    internal string BuilderKey => string.IsNullOrWhiteSpace(builderOverride) ? packaged.Builder.Value : builderOverride;
+    internal static (Lazy<string> CurseForge, Lazy<string> Builder) PackagedCatalogKeys(Func<string, Stream?> open)
     {
-        using var resource = typeof(DesktopContext).Assembly.GetManifestResourceStream("JimmCL.CurseForge.zlib");
-        if (resource == null) return "";
-        using var stream = new System.IO.Compression.ZLibStream(resource, System.IO.Compression.CompressionMode.Decompress);
-        using var reader = new StreamReader(stream, System.Text.Encoding.ASCII);
-        return reader.ReadToEnd();
+        return (Key("JimmCL.CurseForge.zlib"), Key("JimmCL.Builder.zlib"));
+
+        Lazy<string> Key(string name) => new(() =>
+        {
+            using var resource = open(name);
+            if (resource == null) return "";
+            using var stream = new System.IO.Compression.ZLibStream(resource, System.IO.Compression.CompressionMode.Decompress);
+            using var reader = new StreamReader(stream, System.Text.Encoding.ASCII);
+            return reader.ReadToEnd();
+        });
     }
     internal async Task LoadCatalogKeysAsync()
     {
         if (string.IsNullOrWhiteSpace(curseForgeOverride) && File.Exists(Path.Combine(Data,"has-curseforge")))
             curseForgeOverride = await Vault.ReadAsync("catalog-curseforge") ?? "";
-        if (BuilderKey.Length == 0 && File.Exists(Path.Combine(Data,"has-builder")))
-            BuilderKey = await Vault.ReadAsync("catalog-builder") ?? "";
+        if (string.IsNullOrWhiteSpace(builderOverride) && File.Exists(Path.Combine(Data,"has-builder")))
+            builderOverride = await Vault.ReadAsync("catalog-builder") ?? "";
     }
     internal async Task StoreSourceAsync(bool builder, string value)
     {
@@ -56,7 +63,7 @@ public sealed class DesktopContext : IDisposable
         if (await Vault.SaveAsync("catalog-" + name, value))
             LocalState.Write(Path.Combine(Data, "has-" + name), [1]);
         else Status(T("系统钥匙串不可用，配置仅在本次启动有效。","Keyring unavailable. Using session settings.","系統鑰匙圈無法使用，設定僅在本次啟動有效。"));
-        if (builder) BuilderKey = value;
+        if (builder) builderOverride = value;
         else curseForgeOverride = value;
     }
     public string OfflineSkinPath { get => Settings.OfflineSkinPath; set { Settings.OfflineSkinPath = value; Save(); } }

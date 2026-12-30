@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.IO.Compression;
 using System.Reflection;
 using Avalonia;
 using Avalonia.Automation;
@@ -13,6 +14,76 @@ using JimmCL.Desktop.ResourcesUi;
 
 internal static class CatalogChecks
 {
+    public static void CheckSourceKeys(Action<bool,string> require)
+    {
+        static Stream Fixture(string text)
+        {
+            var bytes = new MemoryStream();
+            using (var output = new ZLibStream(bytes, CompressionLevel.Fastest, leaveOpen:true))
+                output.Write(System.Text.Encoding.ASCII.GetBytes(text));
+            bytes.Position = 0;
+            return bytes;
+        }
+
+        var both = DesktopContext.PackagedCatalogKeys(name => name switch
+        {
+            "JimmCL.CurseForge.zlib" => Fixture("fixture-cf"),
+            "JimmCL.Builder.zlib" => Fixture("fixture-builder"),
+            _ => throw new InvalidOperationException("unexpected catalog resource")
+        });
+        require(both.Builder.Value == "fixture-builder" && !both.CurseForge.IsValueCreated,
+            "Builder lookup must not load CurseForge");
+        require(both.CurseForge.Value == "fixture-cf", "packaged source keys must remain distinct");
+        var builderOnly = DesktopContext.PackagedCatalogKeys(name =>
+            name == "JimmCL.Builder.zlib" ? Fixture("fixture-builder") : null);
+        var forgeOnly = DesktopContext.PackagedCatalogKeys(name =>
+            name == "JimmCL.CurseForge.zlib" ? Fixture("fixture-cf") : null);
+        require(builderOnly.CurseForge.Value == "" && forgeOnly.Builder.Value == "",
+            "missing credentials must never fall back to another service");
+
+        // Program.Main clears both process variables before this check.
+        const string builder = "JIMMCL_BUILDER_MOD_API_KEY";
+        const string forge = "JIMMCL_CURSEFORGE_API_KEY";
+        var root = Directory.CreateTempSubdirectory("jimmcl-catalog-");
+        DesktopContext Open() => new(null!, root.FullName, new DesktopSettings { Root = root.FullName });
+        try
+        {
+            using var empty = Open();
+            require(empty.BuilderKey == "" && empty.CurseForgeKey == "", "empty source build defaults");
+            Environment.SetEnvironmentVariable(builder, "fixture-env-builder");
+            using var one = Open();
+            require(one.BuilderKey == "fixture-env-builder" && one.CurseForgeKey == "",
+                "Builder environment override leaked into CurseForge");
+            Environment.SetEnvironmentVariable(builder, null);
+            Environment.SetEnvironmentVariable(forge, "fixture-env-cf");
+            using var other = Open();
+            require(other.BuilderKey == "" && other.CurseForgeKey == "fixture-env-cf",
+                "CurseForge environment override leaked into Builder");
+
+            // Only Windows keeps this vault inside the isolated data directory.
+            // Do not touch the machine's shared keychain on macOS or Linux.
+            if (OperatingSystem.IsWindows())
+            {
+                other.StoreSourceAsync(true, "fixture-stored-builder").GetAwaiter().GetResult();
+                require(other.BuilderKey == "fixture-stored-builder" && other.CurseForgeKey == "fixture-env-cf",
+                    "saving a Builder key changed another source");
+                Environment.SetEnvironmentVariable(forge, null);
+                using var stored = Open();
+                stored.LoadCatalogKeysAsync().GetAwaiter().GetResult();
+                require(stored.BuilderKey == "fixture-stored-builder" && stored.CurseForgeKey == "",
+                    "Builder vault override not restored independently");
+                one.LoadCatalogKeysAsync().GetAwaiter().GetResult();
+                require(one.BuilderKey == "fixture-env-builder", "vault override displaced environment");
+            }
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable(builder, null);
+            Environment.SetEnvironmentVariable(forge, null);
+            root.Delete(true);
+        }
+    }
+
     public static void Run(MainWindow w, double scale, bool motion, Action<string> capture, Action<int> pump,
         Action<Button> click, Action<bool,string> require)
     {
