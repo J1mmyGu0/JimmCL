@@ -27,8 +27,12 @@ internal static class DownloadStyle
     }
     public static Image Icon(string path, int size = 32)
     {
-        var control = new Image { Source = ArtFor(path), Width = size, Height = size, VerticalAlignment = VerticalAlignment.Center };
-        if (path.StartsWith("Blocks/")) RenderOptions.SetBitmapInterpolationMode(control, BitmapInterpolationMode.None);
+        var control = new Image
+        {
+            Source = ArtFor(path), Width = size, Height = size, Stretch = Stretch.Uniform,
+            VerticalAlignment = VerticalAlignment.Center
+        };
+        RenderOptions.SetBitmapInterpolationMode(control, BitmapInterpolationMode.HighQuality);
         return control;
     }
     public static void SetIcon(Image control, string path) => control.Source = ArtFor(path);

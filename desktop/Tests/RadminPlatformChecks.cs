@@ -1,3 +1,4 @@
+using System.Net;
 using System.Reflection;
 using System.Runtime.InteropServices;
 using Avalonia.Controls;
@@ -9,6 +10,12 @@ internal static class RadminPlatformChecks
 {
     public static void Run(Action<bool,string> require)
     {
+        require(!RadminNetwork.IsUplinkAddress(IPAddress.Parse("169.254.22.1")) &&
+            !RadminNetwork.IsUplinkAddress(IPAddress.Parse("fe80::1")) &&
+            !RadminNetwork.IsUplinkAddress(IPAddress.Loopback) &&
+            RadminNetwork.IsUplinkAddress(IPAddress.Parse("192.168.1.4")) &&
+            RadminNetwork.IsUplinkAddress(IPAddress.Parse("2001:db8::1")),
+            "Radmin requires a usable address on the routed network");
         const string installer = "https://download.radmin-lan.cn/download/files/Radmin_LAN_2.1.4952.2.exe";
         require(RadminPlatform.Current.Cpu == RuntimeInformation.OSArchitecture &&
             RuntimeInformation.IsOSPlatform(RadminPlatform.Current.OS),"Radmin uses the host OS and architecture");

@@ -33,10 +33,13 @@ public sealed partial class MainWindow
             windowTrack.Run(root,S.Animations,600,ms =>
             {
                 enter(ms);
-                if (ms >= 600) openingWindow = false;
-            });
-            await Task.Delay(600);
-            if (!disposed && openingWindow)
+                if (ms < 600) return;
+                openingWindow = false;
+                windowReady.TrySetResult();
+            }, startOnFirstFrame: true);
+            // An occluded or minimized window may not receive animation frames.
+            await Task.Delay(1500);
+            if (!disposed && openingWindow && !exitingWindow)
             {
                 enter(600);
                 openingWindow = false;

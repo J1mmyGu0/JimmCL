@@ -68,7 +68,7 @@ internal sealed class LunarPage
         root.AttachedToVisualTree += (_, _) =>
         {
             EnsureLifetime();
-            if (modProfile == null) UpdateLauncherStatus();
+            if (modProfile == null) _ = RefreshLauncherStatusAsync();
         };
         if (modProfile == null) BuildDownload();
         else BuildModsHost(modProfile, root);
@@ -102,8 +102,33 @@ internal sealed class LunarPage
         var refresh = UiKit.Button(context.T("刷新安装状态","Refresh status","重新整理安裝狀態"));
         refresh.Width = 145;
         refresh.Height = 35;
-        refresh.Click += (_,_) => UpdateLauncherStatus();
+        refresh.Click += AsyncClick(RefreshLauncherStatusAsync);
         actions.Children.Add(refresh);
+        if (OperatingSystem.IsMacOS() || OperatingSystem.IsWindows())
+        {
+            var choose = UiKit.Button(context.T("选择 Lunar Client 目录", "Choose Lunar Client folder", "選擇 Lunar Client 資料夾"));
+            choose.Click += AsyncClick(async () =>
+            {
+                if (await context.ChooseFolderAsync() is not { } folder) return;
+                var path = LunarService.ResolveLauncherPath(folder, OperatingSystem.IsMacOS());
+                if (path == null)
+                {
+                    Notify(context.T("所选目录中未找到 Lunar Client。", "Lunar Client was not found in the selected folder.",
+                        "在所選資料夾中找不到 Lunar Client。"), true);
+                    return;
+                }
+                prefs.LunarLauncherPath = folder;
+                UpdateLauncherStatus();
+            });
+            var reset = UiKit.Button(context.T("恢复自动检测", "Restore automatic detection", "恢復自動偵測"));
+            reset.Click += AsyncClick(async () =>
+            {
+                prefs.LunarLauncherPath = "";
+                await RefreshLauncherStatusAsync();
+            });
+            actions.Children.Add(choose);
+            actions.Children.Add(reset);
+        }
         var header = new StackPanel { Spacing = 12, Children = { intro,launcherStatus,actions,statusText } };
         detailHost.Children.Add(UiKit.Card(header,"Lunar Client"));
         var tools = new StackPanel { Spacing = 6 };
@@ -205,11 +230,24 @@ internal sealed class LunarPage
         });
     }
 
+    private async Task RefreshLauncherStatusAsync()
+    {
+        var token = lifetime.Token;
+        try
+        {
+            await service.DiscoverLauncherAsync(prefs.LunarLauncherPath, token);
+            if (!token.IsCancellationRequested) UpdateLauncherStatus();
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { }
+    }
+
     private void UpdateLauncherStatus()
     {
         string? exe = service.FindLauncher(prefs.LunarLauncherPath);
         launcherStatus.Text = exe == null
-            ? context.T("未安装 Lunar Client。可以下载官方安装程序。","Lunar Client is not installed. Download the official installer.","尚未安裝 Lunar Client。可以下載官方安裝程式。")
+            ? context.T("未找到 Lunar Client。可以选择已有目录，或下载官方安装程序。",
+                "Lunar Client was not found. Choose an existing folder or download the official installer.",
+                "找不到 Lunar Client。可以選擇現有資料夾，或下載官方安裝程式。")
             : context.T("已安装 Lunar Client。","Lunar Client is installed.","已安裝 Lunar Client。");
         ToolTip.SetTip(launcherStatus,exe);
     }

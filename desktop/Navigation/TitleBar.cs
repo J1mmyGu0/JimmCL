@@ -62,7 +62,7 @@ public sealed partial class MainWindow
     sealed class TitleTrack
     {
         int generation;
-        public void Run(Control owner, bool animate, double duration, Action<double> draw)
+        public void Run(Control owner, bool animate, double duration, Action<double> draw, bool startOnFirstFrame = false)
         {
             int ticket = ++generation;
             if (!animate || TopLevel.GetTopLevel(owner) is not { } window)
@@ -70,13 +70,14 @@ public sealed partial class MainWindow
                 draw(duration);
                 return;
             }
-            long start = Stopwatch.GetTimestamp();
+            long? start = startOnFirstFrame ? null : Stopwatch.GetTimestamp();
             draw(0);
             window.RequestAnimationFrame(Frame);
             void Frame(TimeSpan _)
             {
                 if (ticket != generation || TopLevel.GetTopLevel(owner) != window) return;
-                double elapsed = Stopwatch.GetElapsedTime(start).TotalMilliseconds;
+                start ??= Stopwatch.GetTimestamp();
+                double elapsed = Stopwatch.GetElapsedTime(start.Value).TotalMilliseconds;
                 draw(Math.Min(elapsed,duration));
                 if (elapsed < duration) window.RequestAnimationFrame(Frame);
             }

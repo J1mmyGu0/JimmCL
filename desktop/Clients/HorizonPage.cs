@@ -45,6 +45,9 @@ internal sealed class HorizonPage
     private ScrollViewer modListScroll = null!;
     private TextBox modSearchBox = null!;
     private ComboBox modCategoryBox = null!;
+    private ComboBox modVersionBox = null!;
+    private string modGame = "";
+    private string[] modGameKeys = [];
     private readonly List<string> modCategoryKeys = new();
     private StackPanel modRowsPanel = null!;
     private Border modNotice = null!;
@@ -149,7 +152,7 @@ internal sealed class HorizonPage
             if (tabIndex == 1 && !modsLoaded)
             {
                 if (initialMods == null) _ = RunSafeAsync(() => LoadModCatalogAsync(false));
-                else DisplayModCatalog(initialMods);
+                else DisplayModCatalog(initialMods, initialCatalog);
             }
         };
         return root;
@@ -1028,18 +1031,15 @@ internal sealed class HorizonPage
             ItemsSource = new[] { "Horizon" }, SelectedIndex = 0, IsEnabled = false,
             HorizontalAlignment = HorizontalAlignment.Stretch
         };
-        var versionBox = new ComboBox
-        {
-            ItemsSource = new[] { "Minecraft 26.3" }, SelectedIndex = 0, IsEnabled = false,
-            HorizontalAlignment = HorizontalAlignment.Stretch
-        };
+        modVersionBox = new ComboBox { Name = "HorizonModGameVersion", IsEnabled = false,
+            HorizontalAlignment = HorizontalAlignment.Stretch };
         modCategoryBox = new ComboBox { IsEnabled = false, HorizontalAlignment = HorizontalAlignment.Stretch };
         Field(Label(context.T("名称", "Name", "名稱")), 0, 0);
         Field(modSearchBox, 1, 0, 2);
         Field(Label(context.T("来源", "Source", "來源")), 4, 0);
         Field(sourceBox, 5, 0);
         Field(Label(context.T("版本", "Version", "版本")), 0, 2);
-        Field(versionBox, 1, 2, 2);
+        Field(modVersionBox, 1, 2, 2);
         Field(Label(context.T("类型", "Type", "類型")), 4, 2);
         Field(modCategoryBox, 5, 2);
         var tools = new Grid
@@ -1049,6 +1049,7 @@ internal sealed class HorizonPage
             Height = 35,
             Margin = new Thickness(0, 4, 0, 6)
         };
+        tools.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Auto));
         Button search = UiKit.Button(context.T("搜索", "Search", "搜尋"), primary: true);
         search.MinWidth = 140;
         search.Height = 35;
@@ -1064,6 +1065,11 @@ internal sealed class HorizonPage
         reset.Click += (_, _) => ResetModQuery();
         Grid.SetColumn(reset, 1);
         tools.Children.Add(reset);
+        var refresh = UiKit.Button(context.T("刷新目录", "Refresh catalog", "重新整理目錄"));
+        refresh.Height = 35;
+        refresh.Click += AsyncClick(() => LoadModCatalogAsync(true));
+        Grid.SetColumn(refresh, 2);
+        tools.Children.Add(refresh);
         form.Children.Add(filters);
         form.Children.Add(tools);
         // PanAlways remains mounted while the catalog loads or retries.
@@ -1166,9 +1172,13 @@ internal sealed class HorizonPage
         modLoadingCard.IsVisible = true;
         try
         {
-            var projects = await store.FetchModCatalogAsync(force, token);
+            var gameCatalog = ReadSupportedModGamesAsync(force, token);
+            var modCatalog = store.FetchModCatalogAsync(force, token);
+            await Task.WhenAll(gameCatalog, modCatalog);
+            var supported = await gameCatalog;
+            var projects = await modCatalog;
             token.ThrowIfCancellationRequested();
-            DisplayModCatalog(projects);
+            DisplayModCatalog(projects, supported);
             PageMotion.Enter(modProjectsCard, false);
         }
         catch (OperationCanceledException)
@@ -1191,11 +1201,34 @@ internal sealed class HorizonPage
         }
     }
 
-    private void DisplayModCatalog(IReadOnlyList<HorizonModProject> projects)
+    private async Task<IReadOnlyList<HorizonRelease>> ReadSupportedModGamesAsync(bool force, CancellationToken token)
+    {
+        try { return await store.FetchCatalogAsync(force, token); }
+        catch (Exception) when (!token.IsCancellationRequested) { return releases; }
+    }
+
+    internal static string[] ModGameVersions(IEnumerable<HorizonRelease> supported, IEnumerable<HorizonModProject> projects) =>
+        supported.Select(release => release.MinecraftVersion)
+            .Concat(projects.SelectMany(project => project.Versions).Select(version => version.Game))
+            .Where(game => !string.IsNullOrWhiteSpace(game))
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .OrderByDescending(game => Version.TryParse(game.Split('-', 2)[0], out var number) ? number : null)
+            .ThenByDescending(game => game, StringComparer.OrdinalIgnoreCase)
+            .ToArray();
+
+    private void DisplayModCatalog(IReadOnlyList<HorizonModProject> projects, IReadOnlyList<HorizonRelease>? supported = null)
     {
         modProjects = projects;
+        modGameKeys = ["", .. ModGameVersions(supported ?? releases, projects)];
+        modVersionBox.ItemsSource = new[] { context.T("全部版本", "All versions", "全部版本") }
+            .Concat(modGameKeys.Skip(1).Select(game => "Minecraft " + game)).ToArray();
+        int selected = Array.IndexOf(modGameKeys, modGame);
+        modVersionBox.SelectedIndex = Math.Max(0, selected);
+        modGame = modGameKeys[modVersionBox.SelectedIndex];
+        modVersionBox.IsEnabled = modGameKeys.Length > 1;
         modsLoaded = true;
         PopulateModCategories();
+        modSearchBox.Text = "";
         modQuery = "";
         modCategory = "";
         modPageIndex = 0;
@@ -1230,6 +1263,8 @@ internal sealed class HorizonPage
     {
         if (!modsLoaded || modsLoading) return;
         modQuery = modSearchBox.Text?.Trim() ?? "";
+        int versionIndex = modVersionBox.SelectedIndex;
+        modGame = versionIndex >= 0 && versionIndex < modGameKeys.Length ? modGameKeys[versionIndex] : "";
         int index = modCategoryBox.SelectedIndex;
         modCategory = index > 0 && index < modCategoryKeys.Count ? modCategoryKeys[index] : "";
         modPageIndex = 0;
@@ -1242,12 +1277,19 @@ internal sealed class HorizonPage
         modSearchBox.Text = "";
         modQuery = "";
         modCategory = "";
+        modGame = "";
         if (modCategoryKeys.Count > 0) modCategoryBox.SelectedIndex = 0;
+        if (modGameKeys.Length > 0) modVersionBox.SelectedIndex = 0;
         ApplyModQuery();
     }
 
+    private IEnumerable<HorizonModVersion> VisibleModVersions(HorizonModProject project) =>
+        project.Versions.Where(version => modGame.Length == 0 ||
+            string.Equals(version.Game, modGame, StringComparison.OrdinalIgnoreCase));
+
     private bool MatchesMod(HorizonModProject project)
     {
+        if (!VisibleModVersions(project).Any()) return false;
         if (modCategory.Length != 0 && !project.Categories.Any(value =>
             string.Equals(value, modCategory, StringComparison.OrdinalIgnoreCase)))
             return false;
@@ -1276,8 +1318,11 @@ internal sealed class HorizonPage
         modRowsPanel.Children.Clear();
         if (filteredProjects.Count == 0)
         {
-            var empty = D.Caption(context.T("没有找到匹配的 Horizon Mod。",
-                "No matching Horizon Mods were found.", "找不到符合的 Horizon Mod。"), 13, true);
+            string message = modGame.Length == 0
+                ? context.T("没有找到匹配的 Horizon Mod。", "No matching Horizon Mods were found.", "找不到符合的 Horizon Mod。")
+                : context.T($"没有找到适用于 Minecraft {modGame} 的匹配 Mod。",
+                    $"No matching Mods were found for Minecraft {modGame}.", $"找不到適用於 Minecraft {modGame} 的相符 Mod。");
+            var empty = D.Caption(message, 13, true);
             empty.Margin = new Thickness(12, 18);
             empty.HorizontalAlignment = HorizontalAlignment.Center;
             modRowsPanel.Children.Add(empty);
@@ -1394,7 +1439,7 @@ internal sealed class HorizonPage
         Grid.SetRow(summaryLine, 1);
         info.Children.Add(summaryLine);
 
-        string latestGame = string.IsNullOrEmpty(project.LatestVersion?.Game) ? "26.3" : project.LatestVersion!.Game;
+        var latest = VisibleModVersions(project).FirstOrDefault();
         string kind = project.IsNative
             ? context.T("原生 Mod", "Native Mod", "原生 Mod")
             : context.T("内容 Mod", "Content Mod", "內容 Mod");
@@ -1418,9 +1463,9 @@ internal sealed class HorizonPage
             meta.Children.Add(path);
             meta.Children.Add(label);
         }
-        Add(0, ModIcons.Version, 11, kind + " · Minecraft " + latestGame);
+        Add(0, ModIcons.Version, 11, string.IsNullOrEmpty(latest?.Game) ? kind : kind + " · Minecraft " + latest.Game);
         Add(3, ModIcons.Download, 10.5, UiKit.Count(context, project.Downloads));
-        Add(6, ModIcons.Time, 11.5, project.LatestVersion?.Published ?? "");
+        Add(6, ModIcons.Time, 11.5, latest?.Published ?? "");
         Add(9, ModIcons.Source, 11.5, "Horizon");
         Grid.SetRow(meta, 2);
         info.Children.Add(meta);
@@ -1590,12 +1635,12 @@ internal sealed class HorizonPage
     private void BuildModVersionRows(HorizonModProject project)
     {
         modVersionsPanel.Children.Clear();
-        var versions = project.Versions.OrderByDescending(version => version.Published, StringComparer.Ordinal)
+        var versions = VisibleModVersions(project).OrderByDescending(version => version.Published, StringComparer.Ordinal)
             .ThenByDescending(version => version.Version, StringComparer.Ordinal).ToList();
         if (versions.Count == 0)
         {
-            var empty = D.Caption(context.T("没有适用于 Minecraft 26.3 的版本。",
-                "There are no versions for Minecraft 26.3.", "沒有適用於 Minecraft 26.3 的版本。"), 13, true);
+            var empty = D.Caption(context.T("没有适用于所选游戏版本的 Mod 文件。",
+                "No Mod files match the selected game version.", "沒有適用於所選遊戲版本的 Mod 檔案。"), 13, true);
             empty.Margin = new Thickness(0, 6);
             modVersionsPanel.Children.Add(empty);
             return;
@@ -1612,6 +1657,7 @@ internal sealed class HorizonPage
                 ? context.T("原生 Mod", "Native Mod", "原生 Mod")
                 : context.T("内容 Mod", "Content Mod", "內容 Mod");
             string info = kind + " · API " + version.Api;
+            if (version.Game.Length > 0) info += " · Minecraft " + version.Game;
             if (!string.IsNullOrWhiteSpace(version.Side)) info += " · " + version.Side;
             var infoLabel = D.Caption(info, 12, true);
             infoLabel.Margin = new Thickness(0, 3, 0, 0);
@@ -1689,6 +1735,13 @@ internal sealed class HorizonPage
                         "請先安裝一個 Horizon 版本，再安裝 Mod。"), true);
                 return;
             }
+        }
+        if (version.Game.Length == 0 || !string.Equals(version.Game, target.MinecraftVersion, StringComparison.OrdinalIgnoreCase))
+        {
+            Notify(context.T("此 Mod 文件与所选 Horizon 实例的游戏版本不匹配，或未声明兼容版本。",
+                "This Mod file does not match the selected Horizon instance or does not declare a compatible game version.",
+                "此 Mod 檔案與所選 Horizon 實例的遊戲版本不符，或未宣告相容版本。"), true);
+            return;
         }
         if (store.IsModInstalled(project.Id, version.Version, version.File.Sha256, target.GameDir))
         {
