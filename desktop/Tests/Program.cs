@@ -37,6 +37,12 @@ internal static class LayoutTests
         {
             UseHeadlessDrawing = false, OverlayPopups = true, ShouldRenderOnUIThread = true
         }).SetupWithoutStarting();
+        ReportedIssueChecks.Run(Require);
+        if (args.Contains("--reported-issues-only"))
+        {
+            Console.WriteLine($"PASS {checks} reported issue assertions");
+            return;
+        }
         WindowChromeChecks.Run(Require);
         if (args.Contains("--window-chrome-only"))
         {

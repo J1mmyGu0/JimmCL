@@ -33,6 +33,27 @@ internal static class RadminNetwork
     internal static Func<IPAddress?>? TestAdapter { get; set; }
 #endif
 
+    static bool HasUplinkAddress(NetworkInterface adapter)
+    {
+        if (adapter.OperationalStatus != OperationalStatus.Up ||
+            adapter.NetworkInterfaceType is NetworkInterfaceType.Loopback or NetworkInterfaceType.Tunnel ||
+            IsAdapter(adapter.Name, adapter.Description)) return false;
+        var properties = adapter.GetIPProperties();
+        // Host-only adapters can remain up after the last routed connection is gone.
+        return properties.GatewayAddresses.Any(entry => IsUplinkAddress(entry.Address) ||
+                   entry.Address.IsIPv6LinkLocal) &&
+            properties.UnicastAddresses.Any(entry => IsUplinkAddress(entry.Address));
+    }
+
+    internal static bool IsUplinkAddress(IPAddress address)
+    {
+        if (IPAddress.IsLoopback(address)) return false;
+        if (address.AddressFamily == AddressFamily.InterNetwork)
+            return address.GetAddressBytes() is [> 0 and < 224, _, _, _] and not [169, 254, _, _];
+        return address.AddressFamily == AddressFamily.InterNetworkV6 &&
+            !address.IsIPv6LinkLocal && !address.IsIPv6Multicast && !address.Equals(IPAddress.IPv6Any);
+    }
+
     internal static IPAddress? Current()
     {
         if (!RadminPlatform.Current.Supported) return null;
@@ -42,7 +63,10 @@ internal static class RadminNetwork
         if (!OperatingSystem.IsWindows()) return null;
         try
         {
-            foreach (var adapter in NetworkInterface.GetAllNetworkInterfaces())
+            var adapters = NetworkInterface.GetAllNetworkInterfaces();
+            // The virtual adapter can retain its address when Wi-Fi or Ethernet goes down.
+            if (!adapters.Any(HasUplinkAddress)) return null;
+            foreach (var adapter in adapters)
             {
                 if (adapter.OperationalStatus != OperationalStatus.Up ||
                     !IsAdapter(adapter.Name,adapter.Description)) continue;

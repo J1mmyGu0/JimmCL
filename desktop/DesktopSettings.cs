@@ -39,6 +39,7 @@ public sealed partial class DesktopSettings
     public bool Animations { get; set; } = true;
     public bool ShowStartupLogo { get; set; } = true;
     public bool Compact { get; set; }
+    public HashSet<string> CollapsedSidebars { get; set; } = [];
     public string LinkPlayerName { get; set; } = "";
     public bool? PreferMicrosoft { get; set; }
     public string ProfileSkin { get; set; } = "";
@@ -143,6 +144,7 @@ public sealed partial class DesktopSettings
 
     public void Normalize(string data)
     {
+        CollapsedSidebars ??= [];
         Theme = Theme == 0 ? 0 : 42;
         DownloadThreads = Math.Clamp(DownloadThreads, 1, 256);
         DownloadSpeed = Math.Clamp(DownloadSpeed, 0, 42);

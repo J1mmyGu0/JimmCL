@@ -106,6 +106,9 @@ internal static class AppearanceChecks
         Settle();
         require(Visible<TextBlock>().Single(t => t.Name == "LabAboutVersion").Text == "2.0.003" && Has("PCL 原作者"),
             "about should show JimmCL 2.0.003 and keep the original author credit");
+        require(Visible<SelectableTextBlock>().Any(t => t.Text?.Contains("1135741043") == true) &&
+            Visible<Button>().Any(b => b.Name == "BtnAboutWebsite" && ToolTip.GetTip(b) as string == "https://jimmcl.yjlt.top/") &&
+            Visible<Button>().Any(b => b.Name == "BtnAboutCopyGroup"), "About exposes the QQ group and website");
         NoPclVersion();
         capture("about-version");
         var updates = Visible<Button>().Single(b => b.Name == "BtnAboutUpdate");

@@ -56,7 +56,7 @@ internal sealed class RadminFriendLink(DesktopContext ctx,X509Certificate2 ident
                             "無法使用 Radmin LAN 的網路連接埠 45457。請檢查是否有其他啟動器正在執行。"));
                     }
                 }
-                await Task.Delay(Online ? 5000 : 2500,token);
+                await Task.Delay(Online ? 1000 : 2500,token);
             }
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested) { }

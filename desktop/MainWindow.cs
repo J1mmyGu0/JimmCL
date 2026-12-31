@@ -85,10 +85,10 @@ public sealed partial class MainWindow : Window
                 await (firstPage ?? Navigate("home"));
                 firstPage = null;
                 if (disposed) return;
-                _ = RestoreFriendsAsync();
-                // Keep optional checks off the initial layout and entrance animation.
+                // Keep optional startup work off the entrance animation.
                 await windowReady.Task.WaitAsync(closing.Token);
                 if (disposed) return;
+                _ = RestoreFriendsAsync();
                 _ = NotifyGameUpdates(closing.Token);
                 await updates.CheckOnStartupAsync(closing.Token);
             }

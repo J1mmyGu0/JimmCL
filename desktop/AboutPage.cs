@@ -1,6 +1,7 @@
 using System.Runtime.InteropServices;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Input.Platform;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
@@ -140,8 +141,36 @@ public sealed partial class MainWindow
                 AboutLink(T("赞助原作者","Support the PCL author","贊助原作者"),"https://meloong.com/afd/a/LTCat",true)
             }
         };
+        const string groupNumber = "1135741043";
+        var website = AboutLink("https://jimmcl.yjlt.top/", "https://jimmcl.yjlt.top/", true);
+        website.Name = "BtnAboutWebsite";
+        var copyGroup = Click(T("复制群号","Copy group number","複製群號"), () => { });
+        copyGroup.Name = "BtnAboutCopyGroup";
+        copyGroup.Click += async (_,_) =>
+        {
+            try
+            {
+                if (Clipboard is not { } clipboard) throw new InvalidOperationException();
+                await clipboard.SetTextAsync(groupNumber);
+                Report(T("已复制 QQ 群号。","QQ group number copied.","已複製 QQ 群號。"));
+            }
+            catch (Exception)
+            {
+                Report(T("无法复制，请手动选择群号。","Could not copy. Select the number manually.","無法複製，請手動選取群號。"), HintKind.Red);
+            }
+        };
+        var community = new WrapPanel
+        {
+            ItemSpacing = 12, LineSpacing = 6,
+            Children =
+            {
+                new SelectableTextBlock { Text = T("QQ 交流群 ","QQ community group ","QQ 交流群 ") + groupNumber,
+                    VerticalAlignment = VerticalAlignment.Center },
+                copyGroup, website
+            }
+        };
         var support = Card(Text(T("使用条款与支持","Terms and support","使用條款與支援"),17),
-            new StackPanel { Margin = new Thickness(10,2,10,4), Spacing = 12, Children = { actions,links } });
+            new StackPanel { Margin = new Thickness(10,2,10,4), Spacing = 12, Children = { actions,community,links } });
         var acknowledgements = Card(Text(T("特别鸣谢","Special thanks","特別鳴謝"),17),AboutAcknowledgements());
         var licenses = new StackPanel { Margin = new Thickness(24,2,24,18), Spacing = 18 };
         var copyright = MyCard.Collapsible(T("许可与版权声明","Licenses and copyright","授權與著作權聲明"),licenses,

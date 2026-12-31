@@ -75,8 +75,7 @@ internal sealed partial class HorizonStore
                     string url = Text(fileToken, "url");
                     if (sha.Length != 64 || !sha.All(Uri.IsHexDigit) || size <= 0 || string.IsNullOrWhiteSpace(url))
                         continue;
-                    string game = Text(versionToken, "game");
-                    if (!string.IsNullOrWhiteSpace(game) && game != "26.3") continue;
+                    string game = Text(versionToken, "game").Trim();
                     string api = Text(versionToken, "api");
                     var capabilities = new List<string>();
                     ReadStrings(versionToken, "capabilities", capabilities);
@@ -91,7 +90,7 @@ internal sealed partial class HorizonStore
                         Published = Text(versionToken, "published"),
                         Changelog = Text(versionToken, "changelog"),
                         Api = api,
-                        Game = string.IsNullOrWhiteSpace(game) ? "26.3" : game,
+                        Game = game,
                         Side = Text(versionToken, "side"),
                         IsNative = isNative,
                         File = new HorizonModFile

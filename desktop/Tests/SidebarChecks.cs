@@ -124,7 +124,12 @@ internal static class SidebarChecks
         require(!original.IsEffectivelyVisible && Visible<Grid>().Any(g => g.Name == "PanLaunchCompact"),
             "compact home swaps only the left controls");
         capture("sidebar-home");
+        var context = (DesktopContext)typeof(MainWindow).GetField("ctx", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(w)!;
+        require(LocalState.Load(context.Data).CollapsedSidebars.Contains("home"),
+            "collapsed home sidebar is saved for the next launch");
         ToggleTo(false,keyboard:true);
+        require(!LocalState.Load(context.Data).CollapsedSidebars.Contains("home"),
+            "expanding the home sidebar clears its persisted state");
         require(original.IsEffectivelyVisible && original.Bounds.Width == 300,"keyboard restores the original login pane");
         if (motion)
         {

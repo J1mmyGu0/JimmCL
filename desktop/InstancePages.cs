@@ -49,10 +49,15 @@ public sealed partial class MainWindow
             if (!icons.TryGetValue(path, out var icon) && File.Exists(path))
             {
                 using var source = File.OpenRead(path);
-                icon = Bitmap.DecodeToWidth(source, 96);
+                icon = Path.IsPathFullyQualified(name) ? Bitmap.DecodeToWidth(source, 96) : new Bitmap(source);
                 icons[path] = icon;
             }
-            if (icon != null) return new Image { Source = icon, Width = size, Height = size, Stretch = Stretch.Uniform };
+            if (icon != null)
+            {
+                var image = new Image { Source = icon, Width = size, Height = size, Stretch = Stretch.Uniform };
+                RenderOptions.SetBitmapInterpolationMode(image, BitmapInterpolationMode.HighQuality);
+                return image;
+            }
         }
         catch (Exception) { /* An obsolete custom icon should not block game selection. */ }
         return InstanceGlyph(Icons.Overview, InstanceAccent, size);
@@ -558,6 +563,12 @@ public sealed partial class MainWindow
             {
                 string pageKey = ViewKey() + (hidden ? "\0hidden" : "");
                 body.BeginLoad();
+                if (OperatingSystem.IsMacOS() && clients.LunarClient.FindLauncher(preferences.LunarLauncherPath) == null)
+                {
+                    if (await clients.LunarClient.DiscoverLauncherAsync(preferences.LunarLauncherPath, token) != null &&
+                        revision == currentRevision) BuildMenu();
+                    token.ThrowIfCancellationRequested();
+                }
                 async Task<TList> Read<TList>(Func<TList> read)
                 {
                     // As in PageSelectRight's loader, don't flash a loading card

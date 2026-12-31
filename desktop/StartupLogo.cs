@@ -52,12 +52,13 @@ internal sealed class StartupLogo : Window
     internal void FadeOut(bool animate)
     {
         if (!animate) { Dismiss(); return; }
-        long start = Stopwatch.GetTimestamp();
+        long? start = null;
         RequestAnimationFrame(Frame);
         void Frame(TimeSpan _)
         {
             if (!IsVisible) return;
-            double t = Stopwatch.GetElapsedTime(start).TotalMilliseconds / 400;
+            start ??= Stopwatch.GetTimestamp();
+            double t = Stopwatch.GetElapsedTime(start.Value).TotalMilliseconds / 400;
             if (t >= 1) { Dismiss(); return; }
             ((Image)Content!).Opacity = 1 - t;
             RequestAnimationFrame(Frame);
