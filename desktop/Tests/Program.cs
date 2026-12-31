@@ -110,14 +110,15 @@ internal static class LayoutTests
             Console.WriteLine($"PASS {checks} Microsoft account assertions");
             return;
         }
-        Require(JimmCL.Desktop.Updates.UpdateReleaseParser.CurrentVersion() == "2.0.003" &&
-            JimmCL.Desktop.Updates.UpdateReleaseParser.IsNewerVersion("2.0.003","1.3.007") &&
-            JimmCL.Desktop.Updates.UpdateReleaseParser.IsNewerVersion("2.0.003","2.0.0") &&
-            JimmCL.Desktop.Updates.UpdateReleaseParser.IsNewerVersion("2.0.003","2.0.001") &&
-            JimmCL.Desktop.Updates.UpdateReleaseParser.IsNewerVersion("2.0.003","2.0.002") &&
-            !JimmCL.Desktop.Updates.UpdateReleaseParser.IsNewerVersion("2.0.002","2.0.003") &&
-            !JimmCL.Desktop.Updates.UpdateReleaseParser.IsNewerVersion("2.0.003","2.0.003") &&
-            !JimmCL.Desktop.Updates.UpdateReleaseParser.IsNewerVersion("2.0.003","2.0.1") &&
+        Require(JimmCL.Desktop.Updates.UpdateReleaseParser.CurrentVersion() == "2.0.004" &&
+            JimmCL.Desktop.Updates.UpdateReleaseParser.IsNewerVersion("2.0.004","1.3.007") &&
+            JimmCL.Desktop.Updates.UpdateReleaseParser.IsNewerVersion("2.0.004","2.0.0") &&
+            JimmCL.Desktop.Updates.UpdateReleaseParser.IsNewerVersion("2.0.004","2.0.001") &&
+            JimmCL.Desktop.Updates.UpdateReleaseParser.IsNewerVersion("2.0.004","2.0.002") &&
+            JimmCL.Desktop.Updates.UpdateReleaseParser.IsNewerVersion("2.0.004","2.0.003") &&
+            !JimmCL.Desktop.Updates.UpdateReleaseParser.IsNewerVersion("2.0.003","2.0.004") &&
+            !JimmCL.Desktop.Updates.UpdateReleaseParser.IsNewerVersion("2.0.004","2.0.004") &&
+            !JimmCL.Desktop.Updates.UpdateReleaseParser.IsNewerVersion("2.0.004","2.0.1") &&
             !JimmCL.Desktop.Updates.UpdateReleaseParser.IsNewerVersion("2.0.0","2.0.0") &&
             JimmCL.Desktop.Updates.UpdateReleaseParser.IsNewerVersion("2.0.0","1.3.007") &&
             JimmCL.Desktop.Updates.UpdateReleaseParser.IsNewerVersion("2.0.0","2.0.0-pre.4") &&

@@ -104,8 +104,8 @@ internal static class AppearanceChecks
         w.OpenPage("about");
         Wait(() => Visible<TextBlock>().Any(t => t.Name == "LabAboutVersion"), "about page");
         Settle();
-        require(Visible<TextBlock>().Single(t => t.Name == "LabAboutVersion").Text == "2.0.003" && Has("PCL 原作者"),
-            "about should show JimmCL 2.0.003 and keep the original author credit");
+        require(Visible<TextBlock>().Single(t => t.Name == "LabAboutVersion").Text == "2.0.004" && Has("PCL 原作者"),
+            "about should show JimmCL 2.0.004 and keep the original author credit");
         require(Visible<SelectableTextBlock>().Any(t => t.Text?.Contains("1135741043") == true) &&
             Visible<Button>().Any(b => b.Name == "BtnAboutWebsite" && ToolTip.GetTip(b) as string == "https://jimmcl.yjlt.top/") &&
             Visible<Button>().Any(b => b.Name == "BtnAboutCopyGroup"), "About exposes the QQ group and website");
@@ -115,10 +115,10 @@ internal static class AppearanceChecks
         updates.BringIntoView();
         pump(60);
         click(updates);
-        Wait(() => Has("更新设置") && Has("JimmCL 2.0.003"), "updates page version");
+        Wait(() => Has("更新设置") && Has("JimmCL 2.0.004"), "updates page version");
         Settle();
         NoPclVersion();
-        require(Visible<TextBlock>().Single(t => t.Text == "JimmCL 2.0.003").Classes.Contains("versionHeading"),
+        require(Visible<TextBlock>().Single(t => t.Text == "JimmCL 2.0.004").Classes.Contains("versionHeading"),
             "update version must use the same legible numeric face as release headings");
         capture("updates-version");
         w.ShowHome();
