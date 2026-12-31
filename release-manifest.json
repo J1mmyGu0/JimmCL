@@ -542,9 +542,14 @@
           "size": 1105920
         },
         {
-          "sha": "33d00dda7f6930dac5b3fcc320032945fc43e15c",
+          "sha": "2ffdbda5b058a4b9ce8095e2644323d2d51a5734",
           "offset": 5529600,
-          "size": 3323321
+          "size": 2073600
+        },
+        {
+          "sha": "b125c24603ede908d370539c935ca0a11b7642db",
+          "offset": 7603200,
+          "size": 1249721
         },
         {
           "sha": "083be1e1dcf27d3bd6f1f5100d1058533015b537",
@@ -612,9 +617,14 @@
           "size": 1105920
         },
         {
-          "sha": "98168043ca34334893eb6269e601583e480a2583",
+          "sha": "b8921bb302f6b3c854e1de4e60ca38e6f23a7535",
           "offset": 22123975,
-          "size": 2211840
+          "size": 2073600
+        },
+        {
+          "sha": "29272c5256510f2db41754db0b333a0f385630a2",
+          "offset": 24197575,
+          "size": 138240
         },
         {
           "sha": "3e113856a8157502cd244c7c6c76eafa52999ca9",
@@ -751,64 +761,129 @@
       "sha256": "624314e73c8199768ee2b7198ded22ace10851ac2d022e6ab9d6fe72ba567846",
       "parts": [
         {
-          "sha": "11e888f076cbca001ad68c8576e3fbc4f0935f88",
+          "sha": "e00c2df8cc24f7aebdeef7fa11ae81b07dc56b22",
           "offset": 0,
-          "size": 4423680
+          "size": 2073600
         },
         {
-          "sha": "f8b215c3134de2e733214b598aebee36690698ee",
-          "offset": 4423680,
-          "size": 4423680
+          "sha": "eda3e0ce449542accb54f0e1679e7af117e4054a",
+          "offset": 2073600,
+          "size": 2073600
         },
         {
-          "sha": "d010d3515d716ef67bb39c116efbbb4ae52a129d",
-          "offset": 8847360,
-          "size": 4423680
+          "sha": "de315105088b62f355de8ef8f2978a24b7f570b8",
+          "offset": 4147200,
+          "size": 2073600
         },
         {
-          "sha": "49af82a1ab6e7dfbf016120a5e79d70219825d05",
-          "offset": 13271040,
-          "size": 4423680
+          "sha": "96135c704b0c89ef60bf663bdb19ecacaf1a2541",
+          "offset": 6220800,
+          "size": 2073600
         },
         {
-          "sha": "54af37dd17cd52b4130d00d97efcff1da1a5bd54",
-          "offset": 17694720,
-          "size": 4423680
+          "sha": "c53fb7f8bb2cd5da757031f08156f5fdf022c0a1",
+          "offset": 8294400,
+          "size": 2073600
         },
         {
-          "sha": "9f9ba3813160fcdc95b9ba372e7b1169cd1f18f3",
-          "offset": 22118400,
-          "size": 4423680
+          "sha": "6863599d5ee7e40573eef8b824d81f9a106dd4d7",
+          "offset": 10368000,
+          "size": 2073600
         },
         {
-          "sha": "a4d15bc1856d1a009800a40f77f9befb3db4a9e8",
-          "offset": 26542080,
-          "size": 4423680
+          "sha": "6851185efa2430c7dc73a113bf89959306d91d9a",
+          "offset": 12441600,
+          "size": 2073600
         },
         {
-          "sha": "a8c9fd418d33eebee9d016f75282d058616705f6",
-          "offset": 30965760,
-          "size": 4423680
+          "sha": "ac889c667aeaea8b6c712974fde1737a80e8d1e1",
+          "offset": 14515200,
+          "size": 2073600
         },
         {
-          "sha": "99ba311147176fd36457ca23a4ee80098310f437",
-          "offset": 35389440,
-          "size": 4423680
+          "sha": "54da1ed7aba7939f1966a78edca7641d87105384",
+          "offset": 16588800,
+          "size": 2073600
         },
         {
-          "sha": "1c041a6aebd1638f11d3ec37d89f02edabebcd97",
-          "offset": 39813120,
-          "size": 4423680
+          "sha": "93aef2907821ada80b6b4ce6e0cdd1ca27fbf783",
+          "offset": 18662400,
+          "size": 2073600
         },
         {
-          "sha": "74ec54120484338980be5a962b7a2756aff94b8e",
-          "offset": 44236800,
-          "size": 4423680
+          "sha": "7015a357eabd360e822a43d6f7512bc205058c1e",
+          "offset": 20736000,
+          "size": 2073600
         },
         {
-          "sha": "41fa7c176f8c9b2100ba92442f89ca29603087fc",
-          "offset": 48660480,
-          "size": 2869648
+          "sha": "ebeb192d620adfe9925d0b22996cac04e1863126",
+          "offset": 22809600,
+          "size": 2073600
+        },
+        {
+          "sha": "2d9ea678c025d42bd1976578e2d6477fe0cf5a62",
+          "offset": 24883200,
+          "size": 2073600
+        },
+        {
+          "sha": "498355b2a5d48e5bffea2e5220ddfbdd48b4f612",
+          "offset": 26956800,
+          "size": 2073600
+        },
+        {
+          "sha": "0a5602e97de9812e51f500177e4ce1ab904938f9",
+          "offset": 29030400,
+          "size": 2073600
+        },
+        {
+          "sha": "e631038f43696362762c979c097bb4d4a00b5481",
+          "offset": 31104000,
+          "size": 2073600
+        },
+        {
+          "sha": "a29bb399a95cffe804703a2a1573bf2a74125ad9",
+          "offset": 33177600,
+          "size": 2073600
+        },
+        {
+          "sha": "73d86412e8e0a24351c8e2ed00546ebe3109afb6",
+          "offset": 35251200,
+          "size": 2073600
+        },
+        {
+          "sha": "110ae2139fd9e569567661a4a6fde60e51e60aa1",
+          "offset": 37324800,
+          "size": 2073600
+        },
+        {
+          "sha": "6d70c097eaa30722cfdcc60ea8f204932f5ddf4f",
+          "offset": 39398400,
+          "size": 2073600
+        },
+        {
+          "sha": "009ffcbe127ce126aa94510410c4113ce9d531ef",
+          "offset": 41472000,
+          "size": 2073600
+        },
+        {
+          "sha": "611aec9191ccc69f9bb7f4fdb0523737f0031fd2",
+          "offset": 43545600,
+          "size": 2073600
+        },
+        {
+          "sha": "b471804345ed0ba79425b2ad9e8eac810e383864",
+          "offset": 45619200,
+          "size": 2073600
+        },
+        {
+          "sha": "9df5272f73458223bce3c11728ba7cdb9fe4cde8",
+          "offset": 47692800,
+          "size": 2073600
+        },
+        {
+          "sha": "ebdeb19b0ba9d4a60020a34128d469cb1590c381",
+          "offset": 49766400,
+          "size": 1763728
         }
       ]
     },
@@ -818,64 +893,134 @@
       "sha256": "06db298a99e2e41cf8ab234277a355b3691e0047cccddc75d0bd548ad6179a27",
       "parts": [
         {
-          "sha": "e80b733ed73149077924d73011c648a6daa4df0f",
+          "sha": "05b5bde4cd1f2bb036f6c5115f400b127d9fcd47",
           "offset": 0,
-          "size": 4423680
+          "size": 2073600
         },
         {
-          "sha": "9f041d9e3248890817d0382ec67ec7631241b6e6",
-          "offset": 4423680,
-          "size": 4423680
+          "sha": "3714495ec81314daa6eed1a9c25696bc0ff706bf",
+          "offset": 2073600,
+          "size": 2073600
         },
         {
-          "sha": "549c91d6566735517ada9be4733394d8a0e71b58",
-          "offset": 8847360,
-          "size": 4423680
+          "sha": "e0ab89c4353b106a196b7f4596503ba7e351e25c",
+          "offset": 4147200,
+          "size": 2073600
         },
         {
-          "sha": "0f1ff0c417e2f553ac791ac7d323db46fbb397f9",
-          "offset": 13271040,
-          "size": 4423680
+          "sha": "c805e6b503b6560b1faf8b7d4b156a1a4040fdc4",
+          "offset": 6220800,
+          "size": 2073600
         },
         {
-          "sha": "2be8513016b0f9d301c8d8a9d0756145546a4d6c",
-          "offset": 17694720,
-          "size": 4423680
+          "sha": "9d043e4c6d0639329830f14b387d670305125ae0",
+          "offset": 8294400,
+          "size": 2073600
         },
         {
-          "sha": "c72b5c37cb2099e87dce1e5c7cabf9517175477a",
-          "offset": 22118400,
-          "size": 4423680
+          "sha": "6289cccd0eedfd18b23bd03799004e36f770a817",
+          "offset": 10368000,
+          "size": 2073600
         },
         {
-          "sha": "ab05b73e053f6b7664834e62e9eee06d586e397f",
-          "offset": 26542080,
-          "size": 4423680
+          "sha": "538b34eafa44ee2a162694c8b6e189ba031852de",
+          "offset": 12441600,
+          "size": 2073600
         },
         {
-          "sha": "b87b07b1a85606a795c282089c236900b24edb91",
-          "offset": 30965760,
-          "size": 4423680
+          "sha": "55b74ee01e00e9702a9bdf5b6c6a5d794b7d4589",
+          "offset": 14515200,
+          "size": 2073600
         },
         {
-          "sha": "77a5e1739fe2653512c797ea5f3e7b73602d1917",
-          "offset": 35389440,
-          "size": 4423680
+          "sha": "b8adbb91ef4d0c91062856a0a6ea02f6975065f1",
+          "offset": 16588800,
+          "size": 2073600
         },
         {
-          "sha": "c627bea7ef9af5138b5eb3ea966642e1ac68a8a5",
-          "offset": 39813120,
-          "size": 4423680
+          "sha": "6dfbe1a247afd625bbf0dd9a698fb4606465cd9c",
+          "offset": 18662400,
+          "size": 2073600
         },
         {
-          "sha": "6fcf8e6987b6c2e513a75ce4dcea18708468074e",
-          "offset": 44236800,
-          "size": 4423680
+          "sha": "8297a99d33c85f85fbb93ed8b29aae88744ec041",
+          "offset": 20736000,
+          "size": 2073600
         },
         {
-          "sha": "61e479ea28c3648497a85ec7d17153b1c0130aec",
-          "offset": 48660480,
-          "size": 4180644
+          "sha": "a15f0d1d23f8166750122e6fee0559323117999b",
+          "offset": 22809600,
+          "size": 2073600
+        },
+        {
+          "sha": "125ecaa834587874ec8ff5d96363842a7fa08fc4",
+          "offset": 24883200,
+          "size": 2073600
+        },
+        {
+          "sha": "3c5fdaa7d174182aef46f22a56b1fd3ba267a9a3",
+          "offset": 26956800,
+          "size": 2073600
+        },
+        {
+          "sha": "46a5f86b6d11b912fb0ff4eafef72b6a9b6f0b72",
+          "offset": 29030400,
+          "size": 2073600
+        },
+        {
+          "sha": "9ca90d4be8098fac84a0e98f96f62a4df73d37a9",
+          "offset": 31104000,
+          "size": 2073600
+        },
+        {
+          "sha": "05a59715319d98e88197a3141bb86eb8a8e01a1e",
+          "offset": 33177600,
+          "size": 2073600
+        },
+        {
+          "sha": "6e9e1f7de509a6d06e9f3c6668fe6857ed6f0865",
+          "offset": 35251200,
+          "size": 2073600
+        },
+        {
+          "sha": "083b20ad8ceb20cd81669637b104fbd28cb808cb",
+          "offset": 37324800,
+          "size": 2073600
+        },
+        {
+          "sha": "9d9209fd10e8829b33e36d7bd7a4c4e2935ac33e",
+          "offset": 39398400,
+          "size": 2073600
+        },
+        {
+          "sha": "7e4226c2038aa61c10da6cbd314272a39575f2aa",
+          "offset": 41472000,
+          "size": 2073600
+        },
+        {
+          "sha": "da6b20a401c730bcffb27e8562b3772bd83afb3b",
+          "offset": 43545600,
+          "size": 2073600
+        },
+        {
+          "sha": "9a68577a2156533fc6f9560e6e4c177f568c0926",
+          "offset": 45619200,
+          "size": 2073600
+        },
+        {
+          "sha": "8bab25689919cdd7b74f51a551de09eb8fb5eb24",
+          "offset": 47692800,
+          "size": 2073600
+        },
+        {
+          "sha": "47d7ecc464d53916520a8944c464eaadb5eac7d9",
+          "offset": 49766400,
+          "size": 2073600
+        },
+        {
+          "sha": "7ffa7382653083787e3d6f041219ec08361e04d7",
+          "offset": 51840000,
+          "size": 1001124
         }
       ]
     },
@@ -910,9 +1055,14 @@
           "size": 1105920
         },
         {
-          "sha": "65ea1aa5b4c782b91c2eeb1636249fbf679e4aa1",
+          "sha": "bf872ad470ee16dd90725674e5fee46356139bf0",
           "offset": 5529600,
-          "size": 3322293
+          "size": 2073600
+        },
+        {
+          "sha": "2bbc1a60beb532a3c39e5ef74a8c6b4795c6fd73",
+          "offset": 7603200,
+          "size": 1248693
         },
         {
           "sha": "719c035fe2243065f98248a9a2eb7bb7f2745838",
@@ -1097,9 +1247,14 @@
       "sha256": "3f50fc5afc2ff916851ae2ca75b7e7b8ca14f50b683d5489d8f3f344662cc046",
       "parts": [
         {
-          "sha": "a986180dfd2f483969254532f2b85208f1058598",
+          "sha": "26c68e92328d1a75b3298af4f4dec85a38155ba8",
           "offset": 0,
-          "size": 3317572
+          "size": 2073600
+        },
+        {
+          "sha": "453d30b9790c6303d4b85dd03176576b76f293ce",
+          "offset": 2073600,
+          "size": 1243972
         },
         {
           "sha": "8a80c37e8501492d5cf3ef67a45482dfe48406cc",
@@ -1112,59 +1267,114 @@
           "size": 1105920
         },
         {
-          "sha": "0bdf81a5d7dbd3e4ba51911f07aa68f5bfbec694",
+          "sha": "56e997baa9fdb6c933a7f11a9636605dce45b7d6",
           "offset": 5529412,
-          "size": 4423680
+          "size": 2073600
         },
         {
-          "sha": "15b2d0a40dd82433c3c6f033403a75f81c87d00b",
-          "offset": 9953092,
-          "size": 4423680
+          "sha": "15bf9c71fd271ebe6a84b4b26ccd1c72803de3df",
+          "offset": 7603012,
+          "size": 2073600
         },
         {
-          "sha": "4c858ce9aebccca98856903ff07755b953a8855f",
-          "offset": 14376772,
-          "size": 4423680
+          "sha": "97c342542426b5639940227f080aef4da1fe178d",
+          "offset": 9676612,
+          "size": 2073600
         },
         {
-          "sha": "dc16e4aa56d3d2f6c47e7ab49bec58d9059cf39d",
-          "offset": 18800452,
-          "size": 4423680
+          "sha": "ab4ffa4f7ca8fb4e7e9ccd4a51246f7c49b171d4",
+          "offset": 11750212,
+          "size": 2073600
         },
         {
-          "sha": "4e55d419f0933a663106f78a81ab67db6ad513e5",
-          "offset": 23224132,
-          "size": 4423680
+          "sha": "4f05cb0fd82bbc662878a514d6a4936f9de92021",
+          "offset": 13823812,
+          "size": 2073600
         },
         {
-          "sha": "4047074d0262bc6e4ef482b2428bec0f83341552",
-          "offset": 27647812,
-          "size": 4423680
+          "sha": "14f6e50fa79675c7022a8f966cc0592c0712beec",
+          "offset": 15897412,
+          "size": 2073600
         },
         {
-          "sha": "8026cb981dc6341aa42160c126a1739d1cddb1e8",
-          "offset": 32071492,
-          "size": 4423680
+          "sha": "a9c153871b73ba99a77aa7775c86af56168379e9",
+          "offset": 17971012,
+          "size": 2073600
         },
         {
-          "sha": "497eea57cea4f2a788c88ac8b6ba2661239bb75b",
-          "offset": 36495172,
-          "size": 4423680
+          "sha": "4b960e9ca9c6072d0a17c07fbe0132361af6e0a9",
+          "offset": 20044612,
+          "size": 2073600
         },
         {
-          "sha": "ecbf1b9de03b841553d8fdb7514082fe3dbda01f",
-          "offset": 40918852,
-          "size": 4423680
+          "sha": "5d06f4e8beb82db832491ec1598887d8a5a7fdee",
+          "offset": 22118212,
+          "size": 2073600
         },
         {
-          "sha": "f1aecc7c5f0dabbd0877d9a8d0834f5da5fbfa80",
-          "offset": 45342532,
-          "size": 4423680
+          "sha": "c8e4b67a4264ce1f0d8dd88a9d50162b41476306",
+          "offset": 24191812,
+          "size": 2073600
         },
         {
-          "sha": "01627ffdbb7ada1a91002b8101c5ef5ad0d8dcde",
-          "offset": 49766212,
-          "size": 469517
+          "sha": "133fc446fcf5fd93df66515b76e1b8e10a004933",
+          "offset": 26265412,
+          "size": 2073600
+        },
+        {
+          "sha": "bae17fc8a6ff681d069c0934a92d7632e6d434a5",
+          "offset": 28339012,
+          "size": 2073600
+        },
+        {
+          "sha": "75d1bd16a44fc2a717fa2bc717492fd8ae55e077",
+          "offset": 30412612,
+          "size": 2073600
+        },
+        {
+          "sha": "ba6d16fed97fc5534225cf109367bdc20d0a4ea9",
+          "offset": 32486212,
+          "size": 2073600
+        },
+        {
+          "sha": "31996e5f68f91d4686f1907b8ebd04c5d41c4e74",
+          "offset": 34559812,
+          "size": 2073600
+        },
+        {
+          "sha": "d81e8b20c9e1e164e5ebbf6a95501b8423339807",
+          "offset": 36633412,
+          "size": 2073600
+        },
+        {
+          "sha": "1d88e35bdb5c889dce51ab06cd1c082729957fc6",
+          "offset": 38707012,
+          "size": 2073600
+        },
+        {
+          "sha": "6bf29fe8bcda30afccd98965dc349f81f18caea2",
+          "offset": 40780612,
+          "size": 2073600
+        },
+        {
+          "sha": "14693a5ede0c30bcb7d9dd972cda02b47f5c0564",
+          "offset": 42854212,
+          "size": 2073600
+        },
+        {
+          "sha": "b1131a5f06eba440001cda00527946d7b3014ca2",
+          "offset": 44927812,
+          "size": 2073600
+        },
+        {
+          "sha": "4a7571eb0a32af9b26a1f5a41c7775f2ce2672f4",
+          "offset": 47001412,
+          "size": 2073600
+        },
+        {
+          "sha": "92ab47a561dd341708d62d8d020de11a70b1cea8",
+          "offset": 49075012,
+          "size": 1160717
         }
       ]
     },
@@ -1199,9 +1409,14 @@
           "size": 1105920
         },
         {
-          "sha": "0c34225569f4700382e182009d368de0fbc39090",
+          "sha": "dba32f06d6877bad7bc20c66cf9e09dd355d0d62",
           "offset": 5529600,
-          "size": 3323325
+          "size": 2073600
+        },
+        {
+          "sha": "a8c9b8311c41d70a65bed95a75468fd10e7166cd",
+          "offset": 7603200,
+          "size": 1249725
         },
         {
           "sha": "8aef27682a3217a086100b6a90e2b7db9d1bf4c6",
@@ -1396,64 +1611,124 @@
       "sha256": "9d2f2cb5d1814c92a15ba2ebf54ecad7bab6155ee79670826c9f275b2c11b381",
       "parts": [
         {
-          "sha": "0193572fc043b44d1a24179ef99f9b7d60f54391",
+          "sha": "70599e091bbccc3a27965dd21ea2059ea4d84ba8",
           "offset": 0,
-          "size": 4423680
+          "size": 2073600
         },
         {
-          "sha": "b1c099f2a5fc43d0bd21abd23b3ae881cbc5b628",
-          "offset": 4423680,
-          "size": 4423680
+          "sha": "11f9938b4ef74683fece80f1a3b1a3682abf8dab",
+          "offset": 2073600,
+          "size": 2073600
         },
         {
-          "sha": "dc7d7928f9b05ea2bc562fb263d4325ef76f5d95",
-          "offset": 8847360,
-          "size": 4423680
+          "sha": "7ee53a6c278763df24dfa9f7baff53be8103cee3",
+          "offset": 4147200,
+          "size": 2073600
         },
         {
-          "sha": "3dad98d1f501000e5216becaad1d15aba3dc091b",
-          "offset": 13271040,
-          "size": 4423680
+          "sha": "59a6212d4c5bf0f6809f9655de95560eee3594df",
+          "offset": 6220800,
+          "size": 2073600
         },
         {
-          "sha": "2106799114667aeacbffacc18b18ec71afa84aad",
-          "offset": 17694720,
-          "size": 4423680
+          "sha": "3cc36e474aa2672c55360ec91fbfcc66159dba72",
+          "offset": 8294400,
+          "size": 2073600
         },
         {
-          "sha": "1b569bfc6e75eb51a348feb78e31fc54071e407b",
-          "offset": 22118400,
-          "size": 4423680
+          "sha": "d8aed179444989f41b495fab242d244b1943999d",
+          "offset": 10368000,
+          "size": 2073600
         },
         {
-          "sha": "f367c9196c2cb8c11f437a55364fbf8bb82eb26c",
-          "offset": 26542080,
-          "size": 4423680
+          "sha": "e26f11d957d517e3c91d6f63aaf3fb5568237049",
+          "offset": 12441600,
+          "size": 2073600
         },
         {
-          "sha": "0ada421b37f95a5ccdf34ab47c2cc576d1d58639",
-          "offset": 30965760,
-          "size": 4423680
+          "sha": "083bd63966e779b3d0aa311108fe8cdee6b05f9b",
+          "offset": 14515200,
+          "size": 2073600
         },
         {
-          "sha": "10b2fa3886ceec8292aaa41b83741e28ad5c3626",
-          "offset": 35389440,
-          "size": 4423680
+          "sha": "aec4ae8ace0f66f4fc036c2ec030fc882a3e9f24",
+          "offset": 16588800,
+          "size": 2073600
         },
         {
-          "sha": "58f26fba11b11758b447acc8daf600309083d540",
-          "offset": 39813120,
-          "size": 4423680
+          "sha": "dc42bc39e449421bbbd6c6b89a1bd3e060e068a0",
+          "offset": 18662400,
+          "size": 2073600
         },
         {
-          "sha": "671def9c88819c477974057019ffa4c676857f60",
-          "offset": 44236800,
-          "size": 4423680
+          "sha": "9a9cd236d399220175b1a995fa85db86f3e4882c",
+          "offset": 20736000,
+          "size": 2073600
         },
         {
-          "sha": "4f5b6cae8b2c912a1813a3cc7990cbf48b152f66",
-          "offset": 48660480,
-          "size": 417766
+          "sha": "5473bbf61c32ef25803902b8f94638f8025af2ae",
+          "offset": 22809600,
+          "size": 2073600
+        },
+        {
+          "sha": "29de8c24826f9526e362cf8de041d2c51e6530ae",
+          "offset": 24883200,
+          "size": 2073600
+        },
+        {
+          "sha": "f2cf669368edf69eff7601bda169b2f7b0c2c079",
+          "offset": 26956800,
+          "size": 2073600
+        },
+        {
+          "sha": "390a367d67573db8522b88a7da5763dadb16a030",
+          "offset": 29030400,
+          "size": 2073600
+        },
+        {
+          "sha": "5d2f0ea9794e68999a526d26a1184ebc46e9d79f",
+          "offset": 31104000,
+          "size": 2073600
+        },
+        {
+          "sha": "4db50d042eb9e2e6d3a19cd7d532dd824d29ddb0",
+          "offset": 33177600,
+          "size": 2073600
+        },
+        {
+          "sha": "145736db9996cccafe1ef720f2b68b82b080d7a8",
+          "offset": 35251200,
+          "size": 2073600
+        },
+        {
+          "sha": "3475a72448b0274c5732d4c9a5a3a344eac98b69",
+          "offset": 37324800,
+          "size": 2073600
+        },
+        {
+          "sha": "4fb862aa4c64cc9fcb09fc7224fd0a8c74959a16",
+          "offset": 39398400,
+          "size": 2073600
+        },
+        {
+          "sha": "1ab90c8d3c70a5c5f89d3c991053b2e2b4afe176",
+          "offset": 41472000,
+          "size": 2073600
+        },
+        {
+          "sha": "d1c3ba00af0c4418111e1eb2dec8232c971dd067",
+          "offset": 43545600,
+          "size": 2073600
+        },
+        {
+          "sha": "cf0bc98035a59f11edff65d7f9f41c1b157c85f3",
+          "offset": 45619200,
+          "size": 2073600
+        },
+        {
+          "sha": "f58f01098de5dd080b07e7e7647344f1728c4944",
+          "offset": 47692800,
+          "size": 1385446
         }
       ]
     },
@@ -1463,64 +1738,129 @@
       "sha256": "cca73147a884dc3769626eb92310086386fccffc6577e5ce02f7210803df7fcb",
       "parts": [
         {
-          "sha": "767ec7b545b038f724fdbf0a5bb51ebc1cffdd74",
+          "sha": "720ed53b36133b69460e0cc04f8e48e2457d316d",
           "offset": 0,
-          "size": 4423680
+          "size": 2073600
         },
         {
-          "sha": "f6c3d4596edac72fea5247b92a3053b3a49f7f8f",
-          "offset": 4423680,
-          "size": 4423680
+          "sha": "5cfe0a918b1649551491694ca5f8dfdad4a418b0",
+          "offset": 2073600,
+          "size": 2073600
         },
         {
-          "sha": "4cdcb54ecdd549d187b0d10285c23cfb40ad5086",
-          "offset": 8847360,
-          "size": 4423680
+          "sha": "830bf3a6ec1c09606eaca30be5b1cade1b8303da",
+          "offset": 4147200,
+          "size": 2073600
         },
         {
-          "sha": "28bd26fc0653cd346fc5ceeea94183b8f2252b1e",
-          "offset": 13271040,
-          "size": 4423680
+          "sha": "a3fcf9290e4d16c1b4827863592252fadaadb918",
+          "offset": 6220800,
+          "size": 2073600
         },
         {
-          "sha": "e4cd717307225ed1b5e73bc0b5e43e99e49950ee",
-          "offset": 17694720,
-          "size": 4423680
+          "sha": "d87eaca52efcdb9748f544f1e53370a7206a8e04",
+          "offset": 8294400,
+          "size": 2073600
         },
         {
-          "sha": "5d3e8128287ddf5eb55ec0eaf3b899534b5c8808",
-          "offset": 22118400,
-          "size": 4423680
+          "sha": "d5dd1749e19d4a14470aa33c0e483c8f6567d16d",
+          "offset": 10368000,
+          "size": 2073600
         },
         {
-          "sha": "cae9959734e6e44e6e9f1a3ddde1e07883615be7",
-          "offset": 26542080,
-          "size": 4423680
+          "sha": "27119321eb266ae400f130fb5eabe7c93f60ca97",
+          "offset": 12441600,
+          "size": 2073600
         },
         {
-          "sha": "1c386f9b4c65cfe8a6da579d604051d8f850d5f0",
-          "offset": 30965760,
-          "size": 4423680
+          "sha": "10f5157e688fcb7f8ab0bcf0c8b978cbbbdd7c91",
+          "offset": 14515200,
+          "size": 2073600
         },
         {
-          "sha": "b51ddb8b9347398c88bd06801a49e96ffd3a49e0",
-          "offset": 35389440,
-          "size": 4423680
+          "sha": "e74566f573c5b908179b794747d6adc8fa585ee7",
+          "offset": 16588800,
+          "size": 2073600
         },
         {
-          "sha": "36ec54b2627052ada9d95728d18aa95529875731",
-          "offset": 39813120,
-          "size": 4423680
+          "sha": "2a8d9aefc98fcfe66eff8ebaa6ed039f5371c014",
+          "offset": 18662400,
+          "size": 2073600
         },
         {
-          "sha": "b7dc2352ca6b108d92fb0ac4391d84ce302d7adc",
-          "offset": 44236800,
-          "size": 4423680
+          "sha": "a2213fedfe06fa17223d10bb2dc10571fc9728be",
+          "offset": 20736000,
+          "size": 2073600
         },
         {
-          "sha": "24144ef7d428ae5063ef7085a397a35d259b1552",
-          "offset": 48660480,
-          "size": 1572254
+          "sha": "b7d4d754e2a073514c0e7814514b08b0d1d3bba7",
+          "offset": 22809600,
+          "size": 2073600
+        },
+        {
+          "sha": "003fbb10ca2f3cb6cf8c890b3c7444a7e80d1c1e",
+          "offset": 24883200,
+          "size": 2073600
+        },
+        {
+          "sha": "1fbb7f260a642d8398ab60924f12385956783d10",
+          "offset": 26956800,
+          "size": 2073600
+        },
+        {
+          "sha": "12cb49b348cca787a832539ffdc64d60e15208d0",
+          "offset": 29030400,
+          "size": 2073600
+        },
+        {
+          "sha": "9aac6ebfddc4e1d26cc95f49c9d2a8f937e7ba85",
+          "offset": 31104000,
+          "size": 2073600
+        },
+        {
+          "sha": "80894648dcf77e58e4e2e781433ee92c4566c0b2",
+          "offset": 33177600,
+          "size": 2073600
+        },
+        {
+          "sha": "a9872764ed442a6ef8d53cd3fba1b815fd8e5aef",
+          "offset": 35251200,
+          "size": 2073600
+        },
+        {
+          "sha": "6cbb88e09c3ba102436294edf48da5265e794dca",
+          "offset": 37324800,
+          "size": 2073600
+        },
+        {
+          "sha": "d3fa1cccf36a2907e3af58532c2c0f11b67075cf",
+          "offset": 39398400,
+          "size": 2073600
+        },
+        {
+          "sha": "4ca3fffbd9985b6f829dd8b4ed5f3b90dae5cb3a",
+          "offset": 41472000,
+          "size": 2073600
+        },
+        {
+          "sha": "785d0af6f162879b94cc09435b17ebff0e3412de",
+          "offset": 43545600,
+          "size": 2073600
+        },
+        {
+          "sha": "f59d587ef05129df44e0e74836a498762d6c60b5",
+          "offset": 45619200,
+          "size": 2073600
+        },
+        {
+          "sha": "cf5a752dab4bc29a29bfdf0e43964e2fedefd0b0",
+          "offset": 47692800,
+          "size": 2073600
+        },
+        {
+          "sha": "d0dc8fd47240f0d9bee61b0b612636896ba6fd83",
+          "offset": 49766400,
+          "size": 466334
         }
       ]
     },
@@ -1555,9 +1895,14 @@
           "size": 1105920
         },
         {
-          "sha": "5f30b96a88ad17ad1e1fd3fbad0ffdb096bb3bed",
+          "sha": "51e3eb3b6329f955493d559bb713140e34674391",
           "offset": 5529600,
-          "size": 3322307
+          "size": 2073600
+        },
+        {
+          "sha": "b4f696a4183968acbdc8cac037cc7259196f98cd",
+          "offset": 7603200,
+          "size": 1248707
         },
         {
           "sha": "fb843a744bfb9abde93d4bb05a99e146c42c79b6",
@@ -1732,9 +2077,14 @@
       "sha256": "cc5a705b2eb7c8db2c4fd3adb37fa970332c92a664583d71afc792c7304d0027",
       "parts": [
         {
-          "sha": "1fd8ec2bd075e883c5c1807ffa3e91812f4458d5",
+          "sha": "2baa9e5d9f72154f5044f76338052fe0adce8bef",
           "offset": 0,
-          "size": 3317630
+          "size": 2073600
+        },
+        {
+          "sha": "e12e6e58df671c2ee77d9166a7ce49990cd22eec",
+          "offset": 2073600,
+          "size": 1244030
         },
         {
           "sha": "ee79256f265d53081830ec930847a5ca51ac7f2d",
@@ -1747,54 +2097,109 @@
           "size": 1105920
         },
         {
-          "sha": "1987df1858bfbbd1d676ecc66a8b0c98f32d18b3",
+          "sha": "67b36be942e7fee3c56456955ad25794ffeb5149",
           "offset": 5529470,
-          "size": 4423680
+          "size": 2073600
         },
         {
-          "sha": "ef5f29cc030fee883e79e95319da431d7f095486",
-          "offset": 9953150,
-          "size": 4423680
+          "sha": "00ca7e592ffdf85344e6718928e881252699e355",
+          "offset": 7603070,
+          "size": 2073600
         },
         {
-          "sha": "88ea06e9ed35a079a012ea8dd9a4e71f1695c06d",
-          "offset": 14376830,
-          "size": 4423680
+          "sha": "1c4280dfb3600442d9e818d8d9d1352df6676b68",
+          "offset": 9676670,
+          "size": 2073600
         },
         {
-          "sha": "a590ce0b6003417a3b03624c649635629256df68",
-          "offset": 18800510,
-          "size": 4423680
+          "sha": "3e4ed91da92ea4b561c052604d85295226e01dfc",
+          "offset": 11750270,
+          "size": 2073600
         },
         {
-          "sha": "829d5494fb2767b892b8feba18a24dc8d57388b8",
-          "offset": 23224190,
-          "size": 4423680
+          "sha": "fc4b3c3f986aa325a8e77c57f480fb3c6d0a10cf",
+          "offset": 13823870,
+          "size": 2073600
         },
         {
-          "sha": "c4f639e06968c76db9a64ef5ae9426c8bebb0942",
-          "offset": 27647870,
-          "size": 4423680
+          "sha": "ea462fb70f4a4ba23b8dcb964144bd5d92abdf55",
+          "offset": 15897470,
+          "size": 2073600
         },
         {
-          "sha": "46378a93da90ea65101e26a1f59281b1eed75a45",
-          "offset": 32071550,
-          "size": 4423680
+          "sha": "a22367e2ec6250de0c4647a252b351ccb2a583ce",
+          "offset": 17971070,
+          "size": 2073600
         },
         {
-          "sha": "aa133598a054de0e05fefb570cc7482fe6f7701e",
-          "offset": 36495230,
-          "size": 4423680
+          "sha": "44e8b1c13f1361f098f4dce794eb6c80bffcb9da",
+          "offset": 20044670,
+          "size": 2073600
         },
         {
-          "sha": "c2276ceef84fdea85a4d158fc7d2e989db74641f",
-          "offset": 40918910,
-          "size": 4423680
+          "sha": "77e2ceead1f11eeb893e4e39949066731722780d",
+          "offset": 22118270,
+          "size": 2073600
         },
         {
-          "sha": "6551cabc7efe5386dcab617351d6b3df31f10761",
-          "offset": 45342590,
-          "size": 1930507
+          "sha": "6a64abbbecfa9856568da42e8dccf50a06e3ff7e",
+          "offset": 24191870,
+          "size": 2073600
+        },
+        {
+          "sha": "ea787f737e2f922987c3703a6ad017475a3f0703",
+          "offset": 26265470,
+          "size": 2073600
+        },
+        {
+          "sha": "316bcb817cd6907060cb7ed596aa34c18cfdd45c",
+          "offset": 28339070,
+          "size": 2073600
+        },
+        {
+          "sha": "91d149b2b70f165f6a42c53d23d0a3dacff5f404",
+          "offset": 30412670,
+          "size": 2073600
+        },
+        {
+          "sha": "37aa536a00962f17c7c6f3be310b1c3ae3025a34",
+          "offset": 32486270,
+          "size": 2073600
+        },
+        {
+          "sha": "01d5611913d32f40f9b2603cd696cde87c1c8193",
+          "offset": 34559870,
+          "size": 2073600
+        },
+        {
+          "sha": "3745c1e757778d3ca200d74742dd64a9e7336df8",
+          "offset": 36633470,
+          "size": 2073600
+        },
+        {
+          "sha": "6b2704e2c78e20d587ad6cc325baa49bc7b1e50c",
+          "offset": 38707070,
+          "size": 2073600
+        },
+        {
+          "sha": "0f835ec0706a7ae787d3f72a2c242935e0e22b78",
+          "offset": 40780670,
+          "size": 2073600
+        },
+        {
+          "sha": "666b46be672130aefb73adb9455bcb4eada72fa6",
+          "offset": 42854270,
+          "size": 2073600
+        },
+        {
+          "sha": "5d0fb70668b6acb13a64184ff3b4632e6ba2a1eb",
+          "offset": 44927870,
+          "size": 2073600
+        },
+        {
+          "sha": "707714a1b9f10eb6918b7fec28f4da761f3d8a8d",
+          "offset": 47001470,
+          "size": 271627
         }
       ]
     }
