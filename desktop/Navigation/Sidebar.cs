@@ -11,7 +11,6 @@ namespace JimmCL.Desktop;
 public sealed partial class MainWindow
 {
     const int CompactSidebarWidth = 72;
-    readonly HashSet<string> collapsedSidebars = [];
     SidebarPane sharedSidebar = null!;
 
     // Inherit the mode so dynamically rebuilt version rows also pick it up.
@@ -82,7 +81,7 @@ public sealed partial class MainWindow
             AttachedToVisualTree += (_,_) =>
             {
                 if (TopLevel.GetTopLevel(this) is MainWindow owner)
-                    Apply(owner,owner.collapsedSidebars.Contains(key),false);
+                    Apply(owner,owner.S.CollapsedSidebars.Contains(key),false);
             };
         }
 
@@ -104,8 +103,9 @@ public sealed partial class MainWindow
         public void SetCollapsed(bool value)
         {
             if (collapsed == value || TopLevel.GetTopLevel(this) is not MainWindow owner || owner.changingPage) return;
-            if (value) owner.collapsedSidebars.Add(key);
-            else owner.collapsedSidebars.Remove(key);
+            if (value) owner.S.CollapsedSidebars.Add(key);
+            else owner.S.CollapsedSidebars.Remove(key);
+            owner.ctx.Save();
             Apply(owner,value,owner.S.Animations);
             if (!Resizing && double.IsFinite(PaneWidth)) owner.ResizeLeft(PaneWidth,false);
         }
