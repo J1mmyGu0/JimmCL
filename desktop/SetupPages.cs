@@ -585,22 +585,11 @@ public sealed partial class MainWindow
 
     Control Appearance()
     {
-        var announcement = Text(T("蓝色，蓝色，还是蓝色！想要更多主题？请使用 PCL 官方快照版！",
-            "Blue, blue and more blue! For more themes, try the official PCL snapshot.",
-            "藍色，藍色，還是藍色！想要更多主題？請使用 PCL 官方快照版！"));
-        announcement.TextAlignment = TextAlignment.Center;
-        announcement.Margin = new Thickness(0,0,0,12);
-        var official = Click(T("获取官方快照版","Get the official snapshot","取得官方快照版"),
+        var official = Click(T("其他配色 · 获取 PCL 官方快照版","Other colors · Get the official PCL snapshot","其他配色 · 取得 PCL 官方快照版"),
             () => ctx.Open("https://meloong.com/afd/a/LTCat"));
-        official.MinWidth = 210;
-        official.Height = 35;
-        official.Padding = new Thickness(16,0);
+        official.Classes.Add("link");
         official.HorizontalAlignment = HorizontalAlignment.Center;
-        var promo = new Border
-        {
-            Background = Ink("#087F7F7F"), CornerRadius = new CornerRadius(4), Padding = new Thickness(18,15),
-            Margin = new Thickness(0,8,0,14), Child = new StackPanel { Children = { announcement,official } }
-        };
+        official.Margin = new Thickness(0,4,0,12);
         var themes = new Grid { Height = 34, ColumnDefinitions = new("Auto,*,*"), Margin = new Thickness(0,0,0,7) };
         var themeLabel = SetupLabel(T("主题", "Theme", "主題"));
         themeLabel.Margin = new Thickness(0,0,20,0);
@@ -613,6 +602,13 @@ public sealed partial class MainWindow
             {
                 if (radio.IsChecked != true || S.Theme == id) return;
                 S.Theme = id;
+                if (S.CommunityTheme is { } appearance)
+                {
+                    appearance.BaseTheme = id;
+                    ctx.Save();
+                    ReloadSetup();
+                    return;
+                }
                 ctx.Save();
                 // Keep the live controls and scroll offset. Rebuilding font pickers during
                 // selection can dispatch another selection change while still in Click.
@@ -636,7 +632,7 @@ public sealed partial class MainWindow
         splash.Height = 22;
         splash.Margin = new Thickness(-1,0,0,1);
         splash.Click += (_,_) => { S.ShowStartupLogo = splash.IsChecked == true; ctx.Save(); };
-        var general = SetupCard(T("基础","General","基礎"),new StackPanel { Children = { promo,themes,splash } },
+        var general = SetupCard(T("基础","General","基礎"),new StackPanel { Children = { themes,splash } },
             new Thickness(25,40,25,17));
 
         var names = SetupFontNames();
@@ -665,6 +661,12 @@ public sealed partial class MainWindow
         void SetImage(string file)
         {
             S.Background = file;
+            if (S.CommunityTheme is { } theme)
+            {
+                theme.BackgroundAsset = "";
+                if (file.Length != 0 && theme.Layout.Backdrop == "desktop") theme.Layout.Backdrop = "plain";
+                else if (file.Length == 0 && theme.WindowMaterial?.Kind == "glass") theme.Layout.Backdrop = "desktop";
+            }
             ctx.Save();
             ReloadSetup();
         }
@@ -673,14 +675,14 @@ public sealed partial class MainWindow
             if (await ctx.ChooseFileAsync() is string file) SetImage(file);
         });
         var clear = Click(T("清空背景图片","Clear background","清空背景圖片"),() => SetImage(""));
-        clear.IsVisible = S.Background.Length != 0;
+        clear.IsVisible = S.Background.Length != 0 && S.CommunityTheme?.Layout.Backdrop != "desktop";
         var image = SetupCard(T("背景图片","Background image","背景圖片"),SetupButtons(choose,clear),new Thickness(25,40,25,20));
         var music = SetupCard(T("背景音乐","Background music","背景音樂"),
             SetupButtons(Click(T("打开文件夹","Open folder","開啟資料夾"),() => ctx.Open(playlist.MusicDirectory)),
                 ActionButton(T("刷新背景音乐","Refresh music","重新整理背景音樂"),playlist.RefreshDirectory),
                 Click(T("管理本地音乐","Local music","管理本機音樂"),
                 () => ShowDetail(T("背景音乐","Background music","背景音樂"),playlist.Panel()))),new Thickness(25,42,25,20));
-        return SetupScroll(25,general,fontCard,image,music,LogoSettings(),HomeSettings(),FeatureHidingCard());
+        return SetupScroll(22,CommunityThemeSettings(),general,fontCard,image,music,LogoSettings(),HomeSettings(),FeatureHidingCard(),official);
     }
 
     // Draw the active track up to the thumb centre. The track buttons

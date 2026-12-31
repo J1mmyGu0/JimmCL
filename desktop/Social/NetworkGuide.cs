@@ -89,8 +89,9 @@ public sealed partial class MainWindow
             GoToStep(ready ? GuideStep.Connect : GuideStep.Profile);
         });
         AutomationProperties.SetName(choice,title);
-        choice.CornerRadius = new(6);
-        return new Border { Background = Ink("#F7F9FE"),CornerRadius = new(6), Child = choice };
+        choice.CornerRadius = new(Math.Min(16,SocialRadius));
+        return new Border { Name = "SocialGuideChoice", Background = SocialPanelBrush,
+            CornerRadius = new(Math.Min(16,SocialRadius)), Child = choice };
     }
 
     Control ChooseGuide()
@@ -159,7 +160,7 @@ public sealed partial class MainWindow
     {
         var footer = new Border
         {
-            Background = Brushes.White, BorderBrush = Ink("#E5E9F2"), BorderThickness = new Thickness(0,1,0,0),
+            Name = "SocialFooter", Background = SocialFooterBrush, BorderBrush = Ink("#E5E9F2"), BorderThickness = new Thickness(0,1,0,0),
             Padding = new Thickness(19,10), Child = actions
         };
         return VerticalRows("*,Auto",body,footer);

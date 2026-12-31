@@ -76,7 +76,7 @@ public sealed partial class MainWindow
         button.Name = id;
         button.Content = icon;
         button.Width = button.Height = 44;
-        button.CornerRadius = new CornerRadius(6);
+        button.CornerRadius = new CornerRadius(RoundedLayout && id != "CompactAvatar" ? 22*NavigationRoundScale : 6);
         button.Padding = default;
         button.HorizontalAlignment = HorizontalAlignment.Center;
         button.HorizontalContentAlignment = HorizontalAlignment.Center;

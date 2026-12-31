@@ -2,6 +2,8 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              x:Class="JimmCL.Desktop.App" RequestedThemeVariant="Light">
   <Application.Resources>
+    <CornerRadius x:Key="JimmControlRadius">3</CornerRadius>
+    <CornerRadius x:Key="JimmCheckRadius">3</CornerRadius>
     <SolidColorBrush x:Key="ColorBrushWhite">White</SolidColorBrush>
     <SolidColorBrush x:Key="ColorBrush8">#F3F6FC</SolidColorBrush>
     <Color x:Key="ColorObject3">#2B4BAD</Color>
@@ -56,6 +58,23 @@
           <BrushTransition Property="BorderBrush" Duration="0:0:0.10"/>
         </Transitions>
       </Setter>
+    </Style>
+    <Style Selector="Window.rounded Button">
+      <Setter Property="CornerRadius" Value="{DynamicResource JimmControlRadius}"/>
+    </Style>
+    <Style Selector="Window.liquid Button">
+      <Setter Property="BorderBrush" Value="#5BFFFFFF"/>
+      <Setter Property="Background" Value="#A0FFFFFF"/>
+    </Style>
+    <Style Selector="Window.liquid Button:pointerover">
+      <Setter Property="Background" Value="#D0FFFFFF"/>
+      <Setter Property="BorderBrush" Value="#88FFFFFF"/>
+    </Style>
+    <Style Selector="Window.liquid Button:pressed">
+      <Setter Property="Background" Value="#60D2E5FF"/>
+    </Style>
+    <Style Selector="Window.liquid Button.flat, Window.liquid Button.link, Window.liquid Button.side, Window.liquid Button.pill, Window.liquid Button.chrome">
+      <Setter Property="Background" Value="Transparent"/>
     </Style>
     <Style Selector="Button.primary, Button.link">
       <Setter Property="Foreground" Value="{DynamicResource JimmBlue}" />
@@ -182,7 +201,7 @@
       <Setter Property="Opacity" Value="0.5" />
     </Style>
     <Style Selector="TextBox, ComboBox, AutoCompleteBox, NumericUpDown">
-      <Setter Property="CornerRadius" Value="3" />
+      <Setter Property="CornerRadius" Value="{DynamicResource JimmControlRadius}" />
       <Setter Property="FontSize" Value="13" />
       <Setter Property="MinHeight" Value="28" />
       <Setter Property="Background" Value="Transparent"/>

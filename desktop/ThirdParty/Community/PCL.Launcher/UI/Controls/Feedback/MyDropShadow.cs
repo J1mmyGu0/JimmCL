@@ -112,7 +112,7 @@ public class MyDropShadow : Decorator
     protected override Size ArrangeOverride(Size finalSize)
     {
         var size = base.ArrangeOverride(finalSize);
-        if (size.Width <= 0d || size.Height <= 0d)
+        if (size.Width <= 0d || size.Height <= 0d || (CenterTransparent && ShadowRadius <= 0))
         {
             Clip = null;
             return size;
@@ -131,6 +131,7 @@ public class MyDropShadow : Decorator
     public override void Render(DrawingContext context)
     {
         base.Render(context);
+        if (CenterTransparent && ShadowRadius <= 0) return;
 
         var cornerRadius = CornerRadius;
         var shadowBounds = new Rect(0d, 0d, Bounds.Width, Bounds.Height);

@@ -13,7 +13,7 @@ public sealed partial class MainWindow
     {
         try
         {
-            if (File.Exists(S.Background))
+            if (S.CommunityTheme?.Layout.Backdrop != "desktop" && File.Exists(S.Background))
             {
                 var file = new FileInfo(S.Background);
                 var stamp = (file.FullName,file.LastWriteTimeUtc.Ticks,file.Length);

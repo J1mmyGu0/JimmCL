@@ -33,16 +33,26 @@ public sealed partial class MainWindow
                     new Rect(palette.Bounds.Size).Contains(palette.PointToClient(screen))) return;
                 var y = point.Y;
                 int count = cards.Children.Count;
-                int i = 0;
-                double line = count == 0 ? 15 : cards.TranslatePoint(new Point(0,cards.Bounds.Height),View)?.Y + 7 ?? 15;
-                for (;i<count;i++)
+                if (View.TranslatePoint(point,cards) is not { } local) return;
+                int i = cards.DropIndex(local);
+                double width = Math.Max(0,(cards.Bounds.Width - cards.Gap * (cards.ColumnCount - 1)) / cards.ColumnCount);
+                var position = new Point(0,-cards.Gap / 2);
+                if (i < count)
                 {
-                    var card = cards.Children[i];
-                    if (card.TranslatePoint(default,View) is not { } pos) return;
-                    if (y < pos.Y + card.Bounds.Height / 2) { line = pos.Y - 8; break; }
+                    var bounds = cards.Children[i].Bounds;
+                    position = new Point(bounds.Left,bounds.Top - cards.Gap / 2);
                 }
+                else if (count > 0)
+                {
+                    var bounds = cards.Children[^1].Bounds;
+                    position = cards.ColumnCount == 2 && count % 2 == 1
+                        ? new Point(width + cards.Gap,bounds.Top - cards.Gap / 2)
+                        : new Point(0,bounds.Bottom + cards.Gap / 2);
+                }
+                if (cards.TranslatePoint(position,View) is not { } line) return;
                 slot = i;
-                marker.RenderTransform = new TranslateTransform(0,Math.Clamp(line,1,Math.Max(1,View.Bounds.Height-4)));
+                marker.Width = width;
+                marker.RenderTransform = new TranslateTransform(line.X,Math.Clamp(line.Y,1,Math.Max(1,View.Bounds.Height-4)));
                 marker.IsVisible = true;
                 if (y < 28 || y > View.Bounds.Height-28)
                     View.Offset = new Vector(0,Math.Max(0,View.Offset.Y+(y < 28 ? -13 : 13)));

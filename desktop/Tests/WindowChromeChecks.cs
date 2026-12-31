@@ -6,6 +6,7 @@ using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Threading;
 using JimmCL.Desktop;
+using System.Runtime.InteropServices;
 
 internal static class WindowChromeChecks
 {
@@ -81,16 +82,72 @@ internal static class WindowChromeChecks
         }
     }
 
-    static void CheckEdges(Window window, Action<bool,string> require)
+    internal static void CheckGlassGrips(Action<bool,string> require)
+    {
+        foreach (double scale in new[] { 1d,1.5d })
+        {
+            var window = new Window { Width = 360, Height = 240 };
+            window.SetRenderScaling(scale);
+            var frame = new Border { Background = Brushes.White };
+            var root = LauncherChrome.Create(window,frame,null,false);
+            window.Content = root;
+            void Layout()
+            {
+                Dispatcher.UIThread.RunJobs(); window.UpdateLayout(); AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+            }
+            byte[] Pixels()
+            {
+                using var bitmap = window.CaptureRenderedFrame() ?? throw new InvalidOperationException("Missing chrome frame.");
+                using var pixels = bitmap.Lock();
+                var bytes = new byte[pixels.RowBytes * bitmap.PixelSize.Height];
+                Marshal.Copy(pixels.Address,bytes,0,bytes.Length);
+                return bytes;
+            }
+            try
+            {
+                window.Show(); Layout();
+                var original = Pixels();
+                require(frame.Margin == new Thickness(10),"built-in frame keeps the existing shadow and resize gutter");
+                LauncherChrome.SetGlassFrame(window,true,32); Layout();
+                require(frame.Margin == default && frame.Bounds.Size == window.ClientSize && frame.CornerRadius == new CornerRadius(32),
+                    "desktop glass uses the complete client area without an acrylic gutter");
+                require(root.Children.OfType<MyDropShadow>().Single().ShadowRadius == 0,
+                    "desktop glass removes only the outer transparent shadow allocation");
+                CheckEdges(window,require,12);
+                window.CanResize = false; Layout();
+                require(root.Children.OfType<Border>().Where(item => item.Tag is WindowEdge).All(item => !item.IsVisible),
+                    "glass respects disabled resizing");
+                window.CanResize = true;
+                window.Width += 80; window.Height += 60; Layout();
+                require(frame.Bounds.Size == window.ClientSize,"glass frame follows window resizing without restoring the gutter");
+                CheckEdges(window,require,12);
+                window.WindowState = WindowState.Maximized; Layout();
+                require(frame.CornerRadius == default && root.Children.OfType<Border>()
+                    .Where(item => item.Tag is WindowEdge).All(item => !item.IsVisible),"maximized glass has no corner grips");
+                window.WindowState = WindowState.Normal; Layout();
+                require(frame.CornerRadius == new CornerRadius(32),"resumed glass restores the chosen corner geometry");
+                LauncherChrome.SetGlassFrame(window,false,6); Layout();
+                require(frame.Margin == new Thickness(10) && frame.CornerRadius == new CornerRadius(6) &&
+                    root.Children.OfType<MyDropShadow>().Single().ShadowRadius == 10,
+                    "leaving glass restores the original default frame and shadow geometry");
+                CheckEdges(window,require);
+                window.Width = 360; window.Height = 240; Layout();
+                require(original.SequenceEqual(Pixels()),"disabling glass restores the exact original non-themed frame pixels");
+            }
+            finally { window.Close(); }
+        }
+    }
+
+    static void CheckEdges(Window window, Action<bool,string> require,double corner = 3)
     {
         // Hit testing uses the last rendered scene, not the pending layout.
         using var frame = window.CaptureRenderedFrame();
         double w = window.ClientSize.Width, h = window.ClientSize.Height;
         (WindowEdge edge, double x, double y)[] locations =
         [
-            (WindowEdge.NorthWest,3,3), (WindowEdge.North,w/2,3), (WindowEdge.NorthEast,w-3,3),
+            (WindowEdge.NorthWest,corner,corner), (WindowEdge.North,w/2,3), (WindowEdge.NorthEast,w-corner,corner),
             (WindowEdge.West,3,h/2), (WindowEdge.East,w-3,h/2),
-            (WindowEdge.SouthWest,3,h-3), (WindowEdge.South,w/2,h-3), (WindowEdge.SouthEast,w-3,h-3)
+            (WindowEdge.SouthWest,corner,h-corner), (WindowEdge.South,w/2,h-3), (WindowEdge.SouthEast,w-corner,h-corner)
         ];
         foreach (var (edge,x,y) in locations)
             require(window.InputHitTest(new Point(x,y)) is Border { Tag: WindowEdge hit } && hit == edge,

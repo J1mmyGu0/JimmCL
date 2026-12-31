@@ -104,7 +104,8 @@ public sealed partial class MainWindow
             var row = D.Surface(layout,() => SelectGroup(group.Id));
             AutomationProperties.SetName(row,group.Name);
             ToolTip.SetTip(row,group.Name + " · " + by);
-            return new Border { Child = row, Background = Ink(active ? "#EEF3FF" : "#F7F9FE"),CornerRadius = new(6) };
+            return new Border { Child = row, Background = SocialGlass ? active ? Ink("#55FFFFFF") : SocialPanelBrush : Ink(active ? "#EEF3FF" : "#F7F9FE"),
+                CornerRadius = new(Math.Min(16,SocialRadius)) };
         }
         var current = new Border();
         rows.Children.Add(current);
@@ -169,7 +170,7 @@ public sealed partial class MainWindow
             edit.SelectAll();
         });
         modify.IsVisible = owner;
-        var currentCard = new Border { Background = Ink("#F7F9FE"),CornerRadius = new(6),Padding = new Thickness(13,10),
+        var currentCard = new Border { Background = SocialPanelBrush,CornerRadius = new(Math.Min(16,SocialRadius)),Padding = new Thickness(13,10),
             Child = Column(D.Line("*,Auto",heading,modify),editor,instructions,invitation) };
         void Refresh()
         {

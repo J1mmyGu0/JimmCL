@@ -28,7 +28,7 @@ internal static class HomeBoardChecks
         }
         void Settle() => pump(motion ? 680 : 35);
         Button Add() => Named<Button>(w,"BtnAddHomeCard");
-        StackPanel Board() => w.GetVisualDescendants().OfType<StackPanel>().Single(c => c.Name == "HomeCards");
+        Panel Board() => w.GetVisualDescendants().OfType<Panel>().Single(c => c.Name == "HomeCards");
         HomeCardSpec[] Saved() => LocalState.Load(ctx.Data).HomeCards.ToArray();
         void CheckOrder(params string[] kinds)
         {

@@ -1,0 +1,42 @@
+{
+  "Format": 1,
+  "Name": "Blue workbench",
+  "Author": "JimmCL",
+  "Version": "1.0.0",
+  "MinimumLauncherVersion": "2.0.004",
+  "BaseTheme": 42,
+  "Layout": { "Backdrop": "ice", "SidebarSide": "right", "HomeColumns": 2, "CardGap": 18 },
+  "Material": { "Kind": "glass", "Opacity": 0.84, "Blur": 16, "Tint": 0.1, "Highlight": 0.4, "Noise": 0.04, "CornerRadius": 14, "BorderWidth": 1, "Shadow": 9 },
+  "Cards": [ { "Kind": "version" }, { "Kind": "shortcuts" }, { "Kind": "tips" } ],
+  "Shell": {
+    "Kind": "grid", "Rows": "48,*", "Columns": "*,Auto",
+    "Children": [
+      { "Kind": "slot", "Slot": "header", "ColumnSpan": 2 },
+      { "Kind": "slot", "Slot": "page", "Row": 1 },
+      { "Kind": "slot", "Slot": "navigation", "Row": 1, "Column": 1 }
+    ]
+  },
+  "Home": {
+    "Kind": "grid", "Rows": "Auto,*", "Columns": "300,*", "Children": [
+      { "Kind": "slot", "Slot": "launch", "RowSpan": 2 },
+      {
+        "Kind": "stack", "Column": 1, "Orientation": "horizontal", "Gap": 10, "Margin": "16,12,12,4",
+        "Children": [
+          { "Kind": "button", "Text": "Versions", "Target": "instances", "Padding": "12,8" },
+          { "Kind": "button", "Text": "Settings", "Target": "settings", "Padding": "12,8" },
+          { "Kind": "button", "Text": "Skins", "Target": "skins", "Padding": "12,8" }
+        ]
+      },
+      { "Kind": "slot", "Slot": "cards", "Row": 1, "Column": 1 }
+    ]
+  },
+  "Launch": {
+    "Kind": "grid", "Rows": "49,*,35,10,54", "Margin": "20,0,20,20",
+    "Children": [
+      { "Kind": "slot", "Slot": "modes" },
+      { "Kind": "slot", "Slot": "profile", "Row": 1 },
+      { "Kind": "slot", "Slot": "versions", "Row": 2 },
+      { "Kind": "slot", "Slot": "play", "Row": 4 }
+    ]
+  }
+}
