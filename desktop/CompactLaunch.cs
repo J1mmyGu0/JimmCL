@@ -97,7 +97,7 @@ public sealed partial class MainWindow
     void CompactGameActions(CompactLaunch compact,string command,string caption,bool available,Func<Task> launch)
     {
         var play = CompactAction("CompactLaunchGame",command,Glyph("ItemLaunch",20),launch,true);
-        ToolTip.SetTip(play,command + Environment.NewLine + caption);
+        ToolTip.SetTip(play,VersionTooltip(command + Environment.NewLine + caption));
         compact.Actions.Children.Add(play);
         if (Hidden("version")) return;
         var icon = D.Glyph(FolderIconPath,19,16.5);

@@ -77,14 +77,16 @@ internal static class GalleryChecks
                    Visible<Button>().Any(button => button.Classes.Contains("launchAction")),
             "home shows the numeric selected version");
         var launchButton = Visible<Button>().First(button => button.Classes.Contains("launchAction"));
-        require(ToolTip.GetTip(launchButton) as string == "26.2", "launch tooltip carries the numeric version caption");
+        var launchTipContent = ToolTip.GetTip(launchButton) as TextBlock;
+        require(launchTipContent is { Text: "26.2", TextWrapping: TextWrapping.NoWrap },
+            "launch tooltip carries the numeric version caption on one unwrapped line");
         ToolTip.SetIsOpen(launchButton, true);
         Wait(() => w.GetVisualDescendants().OfType<ToolTip>().Any(t => t.IsEffectivelyVisible), "launch tooltip opens");
         var launchTip = w.GetVisualDescendants().OfType<ToolTip>().First(t => t.IsEffectivelyVisible);
         var launchTipText = launchTip.GetVisualDescendants().OfType<TextBlock>().FirstOrDefault(t => t.Text == "26.2");
-        require(launchTipText != null &&
-                Equals(launchTipText.FontFamily, Application.Current!.Resources["JimmVersionFont"]),
-            "launch tooltip uses the real numeric font family");
+        require(launchTipText != null && launchTipText.TextWrapping == TextWrapping.NoWrap &&
+                launchTipText.TextLayout.TextLines.Count == 1,
+            "opened launch tooltip keeps the whole numeric version on one line");
         ToolTip.SetIsOpen(launchButton, false);
         pump(60);
         string root = ctx.Root;

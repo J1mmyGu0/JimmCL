@@ -23,9 +23,6 @@
     <Style Selector="TextBlock.versionHeading">
       <Setter Property="FontFamily" Value="{DynamicResource JimmVersionFont}" />
     </Style>
-    <Style Selector="ToolTip">
-      <Setter Property="FontFamily" Value="{DynamicResource JimmVersionFont}" />
-    </Style>
     <Style Selector="Button">
       <Setter Property="CornerRadius" Value="3" />
       <Setter Property="MinHeight" Value="28" />
