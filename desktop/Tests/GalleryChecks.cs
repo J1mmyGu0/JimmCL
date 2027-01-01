@@ -1,0 +1,178 @@
+using System.Diagnostics;
+using System.Reflection;
+using Avalonia;
+using Avalonia.Automation;
+using Avalonia.Controls;
+using Avalonia.Headless;
+using Avalonia.Input;
+using Avalonia.VisualTree;
+using JimmCL.Desktop;
+using JimmCL.Desktop.Gallery;
+using SkiaSharp;
+
+internal static class GalleryChecks
+{
+    private static string WriteImage(string path, string color, DateTime utc, SKEncodedImageFormat format = SKEncodedImageFormat.Png)
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        using (var bitmap = new SKBitmap(32, 18))
+        {
+            using (var canvas = new SKCanvas(bitmap)) canvas.Clear(SKColor.Parse(color));
+            using var data = bitmap.Encode(format, 90);
+            File.WriteAllBytes(path, data.ToArray());
+        }
+        File.SetLastWriteTimeUtc(path, utc);
+        return path;
+    }
+
+    public static void Run(MainWindow w, double scale, bool motion, Action<string> capture, Action<int> pump,
+        Action<Button> click, Action<bool,string> require)
+    {
+        var ctx = (DesktopContext)typeof(MainWindow).GetField("ctx", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(w)!;
+        require(Path.GetRelativePath(AppContext.BaseDirectory, ctx.Data).StartsWith("isolated-", StringComparison.Ordinal) &&
+                ctx.Settings.UpdateMode == 2, "gallery checks require an isolated profile with updates disabled");
+        IEnumerable<T> Visible<T>() where T : Control =>
+            w.GetVisualDescendants().OfType<T>().Where(c => c.IsEffectivelyVisible);
+        bool Has(string label) => Visible<TextBlock>().Any(c => c.Text == label);
+        void Wait(Func<bool> ready, string message)
+        {
+            var timer = Stopwatch.StartNew();
+            while (!ready() && timer.ElapsedMilliseconds < 6000) pump(10);
+            require(ready(), $"Gallery {scale}x: {message}");
+        }
+        string Label(Button button) => AutomationProperties.GetName(button) ?? button.Content as string ?? "";
+        bool IsTab(Button button, string label) => button.Classes.Contains("side") &&
+            (Label(button) == label || button.GetVisualDescendants().OfType<TextBlock>().Any(t => t.Text == label));
+        Button Tab(string label) => Visible<Button>().First(button => IsTab(button, label));
+        List<Button> Tiles() => Visible<Button>().Where(button => button.Classes.Contains("galleryTile")).ToList();
+        string? TileName(int index) => index < Tiles().Count ? (Tiles()[index].Tag as ScreenshotItem)?.FileName : null;
+        bool ThumbLoaded(Button button) => button.GetVisualDescendants().OfType<Image>().Any(image =>
+            image.Name == "GalleryThumb" && image.IsVisible && image.Source != null);
+        int LoadedCount() => Tiles().Count(ThumbLoaded);
+
+        // The gallery belongs to the selected version's actual game directory, not a global collection.
+        ctx.SelectVersion("Test-1");
+        string root = ctx.Root;
+        string screens = Path.Combine(ctx.Instance, "screenshots");
+        Directory.CreateDirectory(screens);
+        WriteImage(Path.Combine(screens, "old.png"), "#AA2222", new DateTime(2025, 1, 1, 0, 0, 0, DateTimeKind.Utc));
+        WriteImage(Path.Combine(screens, "beta.jpg"), "#2222AA", new DateTime(2025, 2, 1, 0, 0, 0, DateTimeKind.Utc), SKEncodedImageFormat.Jpeg);
+        WriteImage(Path.Combine(screens, "alpha.png"), "#22AA22", new DateTime(2025, 3, 1, 0, 0, 0, DateTimeKind.Utc));
+        WriteImage(Path.Combine(screens, "uppercase.PNG"), "#AAAA22", new DateTime(2024, 12, 1, 0, 0, 0, DateTimeKind.Utc));
+        string broken = Path.Combine(screens, "broken.webp");
+        File.WriteAllText(broken, "this is not an image");
+        File.SetLastWriteTimeUtc(broken, new DateTime(2025, 4, 1, 0, 0, 0, DateTimeKind.Utc));
+        File.WriteAllBytes(Path.Combine(screens, "zero.png"), []);
+        File.WriteAllText(Path.Combine(screens, "notes.txt"), "not a screenshot");
+        WriteImage(Path.Combine(screens, "nested", "inner.png"), "#999999", new DateTime(2025, 5, 1, 0, 0, 0, DateTimeKind.Utc));
+        WriteImage(Path.Combine(root, "versions", "gallery-decoy", "screenshots", "decoy.png"), "#8844AA",
+            new DateTime(2025, 6, 1, 0, 0, 0, DateTimeKind.Utc));
+
+        static DateTime Utc(int month) => new(2025, month, 1, 0, 0, 0, DateTimeKind.Utc);
+        var scan = ScreenshotIndex.ScanFolder(screens);
+        require(scan.Items.Count == 5 && scan.Items.Select(item => item.FileName).OrderBy(x => x).SequenceEqual(
+                    ["alpha.png", "beta.jpg", "broken.webp", "old.png", "uppercase.PNG"]),
+            "version gallery scan aggregates one folder, honoring extensions and skipping zero/non-image/nested files");
+        require(scan.Warnings.Count == 0 && scan.Items.All(item => item.Path.StartsWith(screens, StringComparison.OrdinalIgnoreCase)),
+            "version gallery scan never includes other versions and has no warnings for a readable folder");
+        require(scan.Items.Select(item => item.TakenUtc).SequenceEqual(new[] {
+                    new DateTimeOffset(Utc(4)), new DateTimeOffset(Utc(3)), new DateTimeOffset(Utc(2)),
+                    new DateTimeOffset(Utc(1)), new DateTimeOffset(2024, 12, 1, 0, 0, 0, TimeSpan.Zero) }),
+            "version gallery scan sorts newest first");
+        require(ScreenshotIndex.Sort(scan.Items, false).Select(item => item.FileName)
+                    .SequenceEqual(["uppercase.PNG", "old.png", "beta.jpg", "alpha.png", "broken.webp"]),
+            "version gallery oldest-first sorting is exact");
+        var missing = ScreenshotIndex.ScanFolder(Path.Combine(root, "no-such-gallery-folder"));
+        require(missing.Items.Count == 0 && missing.Warnings.Count == 0, "missing screenshot folders scan as empty without throwing");
+
+        // The new entry is a tab inside version settings (not a top-level gallery tab).
+        w.OpenPage("instance");
+        Wait(() => Visible<Button>().Any(button => IsTab(button, "图库")) && Has("概览"), "version settings exposes the Gallery tab");
+        require(IsTab(Tab("概览"), "概览") && IsTab(Tab("设置"), "设置") && IsTab(Tab("图库"), "图库"),
+            "Gallery joins the existing version-settings tabs");
+        click(Tab("图库"));
+        Wait(() => Tiles().Count == 5 && Has("5 张截图") && Has(screens),
+            "version Gallery scans only the selected instance screenshot folder");
+        require(!Has("全部文件夹") && !Has("文件夹列表") && !Visible<Button>().Any(button => button.Classes.Contains("galleryFolder")),
+            "version Gallery has no global folder sidebar");
+        require(Tiles().All(button => (button.Tag as ScreenshotItem)?.Path.StartsWith(screens, StringComparison.OrdinalIgnoreCase) == true) &&
+                !Tiles().Any(button => (button.Tag as ScreenshotItem)?.FileName == "decoy.png"),
+            "version Gallery only shows screenshots of the current instance");
+        capture("gallery-version");
+
+        // Sorting, lazy thumbnails and broken placeholder.
+        var sort = Visible<ComboBox>().First(box => box.ItemsSource?.Cast<object>().Any(item => item.ToString() == "最新优先") == true);
+        sort.SelectedIndex = 1;
+        Wait(() => TileName(0) == "uppercase.PNG", "oldest-first sorting reorders the version gallery");
+        sort.SelectedIndex = 0;
+        Wait(() => TileName(0) == "broken.webp", "newest-first sorting restores the version gallery");
+        Wait(() => LoadedCount() > 0, "a visible valid screenshot loads its thumbnail");
+        var brokenButton = Tiles().Single(button => button.Tag is ScreenshotItem item && item.FileName == "broken.webp");
+        pump(120);
+        require(!ThumbLoaded(brokenButton), "a corrupt screenshot keeps the placeholder instead of crashing");
+
+        // Preview overlay; returning to the gallery keeps the tiles and refresh works.
+        click(Tiles()[0]);
+        Wait(() => w.GetVisualDescendants().OfType<Grid>().Any(grid => grid.Name == "GalleryViewer" && grid.IsEffectivelyVisible),
+            "clicking a tile opens the preview overlay");
+        var viewer = w.GetVisualDescendants().OfType<Grid>().First(grid => grid.Name == "GalleryViewer");
+        TextBlock ViewerText(string name) => viewer.GetVisualDescendants().OfType<TextBlock>().First(t => t.Name == name);
+        Image ViewerImage() => viewer.GetVisualDescendants().OfType<Image>().First(image => image.Name == "GalleryViewerImage");
+        Wait(() => ViewerText("GalleryViewerCounter").Text == "1 / 5" && ViewerText("GalleryViewerError").IsVisible,
+            "broken preview shows an error state without blocking navigation");
+        w.KeyPressQwerty(PhysicalKey.ArrowRight, RawInputModifiers.None);
+        Wait(() => ViewerText("GalleryViewerCounter").Text == "2 / 5" && ViewerImage().Source != null && ViewerImage().IsVisible,
+            "Right loads the next good image");
+        require(ViewerText("GalleryViewerError").IsVisible == false, "good preview clears the previous error");
+        w.KeyPressQwerty(PhysicalKey.ArrowRight, RawInputModifiers.None);
+        Wait(() => ViewerText("GalleryViewerCounter").Text == "3 / 5" && ViewerImage().Source != null, "Right navigates to the next image");
+        w.KeyPressQwerty(PhysicalKey.ArrowLeft, RawInputModifiers.None);
+        Wait(() => ViewerText("GalleryViewerCounter").Text == "2 / 5", "Left navigates back");
+        for (int i = 0; i < 4; i++) w.KeyPressQwerty(PhysicalKey.ArrowLeft, RawInputModifiers.None);
+        Wait(() => ViewerText("GalleryViewerCounter").Text == "3 / 5", "preview navigation wraps at both ends");
+        capture("gallery-viewer");
+        w.KeyPressQwerty(PhysicalKey.Escape, RawInputModifiers.None);
+        Wait(() => !w.GetVisualDescendants().OfType<Grid>().Any(grid => grid.Name == "GalleryViewer"), "Escape closes the preview overlay");
+        Wait(() => Tiles().Count == 5 && LoadedCount() > 0, "closing the preview keeps the version gallery and its thumbnails");
+        WriteImage(Path.Combine(screens, "new-after-scan.png"), "#55AA99", new DateTime(2025, 7, 1, 0, 0, 0, DateTimeKind.Utc));
+        click(Visible<Button>().First(button => button.Content as string == "刷新"));
+        Wait(() => Tiles().Count == 6 && Has("6 张截图") && Tiles().Any(button => (button.Tag as ScreenshotItem)?.FileName == "new-after-scan.png"),
+            "refresh after leaving the preview discovers a new screenshot");
+
+        // Switching version-settings tabs detaches and reattaches the cached version gallery.
+        click(Tab("概览"));
+        Wait(() => Has("快捷方式") && Has("版本文件夹"), "version settings overview replaces the Gallery tab content");
+        click(Tab("图库"));
+        Wait(() => Tiles().Count == 6 && LoadedCount() > 0, "returning to Gallery reattaches the cached view and restores thumbnails");
+        WriteImage(Path.Combine(screens, "return-refresh.png"), "#AA55CC", new DateTime(2025, 8, 1, 0, 0, 0, DateTimeKind.Utc));
+        click(Visible<Button>().First(button => button.Content as string == "刷新"));
+        Wait(() => Tiles().Count == 7 && Has("7 张截图") && Tiles().Any(button => (button.Tag as ScreenshotItem)?.FileName == "return-refresh.png"),
+            "refresh works after returning to the cached Gallery tab");
+
+        // A 60-image batch must only decode the tiles that intersect the gallery viewport.
+        foreach (string file in Directory.EnumerateFiles(screens, "*", SearchOption.TopDirectoryOnly)) File.Delete(file);
+        for (int i = 0; i < 60; i++)
+            WriteImage(Path.Combine(screens, $"bulk-{i:000}.png"), i % 2 == 0 ? "#2266AA" : "#AA6622",
+                new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc).AddMinutes(i));
+        ScreenshotImages.ResetDecodeCallsForTests();
+        click(Visible<Button>().First(button => button.Content as string == "刷新"));
+        Wait(() => Tiles().Count == 60 && LoadedCount() > 0, "a 60-image version folder shows its batch with viewport thumbnails");
+        pump(500);
+        int firstScreenDecodes = ScreenshotImages.DecodeCallsForTests;
+        int firstLoaded = LoadedCount();
+        require(firstScreenDecodes is > 0 and < 30 && firstLoaded is > 0 and < 30,
+            $"first screen only decodes viewport thumbnails (decodes={firstScreenDecodes}, loaded={firstLoaded}, total=60)");
+        require(!ThumbLoaded(Tiles()[^1]), "a far off-screen tile stays a placeholder and is not decoded on the first screen");
+
+        var galleryScroll = Visible<ScrollViewer>().First(box => box.Name == "GalleryScroll");
+        galleryScroll.Offset = new Vector(0, Math.Max(0, galleryScroll.Extent.Height - galleryScroll.Viewport.Height));
+        pump(40);
+        Wait(() => ThumbLoaded(Tiles()[^1]), "scrolling to the bottom loads the bottom tile");
+        require(!ThumbLoaded(Tiles()[0]), "scrolling away releases the top tile's decoded bitmap");
+        require(LoadedCount() < 30, "only a bounded viewport set of thumbnails remains decoded after scrolling");
+        galleryScroll.Offset = default;
+        pump(40);
+        Wait(() => ThumbLoaded(Tiles()[0]), "scrolling back to the top reloads the top tile");
+        require(!ThumbLoaded(Tiles()[^1]), "scrolling back releases the bottom tile's decoded bitmap");
+    }
+}

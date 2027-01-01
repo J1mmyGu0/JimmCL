@@ -233,6 +233,18 @@ internal static class LayoutTests
             Console.WriteLine($"PASS {checks} window and sidebar assertions");
             return;
         }
+        if (args.Contains("--gallery-only"))
+        {
+            Inspect(1.0, false, galleryOnly: true);
+            Console.WriteLine($"PASS {checks} gallery assertions");
+            return;
+        }
+        if (args.Contains("--gallery-motion"))
+        {
+            Inspect(1.5, true, galleryOnly: true);
+            Console.WriteLine($"PASS {checks} gallery motion assertions");
+            return;
+        }
         OnlineEditionChecks.CheckChannels(Require);
         PlatformUpdateChecks.Run(Require);
         if (args.Contains("--platform-updates-only"))
@@ -427,7 +439,7 @@ internal static class LayoutTests
         }
     }
 
-    private static void Inspect(double scale,bool motion,bool modsOnly = false,bool sidebarOnly = false,bool homeOnly = false)
+    private static void Inspect(double scale,bool motion,bool modsOnly = false,bool sidebarOnly = false,bool homeOnly = false,bool galleryOnly = false)
     {
         // Use a fresh window and profile. Never launch a game, request a real code,
         // use the clipboard, sign out a real user, import data or accept downloads.
@@ -1330,6 +1342,11 @@ internal static class LayoutTests
             WaitFor(() => Has("已阅读并同意"),"first-run prompt");
             Click(ButtonNamed("已阅读并同意"));
             WaitPage("启动游戏");
+            if (galleryOnly)
+            {
+                GalleryChecks.Run(w,scale,motion,Capture,Pump,Click,Require);
+                return;
+            }
             WindowChromeChecks.CheckWindow(w,Require,"main window");
             Require(!Has("Java Edition") && !Has("其他客户端"),"dashboard remnants");
             CheckButton("启动游戏",30,426,260,54);
@@ -1448,6 +1465,7 @@ internal static class LayoutTests
             VersionFlowChecks.Run(w,scale,motion,Capture,Pump,Click,Require);
             SkinActionChecks.Run(w,scale,motion,Capture,Pump,Click,Require);
             AppearanceChecks.Run(w,scale,motion,Capture,Pump,Click,Require);
+            GalleryChecks.Run(w,scale,motion,Capture,Pump,Click,Require);
             using var bitmap = w.CaptureRenderedFrame();
             Require(bitmap?.PixelSize.Width >= 830*scale,"headless render");
             int closed = 0;
