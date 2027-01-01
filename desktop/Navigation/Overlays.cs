@@ -219,6 +219,11 @@ public sealed partial class MainWindow
     void InitializeExtras(Grid layout)
     {
         var buttons = new StackPanel { Margin = new Thickness(15), HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Bottom };
+        // Keep right-aligned messages above the visible task, music and scroll buttons.
+        buttons.SizeChanged += (_, e) =>
+        {
+            if (e.HeightChanged) hints.Margin = new Thickness(0, 0, 0, 20 + e.NewSize.Height);
+        };
         ExtraButton Extra(Control icon,Action action,Action? rightClick = null)
         {
             var btn = new ExtraButton(icon,rightClick);

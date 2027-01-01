@@ -8,11 +8,11 @@
     <AssemblyName>JimmCL</AssemblyName>
     <RootNamespace>JimmCL.Desktop</RootNamespace>
     <ApplicationIcon>../upstream/Plain Craft Launcher 2/Images/Branding/JimmCL.ico</ApplicationIcon>
-    <Version>2.0.004</Version>
-    <!-- Match the updater's 2.0.0 < 2.0.004 < 2.0.1 ordering in Windows file properties. -->
-    <AssemblyVersion>2.0.0.4</AssemblyVersion>
+    <Version>2.0.005</Version>
+    <!-- Match the updater's 2.0.0 < 2.0.005 < 2.0.1 ordering in Windows file properties. -->
+    <AssemblyVersion>2.0.0.5</AssemblyVersion>
     <FileVersion>$(AssemblyVersion)</FileVersion>
-    <InformationalVersion>2.0.004</InformationalVersion>
+    <InformationalVersion>2.0.005</InformationalVersion>
     <DefineConstants Condition="'$(JimmCLOnlineOnly)' == 'true'">$(DefineConstants);JIMMCL_ONLINE_ONLY</DefineConstants>
     <InformationalVersion Condition="'$(JimmCLOnlineOnly)' == 'true'">$(Version)r</InformationalVersion>
     <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>

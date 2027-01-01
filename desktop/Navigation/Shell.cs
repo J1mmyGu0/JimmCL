@@ -33,7 +33,7 @@ public sealed partial class MainWindow
     };
     static SolidColorBrush Ink(string color) => new(Color.Parse(color));
     IBrush Blue => (IBrush)Application.Current!.Resources["JimmBlue"]!;
-    readonly Border frame = new() { CornerRadius = new CornerRadius(6), ClipToBounds = true };
+    readonly Border frame = new() { Name = "LauncherFrame", CornerRadius = new CornerRadius(6), ClipToBounds = true };
     readonly Stack<(Control Body, string Title, bool Side)> details = new();
     readonly Dictionary<string,string> lastPage = new();
     readonly Dictionary<string,Bitmap> icons = new();
@@ -70,7 +70,8 @@ public sealed partial class MainWindow
         // Grayscale antialiasing avoids colored edges on the transparent window.
         TextOptions.SetTextRenderingMode(frame,TextRenderingMode.Antialias);
         TextOptions.SetTextHintingMode(frame,TextHintingMode.Light);
-        sharedSidebar = new SidebarPane("navigation",new ScrollViewer { Content = side });
+        navigationScroll = new ScrollViewer { Content = side };
+        sharedSidebar = new SidebarPane("navigation",navigationScroll);
         sidebar.Child = sharedSidebar;
         sidebar.Background = Brushes.Transparent;
         sidebar.SizeChanged += (_,e) =>
@@ -93,15 +94,19 @@ public sealed partial class MainWindow
         middle.Children.Add(sidebar);
         Grid.SetColumn(page,1);
         middle.Children.Add(page);
-        var all = new Grid { RowDefinitions = new("48,*") };
-        Grid.SetRow(middle,1); all.Children.Add(middle);
-        all.Children.Add(header);
+        shellMiddle = middle;
+        shellDefault = new Grid { RowDefinitions = new("48,*") };
+        Grid.SetRow(middle,1); shellDefault.Children.Add(middle);
+        shellDefault.Children.Add(header);
+        shellLayoutHost.Child = shellDefault;
+        var all = new Grid { Children = { shellLayoutHost } };
         Grid.SetRowSpan(hints,2); all.Children.Add(hints);
         Grid.SetRowSpan(friendToasts,2); all.Children.Add(friendToasts);
         InitializeExtras(all);
         OverlayHost.Children.Add(all);
         frame.Child = OverlayHost;
         var root = LauncherChrome.Create(this,frame);
+        InitializeWindowMaterial(all);
         Content = root;
         PrepareWindowMotion(root);
         TransparencyBackgroundFallback = Ink("#F5F5F5");
@@ -121,7 +126,7 @@ public sealed partial class MainWindow
     }
     void ToggleHiddenFeatures(object? sender,KeyEventArgs e)
     {
-        if (e.Handled || e.Key != Key.F12 || !accepted || OverlayHost.Children.Count > 1) return;
+        if (e.Handled || e.Key != Key.F12 || e.KeyModifiers != KeyModifiers.None || !accepted || OverlayHost.Children.Count > 1) return;
         revealHidden = !revealHidden;
         e.Handled = true;
         ReloadSetup();
@@ -170,6 +175,7 @@ public sealed partial class MainWindow
     void ApplyPresentation()
     {
         ApplyPalette();
+        ApplyLayoutShape(this);
         var res = Application.Current!.Resources;
         try
         {
@@ -186,7 +192,7 @@ public sealed partial class MainWindow
         RefreshWallpaper();
         cached.Clear();
         groups = [
-            new(T("启动","Play","啟動"), [
+            new("home", T("启动","Play","啟動"), [
                 new("home", T("启动游戏","Play","啟動遊戲"), Home),
                 new("instances", T("版本选择","Select version","版本選擇"), Instances),
                 new("instance", T("版本设置","Version settings","版本設定"), InstanceOptions),
@@ -194,7 +200,7 @@ public sealed partial class MainWindow
                 new("accounts", T("账号管理","Accounts","帳號管理"), AccountPage),
                 new("activity", T("任务记录","Activity","工作記錄"),Activity),
                 new("online-tasks", T("联机任务","Running tasks","連線工作"),network.Tasks,true)]),
-            new(T("资源","Resources","資源"), [
+            new("install", T("资源","Resources","資源"), [
                 new("install", T("原版游戏","Minecraft","原版遊戲"), Install, true),
                 new("horizon","Horizon",clients.Horizon),
                 new("lunar","Lunar",clients.Lunar),
@@ -207,36 +213,45 @@ public sealed partial class MainWindow
                 new("world",T("世界","Worlds","世界"),resources.Worlds,true),
                 new("plugin",T("服务端插件","Plugins","伺服器外掛"),resources.Plugins,true),
                 new("skins",T("皮肤","Skins","皮膚"),skins.Browse)]),
-            new(T("社交","Social","社交"), [
+            new("rooms", T("社交","Social","社交"), [
                 new("friends",FriendsTitle,FriendsPage),
                 new("rooms",T("联机","Multiplayer","連線"),network.Rooms,true),
                 new("servers",T("服务器","Servers","伺服器"),network.Servers,true)]),
-            new(T("设置","Settings","設定"), [
+            new("help", T("更多","More","更多"), [
+                new("about",T("关于与鸣谢","About & credits","關於與鳴謝"),About),
+                new("help",T("帮助","Help","說明"),maintenance.Help,true),
+                new("tools",T("百宝箱","Toolbox","百寶箱"),new UtilityPages(ctx).Tools,true),
+                new("migration",T("数据迁移","Migration","資料移轉"),maintenance.Migration)]),
+            new("profile", T("我的","Me","我的"), [
+                new("profile",T("我的","Me","我的"),ProfilePage)]),
+            new("settings", T("设置","Settings","設定"), [
                 new("settings",T("启动","Launch","啟動"),Preferences),
                 new("link-settings",T("联机","Multiplayer","連線"),LinkSettings),
                 new("appearance",T("个性化","Personalization","個人化"),Appearance),
                 new("system",T("其他","Other","其他"),SystemSettings),
                 new("language",T("语言","Language","語言"),LanguageSettings),
-                new("updates",T("软件更新","Updates","軟體更新"),updates.Panel)]),
-            new(T("更多","More","更多"), [
-                new("help",T("帮助","Help","說明"),maintenance.Help,true),
-                new("about",T("关于与鸣谢","About & credits","關於與鳴謝"),About),
-                new("tools",T("百宝箱","Toolbox","百寶箱"),new UtilityPages(ctx).Tools,true),
-                new("migration",T("数据迁移","Migration","資料移轉"),maintenance.Migration)])
+                new("updates",T("软件更新","Updates","軟體更新"),updates.Panel)])
         ];
-        foreach (var group in groups) group.Key = group.Pages[0].Id;
-        groups[2].Key = "rooms"; // Preserve the existing tab position and top-rooms preference.
-        foreach (var group in groups.Skip(2)) group.Pages.RemoveAll(i => Hidden(i.Id));
+        foreach (var group in groups.Where(g => g.Key is "rooms" or "help" or "settings"))
+            group.Pages.RemoveAll(i => Hidden(i.Id));
         ApplyTitleLogo(S.LogoMode,S.LogoText,S.LogoImage);
-        groups.RemoveAll(g => g.Pages.Count == 0);
+        groups.RemoveAll(g => g.Pages.Count == 0 || (g.Key == "profile" && Hidden("top-profile")));
         ShowTitle("");
         refreshExtraLabels?.Invoke();
         RefreshSocialPresentation();
+        ApplyCommunityPresentation();
+        ApplyWindowMaterial();
+        ConfigureGlassSideMenu();
     }
     void SetSurface(bool home)
     {
-        frame.Background = wallpaper != null ? new ImageBrush(wallpaper) { Stretch = Stretch.UniformToFill }
+        RefreshGlassBackdrop();
+        if (glassBackdrop != null) { frame.Background = Brushes.Transparent; return; }
+        Brush source = wallpaper != null && (externalWallpaper || WindowTheme?.Layout.Backdrop != "desktop") ? new ImageBrush(wallpaper) { Stretch = Stretch.UniformToFill }
+            : WindowTheme?.Layout.Backdrop == "ice" ? Themes.IceBackdrop.Create(S.Theme)
             : Ink("#F5F5F5");
+        source.Opacity = WindowBackdropOpacity(WindowTheme?.WindowMaterial,ActualTransparencyLevel);
+        frame.Background = source;
     }
     int Where(string id) => groups.FindIndex(g => g.Pages.Any(p => p.Id == id));
     bool SectionShown(Section section) => section.Id != "friends" || FriendsWindow == null;
@@ -321,6 +336,13 @@ public sealed partial class MainWindow
         ++transitionGeneration;
         pendingExit = null;
         changingPage = false;
+        if (GlassNavigation)
+        {
+            ResetGlassPageMotion(); page.IsHitTestVisible = true;
+            SelectTab(Where(current));
+            foreach (var entry in sideEntries) entry.Select(current,GlassMotion);
+            return;
+        }
         var panes = GetPanes(page.Content);
         bool waiting = page.Opacity == 0;
         page.Opacity = sidebar.Opacity = 1;
@@ -346,6 +368,8 @@ public sealed partial class MainWindow
     Task? pendingExit;
     internal async Task SwitchPage(Control next, bool animateLeft, Action mount)
     {
+        if (GlassNavigation) { await SwitchGlassPage(next,animateLeft,mount); return; }
+        if (page.RenderTransform is TransformGroup glassTransform && glassTransform.Children.Contains(glassPageOffset)) ResetGlassPageMotion();
         int generation = ++transitionGeneration;
         changingPage = true;
         var old = page.Content;
@@ -438,6 +462,9 @@ public sealed partial class MainWindow
             if (!cached.TryGetValue(id, out var view))
             {
                 view = section.Page();
+                if (id != "home" && S.CommunityTheme is { } theme && theme.Pages.TryGetValue(id,out var template))
+                    view = Themes.ThemeLayout.Build(template,new Dictionary<string,Control> { ["content"] = view },
+                        S.Theme,OpenPage,CommunityImage,theme.Material);
                 if (section.Cache) cached[id] = view;
             }
             bool leftChange = Where(current) != index || details.Count > 0;
@@ -452,7 +479,7 @@ public sealed partial class MainWindow
                 current = id;
                 if (index > 0) lastPage[group.Key] = id;
                 SetSurface(id == "home");
-                sidebar.IsVisible = index != 0;
+                sidebar.IsVisible = group.Key is not ("home" or "profile");
                 if (sidebar.IsVisible) BuildSide(group);
                 var title = index != 0 || id == "home" ? "" : section.Label;
                 if (id == "instance") title = InstanceTitle(clients.Selected()?.Name ?? (S.Version.Length != 0 ? DisplayName(ctx.Version,ctx.For(ctx.Version)) : ""));

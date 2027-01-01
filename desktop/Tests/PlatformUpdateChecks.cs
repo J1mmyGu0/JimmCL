@@ -5,7 +5,7 @@ internal static class PlatformUpdateChecks
 {
     internal static void Run(Action<bool, string> check)
     {
-        const string tag = "v2.0.004";
+        const string tag = "v2.0.005";
         const string package = "JimmCL-" + tag;
         const string exe = package + ".exe";
         const string sums = "SHA256SUMS.txt";
@@ -16,7 +16,7 @@ internal static class PlatformUpdateChecks
         string[] installers = [
             package + "-linux-x64.deb", package + "-linux-x64.rpm", package + "-linux-x64.AppImage",
             package + "-linux-arm64.deb", package + "-linux-arm64.rpm", package + "-linux-arm64.AppImage",
-            "jimmcl-2.0.004-1-x86_64.pkg.tar.zst", "jimmcl-2.0.004-1-aarch64.pkg.tar.zst"
+            "jimmcl-2.0.005-1-x86_64.pkg.tar.zst", "jimmcl-2.0.005-1-aarch64.pkg.tar.zst"
         ];
         string hash = new('a', 64);
 
@@ -47,8 +47,8 @@ internal static class PlatformUpdateChecks
             UpdateReleaseInfo? Parse(string current) => gitCode
                 ? UpdateReleaseParser.ParseGitCodeLatest(json, current)
                 : UpdateReleaseParser.ParseLatest(json, current);
-            var release = Parse("2.0.003") ?? throw new Exception("Update not detected");
-            check(Parse("2.0.004") == null, "same version was offered again");
+            var release = Parse("2.0.004") ?? throw new Exception("Update not detected");
+            check(Parse("2.0.005") == null, "same version was offered again");
             UpdateCandidate? Match(string rid, params UpdateAsset[] assets) =>
                 UpdateReleaseParser.MatchCandidate(assets.Length == 0 ? release : release with { Assets = assets },
                     UpdatePlatform.ForId(rid)!);

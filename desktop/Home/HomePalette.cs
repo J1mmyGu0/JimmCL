@@ -20,6 +20,35 @@ public sealed partial class MainWindow
         Border? pageHost;
         bool editing;
         string AddTitle => T("添加卡片","Add cards","新增卡片");
+        double HomeCornerRadius => owner.RoundedLayout ? owner.LayoutRadius : owner.S.CommunityTheme?.Material.CornerRadius ?? 5;
+
+        void RoundHomeSurface(Button button,double radius)
+        {
+            if (!owner.RoundedLayout) return;
+            button.CornerRadius = new CornerRadius(radius);
+            void Clip()
+            {
+                if (button.Bounds.Width <= 0 || button.Bounds.Height <= 0) return;
+                button.Clip = new RectangleGeometry { Rect = new Rect(button.Bounds.Size), RadiusX = radius, RadiusY = radius };
+            }
+            button.SizeChanged += (_,_) => Clip();
+            Clip();
+        }
+
+        void RoundHomeIcon(Button button,double size)
+        {
+            if (!owner.RoundedLayout) return;
+            button.Width = button.Height = size;
+            RoundHomeSurface(button,Math.Min(1,owner.LayoutRadius / 18) * size / 2);
+        }
+
+        void ApplyHomeCardAppearance(MyCard card)
+        {
+            if (owner.S.CommunityTheme?.Material is { } material)
+                card.ApplyMaterial(material with { CornerRadius = HomeCornerRadius });
+            else if (owner.RoundedLayout)
+                card.ApplyMaterial(new Themes.MaterialOptions { Opacity = 245d / 255, CornerRadius = HomeCornerRadius, Shadow = 3 });
+        }
 
         void ShowPalette(HomeCardSpec? edit = null)
         {
@@ -50,26 +79,30 @@ public sealed partial class MainWindow
                 }
                 win.Classes.Set("motion",owner.S.Animations);
                 var bar = new Grid { Background = owner.header.Background };
-                if (owner.S.Theme == 42) bar.Children.Add(new TitleSnow(owner.S.Animations));
+                if (owner.S.Theme == 42) bar.Children.Add(new TitleSnow(owner.S.Animations && !owner.StaticGlass));
                 var icon = Glyph("BtnTitleSelect4",16);
                 icon.Foreground = Brushes.White;
                 heading = CardHeading(AddTitle,15);
                 heading.Foreground = Brushes.White;
-                var controls = Line(4,
-                    owner.ChromeButton(T("最小化","Minimize","最小化"),"BtnTitleMin",() => win.WindowState = WindowState.Minimized),
-                    owner.ChromeButton(T("关闭","Close","關閉"),"BtnTitleClose",win.Close));
+                var minimize = owner.ChromeButton(T("最小化","Minimize","最小化"),"BtnTitleMin",() => win.WindowState = WindowState.Minimized);
+                var close = owner.ChromeButton(T("关闭","Close","關閉"),"BtnTitleClose",win.Close);
+                minimize.Name = "HomePaletteMinimize";
+                close.Name = "HomePaletteClose";
+                RoundHomeIcon(minimize,28); RoundHomeIcon(close,28);
+                var controls = Line(4,minimize,close);
                 var title = D.Line("Auto,*,Auto",Line(10,icon,heading),new Border(),controls);
                 title.Margin = new Thickness(18,0,12,0);
                 bar.Children.Add(title);
                 LauncherChrome.AttachTitleBar(win,bar);
-                var wrap = new Grid { RowDefinitions = new("48,*"), Background = Ink("#F5F5F5") };
+                var wrap = new Grid { Name = "HomePaletteContent", RowDefinitions = new("48,*"), Background = Brushes.Transparent };
                 Cell(wrap,bar,0);
                 pageHost = new Border();
                 Cell(wrap,pageHost,1);
-                var border = new Border { ClipToBounds = true, Child = wrap };
+                var border = new Border { Name = "HomePaletteFrame", ClipToBounds = true, Child = wrap };
                 TextOptions.SetTextRenderingMode(border,TextRenderingMode.Antialias);
                 TextOptions.SetTextHintingMode(border,TextHintingMode.Light);
                 var root = LauncherChrome.Create(win,border);
+                owner.ApplyCompanionAppearance(win,border);
                 win.Content = root;
                 owner.PrepareAuxiliaryWindowMotion(win,root,() => palette == win);
                 win.KeyDown += (_,e) =>
@@ -97,6 +130,8 @@ public sealed partial class MainWindow
             "friends" => T("看看谁在玩游戏","See who's playing","看看誰在玩遊戲"),
             "tips" => T("换一条游戏小知识","Discover game tips","換一則遊戲小知識"),
             "simple-home" => T("月历、游戏版本与快捷入口","Calendar, versions and shortcuts","月曆、遊戲版本與快速入口"),
+            "playtime" => T("查看本周每天的游玩时长","See daily playtime for this week","檢視本週每天的遊玩時長"),
+            "launches" => T("统计启动器和游戏的启动次数","Launcher and game starts","統計啟動器和遊戲的啟動次數"),
             "saved-home" => T("从旧版保留的主页内容","Content from your previous setup","從舊版保留的首頁內容"),
             _ when CommunityCard.Find(kind) is { } source => new Uri(source.Url).Host,
             _ => T("用 XAML 编写自己的卡片","Write a card in XAML","用 XAML 撰寫自己的卡片")
@@ -172,7 +207,8 @@ public sealed partial class MainWindow
             var label = CardHeading(name);
             var text = Words(label,D.Caption(custom ? owner.CardName("custom") : CardDescription(kind),12,true));
             text.Spacing = 3;
-            var symbol = new Border { Width = 36, Height = 36, CornerRadius = new(6),
+            var symbol = new Border { Width = 36, Height = 36,
+                CornerRadius = new(owner.RoundedLayout ? Math.Min(18,HomeCornerRadius) : 6),
                 Background = (IBrush)Application.Current!.Resources["ColorBrush8"]!,
                 Child = owner.CardSymbol(custom ? item!.Icon : kind,19) };
             void Toggle()
@@ -185,8 +221,10 @@ public sealed partial class MainWindow
             }
             var row = D.Surface(D.Line("38,10,*",symbol,new Border(),text),Toggle);
             row.Name = "CardChoice_" + kind;
+            if (owner.GlassFinish) row.Background = Brushes.Transparent;
             row.Tag = item;
             row.Height = 56;
+            RoundHomeSurface(row,Math.Min(28,HomeCornerRadius));
             HomeTip(row,name);
             if (kind is "daily-pack" or "mod-picks")
                 ToolTip.SetTip(row,name + " · " + (kind == "daily-pack" ? "media.forgecdn.net" : "g-fish.dpdns.org"));
@@ -209,20 +247,26 @@ public sealed partial class MainWindow
             }
             var toggle = D.Surface(mark,Toggle);
             toggle.Name = "ToggleCard_" + kind;
+            if (owner.GlassFinish) toggle.Background = Brushes.Transparent;
             toggle.IsEnabled = row.IsEnabled;
             toggle.Height = 36;
+            RoundHomeSurface(toggle,Math.Min(18,HomeCornerRadius));
             HomeTip(toggle,item is { Hidden:false } ? T("隐藏 ","Hide ","隱藏 ")+name : T("添加 ","Add ","新增 ")+name);
             Grid body;
             if (custom)
             {
                 var edit = D.Surface(Glyph("BtnEdit",14),() => Editor(item));
                 edit.Name = "EditSavedCard";
+                if (owner.GlassFinish) edit.Background = Brushes.Transparent;
                 edit.Height = 32;
+                RoundHomeSurface(edit,Math.Min(16,HomeCornerRadius));
                 HomeTip(edit,T("编辑","Edit","編輯"));
                 body = D.Line("*,30,38",row,edit,toggle);
             }
             else body = D.Line("*,38",row,toggle);
-            return D.Card(body,new Thickness(12,0,11,0));
+            var card = D.Card(body,new Thickness(12,0,11,0));
+            ApplyHomeCardAppearance(card);
+            return card;
         }
     }
 }

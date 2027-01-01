@@ -43,6 +43,8 @@ public sealed partial class MainWindow : Window
     Bitmap? wallpaper;
     bool navigating;
     internal bool IsGameOrDownloadBusy => runningGames > 0 || operation != null;
+    internal bool IsThemeMotionSurface(Control control) => ReferenceEquals(Content,control) ||
+        ReferenceEquals(page,control) || ReferenceEquals(sidebar,control) || control is InstancePane;
     bool accepted;
     Task? firstPage;
     // Returning users see a populated launch page on the first frame. A
@@ -57,7 +59,8 @@ public sealed partial class MainWindow : Window
     bool disposed;
     DesktopSettings S => ctx.Settings;
     string T(string zh,string en,string tw) => ctx.T(zh,en,tw);
-    sealed record Group(string Label, List<Section> Pages) { public string Key { get; set; } = ""; }
+    // Visibility preferences and last-page memory use stable keys independent of the first visible item.
+    sealed record Group(string Key, string Label, List<Section> Pages);
     sealed record Section(string Id, string Label, Func<Control> Page, bool Cache = false);
 
     public MainWindow() : this(null) { }
@@ -70,16 +73,27 @@ public sealed partial class MainWindow : Window
         var icon = Path.Combine(AppContext.BaseDirectory,"JimmCL.ico");
         if (File.Exists(icon)) Icon = new WindowIcon(icon);
         ctx = new(this, dataDirectory, initial, handler);
+        try { new Themes.CommunityThemeStore(ctx.Data).Restore(S); }
+        catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException or ArgumentException or FormatException or System.Text.Json.JsonException)
+        {
+            // Preserve the invalid package for editing; boot into a usable default layout.
+            new Themes.CommunityThemeStore(ctx.Data).RestorePreviousAppearance(S);
+        }
+        Themes.LegacyGlass.TryUpgrade(S);
+        ReadLayoutShape();
         ApplyDownloadSettings();
         resources = new(ctx); skins = new(ctx); clients = new(ctx); maintenance = new(ctx);
         network = new(ctx); updates = new(ctx); playlist = new(ctx);
         InitializeFriends();
         InitializeShell();
+        InitializeFileDrops();
         ApplyPresentation();
+        Activated += (_,_) => RefreshBackgroundFiles();
         Opened += async (_,_) =>
         {
             try
             {
+                ctx.Statistics.LauncherStarted();
                 if (!accepted && !await AcceptTerms(false)) { Close(); return; }
                 accepted = true;
                 await (firstPage ?? Navigate("home"));
@@ -88,6 +102,7 @@ public sealed partial class MainWindow : Window
                 // Keep optional startup work off the entrance animation.
                 await windowReady.Task.WaitAsync(closing.Token);
                 if (disposed) return;
+                await JimmCL.Desktop.Platform.JimmProtocolRuntime.FlushPendingAsync(this);
                 _ = RestoreFriendsAsync();
                 _ = NotifyGameUpdates(closing.Token);
                 await updates.CheckOnStartupAsync(closing.Token);

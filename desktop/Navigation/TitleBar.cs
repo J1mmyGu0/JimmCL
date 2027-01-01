@@ -71,15 +71,24 @@ public sealed partial class MainWindow
                 return;
             }
             long? start = startOnFirstFrame ? null : Stopwatch.GetTimestamp();
+            double elapsed = 0;
             draw(0);
             window.RequestAnimationFrame(Frame);
             void Frame(TimeSpan _)
             {
                 if (ticket != generation || TopLevel.GetTopLevel(owner) != window) return;
-                start ??= Stopwatch.GetTimestamp();
-                double elapsed = Stopwatch.GetElapsedTime(start.Value).TotalMilliseconds;
+                var now = Stopwatch.GetTimestamp();
+                var delta = Stopwatch.GetElapsedTime(start ?? now,now).TotalMilliseconds;
+                start = now;
+                // Only the entrance opts into frame-paced warmup. Keep a
+                // delayed paint from swallowing the entire 250 ms fade.
+                elapsed += startOnFirstFrame && elapsed < 250 ? Math.Min(40,delta) : delta;
                 draw(Math.Min(elapsed,duration));
-                if (elapsed < duration) window.RequestAnimationFrame(Frame);
+                if (elapsed < duration)
+                {
+                    window.RequestAnimationFrame(Frame);
+                    if (startOnFirstFrame && elapsed == 0) owner.InvalidateVisual();
+                }
             }
         }
     }
@@ -134,9 +143,10 @@ public sealed partial class MainWindow
         return logo;
     }
 
-    sealed class HeaderTab(Button button, TextBlock label, TranslateTransform offset)
+    sealed class HeaderTab(Button button, TextBlock label, TranslateTransform offset, GlassMenuPresenter? glass = null)
     {
         readonly TitleTrack track = new();
+        readonly GlassTrack glassLabelTrack = new();
         readonly TitleTrack colorTrack = new();
         readonly SolidColorBrush fill = new(Colors.Transparent);
         readonly SolidColorBrush ink = new(Colors.White);
@@ -154,6 +164,7 @@ public sealed partial class MainWindow
         }
         public void Select(bool selected,bool motion)
         {
+            if (selected) glass?.Select(button,motion);
             if (button.Classes.Contains("current") == selected) return;
             button.Classes.Set("current",selected);
             Paint(motion);
@@ -166,7 +177,7 @@ public sealed partial class MainWindow
             var oldFill = fill.Color;
             var oldInk = ink.Color;
             var targetInk = selected ? NavigationColor("ColorObject3",Color.Parse("#2B4BAD")) : Colors.White;
-            var targetFill = selected ? Colors.White
+            var targetFill = selected ? glass == null ? Colors.White : Colors.Transparent
                 : Color.FromArgb(button.IsPressed ? (byte)120 : button.IsPointerOver ? (byte)50 : (byte)1,tint.R,tint.G,tint.B);
             double duration = selected ? 120 : button.IsPressed ? 60 : button.IsPointerOver ? 90 : 150;
             colorTrack.Run(button,motion,duration,ms =>
@@ -179,6 +190,16 @@ public sealed partial class MainWindow
         {
             double width = button.Width, x = offset.X, alpha = label.Opacity;
             double target = open ? 32 + Math.Ceiling(label.DesiredSize.Width) : 32;
+            if (glass!=null)
+            {
+                glass.ResizeTab(button,target,animate);
+                glassLabelTrack.Run(label,animate,220,ms =>
+                {
+                    offset.X=TitleMix(x,open ? 0 : 5,TabSlideEase.Ease(ms/200));
+                    label.Opacity=TitleMix(alpha,open ? 1 : 0,open ? TabFadeEase.Ease((ms-60)/150) : TitleSoftOut.Ease(ms/100));
+                });
+                return;
+            }
             track.Run(button,animate,220,ms =>
             {
                 button.Width = TitleMix(width,target,TabWidthEase.Ease(ms/220));
@@ -201,6 +222,7 @@ public sealed partial class MainWindow
         strip.Height = 27;
         strip.UseLayoutRounding = false;
         strip.HorizontalAlignment = HorizontalAlignment.Center;
+        var glass = GlassNavigation ? new GlassMenuPresenter(this,strip,true) : null;
         foreach (var group in groups)
         {
             var (index,size) = group.Key switch
@@ -214,25 +236,32 @@ public sealed partial class MainWindow
             text.Margin = new Thickness(0,0,10,0);
             text.Opacity = 0;
             text.RenderTransform = offset;
-            var glyph = group.Key == "rooms" ? FriendsGlyph(18) : Glyph("BtnTitleSelect" + index,size);
+            var glyph = group.Key switch
+            {
+                "rooms" => FriendsGlyph(18),
+                "profile" => new PathIcon { Data = Geometry.Parse(UserOutline), Width = 16, Height = 17 },
+                _ => Glyph("BtnTitleSelect" + index,size)
+            };
             // The play triangle carries more visual weight near its left edge.
             if (group.Key == "home") glyph.RenderTransform = new TranslateTransform(2.5,0);
             var symbol = new Grid { Width = 32, Children = { glyph } };
             var tab = Bare("chrome",group.Label,Line(0,symbol,text));
+            tab.Name = "NavigationTab_" + group.Key;
             tab.IsVisible = !Hidden("top-" + group.Key) && group.Pages.Any(SectionShown);
             tab.Width = 32;
             tab.Margin = new Thickness(5,0);
             tab.UseLayoutRounding = false;
             tab.HorizontalContentAlignment = HorizontalAlignment.Left;
-            var entry = new HeaderTab(tab,text,offset);
-            entry.Attach(S.Animations);
+            var entry = new HeaderTab(tab,text,offset,glass);
+            entry.Attach(GlassNavigation ? GlassMotion : S.Animations);
+            if (glass != null) _ = new GlassMenuFeedback(this,tab,(Control)tab.Content!);
             tab.PointerEntered += (_,_) =>
             {
                 tabLeaveGeneration++;
                 if (expandedTab == entry) return;
-                expandedTab?.Expand(false,S.Animations);
+                expandedTab?.Expand(false,GlassNavigation ? GlassMotion : S.Animations);
                 expandedTab = entry;
-                entry.Expand(true,S.Animations);
+                entry.Expand(true,GlassNavigation ? GlassMotion : S.Animations);
             };
             tab.PointerExited += async (_,_) =>
             {
@@ -241,7 +270,7 @@ public sealed partial class MainWindow
                 if (S.Animations) await Task.Delay(42);
                 if (disposed || ticket != tabLeaveGeneration || expandedTab != entry || tab.IsPointerOver) return;
                 expandedTab = null;
-                entry.Expand(false,S.Animations);
+                entry.Expand(false,GlassNavigation ? GlassMotion : S.Animations);
             };
             tab.Click += async (_,_) =>
             {
@@ -255,7 +284,7 @@ public sealed partial class MainWindow
             tabs.Add(entry);
             strip.Children.Add(tab);
         }
-        return new WidthLane { Child = strip, UseLayoutRounding = false };
+        return new WidthLane { Child = glass ?? (Control)strip, UseLayoutRounding = false };
     }
 
     List<Group>? titleGroups;
@@ -413,7 +442,7 @@ public sealed partial class MainWindow
     }
     void SelectTab(int selected,bool animate = true)
     {
-        for (int i = 0; i < tabs.Count; i++) tabs[i].Select(i == selected,animate && S.Animations);
+        for (int i = 0; i < tabs.Count; i++) tabs[i].Select(i == selected,animate && (GlassNavigation ? GlassMotion : S.Animations));
     }
 
     Control SideIcon(string id)
@@ -449,7 +478,7 @@ public sealed partial class MainWindow
         return Glyph(name,id is "settings" or "system" ? 16 : 19);
     }
 
-    sealed class SideEntry(string id, Button button, Border indicator)
+    sealed class SideEntry(string id, Button button, Border indicator, GlassMenuPresenter? glass = null)
     {
         public Action? SelectionChanged { get; set; }
         readonly TitleTrack track = new();
@@ -469,6 +498,7 @@ public sealed partial class MainWindow
             // edge. Keep the button's transform free for PageLeft's slide.
             motionEnabled = motion;
             back.Background = tint;
+            if (glass != null) { back.CornerRadius = new CornerRadius(14*glass.RoundScale); back.Margin = new Thickness(6,2); indicator.IsVisible = false; }
             content.Children.Insert(0, back);
             button.Background = Brushes.Transparent;
             button.Foreground = ink;
@@ -503,6 +533,7 @@ public sealed partial class MainWindow
         public void Select(string current,bool animate)
         {
             bool selected = id == current;
+            if (selected) glass?.Select(button,animate);
             if (button.Classes.Contains("current") == selected) return;
             button.Classes.Set("current",selected);
             SelectionChanged?.Invoke();
@@ -532,6 +563,7 @@ public sealed partial class MainWindow
     readonly List<SideEntry> sideEntries = [];
     void BuildSide(Group group)
     {
+        ConfigureGlassSideMenu();
         side.Margin = default;
         sharedSidebar.Configure(this,group.Key switch
         {
@@ -555,7 +587,7 @@ public sealed partial class MainWindow
             }
             var accent = new Border { Name = "RectCheck", Width = 5, Height = 0, CornerRadius = new CornerRadius(2), Background = Blue,
                 HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Center,
-                Margin = new Thickness(-1,0,0,0), Opacity = 0, IsHitTestVisible = false };
+                Margin = new Thickness(FloatingSidebar ? 8 : -1,0,0,0), Opacity = 0, IsHitTestVisible = false };
             var icon = new Grid { Width = 20, Children = { SideIcon(item.Id) } };
             var words = Text(item.Label,14);
             words.TextWrapping = TextWrapping.NoWrap;
@@ -564,6 +596,7 @@ public sealed partial class MainWindow
             var margin = label.Margin;
             var content = new Grid { Children = { accent, label } };
             var button = Bare("side",item.Label,content);
+            button.Name = "NavigationItem_" + item.Id;
             OnSidebarMode(button,compact =>
             {
                 words.IsVisible = !compact;
@@ -576,8 +609,9 @@ public sealed partial class MainWindow
                 if (item.Id == current) { ReturnToCurrentPage(); return; }
                 await Navigate(item.Id);
             };
-            var entry = new SideEntry(item.Id,button,accent);
-            entry.Attach(content,S.Animations);
+            var entry = new SideEntry(item.Id,button,accent,glassSideMenu);
+            entry.Attach(content,GlassNavigation ? GlassMotion : S.Animations);
+            if (glassSideMenu != null) _ = new GlassMenuFeedback(this,button,content);
             entry.Select(current,false);
             sideEntries.Add(entry);
             if (item.Id is "settings" or "link-settings" or "appearance" or "system")

@@ -183,6 +183,7 @@ public sealed partial class MainWindow
             view.Child = D.Caption(T("正在加载…","Loading…","正在載入…"),12,true);
             try
             {
+                await WaitForWindowEntranceAsync(view,ct);
                 string page = await Task.Run(() => LoadHomeAsync(path,url,ct),ct);
                 if (request != current) return;
                 ct.ThrowIfCancellationRequested();

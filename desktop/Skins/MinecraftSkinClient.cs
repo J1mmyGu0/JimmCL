@@ -98,7 +98,19 @@ internal sealed class MinecraftSkinClient(DesktopContext context)
             file.Headers.ContentType = new MediaTypeHeaderValue("image/png");
             form.Add(file, "file", "skin.png");
             upload.Content = form;
-            await SkinHttp.SendAsync(context, upload, ct, SkinHttp.MaxJsonBytes).ConfigureAwait(false);
+            byte[] response = await SkinHttp.SendAsync(context, upload, ct, SkinHttp.MaxJsonBytes).ConfigureAwait(false);
+            string textureUrl = "";
+            try
+            {
+                if (response.Length > 0 && JsonNode.Parse(response) is JsonObject updated &&
+                    string.Equals(NormalizeUuid(updated["id"]?.ToString() ?? ""), NormalizeUuid(expectedUuid),
+                        StringComparison.OrdinalIgnoreCase))
+                    textureUrl = TextureUri(ParseProfile(updated).Skins.FirstOrDefault(skin => skin.IsActive)?.Url ?? "")?.AbsoluteUri ?? "";
+            }
+            catch (Exception ex) when (ex is System.Text.Json.JsonException or InvalidOperationException) { }
+            // A successful upload must refresh locally even if the service
+            // returns no profile or its public texture endpoint is delayed.
+            await context.NotifySkinAppliedAsync(png, expectedUuid, textureUrl, stillSelected).ConfigureAwait(false);
             return folder;
         }
         finally

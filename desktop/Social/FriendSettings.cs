@@ -195,7 +195,7 @@ public sealed partial class MainWindow
             ? FriendForm(connection,profile,play,notices) : FriendForm(profile,play,notices,connection);
         var footer = new Border
         {
-            Background = Brushes.White, BorderBrush = Ink("#E5E9F2"),
+            Name = "SocialFooter", Background = SocialFooterBrush, BorderBrush = Ink("#E5E9F2"),
             BorderThickness = new Thickness(0,1,0,0), Padding = new Thickness(19,9,19,6), Child = buttons
         };
         return VerticalRows("*,Auto",scroll,footer);
@@ -267,7 +267,7 @@ public sealed partial class MainWindow
         install.IsVisible = open.IsVisible = terms.IsVisible = website.IsVisible = false;
         var card = new Border
         {
-            Name = "RadminConnection", Background = Ink("#F7F9FE"), CornerRadius = new(6),
+            Name = "RadminConnection", Background = SocialPanelBrush, CornerRadius = new(Math.Min(16,SocialRadius)),
             Padding = new Thickness(13,10), MinHeight = wizard ? 100 : 0,
             Child = new StackPanel { Spacing = 7, Children = { heading,welcome,status,privacy,actions } }
         };
@@ -329,8 +329,8 @@ public sealed partial class MainWindow
 
     Control SocialCard(string title,params Control[] content) => new Border
     {
-        Background = Ink("#F7F9FE"),
-        CornerRadius = new CornerRadius(6), Padding = new Thickness(13,10),
+        Name = "SocialInnerCard", Background = SocialPanelBrush,
+        CornerRadius = new CornerRadius(Math.Min(16,SocialRadius)), Padding = new Thickness(13,10),
         Child = Column([Text(title,17), ..content])
     };
 

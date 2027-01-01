@@ -923,6 +923,7 @@ internal sealed class HorizonPage
                 "正在等待遊戲視窗出現……"));
             await WaitForHorizonWindowAsync(plan.StartedProcess, cts.Token);
             cts.Token.ThrowIfCancellationRequested();
+            if (!plan.StartedProcess.HasExited) context.Statistics.Track(plan.StartedProcess);
             run?.Complete(LaunchStepId.WaitWindow);
             run?.Start(LaunchStepId.End);
             if (root is not null) RefreshInstalled();

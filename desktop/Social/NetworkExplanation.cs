@@ -22,8 +22,14 @@ public sealed partial class MainWindow
     string ConnectionSummary()
     {
         if (RadminUnavailableSummary is { } unavailable) return unavailable;
-        if (Friends.Paused) return T("本次已下线","Offline for now","本次已下線");
-        if (!Friends.Online) return T("等待小蓝盾连接","Waiting for Radmin LAN","等待小藍盾連線");
+        switch (Friends.ConnectionState)
+        {
+            case FriendConnectionState.Paused: return T("本次已下线","Offline for now","本次已下線");
+            case FriendConnectionState.Loading: return T("正在读取网络…","Loading networks…","正在讀取網路…");
+            case FriendConnectionState.Connecting: return T("正在连接 Radmin LAN…","Connecting to Radmin LAN…","正在連線至 Radmin LAN…");
+            case FriendConnectionState.Disabled: return T("网络未启用","Networks not enabled","網路未啟用");
+            case FriendConnectionState.Disconnected: return T("连接已断开","Disconnected","連線已中斷");
+        }
         int connected = Friends.Chats.Values.Count(c => c.Online);
         int peers = Friends.Chats.Count;
         if (peers == 0) return T("本机就绪 · 等待成员","Ready · Waiting for members","本機就緒 · 等待成員");

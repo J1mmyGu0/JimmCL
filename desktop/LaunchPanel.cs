@@ -314,14 +314,16 @@ public sealed partial class MainWindow
         launch.HorizontalAlignment = HorizontalAlignment.Stretch;
         launch.Padding = new Thickness(12,0);
         launch.Height = 54;
+        if (RoundedLayout) launch.CornerRadius = new CornerRadius(27 * NavigationRoundScale);
         launch.UseLayoutRounding = false;
-        launch.BorderBrush = new SolidColorBrush(LaunchColor(2));
+        launch.Classes.Add("launchAction");
         AutomationProperties.SetName(launch,game.Text!);
         ToolTip.SetTip(launch,caption);
         Cell(panel,launch,2);
         var select = ActionButton(T("版本选择","Select version","版本選擇"),() => Navigate("instances"));
         select.HorizontalAlignment = HorizontalAlignment.Stretch;
         select.Height = 35;
+        if (RoundedLayout) select.CornerRadius = new CornerRadius(17.5 * NavigationRoundScale);
         select.UseLayoutRounding = false;
         var buttons = new Grid { UseLayoutRounding = false, ColumnDefinitions = new(available ? "*,10,*" : "*") };
         buttons.Children.Add(select);
@@ -330,16 +332,30 @@ public sealed partial class MainWindow
             var configure = ActionButton(T("版本设置","Version settings","版本設定"),() => Navigate("instance"));
             configure.Padding = select.Padding = new Thickness(4,0);
             configure.Height = 35;
+            if (RoundedLayout) configure.CornerRadius = new CornerRadius(17.5 * NavigationRoundScale);
             configure.UseLayoutRounding = false;
             configure.HorizontalAlignment = HorizontalAlignment.Stretch;
             Cell(buttons,configure,0,2);
         }
         buttons.IsVisible = !Hidden("version");
         Cell(panel,buttons,4);
+        if (S.CommunityTheme is { Launch: { } layout } theme)
+        {
+            // Keep the original panel as the launch-progress animation target.
+            // Reuse all event handlers, account state and compact-mode bindings.
+            var parts = new Dictionary<string, Control> {
+                ["modes"] = modeHost, ["profile"] = profile, ["play"] = launch, ["versions"] = buttons
+            };
+            panel.Children.Clear();
+            panel.Margin = default;
+            panel.RowDefinitions = new("*");
+            panel.Children.Add(Themes.ThemeLayout.Build(layout,parts,S.Theme,OpenPage,CommunityImage,theme.Material));
+        }
         if (player != null) player.KeyDown += (_,e) =>
         {
             if (e.Key == Key.Enter && !player.IsDropDownOpen) { e.Handled = true; launch.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent)); }
         };
+        ApplyCommunityHome(view);
         return view;
     }
     Border ModeSingle(string id,string name)
@@ -1068,6 +1084,7 @@ public sealed partial class MainWindow
         }
         void RefreshSkin()
         {
+            ctx.ClearAppliedSkin();
             if (microsoft)
             {
                 try
@@ -1085,14 +1102,17 @@ public sealed partial class MainWindow
         }
         async Task SaveSkinFileAsync()
         {
-            if (ActiveSkinFile() is not { } source) return;
+            byte[]? applied = microsoft ? ctx.CurrentAppliedSkin?.ToArray() : null;
+            string? source = ActiveSkinFile();
+            if (applied is null && source is null) return;
             var file = await StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions
             {
-                SuggestedFileName = Path.GetFileName(source),
+                SuggestedFileName = applied is not null ? "skin.png" : Path.GetFileName(source!),
                 FileTypeChoices = new[] { new FilePickerFileType("PNG") { Patterns = new[] { "*.png" } } }
             });
             if (file?.TryGetLocalPath() is not { } target) return;
-            File.Copy(source,target,overwrite: true);
+            if (applied is not null) await File.WriteAllBytesAsync(target, applied);
+            else File.Copy(source!,target,overwrite: true);
             Report(T("皮肤保存成功","Skin saved","皮膚已儲存"), HintKind.Green);
         }
         void AddSkinActions(ContextMenu menu)
@@ -1235,70 +1255,25 @@ public sealed partial class MainWindow
         var hatImage = PortraitLayer(56);
         host.Children.Add(faceImage);
         host.Children.Add(hatImage);
-        var textures = new List<IDisposable>();
+        var painter = new PortraitPaint(faceImage,hatImage);
         string fallback = Path.Combine(AppContext.BaseDirectory,"Images","Skins","Steve.png");
-        void ClearImages()
+        void Paint(string path) => painter.Paint(path);
+        void PaintBytes(byte[] bytes) => painter.PaintBytes(bytes);
+        CancellationTokenSource? loader = null;
+        void SkinChanged()
         {
-            faceImage.Source = hatImage.Source = null;
-            foreach (var texture in textures) texture.Dispose();
-            textures.Clear();
-        }
-        static (byte B, byte G, byte R, byte A) Pixel(SkinTexture source,int x,int y)
-        {
-            int index = (y * source.Width + x) * 4;
-            return (source.Pixels[index],source.Pixels[index + 1],source.Pixels[index + 2],source.Pixels[index + 3]);
-        }
-        static SkinTexture? Crop(SkinTexture source,int x,int y)
-        {
-            // Adapted from PCL-CE MySkinViewModel.Crop: crop size is width / 8.
-            int size = Math.Max(1,source.Width / 8);
-            if (x < 0 || y < 0 || x + size > source.Width || y + size > source.Height) return null;
-            byte[] pixels = new byte[size * size * 4];
-            for (int row = 0; row < size; row++)
-                Buffer.BlockCopy(source.Pixels,((y + row) * source.Width + x) * 4,pixels,row * size * 4,size * 4);
-            return new SkinTexture(size,size,pixels);
-        }
-        void Paint(string path)
-        {
-            if (!File.Exists(path) || new FileInfo(path).Length > 4194304) return;
-            SkinTexture texture;
-            try { texture = SkinImage.Decode(File.ReadAllBytes(path)); }
-            catch (Exception ex) when (ex is not OutOfMemoryException)
+            if (!premium)
             {
-                System.Diagnostics.Debug.WriteLine(ex.GetType().Name);
+                if (!LaunchPolicy.OnlineOnly) Paint(File.Exists(ctx.OfflineSkinPath) ? ctx.OfflineSkinPath : fallback);
                 return;
             }
-            if (texture.Width < 32 || texture.Height < 32) return;
-            int unit = Math.Max(1,(int)Math.Round(texture.Width / 64d));
-            var faceTexture = Crop(texture,unit * 8,unit * 8);
-            if (faceTexture is null) return;
-            bool showHat = false;
-            SkinTexture? hatTexture = null;
-            if (texture.Width >= 64 && texture.Height >= 32)
-            {
-                int headX = unit * 41;
-                int headY = unit * 9;
-                if (headX < texture.Width && headY < texture.Height && texture.Height >= 4)
-                {
-                    var p1 = Pixel(texture,1,1);
-                    var p2 = Pixel(texture,texture.Width - 1,texture.Height - 1);
-                    var p3 = Pixel(texture,texture.Width - 2,texture.Height / 2 - 2);
-                    var head = Pixel(texture,headX,headY);
-                    showHat = p1.A == 0 || p2.A == 0 || p3.A == 0 || (p1 != head && p2 != head && p3 != head);
-                    if (showHat) hatTexture = Crop(texture,unit * 40,unit * 8);
-                }
-            }
-            var faceBitmap = SkinImage.CreateBitmap(faceTexture,premultiplied: false);
-            var hatBitmap = showHat && hatTexture is not null ? SkinImage.CreateBitmap(hatTexture,premultiplied: false) : null;
-            ClearImages();
-            textures.Add(faceBitmap);
-            if (hatBitmap is not null) textures.Add(hatBitmap);
-            faceImage.Source = faceBitmap;
-            hatImage.Source = hatBitmap;
+            if (ctx.CurrentAppliedSkin is not { } png) return;
+            loader?.Cancel();
+            PaintBytes(png);
         }
-        CancellationTokenSource? loader = null;
         button.AttachedToVisualTree += async (_,_) =>
         {
+            ctx.SkinChanged += SkinChanged;
             try
             {
                 shadow.Color = LaunchColor(2);
@@ -1310,6 +1285,8 @@ public sealed partial class MainWindow
                 }
                 loader = CancellationTokenSource.CreateLinkedTokenSource(closing.Token);
                 var token = loader.Token;
+                if (ctx.CurrentAppliedSkin is { } applied) { PaintBytes(applied); return; }
+                await WaitForWindowEntranceAsync(token);
                 string credential = S.ProfileCredential, initialUuid = S.ProfileUuid;
                 bool SameProfile() => ctx.Accounts.HasProfile && S.ProfileCredential == credential &&
                     (initialUuid.Length == 0 || S.ProfileUuid == initialUuid);
@@ -1347,6 +1324,7 @@ public sealed partial class MainWindow
                 if (SameProfile())
                 {
                     Paint(file);
+                    PortraitCacheChanged?.Invoke();
                     Friends.RefreshFace();
                 }
             }
@@ -1354,12 +1332,13 @@ public sealed partial class MainWindow
         };
         button.DetachedFromVisualTree += (_,_) =>
         {
+            ctx.SkinChanged -= SkinChanged;
             shadowSlot.Version++;
             scaleSlot.Version++;
             scale.ScaleX = scale.ScaleY = 1;
             shadow.Opacity = .2;
             loader?.Cancel(); loader?.Dispose(); loader = null;
-            ClearImages();
+            painter.Clear();
         };
         return button;
     }
@@ -1389,7 +1368,13 @@ public sealed partial class MainWindow
         };
         login.Click += async (_,_) =>
         {
-            if (operation != null) return;
+            if (operation != null)
+            {
+                EnqueueHint(T("有任务正在运行，请等待当前任务完成后再登录。",
+                    "Another task is running. Wait for it to finish before signing in.",
+                    "有工作正在執行，請等待目前工作完成後再登入。"),HintKind.Blue);
+                return;
+            }
             try
             {
                 options.IsEnabled = login.IsEnabled = false;

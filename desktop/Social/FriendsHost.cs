@@ -6,6 +6,7 @@ using Avalonia.Media;
 using Avalonia.Threading;
 using JimmCL.Desktop.Navigation;
 using JimmCL.Desktop.Social;
+using JimmCL.Desktop.Themes;
 using Branding = JimmCL.Desktop.Multiplayer.Engine.JimmBranding;
 using D = JimmCL.Desktop.ResourcesUi.DownloadStyle;
 
@@ -26,6 +27,11 @@ public sealed partial class MainWindow
     readonly TextBlock socialFeedback = D.HintText();
     readonly Border friendContent = new();
     readonly Border feedbackSlot = new();
+    bool SocialGlass => WindowTheme?.WindowMaterial?.Kind == "glass" || WindowTheme?.Material.Kind == "glass";
+    double SocialRadius => Math.Clamp(S.WindowShape.CornerRadius ??
+        (RoundedLayout ? LayoutRadius : WindowTheme?.Material.CornerRadius ?? 5),0,32);
+    IBrush SocialPanelBrush => SocialGlass ? Ink("#38FFFFFF") : Ink("#F7F9FE");
+    IBrush SocialFooterBrush => SocialGlass ? Ink("#20FFFFFF") : Brushes.White;
     string FriendsTitle => T("网络","Networks","網路");
     readonly StackPanel floatingNotices = new()
     {
@@ -33,11 +39,13 @@ public sealed partial class MainWindow
         Margin = new Thickness(0,0,0,18), ClipToBounds = true, IsHitTestVisible = false
     };
 
+    const string UserOutline =
+            "M9 2a5 5 0 1 0 0 10a5 5 0 1 0 0 -10Z M9 4.2a2.8 2.8 0 1 1 0 5.6a2.8 2.8 0 1 1 0 -5.6Z " +
+            "M1 21v-1a6 6 0 0 1 6 -6h4a6 6 0 0 1 6 6v1a1.1 1.1 0 0 1 -2.2 0v-1a3.8 3.8 0 0 0 -3.8 -3.8H7a3.8 3.8 0 0 0 -3.8 3.8v1a1.1 1.1 0 0 1 -2.2 0Z ";
+
     static PathIcon FriendsGlyph(int size) => new()
     {
-        Width = size, Height = size, Data = Geometry.Parse(
-            "M9 2a5 5 0 1 0 0 10a5 5 0 1 0 0 -10Z M9 4.2a2.8 2.8 0 1 1 0 5.6a2.8 2.8 0 1 1 0 -5.6Z " +
-            "M1 21v-1a6 6 0 0 1 6 -6h4a6 6 0 0 1 6 6v1a1.1 1.1 0 0 1 -2.2 0v-1a3.8 3.8 0 0 0 -3.8 -3.8H7a3.8 3.8 0 0 0 -3.8 3.8v1a1.1 1.1 0 0 1 -2.2 0Z " +
+        Width = size, Height = size, Data = Geometry.Parse(UserOutline +
             "M16 3a1.1 1.1 0 0 0 -.2 2.2a2.6 2.6 0 0 1 0 5.1a1.1 1.1 0 0 0 .2 2.2A4.8 4.8 0 0 0 16 3Z " +
             "M18.5 14.3a1.1 1.1 0 0 0 -.6 2.1a3.9 3.9 0 0 1 2.9 3.8v.8a1.1 1.1 0 0 0 2.2 0v-.8a6.1 6.1 0 0 0 -4.5 -5.9Z")
     };
@@ -45,6 +53,7 @@ public sealed partial class MainWindow
     void InitializeFriends()
     {
         Friends = new(ctx);
+        ctx.SkinChanged += () => Friends.RefreshFace(true);
         ctx.Accounts.ProfileChanged += () =>
         {
             if (Dispatcher.UIThread.CheckAccess()) Friends.RefreshFace();
@@ -148,6 +157,17 @@ public sealed partial class MainWindow
         feedbackSlot.IsVisible = message.Length != 0;
     }
 
+    void RetryFriends()
+    {
+        try { if (Friends.Reconnect()) FriendError(); }
+        catch (Exception)
+        {
+            FriendError(T("重连失败。请检查 Radmin LAN 是否运行，以及是否有其他 JimmCL 占用连接。",
+                "Could not reconnect. Check Radmin LAN and other running copies of JimmCL.",
+                "重新連線失敗。請檢查 Radmin LAN 是否執行，以及是否有其他 JimmCL 佔用連線。"));
+        }
+    }
+
     bool StoreFriendChange(Action action)
     {
         try { action(); FriendError(); return true; }
@@ -226,6 +246,7 @@ public sealed partial class MainWindow
             FriendsWindow.FontFamily = FontFamily;
             FriendsWindow.Title = "JimmCL · " + FriendsTitle;
             FriendsWindow.Classes.Set("motion",S.Animations);
+            if (floatingHost != null) ApplyCompanionAppearance(FriendsWindow,floatingHost);
         }
         MountFriends();
     }
@@ -238,18 +259,25 @@ public sealed partial class MainWindow
         if (friendsHost.Child is MyCard previous) previous.Child = null;
         if (floatingHost != null) floatingHost.Child = null;
         if (friendContent.Parent is Grid old) old.Children.Clear();
-        var body = new Grid { RowDefinitions = new("*,Auto"), Background = Brushes.White };
+        var body = new Grid { Name = "SocialBody", RowDefinitions = new("*,Auto"),
+            Background = SocialGlass ? Brushes.Transparent : Brushes.White };
         Grid.SetRow(feedbackSlot,1);
         body.Children.Add(friendContent);
         body.Children.Add(feedbackSlot);
         if (FriendsWindow == null)
         {
-            friendsHost.Child = new MyCard { Child = new Border { Child = body, CornerRadius = new(5), ClipToBounds = true } };
+            var card = new MyCard { Name = "SocialCard", Child = new Border
+                { Name = "SocialContentClip", Child = body, CornerRadius = new(SocialRadius), ClipToBounds = true } };
+            if (WindowTheme?.Material is { } material) card.ApplyMaterial(material with { CornerRadius = SocialRadius });
+            else if (S.WindowShape.CornerRadius != null)
+                card.ApplyMaterial(new MaterialOptions { Kind = "solid", Opacity = 1, CornerRadius = SocialRadius });
+            friendsHost.Child = card;
         }
         else
         {
             friendsHost.Child = null;
             floatingHost!.Child = body;
+            PaintCompanion(FriendsWindow,floatingHost);
         }
         RenderFriendScreen();
     }
@@ -265,10 +293,11 @@ public sealed partial class MainWindow
             Icon = Icon, FontFamily = FontFamily, WindowStartupLocation = WindowStartupLocation.CenterScreen
         };
         win.Classes.Set("motion",S.Animations);
-        floatingHost = new Border { ClipToBounds = true };
+        floatingHost = new Border { Name = "SocialWindowFrame", ClipToBounds = true };
         TextOptions.SetTextRenderingMode(floatingHost,TextRenderingMode.Antialias);
         TextOptions.SetTextHintingMode(floatingHost,TextHintingMode.Light);
         var root = LauncherChrome.Create(win,floatingHost,floatingNotices);
+        ApplyCompanionAppearance(win,floatingHost);
         win.Content = root;
         PrepareNetworkWindowMotion(win,root);
         win.KeyDown += ToggleHiddenFeatures;
@@ -350,7 +379,7 @@ public sealed partial class MainWindow
         {
             if (S.Theme != 42) bar.Children.Remove(snow);
         }
-        else if (S.Theme == 42) bar.Children.Insert(0,new TitleSnow(S.Animations));
+        else if (S.Theme == 42) bar.Children.Insert(0,new TitleSnow(S.Animations && !StaticGlass));
     }
 
     Grid FriendSurface(Control top,Control bottom)

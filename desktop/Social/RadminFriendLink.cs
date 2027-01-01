@@ -33,28 +33,41 @@ internal sealed class RadminFriendLink(DesktopContext ctx,X509Certificate2 ident
         try
         {
             bool triedStart = false;
+            bool startFailed = false;
+            bool wasOnline = false;
             while (!token.IsCancellationRequested)
             {
-                var ip = await Task.Run(RadminNetwork.Current,token);
-                token.ThrowIfCancellationRequested();
-                if (ip == null && !triedStart)
+                try
                 {
-                    triedStart = true;
-                    if (RadminClient.IsInstalled) await RadminClient.OpenAsync(token,background:true);
+                    var ip = await Task.Run(RadminNetwork.Current,token);
                     token.ThrowIfCancellationRequested();
-                }
-                if (ip == null)
-                    Offline(ctx.T("等待 Radmin LAN 连接。","Waiting for Radmin LAN.","正在等待 Radmin LAN 連線。"));
-                else if (!ip.Equals(Address))
-                {
-                    Offline("");
-                    try { Bind(ip); }
-                    catch (Exception ex) when (ex is SocketException or IOException or CryptographicException)
+                    bool installed = ip != null || RadminClient.IsInstalled;
+                    if (ip == null && !triedStart && installed)
                     {
-                        Offline(ctx.T("无法使用 Radmin LAN 的网络端口 45457。请检查是否有其他启动器正在运行。",
-                            "Radmin LAN port 45457 is unavailable. Check for another running launcher.",
-                            "無法使用 Radmin LAN 的網路連接埠 45457。請檢查是否有其他啟動器正在執行。"));
+                        triedStart = true;
+                        startFailed = !await RadminClient.OpenAsync(token,background:true);
+                        token.ThrowIfCancellationRequested();
                     }
+                    if (ip == null)
+                        Offline(RadminConnectionText.Message(ctx,!installed ? RadminLinkProblem.MissingClient :
+                            startFailed ? RadminLinkProblem.ClientUnavailable :
+                            wasOnline ? RadminLinkProblem.ConnectionLost : RadminLinkProblem.WaitingForAdapter));
+                    else if (!ip.Equals(Address))
+                    {
+                        Offline("");
+                        try { Bind(ip); wasOnline = true; startFailed = false; }
+                        catch (Exception ex) when (ex is SocketException or IOException or CryptographicException)
+                        {
+                            Offline(RadminConnectionText.Message(ctx,RadminLinkProblem.PortUnavailable));
+                        }
+                    }
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or
+                    System.ComponentModel.Win32Exception or InvalidOperationException)
+                {
+                    // A temporarily unavailable client/adapter must not kill the
+                    // monitor. Keep details generic; exception text may contain paths.
+                    Offline(RadminConnectionText.Message(ctx,RadminLinkProblem.ClientUnavailable));
                 }
                 await Task.Delay(Online ? 1000 : 2500,token);
             }
@@ -64,34 +77,43 @@ internal sealed class RadminFriendLink(DesktopContext ctx,X509Certificate2 ident
 
     void Bind(IPAddress ip)
     {
-        var next = new DirectTransport(identity,RadminNetwork.Port,ip,networkId);
-        if (enrollment != null) next.SetEnrollment(enrollment);
-        next.ConnectionChanged += (pin,value) =>
+        lock (events)
         {
-            lock (events) if (transport == next) ConnectionChanged?.Invoke(pin,value);
-        };
-        next.Received += (pin,body) =>
-        {
-            lock (events) if (transport == next) Received?.Invoke(pin,body);
-        };
-        Address = ip;
-        lock (events) transport = next;
-        Apply();
-        next.Start();
-        Problem = "";
-        AvailabilityChanged?.Invoke();
+            // Dispose can race a completed adapter probe. Never open or publish
+            // another listener after the retiring link has been cancelled.
+            if (stop.IsCancellationRequested) return;
+            var next = new DirectTransport(identity,RadminNetwork.Port,ip,networkId);
+            if (enrollment != null) next.SetEnrollment(enrollment);
+            next.ConnectionChanged += (pin,value) =>
+            {
+                lock (events) if (transport == next) ConnectionChanged?.Invoke(pin,value);
+            };
+            next.Received += (pin,body) =>
+            {
+                lock (events) if (transport == next) Received?.Invoke(pin,body);
+            };
+            Address = ip;
+            transport = next;
+            Apply();
+            next.Start();
+            Problem = "";
+            AvailabilityChanged?.Invoke();
+        }
     }
 
     void Offline(string message)
     {
-        if (transport == null && message == Problem) return;
-        var old = transport;
-        // Finish queueing events from the retiring transport before its reset.
-        lock (events) transport = null;
-        Address = null;
-        old?.Dispose();
-        Problem = message;
-        AvailabilityChanged?.Invoke();
+        lock (events)
+        {
+            if (transport == null && message == Problem) return;
+            var old = transport;
+            // Finish queueing events from the retiring transport before its reset.
+            transport = null;
+            Address = null;
+            old?.Dispose();
+            Problem = message;
+            AvailabilityChanged?.Invoke();
+        }
     }
 
     public Task<bool> EnrollAsync(FriendCode peer,string action,FriendCode own,CancellationToken token)
@@ -112,8 +134,11 @@ internal sealed class RadminFriendLink(DesktopContext ctx,X509Certificate2 ident
 
     public void SetPeers(IEnumerable<FriendCode> value)
     {
-        contacts = value.ToArray();
-        Apply();
+        lock (events)
+        {
+            contacts = value.ToArray();
+            Apply();
+        }
     }
 
     public bool TrySend(string pin,string body) => transport?.TrySend(pin,body) == true;

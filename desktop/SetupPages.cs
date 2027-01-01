@@ -613,6 +613,13 @@ public sealed partial class MainWindow
             {
                 if (radio.IsChecked != true || S.Theme == id) return;
                 S.Theme = id;
+                if (S.CommunityTheme is { } appearance)
+                {
+                    appearance.BaseTheme = id;
+                    ctx.Save();
+                    ReloadSetup();
+                    return;
+                }
                 ctx.Save();
                 // Keep the live controls and scroll offset. Rebuilding font pickers during
                 // selection can dispatch another selection change while still in Click.
@@ -680,7 +687,7 @@ public sealed partial class MainWindow
                 ActionButton(T("刷新背景音乐","Refresh music","重新整理背景音樂"),playlist.RefreshDirectory),
                 Click(T("管理本地音乐","Local music","管理本機音樂"),
                 () => ShowDetail(T("背景音乐","Background music","背景音樂"),playlist.Panel()))),new Thickness(25,42,25,20));
-        return SetupScroll(25,general,fontCard,image,music,LogoSettings(),HomeSettings(),FeatureHidingCard());
+        return SetupScroll(25,general,GlassSettings(),LayoutOptions(),fontCard,image,music,LogoSettings(),HomeSettings(),FeatureHidingCard());
     }
 
     // Draw the active track up to the thumb centre. The track buttons

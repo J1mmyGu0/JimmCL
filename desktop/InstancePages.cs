@@ -412,13 +412,18 @@ public sealed partial class MainWindow
     async Task ImportGameArchive()
     {
         if (!await AcceptTerms(true) || await ctx.ChooseFileAsync() is not { } path) return;
-        await Run(async ct =>
-        {
-            await new Packs(ctx,new Catalog(ctx)).Install(path, ct);
-            clients.SelectJava();
-            cached.Clear();
-            ShowHome();
-        });
+        await Run(ct => ImportGameArchive(path, ct));
+    }
+
+    // A single pack dropped on the launcher is the same action as picking
+    // it in the instance manager. Only a completed import changes pages.
+    async Task<bool> ImportGameArchive(string path, CancellationToken ct)
+    {
+        if (!await new Packs(ctx, new Catalog(ctx)).Install(path, ct)) return false;
+        clients.SelectJava();
+        cached.Clear();
+        ShowHome();
+        return true;
     }
 
     Control FolderEntry(string path, List<SideEntry> entries, Action switchFolder, Action refresh)

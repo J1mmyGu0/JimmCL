@@ -76,14 +76,13 @@ public sealed partial class MainWindow
         button.Name = id;
         button.Content = icon;
         button.Width = button.Height = 44;
-        button.CornerRadius = new CornerRadius(6);
+        button.CornerRadius = new CornerRadius(RoundedLayout && id != "CompactAvatar" ? 22*NavigationRoundScale : 6);
         button.Padding = default;
         button.HorizontalAlignment = HorizontalAlignment.Center;
         button.HorizontalContentAlignment = HorizontalAlignment.Center;
         if (id is "CompactVersions" or "CompactVersionSettings")
         {
-            button.BorderBrush = Ink("#89929F");
-            button.BorderThickness = new Thickness(1);
+            button.Classes.Add("compactVersion");
         }
         else if (!primary)
         {

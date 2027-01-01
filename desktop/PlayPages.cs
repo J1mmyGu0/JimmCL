@@ -136,6 +136,7 @@ public sealed partial class MainWindow
         Report(T("正在准备游戏…","Preparing Minecraft…","正在準備遊戲…"));
         var process = await engine.LaunchAsync(id, options, ctx.GetAccountAsync,
             TaskProgress(), run, token);
+        ctx.Statistics.Track(process);
         gamePresence.Started(run);
         OnSocialGameChanged();
         playlist.OnGameStarted();

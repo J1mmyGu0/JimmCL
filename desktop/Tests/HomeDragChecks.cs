@@ -7,9 +7,73 @@ using Avalonia.Threading;
 using Avalonia.VisualTree;
 using JimmCL.Desktop;
 using SkiaSharp;
+using Themes = JimmCL.Desktop.Themes;
 
 internal static class HomeDragChecks
 {
+    internal static void CheckColumns(Action<bool,string> require)
+    {
+        var root = Directory.CreateTempSubdirectory("jimmcl-column-drag-");
+        var settings = new DesktopSettings { Language = "en-US", TwoColumnHome = true, UpdateMode = 2, Animations = false,
+            ShowStartupLogo = false, Root = Path.Combine(root.FullName,"game"),
+            HomeCards = [new("custom","A","<TextBlock Text=\"First\"/>"),
+                new("custom","B","<TextBlock Text=\"Second\"/>"), new("custom","C","<TextBlock Text=\"Third\"/>")] };
+        Directory.CreateDirectory(settings.Root);
+        File.WriteAllText(Path.Combine(root.FullName,"launcher-consent.v1"),"ok");
+        var window = new MainWindow(root.FullName,settings) { Width = 1150, Height = 695 };
+        void Pump()
+        {
+            var timer = Stopwatch.StartNew();
+            do { Dispatcher.UIThread.RunJobs(); window.UpdateLayout(); AvaloniaHeadlessPlatform.ForceRenderTimerTick(); Thread.Sleep(3); }
+            while (timer.ElapsedMilliseconds < 90);
+        }
+        HomeCardPanel Board() => window.GetVisualDescendants().OfType<HomeCardPanel>().Single(c => c.Name == "HomeCards");
+        Border Marker() => window.GetVisualDescendants().OfType<Border>().Single(c => c.Name == "HomeCardDropMarker");
+        MyCard Card(string title) => Board().Children.OfType<MyCard>().Single(c => c.Tag is HomeCardSpec item && item.Title == title);
+        Point At(Control control,double x=.25,double y=.4) => control.TranslatePoint(new Point(control.Bounds.Width*x,control.Bounds.Height*y),window)!.Value;
+        void Begin(string title)
+        {
+            var grip = Card(title).GetVisualDescendants().OfType<Button>().Single(b => b.Name == "MoveHomeCard");
+            var start = At(grip,.5,.5); window.MouseMove(start); window.MouseDown(start,MouseButton.Left);
+        }
+        void Move(Point point) { window.MouseMove(point,RawInputModifiers.LeftMouseButton); Pump(); }
+        try
+        {
+            window.Show(); Pump();
+            require(Board().ColumnCount == 2,"wide home uses two columns for pointer drag verification");
+            Begin("C"); Move(At(Card("A")));
+            require(Marker().IsVisible,"drag exposes the insertion indicator");
+            var left = Marker().TranslatePoint(default,window)!.Value;
+            Move(At(Card("B")));
+            var right = Marker().TranslatePoint(default,window)!.Value;
+            require(right.X > left.X + Marker().Bounds.Width && Math.Abs(left.Y-right.Y) < 1 &&
+                Math.Abs(Marker().Bounds.Width-Card("B").Bounds.Width) < 1,
+                "same-row insertion slots have distinct column-width indicators");
+            window.MouseUp(At(Card("B")),MouseButton.Left); Pump();
+            require(settings.HomeCards.Select(c => c.Title).SequenceEqual(["A","C","B"]),
+                "dropping at the right-column indicator inserts before that card");
+            Begin("A");
+            var end = At(Card("B"),1.5,.4); Move(end);
+            require(Marker().TranslatePoint(default,window)!.Value.X > At(Card("B"),0,0).X + Card("B").Bounds.Width,
+                "appending to an odd card count marks the empty right-hand slot");
+            window.MouseUp(end,MouseButton.Left); Pump();
+            require(settings.HomeCards.Select(c => c.Title).SequenceEqual(["C","B","A"]),"empty-slot drop appends to the saved order");
+            window.Width = 810; Pump();
+            require(Board().ColumnCount == 1,"narrow home returns to one drag column");
+            Begin("A"); Move(At(Card("C")));
+            require(Math.Abs(Marker().Bounds.Width-Board().Bounds.Width) < 1,"single-column indicator spans the actual card area");
+            window.MouseUp(At(Card("C")),MouseButton.Left); Pump();
+            var motionSurfaces = window.GetVisualDescendants().OfType<Control>().Where(window.IsThemeMotionSurface).ToArray();
+            foreach (var surface in motionSurfaces) surface.Opacity = .2;
+            Themes.ThemeStyles.Apply(window,new Themes.CommunityTheme { Styles = [new() { Selector = "Control", Setters = new() { ["Opacity"] = ".8" } }] });
+            Pump();
+            require(motionSurfaces.Length >= 3 && motionSurfaces.All(c => c.Opacity == .2) && Card("A").Opacity == .8,
+                "live root, page and sidebar motion wrappers retain their opacity under a broad theme style");
+            Themes.ThemeStyles.Apply(window,null);
+        }
+        finally { window.Close(); Pump(); root.Delete(true); }
+    }
+
     static void CheckImages(DirectoryInfo root,Action<bool,string> require)
     {
         var file = Path.Combine(root.FullName,"wallpaper.jpg");
@@ -37,6 +101,16 @@ internal static class HomeDragChecks
 
     static void CheckPresets(DirectoryInfo root,Action<bool,string> require)
     {
+        var fresh = new DesktopSettings();
+        fresh.RepairLoadedValues();
+        require(fresh.HomeCards.Count == 0,"new statistic card registration does not populate a fresh home");
+        var statistics = new DesktopSettings { HomeCards =
+            [new("shortcuts"),new("playtime",Hidden:true),new("launches"),new("version"),new("launches")] };
+        LocalState.Save(root.FullName,statistics);
+        var remembered = LocalState.Load(root.FullName);
+        require(remembered.HomeCards is [{ Kind:"shortcuts" },{ Kind:"playtime", Hidden:true },
+            { Kind:"launches", Hidden:false },{ Kind:"version" }],
+            "statistics cards retain their order and visibility across settings reload and deduplicate normally");
         int[] ids = [0,2,3,4,5,8,9,11,13,14,15,20];
         var kinds = new HashSet<string>();
         foreach (var id in ids)

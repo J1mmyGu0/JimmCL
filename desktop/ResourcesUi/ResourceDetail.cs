@@ -18,7 +18,8 @@ public sealed partial class ResourcePages
         sheet.Margin = new Thickness(25);
         var view = new ScrollViewer { Content = sheet };
         var links = new WrapPanel { Margin = new Thickness(0, 8, 0, 0) };
-        if (Uri.TryCreate(project.Url, UriKind.Absolute, out var url) && url.Scheme == "https")
+        if (Uri.TryCreate(project.Url, UriKind.Absolute, out var url) && (url.Scheme == "https" ||
+            project.Source == Source.Builder && project.Url == BuilderEndpoint.Home))
             links.Children.Add(Command(T("转到 ", "Open ", "前往 ") + project.Source, () => context.Open(url.AbsoluteUri), true));
         if (project.WikiId > 0)
             links.Children.Add(Command(T("转到 MC 百科", "MCMod Wiki", "前往 MC 百科"),
@@ -288,7 +289,9 @@ public sealed partial class ResourcePages
                     Add($"{key.Loader} {key.Name}".Trim(), versions, releases.Children.Count == 0 && groups.Count <= 2);
                 }
                 if (releases.Children.Count == 0)
-                    releases.Children.Add(D.Card(Label(T("没有符合条件的文件", "No matching files", "沒有符合條件的檔案"))));
+                    releases.Children.Add(D.Card(Label(project.Source == Source.Builder && files.Count == 0
+                        ? T("构筑者暂未提供可校验的 Mod 文件。", "Builder has no verifiable mod files for this project.", "構築者暫未提供可驗證的 Mod 檔案。")
+                        : T("没有符合条件的文件", "No matching files", "沒有符合條件的檔案"))));
             }
             filters.IsVisible = options.Length > 1;
             foreach (var option in options.Prepend(""))
