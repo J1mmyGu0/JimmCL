@@ -739,12 +739,13 @@ public sealed partial class MainWindow
         string mods = T("Mod 管理","Mods","Mod 管理");
         string change = T("修改","Modify","修改");
         string export = T("导出","Export","匯出");
+        string gallery = T("图库","Gallery","圖庫");
         var active = setup && java ? settings : overview;
         var entries = new List<SideEntry>();
         int revision = 0;
         host.DetachedFromVisualTree += (_,_) => revision++;
         // Keep the page controls scoped to this instance, never another game folder.
-        Control? overviewPage = null, settingsPage = null, modsPage = null;
+        Control? overviewPage = null, settingsPage = null, modsPage = null, galleryPage = null;
         if (java && S.Animations)
         {
             // Build the empty controls during idle time after the overview
@@ -764,13 +765,15 @@ public sealed partial class MainWindow
         void ResetSettings()
         {
             // Reset replaces the profile object captured by the pages.
-            overviewPage = settingsPage = modsPage = null;
+            overviewPage = settingsPage = modsPage = galleryPage = null;
             if (active == settings) _ = host.Switch(active,Build,refresh:true);
         }
         Control Build()
         {
             if (active == mods)
                 return horizon != null ? clients.InstalledHorizonMods() : lunar != null ? clients.LunarMods(lunar) : (modsPage ??= resources.Manage());
+            if (active == gallery)
+                return galleryPage ??= ScreenshotGalleryPage(Path.Combine(ctx.Instance,"screenshots"),DisplayName(id,ctx.For(id)));
             if (horizon != null) return overviewPage ??= HorizonOverview(horizon,updated =>
             {
                 horizon = updated;
@@ -794,7 +797,7 @@ public sealed partial class MainWindow
             {
                 int request = ++revision;
                 if (active == label) return;
-                if (label != overview && label != settings && !await AcceptTerms(true)) return;
+                if (label != overview && label != settings && label != gallery && !await AcceptTerms(true)) return;
                 if (label == mods && !java) await ctx.LoadCatalogKeysAsync();
                 if (request != revision || disposed || changingPage) return;
                 // Read local metadata during the outgoing page's animation.
@@ -811,10 +814,10 @@ public sealed partial class MainWindow
         Tab(overview,Icons.Overview);
         if (java) { Tab(settings,Icons.Settings); if (!Hidden("modify")) Tab(change,Icons.Change); }
         Tab(mods,Icons.Mods);
-        if (java) Tab(export,Icons.Export);
+        if (java) { Tab(export,Icons.Export); Tab(gallery,Icons.Gallery); }
         foreach (var entry in entries) entry.Select(active,false);
         _ = host.Switch(active,Build());
-        int width = java ? new[] { overview,settings,change,mods,export }.Max(label => VersionLabelWidth(label,14)) + 79 :
+        int width = java ? new[] { overview,settings,change,mods,export,gallery }.Max(label => VersionLabelWidth(label,14)) + 79 :
             lunar == null ? 140 : 155;
         return VersionSplit(width,menu,host);
     }

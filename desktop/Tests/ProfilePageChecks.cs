@@ -179,9 +179,15 @@ internal static class ProfilePageChecks
                 button.Bounds.Width == 32 && text.Opacity == 0,"selected Me tab retracts on pointer exit");
             require(Math.Abs(Center(face).X - Center(page).X) < 1.5 && page.Bounds.Width >= window.Width - 22 &&
                 !Visible<HomeCardPanel>().Any(),"profile replaces the whole content area and centres the portrait");
-            require(cards.Length == 4 && !page.GetVisualDescendants().OfType<Button>().Any(b => b.IsEffectivelyVisible) &&
+            var galleryEntry = page.GetVisualDescendants().OfType<Button>().SingleOrDefault(b => b.Name == "GlobalGalleryEntry");
+            var pageButtons = page.GetVisualDescendants().OfType<Button>()
+                .Where(b => !(b.Name ?? "").StartsWith("PART_", StringComparison.Ordinal)).ToList();
+            require(cards.Length == 4 && galleryEntry != null &&
+                pageButtons.Count == 1 && pageButtons[0].Name == "GlobalGalleryEntry" &&
                 cards.All(c => Center(c).Y+c.Bounds.Height/2 < window.Bounds.Height-8 && c.Opacity == 1),
-                "all four fixed cards fit at minimum window size");
+                $"all four fixed cards fit at minimum window size with the Global gallery entry " +
+                $"({string.Join("; ", cards.Select(c => $"{c.Name}:{Center(c).Y + c.Bounds.Height / 2:0.0}"))}; window={window.Bounds}; " +
+                $"entry={galleryEntry != null}; buttons={string.Join(",", pageButtons.Select(b => b.Name))})");
             require(Find<TextBlock>("ProfilePlayerName").Text == (sample ? "Alex" : "Player") &&
                 Matches(face,sample ? "Alex" : "Steve"),"local account portrait and name");
             require(Find<TextBlock>("ProfileJimmCLStarts").Text == (sample ? "88" : "1") &&
