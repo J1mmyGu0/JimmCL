@@ -38,6 +38,11 @@ internal static class GalleryChecks
         {
             var timer = Stopwatch.StartNew();
             while (!ready() && timer.ElapsedMilliseconds < 6000) pump(10);
+            if (!ready())
+            {
+                var states = Visible<TextBlock>().Take(24).Select(t => t.Text);
+                Console.WriteLine($"Gallery Wait failed ({scale}x, motion={motion}) {message}; tiles={w.GetVisualDescendants().OfType<Button>().Count(b => b.Classes.Contains("galleryTile"))}; folders={w.GetVisualDescendants().OfType<Button>().Count(b => b.Classes.Contains("galleryFolder"))}; texts={string.Join(" | ", states)}");
+            }
             require(ready(), $"Gallery {scale}x: {message}");
         }
         string Label(Button button) => AutomationProperties.GetName(button) ?? button.Content as string ?? "";
@@ -148,6 +153,65 @@ internal static class GalleryChecks
         click(Visible<Button>().First(button => button.Content as string == "刷新"));
         Wait(() => Tiles().Count == 7 && Has("7 张截图") && Tiles().Any(button => (button.Tag as ScreenshotItem)?.FileName == "return-refresh.png"),
             "refresh works after returning to the cached Gallery tab");
+
+        // The global gallery lives at the bottom of Me and covers shared + every version folder.
+        double previousWidth = w.Width, previousHeight = w.Height;
+        w.Width = 810;
+        w.Height = 470;
+        pump(80);
+        w.OpenPage("profile");
+        Wait(() => Visible<ScrollViewer>().Any(page => page.Name == "MyProfilePage") &&
+                   Visible<Button>().Any(button => button.Name == "GlobalGalleryEntry"),
+            "Me exposes the Global gallery entry");
+        Wait(() =>
+        {
+            var cards = Visible<MyCard>().Where(card => card.Name?.StartsWith("ProfileCard") == true).ToList();
+            return cards.Count == 4 && cards.All(card => card.Opacity == 1 &&
+                card.TranslatePoint(new Point(0, 0), w)!.Value.Y + card.Bounds.Height < w.Bounds.Height - 8);
+        }, "all four Me cards settle and still fit at the minimum window size with the Gallery entry below them");
+        var profileCards = Visible<MyCard>().Where(card => card.Name?.StartsWith("ProfileCard") == true).ToList();
+        var globalEntry = Visible<Button>().Single(button => button.Name == "GlobalGalleryEntry");
+        var entryY = globalEntry.TranslatePoint(new Point(0, 0), w)!.Value.Y;
+        var cardsBottom = profileCards.Max(card => card.TranslatePoint(new Point(0, 0), w)!.Value.Y + card.Bounds.Height);
+        require(entryY >= cardsBottom - 1, "Global gallery entry sits below the four Me cards");
+        globalEntry.BringIntoView();
+        Wait(() =>
+        {
+            var point = globalEntry.TranslatePoint(new Point(globalEntry.Bounds.Width / 2, globalEntry.Bounds.Height / 2), w);
+            return point is { } p && p.X >= 0 && p.X <= w.Bounds.Width && p.Y >= 48 && p.Y <= w.Bounds.Height - 4;
+        }, "Global gallery entry scrolls into the visible profile viewport");
+        pump(motion ? 900 : 40);
+        click(globalEntry);
+        pump(250);
+        // At 150% with animation the synthetic mouse down can be consumed while the profile scroll settles.
+        if (Visible<ScrollViewer>().Any(page => page.Name == "MyProfilePage"))
+            globalEntry.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+        int globalExpected = ScreenshotIndex.ScanAll(root, id => id, "共享游戏目录").Items.Count;
+        Wait(() => Visible<Button>().Any(button => button.Classes.Contains("galleryFolder")) &&
+                   Tiles().Count == globalExpected && Has("全部文件夹") &&
+                   Tiles().Any(button => (button.Tag as ScreenshotItem)?.FileName == "decoy.png"),
+            "Global gallery aggregates shared and every version screenshots folder");
+        require(globalExpected >= 8 && Has("版本文件夹") &&
+                Visible<Button>().Any(button => (button.Tag as string) == ScreenshotIndex.VersionSourceId("gallery-decoy")),
+            "Global gallery exposes shared/version folder entries including the decoy version");
+        var decoyFolder = Visible<Button>().First(button =>
+            button.Classes.Contains("galleryFolder") && (button.Tag as string) == ScreenshotIndex.VersionSourceId("gallery-decoy"));
+        click(decoyFolder);
+        Wait(() => Tiles().Count == 1 && (Tiles()[0].Tag as ScreenshotItem)?.FileName == "decoy.png" && Has("1 张截图"),
+            "Global gallery folder entry filters to that version folder");
+        var back = Visible<Button>().First(button => button.Classes.Contains("chrome") &&
+            AutomationProperties.GetName(button) == "返回");
+        click(back);
+        Wait(() => Visible<ScrollViewer>().Any(page => page.Name == "MyProfilePage") &&
+                   Visible<Button>().Any(button => button.Name == "GlobalGalleryEntry"),
+            "Back from Global gallery returns to Me");
+        w.Width = previousWidth;
+        w.Height = previousHeight;
+        pump(80);
+        w.OpenPage("instance");
+        Wait(() => Visible<Button>().Any(button => IsTab(button, "图库")), "version settings still offers the per-version Gallery tab");
+        click(Tab("图库"));
+        Wait(() => Tiles().Count == 7 && LoadedCount() > 0, "returning to version settings restores the version gallery");
 
         // A 60-image batch must only decode the tiles that intersect the gallery viewport.
         foreach (string file in Directory.EnumerateFiles(screens, "*", SearchOption.TopDirectoryOnly)) File.Delete(file);

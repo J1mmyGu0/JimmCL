@@ -17,19 +17,27 @@ public sealed partial class MainWindow
     internal Control ScreenshotGalleryPage(string folder, string versionLabel) =>
         new ScreenshotGalleryView(this, folder, versionLabel).Root;
 
+    internal Control GlobalScreenshotGalleryPage() =>
+        new ScreenshotGalleryView(this, null, "").Root;
+
     sealed class ScreenshotGalleryView
     {
         const int BatchSize = 60;
         const int ThumbnailEdge = 384;
+        const string FolderGlyph = "M10 4H4C2.9 4 2.01 4.9 2.01 6L2 18C2 19.1 2.9 20 4 20H20C21.1 20 22 19.1 22 18V8C22 6.9 21.1 6 20 6H12L10 4Z";
         const string PhotoGlyph = "M19 3H5C3.9 3 3 3.9 3 5V19C3 20.1 3.9 21 5 21H19C20.1 21 21 20.1 21 19V5C21 3.9 20.1 3 19 3ZM19 19H5V5H19V19ZM9 13.5L11.5 16.5L15 12L18 17H6L9 13.5Z";
 
         readonly MainWindow owner;
         readonly DesktopContext context;
+        readonly bool global;
         readonly string folder;
         readonly string versionLabel;
         readonly ScrollViewer galleryScroll;
+        readonly StackPanel folderList = new() { Spacing = 2 };
         readonly List<Action> tileCleanups = [];
         readonly List<Border> previews = [];
+        readonly List<ScreenshotSource> sources = [];
+        readonly Dictionary<string, ScreenshotSource> sourceMap = new(StringComparer.Ordinal);
         readonly TextBlock titleText = new() { FontSize = 20, FontWeight = FontWeight.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis };
         readonly TextBlock subtitleText = new() { FontSize = 12.5, Foreground = D.Grey, TextTrimming = TextTrimming.CharacterEllipsis };
         readonly TextBlock pathText = new() { FontSize = 11.5, Foreground = D.Grey, TextTrimming = TextTrimming.CharacterEllipsis };
@@ -51,6 +59,7 @@ public sealed partial class MainWindow
         GallerySession? active;
         ScreenshotScan? scan;
         List<ScreenshotItem> currentItems = [];
+        string? selectedSource;
         bool newestFirst = true;
         int shownCount;
         int scanGeneration;
@@ -71,10 +80,11 @@ public sealed partial class MainWindow
             }
         }
 
-        public ScreenshotGalleryView(MainWindow owner, string folder, string versionLabel)
+        public ScreenshotGalleryView(MainWindow owner, string? folder, string versionLabel)
         {
             this.owner = owner;
-            this.folder = folder;
+            this.folder = folder ?? "";
+            this.global = folder == null;
             this.versionLabel = versionLabel;
             context = owner.ctx;
             warningBorder = D.Hint(warningText, true);
@@ -109,10 +119,13 @@ public sealed partial class MainWindow
             icon.HorizontalAlignment = HorizontalAlignment.Left;
             heading.Children.Add(icon);
             heading.Children.Add(titleText);
-            titleText.Text = versionLabel;
-            pathText.Text = folder;
-            pathText.IsVisible = true;
-            ToolTip.SetTip(pathText, folder);
+            titleText.Text = global ? T("全部文件夹", "All folders", "全部資料夾") : versionLabel;
+            if (!global)
+            {
+                pathText.Text = folder;
+                pathText.IsVisible = true;
+                ToolTip.SetTip(pathText, folder);
+            }
             var headingInfo = new StackPanel { Spacing = 3, Children = { heading, subtitleText, pathText } };
             var buttons = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, VerticalAlignment = VerticalAlignment.Top };
             buttons.Children.Add(openFolderButton);
@@ -150,9 +163,27 @@ public sealed partial class MainWindow
             galleryScroll = new ScrollViewer { Name = "GalleryScroll", Content = sheet };
             tiles.SizeChanged += (_, _) => UpdateTileLayout();
 
-            Root = galleryScroll;
-            galleryScroll.AttachedToVisualTree += (_, _) => BeginSession();
-            galleryScroll.DetachedFromVisualTree += (_, _) => EndSession();
+            if (global)
+            {
+                var leftTitle = new TextBlock { Text = T("文件夹", "Folders", "資料夾"), FontSize = 15, FontWeight = FontWeight.SemiBold, Margin = new Thickness(6, 0, 0, 3) };
+                var leftHint = new TextBlock
+                {
+                    Text = T("选择要查看的截图文件夹", "Choose a screenshots folder", "選擇要檢視的截圖資料夾"),
+                    FontSize = 11.5, Foreground = D.Grey, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(6, 0, 4, 7)
+                };
+                var leftStack = new StackPanel { Margin = new Thickness(15, 16, 10, 16), Spacing = 2 };
+                leftStack.Children.Add(leftTitle);
+                leftStack.Children.Add(leftHint);
+                leftStack.Children.Add(folderList);
+                var left = new ScrollViewer { Content = leftStack, HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled };
+                Root = new SplitPage(190, left, galleryScroll, scaleLeft: false, key: "gallery");
+            }
+            else
+            {
+                Root = galleryScroll;
+            }
+            Root.AttachedToVisualTree += (_, _) => BeginSession();
+            Root.DetachedFromVisualTree += (_, _) => EndSession();
         }
 
         static Button MakeButton(string text, Action click)
@@ -169,6 +200,10 @@ public sealed partial class MainWindow
             active = session;
             scan = null;
             currentItems = [];
+            selectedSource = null;
+            sources.Clear();
+            sourceMap.Clear();
+            folderList.Children.Clear();
             scanGeneration++;
             scanCts?.Cancel();
             scanCts?.Dispose();
@@ -223,14 +258,51 @@ public sealed partial class MainWindow
             loadingText.IsVisible = true;
             try
             {
-                var result = await Task.Run(() => ScreenshotIndex.ScanFolder(folder, ct), ct);
+                ScreenshotCatalog? catalog = null;
+                ScreenshotScan result;
+                if (global)
+                {
+                    string root = context.Root;
+                    var names = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+                    try
+                    {
+                        string versions = Path.Combine(root, "versions");
+                        if (Directory.Exists(versions))
+                            foreach (string directory in Directory.EnumerateDirectories(versions))
+                            {
+                                string id = Path.GetFileName(directory);
+                                if (id.Length == 0) continue;
+                                string key = Path.Combine(root, "versions", id);
+                                names[id] = context.Settings.Instances.TryGetValue(key, out var settings)
+                                    ? DisplayName(id, settings) : id;
+                            }
+                    }
+                    catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Security.SecurityException) { }
+                    string sharedLabel = T("共享游戏目录", "Shared game folder", "共享遊戲目錄");
+                    catalog = await Task.Run(() => ScreenshotIndex.ScanAll(root, id => names.GetValueOrDefault(id, id), sharedLabel, ct), ct);
+                    result = new ScreenshotScan(catalog.Items, catalog.Warnings);
+                }
+                else
+                {
+                    result = await Task.Run(() => ScreenshotIndex.ScanFolder(folder, ct), ct);
+                }
                 if (ct.IsCancellationRequested || request != scanGeneration || !ReferenceEquals(active, session)) return;
                 scan = result;
+                if (global && catalog != null)
+                {
+                    sources.Clear();
+                    sources.AddRange(catalog.Sources);
+                    sourceMap.Clear();
+                    foreach (var source in catalog.Sources) sourceMap[source.Id] = source;
+                    if (selectedSource != null && !sourceMap.ContainsKey(selectedSource)) selectedSource = null;
+                }
                 warningText.Text = result.Warnings.Count == 0 ? "" : Format(
-                    T("无法读取截图文件夹：{0}", "The screenshots folder could not be read: {0}", "無法讀取截圖資料夾：{0}"),
+                    global ? T("部分截图文件夹无法读取：{0}", "Some screenshot folders could not be read: {0}", "部分截圖資料夾無法讀取：{0}")
+                        : T("无法读取截图文件夹：{0}", "The screenshots folder could not be read: {0}", "無法讀取截圖資料夾：{0}"),
                     string.Join(" · ", result.Warnings.Take(3)));
                 warningBorder.IsVisible = result.Warnings.Count > 0;
                 UpdateHeader();
+                if (global) RenderFolders();
                 RenderItems(true);
             }
             catch (OperationCanceledException) when (ct.IsCancellationRequested) { }
@@ -253,6 +325,29 @@ public sealed partial class MainWindow
 
         void UpdateHeader()
         {
+            if (global)
+            {
+                if (selectedSource != null && sourceMap.TryGetValue(selectedSource, out var source))
+                {
+                    titleText.Text = source.Label;
+                    subtitleText.Text = Format(T("{0} 张截图", "{0} screenshots", "{0} 張截圖"), source.Count);
+                    pathText.Text = source.Folder;
+                    pathText.IsVisible = true;
+                    ToolTip.SetTip(pathText, source.Folder);
+                    openFolderButton.IsVisible = true;
+                    openFolderButton.IsEnabled = Directory.Exists(source.Folder);
+                }
+                else
+                {
+                    titleText.Text = T("全部文件夹", "All folders", "全部資料夾");
+                    subtitleText.Text = scan == null ? T("正在读取截图…", "Loading screenshots…", "正在讀取截圖…")
+                        : Format(T("共 {0} 张 · {1} 个文件夹", "{0} screenshots · {1} folders", "共 {0} 張 · {1} 個資料夾"),
+                            scan.Items.Count, sources.Count);
+                    pathText.IsVisible = false;
+                    openFolderButton.IsVisible = false;
+                }
+                return;
+            }
             titleText.Text = versionLabel;
             subtitleText.Text = scan == null ? T("正在读取截图…", "Loading screenshots…", "正在讀取截圖…")
                 : Format(T("{0} 张截图", "{0} screenshots", "{0} 張截圖"), scan.Items.Count);
@@ -261,6 +356,75 @@ public sealed partial class MainWindow
             ToolTip.SetTip(pathText, folder);
             openFolderButton.IsVisible = true;
             openFolderButton.IsEnabled = Directory.Exists(folder);
+        }
+
+        void RenderFolders()
+        {
+            folderList.Children.Clear();
+            if (scan == null) return;
+            AddFolderRow(null, T("全部文件夹", "All folders", "全部資料夾"), scan.Items.Count, null);
+            var shared = sources.Where(source => source.Shared).ToList();
+            var versions = sources.Where(source => !source.Shared).ToList();
+            if (shared.Count > 0)
+            {
+                AddSection(T("共享", "Shared", "共享"));
+                foreach (var source in shared) AddFolderRow(source.Id, source.Label, source.Count, source.Folder);
+            }
+            if (versions.Count > 0)
+            {
+                AddSection(T("版本文件夹", "Version folders", "版本資料夾"));
+                foreach (var source in versions) AddFolderRow(source.Id, source.Label, source.Count, source.Folder);
+            }
+        }
+
+        void AddSection(string text)
+        {
+            var label = D.Caption(text, 11.5, true);
+            label.Margin = new Thickness(7, 8, 0, 2);
+            folderList.Children.Add(label);
+        }
+
+        void AddFolderRow(string? id, string label, int count, string? path)
+        {
+            bool selected = selectedSource == id;
+            var icon = D.Glyph(FolderGlyph, 15, 15);
+            icon.Stroke = selected ? owner.Blue : D.Grey;
+            icon.HorizontalAlignment = HorizontalAlignment.Left;
+            var name = new TextBlock
+            {
+                Text = label, FontSize = 13, FontWeight = selected ? FontWeight.SemiBold : FontWeight.Normal,
+                Foreground = selected ? owner.Blue : D.Ink, TextTrimming = TextTrimming.CharacterEllipsis,
+                VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(8, 0, 6, 0)
+            };
+            var number = D.Caption(count.ToString(CultureInfo.InvariantCulture), 11.5, true);
+            var row = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto") };
+            row.Children.Add(icon);
+            Grid.SetColumn(name, 1);
+            row.Children.Add(name);
+            Grid.SetColumn(number, 2);
+            row.Children.Add(number);
+            var button = D.Surface(new Border { Child = row, Padding = new Thickness(9, 7, 9, 7) }, () =>
+            {
+                selectedSource = id;
+                if (scan != null)
+                {
+                    UpdateHeader();
+                    RenderFolders();
+                    RenderItems(true);
+                }
+            });
+            button.Classes.Add("galleryFolder");
+            button.Tag = id;
+            AutomationProperties.SetName(button, $"{label} ({count})");
+            if (path != null) ToolTip.SetTip(button, path);
+            var outer = new Border
+            {
+                Child = button, CornerRadius = new CornerRadius(5), BorderThickness = new Thickness(1),
+                BorderBrush = selected ? owner.Blue : Brushes.Transparent,
+                Background = selected ? Application.Current?.Resources["ColorBrush7"] as IBrush : Brushes.Transparent,
+                Margin = new Thickness(0, 1, 0, 1)
+            };
+            folderList.Children.Add(outer);
         }
 
         void UpdateTileLayout()
@@ -275,7 +439,7 @@ public sealed partial class MainWindow
         void RenderItems(bool reset)
         {
             if (scan == null) return;
-            var rows = ScreenshotIndex.Sort(scan.Items, newestFirst).ToList();
+            var rows = ScreenshotIndex.Sort(global ? ScreenshotIndex.Filter(scan.Items, selectedSource) : scan.Items, newestFirst).ToList();
             if (reset)
             {
                 foreach (var cleanup in tileCleanups.ToArray()) cleanup();
@@ -297,8 +461,26 @@ public sealed partial class MainWindow
             emptyHost.IsVisible = empty;
             if (empty)
             {
-                emptyTitle.Text = T("此版本暂无截图", "No screenshots in this version", "此版本暫無截圖");
-                emptyDetail.Text = folder;
+                if (global)
+                {
+                    if (selectedSource != null && sourceMap.TryGetValue(selectedSource, out var source))
+                    {
+                        emptyTitle.Text = T("此文件夹暂无截图", "No screenshots in this folder", "此資料夾暫無截圖");
+                        emptyDetail.Text = source.Folder;
+                    }
+                    else
+                    {
+                        emptyTitle.Text = T("还没有游戏截图", "No game screenshots yet", "還沒有遊戲截圖");
+                        emptyDetail.Text = T("在游戏中按 F2 截图后，图片会出现在这里。也可以从版本设置打开截图文件夹。",
+                            "Press F2 in a game to take a screenshot. It will appear here. You can also open the screenshots folder from version settings.",
+                            "在遊戲中按 F2 截圖後，圖片會出現在這裡。也可以從版本設定開啟截圖資料夾。");
+                    }
+                }
+                else
+                {
+                    emptyTitle.Text = T("此版本暂无截图", "No screenshots in this version", "此版本暫無截圖");
+                    emptyDetail.Text = folder;
+                }
             }
             UpdateTileLayout();
         }
@@ -320,7 +502,8 @@ public sealed partial class MainWindow
             var title = D.Caption(item.FileName, 12.5);
             title.TextWrapping = TextWrapping.NoWrap;
             var local = item.TakenUtc.ToLocalTime();
-            var meta = D.Caption($"{local:yyyy/MM/dd HH:mm}", 11.5, true);
+            string metaText = string.IsNullOrEmpty(item.SourceLabel) ? $"{local:yyyy/MM/dd HH:mm}" : $"{item.SourceLabel} · {local:yyyy/MM/dd HH:mm}";
+            var meta = D.Caption(metaText, 11.5, true);
             meta.TextWrapping = TextWrapping.NoWrap;
             var content = new StackPanel { Spacing = 4, Margin = new Thickness(7, 7, 7, 8), Children = { preview, title, meta } };
             Button button = null!;
@@ -444,6 +627,12 @@ public sealed partial class MainWindow
 
         void OpenSelectedFolder()
         {
+            if (global)
+            {
+                if (selectedSource != null && sourceMap.TryGetValue(selectedSource, out var source) && Directory.Exists(source.Folder))
+                    context.Open(source.Folder);
+                return;
+            }
             if (Directory.Exists(folder)) context.Open(folder);
         }
 
@@ -451,7 +640,10 @@ public sealed partial class MainWindow
         {
             int index = currentItems.FindIndex(row => row.Path.Equals(item.Path, StringComparison.Ordinal));
             if (index < 0) return;
-            new ScreenshotViewer(owner, currentItems, index, versionLabel).Show();
+            string label = global
+                ? string.IsNullOrEmpty(item.SourceLabel) ? T("全部文件夹", "All folders", "全部資料夾") : item.SourceLabel
+                : versionLabel;
+            new ScreenshotViewer(owner, currentItems, index, label).Show();
         }
     }
 }

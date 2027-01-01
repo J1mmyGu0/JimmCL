@@ -1,4 +1,5 @@
 using Avalonia;
+using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Layout;
 using Avalonia.Media;
@@ -97,14 +98,36 @@ public sealed partial class MainWindow
         Cell(metrics,lifetime,0,2);
         Cell(metrics,annual,0,4);
         var week = WeeklyPlaytimeChart(true,out var updateWeek);
+        const string galleryGlyphPath = "M19 3H5C3.9 3 3 3.9 3 5V19C3 20.1 3.9 21 5 21H19C20.1 21 21 20.1 21 19V5C21 3.9 20.1 3 19 3ZM19 19H5V5H19V19ZM9 13.5L11.5 16.5L15 12L18 17H6L9 13.5Z";
+        var galleryGlyph = D.Glyph(galleryGlyphPath,20,20);
+        galleryGlyph.Stroke = Blue;
+        galleryGlyph.Margin = new Thickness(0,0,10,0);
+        var galleryArrow = D.Glyph("M8 5 L15 12 L8 19",14,14);
+        galleryArrow.Stroke = D.Grey;
+        var galleryText = new StackPanel { Spacing = 2, Children = {
+            CardHeading(T("全局图库","Global gallery","全域圖庫"),15),
+            D.Caption(T("浏览所有版本和共享文件夹的截图","Browse screenshots from every version and the shared folder","瀏覽所有版本與共享資料夾的截圖"),12,true)
+        } };
+        var galleryRow = new Grid { ColumnDefinitions = new("Auto,*,Auto") };
+        galleryRow.Children.Add(galleryGlyph);
+        Grid.SetColumn(galleryText,1);
+        galleryRow.Children.Add(galleryText);
+        Grid.SetColumn(galleryArrow,2);
+        galleryRow.Children.Add(galleryArrow);
+        var globalGallery = D.Surface(new Border { Padding = new Thickness(15,11), Child = galleryRow },
+            () => ShowDetail(T("全局图库","Global gallery","全域圖庫"),GlobalScreenshotGalleryPage()));
+        globalGallery.Name = "GlobalGalleryEntry";
+        AutomationProperties.SetName(globalGallery,T("全局图库","Global gallery","全域圖庫"));
+        ToolTip.SetTip(globalGallery,T("浏览所有版本和共享文件夹的截图","Browse screenshots from every version and the shared folder","瀏覽所有版本與共享資料夾的截圖"));
         // Keep the whole identity together during the same entrance as the other pages.
         var identity = new Border { Background = Brushes.Transparent, Child = ProfileIdentity() };
-        var panel = new Grid { RowDefinitions = new("*,Auto,*,Auto,15,Auto,*"), MaxWidth = 1000,
+        var panel = new Grid { RowDefinitions = new("*,Auto,*,Auto,15,Auto,12,Auto"), MaxWidth = 1000,
             MaxHeight = 480, VerticalAlignment = VerticalAlignment.Stretch, Margin = new Thickness(25,0) };
-        panel.RowDefinitions[0].MinHeight = panel.RowDefinitions[2].MinHeight = panel.RowDefinitions[6].MinHeight = 14;
+        panel.RowDefinitions[0].MinHeight = panel.RowDefinitions[2].MinHeight = 14;
         Cell(panel,identity,1,0);
         Cell(panel,Tile("Week",week),3,0);
         Cell(panel,metrics,5,0);
+        Cell(panel,globalGallery,7,0);
         var view = new ScrollViewer { Name = "MyProfilePage", Content = panel };
         return StatisticsView(view,snapshot =>
         {

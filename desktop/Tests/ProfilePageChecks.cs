@@ -179,9 +179,11 @@ internal static class ProfilePageChecks
                 button.Bounds.Width == 32 && text.Opacity == 0,"selected Me tab retracts on pointer exit");
             require(Math.Abs(Center(face).X - Center(page).X) < 1.5 && page.Bounds.Width >= window.Width - 22 &&
                 !Visible<HomeCardPanel>().Any(),"profile replaces the whole content area and centres the portrait");
-            require(cards.Length == 4 && !page.GetVisualDescendants().OfType<Button>().Any(b => b.IsEffectivelyVisible) &&
+            var galleryEntry = page.GetVisualDescendants().OfType<Button>().SingleOrDefault(b => b.Name == "GlobalGalleryEntry");
+            require(cards.Length == 4 && galleryEntry != null &&
+                page.GetVisualDescendants().OfType<Button>().All(b => b.Name == "GlobalGalleryEntry") &&
                 cards.All(c => Center(c).Y+c.Bounds.Height/2 < window.Bounds.Height-8 && c.Opacity == 1),
-                "all four fixed cards fit at minimum window size");
+                "all four fixed cards fit at minimum window size with the Global gallery entry");
             require(Find<TextBlock>("ProfilePlayerName").Text == (sample ? "Alex" : "Player") &&
                 Matches(face,sample ? "Alex" : "Steve"),"local account portrait and name");
             require(Find<TextBlock>("ProfileJimmCLStarts").Text == (sample ? "88" : "1") &&
