@@ -4,6 +4,7 @@ import http.client
 import json
 import os
 import re
+import subprocess
 import sys
 import time
 import urllib.error
@@ -474,6 +475,65 @@ def retire_previous(gc_headers):
     print('Verified GitCode withdrawal of v2.0.0 binaries')
 
 
+def sync_source(tag, commit):
+    """Opt-in, fast-forward-only source sync for a verified release."""
+    if (os.environ.get('GITHUB_REPOSITORY_ID') != str(REPOSITORY_ID)
+            or os.environ.get('GITHUB_REF') != 'refs/heads/main'
+            or os.environ.get('GITHUB_EVENT_NAME') != 'push'
+            or not isinstance(commit, str) or not re.fullmatch('[0-9a-f]{40}', commit)
+            or not re.fullmatch(r'v2\.\d+\.\d+', tag)):
+        raise MirrorError('Invalid source synchronization request')
+    with open('release-manifest.json', encoding='utf-8-sig') as f:
+        release = json.load(f)
+    if release.get('sourceCommit') != commit or release.get('tag') != tag:
+        raise MirrorError('Source request does not match the release manifest')
+
+    remote = 'https://gitcode.com/' + DESTINATION + '.git'
+    branch, ref = 'refs/heads/main', 'refs/tags/' + tag
+    head = os.environ['GITHUB_SHA']
+
+    def git(*args, publish=False):
+        env = dict(os.environ, GIT_TERMINAL_PROMPT='0')
+        env.pop('GH_TOKEN', None)
+        options = ['-c', 'credential.helper=', '-c', 'http.followRedirects=false']
+        if publish:
+            # Only the fixed GitCode HTTPS destination receives the existing
+            # release credential. Never put its value in arguments or a file.
+            helper = ('!f() { if [ "$1" = get ]; then '
+                      'printf "username=J1mmyGu0\\npassword=%s\\n" "$GITCODE_TOKEN"; fi; }; f')
+            options += ['-c', 'credential.https://gitcode.com.helper=' + helper]
+        else:
+            env.pop('GITCODE_TOKEN', None)
+        result = subprocess.run(['git', *options, *args], env=env, capture_output=True,
+                                text=True, timeout=240)
+        if result.returncode:
+            raise MirrorError('GitCode source sync failed during ' + args[0] +
+                              '. Check commit ancestry and repository write permission.')
+        return result.stdout.strip()
+
+    if git('rev-parse', 'HEAD') != head:
+        raise MirrorError('Unexpected checkout for source sync')
+    if git('rev-parse', '--is-shallow-repository') == 'true':
+        git('fetch', '--unshallow', '--no-tags', 'origin', head)
+    git('merge-base', '--is-ancestor', commit, head)
+
+    def refs():
+        return {name: sha for sha, name in
+                (row.split() for row in git('ls-remote', '--refs', remote, branch, ref).splitlines())}
+
+    before = refs()
+    if not before.get(branch) or before.get(ref, commit) != commit:
+        raise MirrorError('Missing GitCode main branch or conflicting tag')
+    git('merge-base', '--is-ancestor', before[branch], head)
+    if before[branch] != head:
+        git('push', remote, head + ':' + branch, publish=True)
+    if ref not in before:
+        git('push', remote, commit + ':' + ref, publish=True)
+    if refs() != {branch: head, ref: commit}:
+        raise MirrorError('GitCode source verification failed')
+    print('Verified GitCode main', head, 'and', tag, commit)
+
+
 def main():
     token = os.environ.get('GITCODE_TOKEN', '')
     if not token:
@@ -492,6 +552,8 @@ def main():
         require_packages = manifest.get('linuxPackages', False)
         if not isinstance(require_packages, bool):
             raise MirrorError('Invalid linuxPackages request')
+        if 'sourceCommit' in manifest and path == '.github/release/gitcode-request.json':
+            sync_source(tag, manifest['sourceCommit'])
     mirror(tag, os.environ['GH_TOKEN'], token, correction=correction, require_linux_packages=require_packages)
     if correction and manifest.get('withdrawAfterPublish') == 'v2.0.0':
         retire_previous({'PRIVATE-TOKEN': token, 'Accept': 'application/json'})
