@@ -16,6 +16,52 @@ def extra_linux_files(tag):
     )
 
 class MirrorTests(unittest.TestCase):
+    def test_source_sync(self):
+        head, commit, old = 'a' * 40, 'b' * 40, 'c' * 40
+        tag = 'v2.0.005'
+        manifest = json.dumps(dict(sourceCommit=commit, tag=tag))
+        env = dict(GITHUB_REPOSITORY_ID=str(m.REPOSITORY_ID), GITHUB_REF='refs/heads/main',
+                   GITHUB_EVENT_NAME='push', GITHUB_SHA=head, GH_TOKEN='test-github',
+                   GITCODE_TOKEN='test-gitcode')
+        branch, ref = 'refs/heads/main', 'refs/tags/' + tag
+        remote = {branch: old}
+        pushes = []
+        def run(args, **opts):
+            self.assertNotIn(env['GITCODE_TOKEN'], ' '.join(args))
+            self.assertNotIn('GH_TOKEN', opts['env'])
+            self.assertNotIn('--force', args)
+            output = ''
+            if 'push' in args:
+                self.assertEqual(opts['env']['GITCODE_TOKEN'], env['GITCODE_TOKEN'])
+                self.assertEqual(args[-2], 'https://gitcode.com/J1mmyGu0/JimmCL.git')
+                sha, name = args[-1].split(':')
+                pushes.append(name)
+                remote[name] = sha
+            elif 'ls-remote' in args:
+                output = '\n'.join(f'{sha}\t{name}' for name,sha in remote.items())
+            elif 'rev-parse' in args:
+                output = head if args[-1] == 'HEAD' else 'true'
+            elif 'merge-base' in args and args[-2] == 'd' * 40:
+                return m.subprocess.CompletedProcess(args, 1)
+            return m.subprocess.CompletedProcess(args, 0, output)
+        with patch.dict(m.os.environ, env, clear=True), patch('builtins.open',mock_open(read_data=manifest)), \
+                patch.object(m.subprocess, 'run', side_effect=run):
+            with self.assertRaises(m.MirrorError):
+                m.sync_source(tag, old)
+            remote[ref] = old
+            with self.assertRaises(m.MirrorError):
+                m.sync_source(tag, commit)
+            del remote[ref]
+            remote[branch] = 'd' * 40
+            with self.assertRaises(m.MirrorError):
+                m.sync_source(tag, commit)
+            self.assertEqual(pushes, [])
+            remote[branch] = old
+            m.sync_source(tag, commit)
+            m.sync_source(tag, commit)
+            self.assertEqual(pushes, [branch, ref])
+            self.assertEqual(remote, {branch: head, ref: commit})
+
     def test_withdrawal_only_removes_verified_old_pair(self):
         latest = dict(tag_name='v2.0.001', release_status='latest', prerelease=False)
         old = dict(tag_name='v2.0.0', name='v2.0.0', release_status='none', assets=[
