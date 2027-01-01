@@ -262,6 +262,7 @@ public sealed partial class MainWindow
         {
             friendsHost.Child = null;
             floatingHost!.Child = body;
+            PaintCompanion(FriendsWindow,floatingHost);
         }
         RenderFriendScreen();
     }

@@ -11,6 +11,9 @@ internal static class LegacyMediaChecks
             var program = sandbox.CreateSubdirectory("Portable").FullName;
             var data = sandbox.CreateSubdirectory("AppData/JimmCL/Desktop").FullName;
             var old = Directory.CreateDirectory(Path.Combine(program,"JimmCL")).FullName;
+            require(MainWindow.PicturesFolder(data,program) == Path.Combine(old,"Pictures") &&
+                MainWindow.PicturesFolder(data,null) == Path.Combine(data,"Pictures"),
+                "wallpapers belong beside the launcher or to the isolated test folder, never the extraction cache");
             string Make(string relative)
             {
                 var file = Path.GetFullPath(Path.Combine(old,relative));

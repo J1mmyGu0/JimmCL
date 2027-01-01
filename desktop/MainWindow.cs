@@ -85,6 +85,7 @@ public sealed partial class MainWindow : Window
         InitializeFriends();
         InitializeShell();
         ApplyPresentation();
+        Activated += (_,_) => RefreshBackgroundFiles();
         Opened += async (_,_) =>
         {
             try

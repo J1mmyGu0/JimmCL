@@ -8,13 +8,18 @@ namespace JimmCL.Desktop;
 
 public sealed partial class MainWindow
 {
+    string GlassBackgroundHint => T(
+        "把背景图放入启动器旁的 JimmCL/Pictures 文件夹。没有图片时，默认透出模糊的桌面。",
+        "Put a background image in JimmCL/Pictures next to the launcher. Without an image, glass shows the blurred desktop by default.",
+        "將背景圖放入啟動器旁的 JimmCL/Pictures 資料夾。沒有圖片時，預設會透出模糊的桌面。");
+
     void StyleStudioButton(Button b,bool primary = false)
     {
         b.Height = 33;
         b.Padding = new Thickness(primary ? 17 : 12,0);
         b.CornerRadius = new CornerRadius(RoundedLayout ? Math.Min(16.5,LayoutRadius) : 6);
         b.BorderThickness = new Thickness(primary ? 0 : 1);
-        b.BorderBrush = Ink("#26637AAA");
+        if (!GlassFinish) b.BorderBrush = Ink("#26637AAA");
         b.FontWeight = primary ? FontWeight.SemiBold : FontWeight.Normal;
         void Paint(bool hover)
         {
@@ -86,7 +91,7 @@ public sealed partial class MainWindow
         var enable = Switch("GlassFinishSwitch",T("液态玻璃","Liquid glass","液態玻璃"),glass,v => SetAppearanceLayers(v,RoundedLayout));
         Row("OfficialGlassPreset","M12 2 C10 5 4 11 4 15 A8 8 0 0 0 20 15 C20 11 14 5 12 2 Z M8 15 Q8 18 11 19",
             T("液态玻璃","Liquid glass","液態玻璃"),
-            T("为窗口和卡片添加玻璃质感","Glass on the window and cards","為視窗和卡片加入玻璃質感"),
+            GlassBackgroundHint,
             glass,null,adjust,enable);
 
         var shape = new Grid { Name = "ShapeControls", ColumnDefinitions = new("Auto,*,44,Auto"),
@@ -187,11 +192,11 @@ public sealed partial class MainWindow
         }
         static string Percent(double n) => $"{n:0}%";
         Level("GlassTransparency",T("窗口通透度","Window clarity","視窗通透度"),(1-window.Opacity)*100,0,95,v => window.Opacity = (100-v)/100,Percent);
-        if (theme.Layout.Backdrop != "desktop")
+        if (theme.Layout.Backdrop != "desktop" || externalWallpaper)
             Level("GlassBlur",T("背景模糊","Backdrop blur","背景模糊"),window.Blur,0,32,v => window.Blur = v,v => $"{v:0}");
         Level("GlassRefraction",T("边缘折射","Edge refraction","邊緣折射"),window.Refraction*100,0,100,v => window.Refraction = v/100,Percent);
         Level("GlassCards",T("卡片通透度","Card clarity","卡片通透度"),(1-theme.Material.Opacity)*100,0,95,v => theme.Material.Opacity = (100-v)/100,Percent,false);
-        var desktop = Check(T("透出桌面","Show desktop behind glass","透出桌面"),window.DesktopBlur);
+        var desktop = Check(T("无图时透出桌面","Show desktop if no image","無圖時透出桌面"),window.DesktopBlur);
         desktop.IsEnabled = enabled;
         desktop.Click += (_,_) => { remember(); window.DesktopBlur = desktop.IsChecked == true; Display(true); };
         pane.Children.Add(desktop);

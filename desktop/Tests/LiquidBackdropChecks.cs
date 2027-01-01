@@ -107,6 +107,45 @@ internal static class LiquidBackdropChecks
             backdrop.Configure(image,42,material);
             root.Children.Remove(backdrop); Pump(); root.Children.Add(backdrop);
             require(custom.SequenceEqual(Capture("reattached")),"detaching and reattaching preserves the bitmap");
+            var pane = new MaterialSurface(new MaterialOptions { Kind="glass", Opacity=.23, CornerRadius=18,
+                Highlight=.8, BorderWidth=1, Blur=0 },Colors.Blue) { Margin = new Thickness(59,49,59,49) };
+            root.Children.Add(pane);
+            var lens = Capture("card");
+            require(pane.Children.OfType<GlassLens>().Single() is { IsHitTestVisible:false },
+                "the active wallpaper supplies a non-interactive card lens");
+            backdrop.Configure(image,42,material with { Refraction=0 });
+            var flatCard = Capture("card-flat");
+            double Region(byte[] a, byte[] b, int x, int y, int w, int h)
+            {
+                int channelCount=0; double sum=0;
+                for (int row=(int)(y*scale);row<(int)((y+h)*scale);row++)
+                for (int col=(int)(x*scale);col<(int)((x+w)*scale);col++)
+                for (int c=0;c<3;c++)
+                {
+                    int offset=4*(row*width+col)+c;
+                    sum += Math.Abs(a[offset]-b[offset]); channelCount++;
+                }
+                return sum/channelCount;
+            }
+            double shift = Region(lens,flatCard,85,49,148,8);
+            require(shift > 4 && Region(lens,flatCard,85,70,148,70) < .5,
+                $"card edge bends the wallpaper without warping the flat centre ({shift:F1})");
+            pane.RenderTransform = new TranslateTransform(18,0);
+            var moved = Capture("card-moved");
+            require(Region(flatCard,moved,105,76,115,50)<.5,
+                "moving the lens keeps the stationary wallpaper registered in the overlap");
+            pane.RenderTransform = null;
+            backdrop.Configure(image,42,material);
+            require(lens.SequenceEqual(Capture("card-returned")),"returning to the starting point restores the same lens");
+            pane.SetContrastPreview(true);
+            require(!pane.Children.OfType<GlassLens>().Any(),"high contrast removes refractive card optics");
+            pane.SetContrastPreview(false);
+            backdrop.Configure(null,42,material with { Highlight=.85 },.12);
+            require(!pane.Children.OfType<GlassLens>().Any(),"removing the image releases the card lens");
+            root.Children.Remove(pane);
+            require(light.SequenceEqual(Capture("desktop-restored")),
+                "an empty picture folder restores the desktop even with reflections enabled");
+            Console.WriteLine($"Card {scale:0.0}x edge difference {shift:F1} with fixed centre.");
             Console.WriteLine($"Static glass {scale:0.0}x: no moving light, edge fades into flat centre.");
         }
         finally { window.Close(); Dispatcher.UIThread.RunJobs(); }

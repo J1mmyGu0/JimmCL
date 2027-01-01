@@ -27,7 +27,9 @@ public sealed partial class MainWindow
         ThemePackage draft;
         try
         {
-            draft = imported ?? store.CapturePackage(S, S.CommunityTheme != null || advanced);
+            // Keep images already owned by the layout. Never copy a personal
+            // backdrop from the local settings or Pictures into the draft.
+            draft = imported ?? store.CapturePackage(S,includeBackground:false);
             if (!advanced && !GlassFinish)
             {
                 var adjusted = ComposeAppearance(true,RoundedLayout,(int)LayoutRadius,S.CommunityTheme);
@@ -87,7 +89,9 @@ public sealed partial class MainWindow
                     CommunityThemeStore.ValidateDraft(draft); ValidateCommunityPresentation(theme);
                     if (advanced) RenderPreview();
                     status.IsVisible = advanced;
-                    status.Text = T("草稿仅供预览。导出会包含所选图片和主页卡片内容。","Draft preview. Exports include selected images and home card contents.","草稿僅供預覽。匯出會包含所選圖片和首頁卡片內容。");
+                    status.Text = T("导出包含布局素材和主页卡片，不包含 JimmCL/Pictures 中的背景图。",
+                        "Exports include layout assets and home cards. Backgrounds in JimmCL/Pictures stay local.",
+                        "匯出包含版面素材和首頁卡片，不含 JimmCL/Pictures 中的背景圖。");
                     status.Foreground = ThemeLayout.Brush("muted",theme.BaseTheme);
                 }
                 catch (Exception ex) { ShowError(ex); }
@@ -122,9 +126,6 @@ public sealed partial class MainWindow
             var layout = new StackPanel { Spacing = 10 };
             Choice(T("侧栏位置","Sidebar side","側欄位置"),[T("左侧","Left","左側"),T("右侧","Right","右側")],theme.Layout.SidebarSide == "left" ? 0 : 1,i => theme.Layout.SidebarSide = i == 0 ? "left" : "right",layout);
             Choice(T("主页卡片列数","Home card columns","首頁卡片欄數"),["1","2"],theme.Layout.HomeColumns-1,i => theme.Layout.HomeColumns = i+1,layout);
-            Choice(T("背景","Backdrop","背景"),[T("纯色","Plain","純色"),T("冰川蓝","Glacier","冰川藍"),T("桌面玻璃","Desktop glass","桌面玻璃")],
-                theme.Layout.Backdrop switch { "desktop" => 2, "ice" => 1, _ => 0 },
-                i => theme.Layout.Backdrop = i switch { 2 => "desktop", 1 => "ice", _ => "plain" },layout);
             Number(T("卡片间距","Card gap","卡片間距"),theme.Layout.CardGap,0,64,1,v => theme.Layout.CardGap = v,layout);
             var adaptive = Check(T("内容宽度自适应","Responsive content width","內容寬度自適應"),theme.Layout.ContentWidth == 0);
             layout.Children.Add(adaptive);
@@ -153,7 +154,7 @@ public sealed partial class MainWindow
             var enabled = Check(T("单独设置窗口材质","Customize window material","單獨設定視窗材質"),theme.WindowMaterial != null);
             enabled.Name = "EnableWindowMaterial";
             pane.Children.Add(enabled);
-            var desktop = Check(T("透出并模糊桌面","Blur desktop behind window","透出並模糊桌面"),window.DesktopBlur);
+            var desktop = Check(T("无图时透出并模糊桌面","Blur desktop if no image","無圖時透出並模糊桌面"),window.DesktopBlur);
             desktop.Name = "EnableDesktopBlur";
             pane.Children.Add(desktop);
             void UpdateWindowFields()
@@ -163,9 +164,7 @@ public sealed partial class MainWindow
             }
             enabled.Click += (_,_) => { Change(() => theme.WindowMaterial = enabled.IsChecked == true ? window : null); UpdateWindowFields(); };
             desktop.Click += (_,_) => Change(() => window.DesktopBlur = desktop.IsChecked == true);
-            pane.Children.Add(Text(T("桌面玻璃不铺图，模糊由系统控制。设备不支持时会显示浅色磨砂。",
-                "Desktop glass uses native blur without wallpaper. Unsupported devices use a light frosted surface.",
-                "桌面玻璃不鋪圖，模糊由系統控制。裝置不支援時會顯示淺色磨砂。"),12));
+            pane.Children.Add(Text(GlassBackgroundHint,12));
             Choice(T("窗口底层","Window surface","視窗底層"),[T("实心","Solid","實心"),T("玻璃","Glass","玻璃")],window.Kind == "glass" ? 1 : 0,
                 i => { window.Kind = i == 1 ? "glass" : "solid"; UpdateWindowFields(); },glass);
             Number(T("窗口材质不透明度","Surface opacity","視窗材質不透明度"),window.Opacity,.05,1,.05,v => window.Opacity = v,glass);
@@ -181,27 +180,33 @@ public sealed partial class MainWindow
             UpdateWindowFields();
             var windows = new Grid { ColumnDefinitions = new("*,18,*,18,*"), Margin = new Thickness(12) };
             Cell(windows,pane,0,0); Cell(windows,glass,0,2); Cell(windows,edge,0,4);
-            async Task AddImage(bool logo)
+            async Task ChooseTitleIcon()
             {
                 if (await ctx.ChooseFileAsync() is not { } path) return;
                 try
                 {
-                    string name = "assets/" + (logo ? "logo" : "background") + Path.GetExtension(path).ToLowerInvariant();
+                    string extension = Path.GetExtension(path).ToLowerInvariant();
+                    string name = "assets/logo" + extension;
+                    // A legacy layout can reuse its icon for the background.
+                    if (string.Equals(name,theme.BackgroundAsset,StringComparison.OrdinalIgnoreCase))
+                        name = "assets/title" + extension;
                     byte[] bytes = await Task.Run(() => CommunityThemeStore.ReadImageAsset(path,name));
                     if (disposed || !holder.IsAttachedToVisualTree() || theme != draft.Theme) return;
                     Change(() => {
                         draft.Assets[name] = bytes;
-                        if (logo) theme.LogoAsset = name;
-                        else { theme.BackgroundAsset = name; if (theme.Layout.Backdrop == "desktop") theme.Layout.Backdrop = "plain"; }
+                        theme.LogoAsset = name;
                         CommunityThemeStore.PruneUnusedAssets(draft);
                     });
-                    if (!logo) Rebuild(0);
                 }
                 catch (Exception ex) { ShowError(ex); }
             }
-            metadata.Children.Add(SetupButtons(ActionButton(T("背景图片","Background image","背景圖片"),() => AddImage(false)),
-                ActionButton(T("标题图标","Title icon","標題圖示"),() => AddImage(true))));
-            metadata.Children.Add(Click(T("清除背景与图标","Clear background and icon","清除背景與圖示"),() => Change(() => { theme.BackgroundAsset = theme.LogoAsset = ""; CommunityThemeStore.PruneUnusedAssets(draft); })));
+            metadata.Children.Add(SetupButtons(
+                ActionButton(T("选择标题图标","Choose title icon","選擇標題圖示"),ChooseTitleIcon),
+                Click(T("清除标题图标","Clear title icon","清除標題圖示"),() => Change(() =>
+                {
+                    theme.LogoAsset = "";
+                    CommunityThemeStore.PruneUnusedAssets(draft);
+                }))));
             var design = new Grid { ColumnDefinitions = new("*,18,*,18,*"), Margin = new Thickness(12) };
             Cell(design,metadata,0,0); Cell(design,layout,0,2); Cell(design,material,0,4);
             var parse = Click(T("校验并预览配置","Validate and preview configuration","驗證並預覽設定檔"),() =>
@@ -341,10 +346,13 @@ public sealed partial class MainWindow
     {
         var t = package.Theme;
         var accent = ThemeLayout.Brush("accent",t.BaseTheme);
+        var localBackground = t.Layout.Backdrop == "desktop" && externalWallpaper ? wallpaper : null;
         var backdrop = new Grid { Width = 920, Height = 525, ClipToBounds = true, IsHitTestVisible = false,
             Background = t.Layout.Backdrop == "ice" ? IceBackdrop.Create(t.BaseTheme) : Ink("#F5F5F5") };
         backdrop.Resources["JimmBlue"] = accent;
-        backdrop.Resources["JimmDesktopFrost"] = t.Layout.Backdrop == "desktop" && t.WindowMaterial?.Kind == "glass";
+        // A plain draft must never pick up the live window's glass image.
+        backdrop.SetValue(GlassLens.SceneProperty,null);
+        backdrop.Resources["JimmDesktopFrost"] = t.Layout.Backdrop == "desktop" && localBackground == null && t.WindowMaterial?.Kind == "glass";
         backdrop.Resources["ColorObject2"] = ((ISolidColorBrush)accent).Color;
         double frameRadius = t.WindowShape?.CornerRadius ?? t.WindowMaterial?.CornerRadius ?? 6;
         backdrop.Clip = new RectangleGeometry { Rect = new Rect(0,0,920,525), RadiusX = frameRadius, RadiusY = frameRadius };
@@ -443,11 +451,11 @@ public sealed partial class MainWindow
             Cell(g,view,1,right ? 0 : 1); Cell(g,navigation,1,right ? 1 : 0);
             backdrop.Children.Add(g);
         }
-        if (t.WindowMaterial is { Kind: "glass" } glass && (t.Layout.Backdrop == "desktop" || t.BackgroundAsset.Length != 0 && glass.Refraction > 0))
+        if (t.WindowMaterial is { Kind: "glass" } glass && (t.Layout.Backdrop == "desktop" || t.BackgroundAsset.Length != 0))
         {
             var liquid = new LiquidBackdrop();
             backdrop.Children.Insert(0,liquid);
-            if (t.Layout.Backdrop == "desktop") liquid.Configure(null,t.BaseTheme,glass);
+            if (t.Layout.Backdrop == "desktop") liquid.Configure(localBackground,t.BaseTheme,glass);
             else WhenVisible(t.BackgroundAsset,b => liquid.Configure(b,t.BaseTheme,glass));
         }
         else if (t.Layout.Backdrop != "desktop") WhenVisible(t.BackgroundAsset,b => backdrop.Background = b == null ? null : new ImageBrush(b) { Stretch = Stretch.UniformToFill });

@@ -658,31 +658,12 @@ public sealed partial class MainWindow
         }};
         var fontCard = SetupCard(T("字体","Fonts","字型"),fontControls,new Thickness(25,40,25,18));
 
-        void SetImage(string file)
-        {
-            S.Background = file;
-            if (S.CommunityTheme is { } theme)
-            {
-                theme.BackgroundAsset = "";
-                if (file.Length != 0 && theme.Layout.Backdrop == "desktop") theme.Layout.Backdrop = "plain";
-                else if (file.Length == 0 && theme.WindowMaterial?.Kind == "glass") theme.Layout.Backdrop = "desktop";
-            }
-            ctx.Save();
-            ReloadSetup();
-        }
-        var choose = ActionButton(T("选择背景", "Choose image", "選擇背景"),async () =>
-        {
-            if (await ctx.ChooseFileAsync() is string file) SetImage(file);
-        });
-        var clear = Click(T("清空背景图片","Clear background","清空背景圖片"),() => SetImage(""));
-        clear.IsVisible = S.Background.Length != 0 && S.CommunityTheme?.Layout.Backdrop != "desktop";
-        var image = SetupCard(T("背景图片","Background image","背景圖片"),SetupButtons(choose,clear),new Thickness(25,40,25,20));
         var music = SetupCard(T("背景音乐","Background music","背景音樂"),
             SetupButtons(Click(T("打开文件夹","Open folder","開啟資料夾"),() => ctx.Open(playlist.MusicDirectory)),
                 ActionButton(T("刷新背景音乐","Refresh music","重新整理背景音樂"),playlist.RefreshDirectory),
                 Click(T("管理本地音乐","Local music","管理本機音樂"),
                 () => ShowDetail(T("背景音乐","Background music","背景音樂"),playlist.Panel()))),new Thickness(25,42,25,20));
-        return SetupScroll(22,CommunityThemeSettings(),general,fontCard,image,music,LogoSettings(),HomeSettings(),FeatureHidingCard(),official);
+        return SetupScroll(22,CommunityThemeSettings(),general,fontCard,music,LogoSettings(),HomeSettings(),FeatureHidingCard(),official);
     }
 
     // Draw the active track up to the thumb centre. The track buttons

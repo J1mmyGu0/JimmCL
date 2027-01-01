@@ -45,9 +45,7 @@ public sealed partial class MainWindow
         void ApplyHomeCardAppearance(MyCard card)
         {
             if (owner.S.CommunityTheme?.Material is { } material)
-                card.ApplyMaterial(owner.HasDesktopGlass
-                    ? material with { CornerRadius = HomeCornerRadius, Blur = 0 }
-                    : material with { CornerRadius = HomeCornerRadius });
+                card.ApplyMaterial(material with { CornerRadius = HomeCornerRadius });
             else if (owner.RoundedLayout)
                 card.ApplyMaterial(new Themes.MaterialOptions { Opacity = 245d / 255, CornerRadius = HomeCornerRadius, Shadow = 3 });
         }

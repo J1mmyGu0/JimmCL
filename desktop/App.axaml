@@ -62,16 +62,27 @@
     <Style Selector="Window.rounded Button">
       <Setter Property="CornerRadius" Value="{DynamicResource JimmControlRadius}"/>
     </Style>
+    <!-- Keep the stock outlines at style priority so switching finish also
+         updates launch controls already mounted in either sidebar layout. -->
+    <Style Selector="Button.launchAction">
+      <Setter Property="BorderBrush" Value="{DynamicResource ColorBrush2}"/>
+    </Style>
+    <Style Selector="Button.compactVersion">
+      <Setter Property="BorderBrush" Value="#89929F"/>
+    </Style>
     <Style Selector="Window.liquid Button">
-      <Setter Property="BorderBrush" Value="#5BFFFFFF"/>
+      <Setter Property="BorderBrush" Value="{DynamicResource JimmGlassButtonEdge}"/>
       <Setter Property="Background" Value="#A0FFFFFF"/>
     </Style>
     <Style Selector="Window.liquid Button:pointerover">
       <Setter Property="Background" Value="#D0FFFFFF"/>
-      <Setter Property="BorderBrush" Value="#88FFFFFF"/>
+      <Setter Property="BorderBrush" Value="{DynamicResource JimmGlassButtonHoverEdge}"/>
     </Style>
     <Style Selector="Window.liquid Button:pressed">
       <Setter Property="Background" Value="#60D2E5FF"/>
+    </Style>
+    <Style Selector="Window.liquid Button:focus-visible">
+      <Setter Property="BorderBrush" Value="{DynamicResource JimmBlue}"/>
     </Style>
     <Style Selector="Window.liquid Button.flat, Window.liquid Button.link, Window.liquid Button.side, Window.liquid Button.pill, Window.liquid Button.chrome">
       <Setter Property="Background" Value="Transparent"/>

@@ -81,7 +81,9 @@ internal static class ThemePresentationChecks
             Settle(); Capture("appearance-applied");
             Click("还原外观"); Wait(() => Found("GlassFinishSwitch") && !Found("LiquidWindowBackground"),"one tap restores appearance");
             require(settings.Background == originalBackground && File.Exists(originalBackground),"restore retains the previous wallpaper");
-            Click("清空背景图片"); Wait(() => settings.Background == "" && Found("GlassFinishSwitch"),"local test switches to plain background");
+            require(!Visible<Button>().Any(b => b.Content is "清空背景图片" or "选择背景"),
+                "personalization cannot select or delete a background");
+            settings.Background = ""; // The rest of this fixture represents a fresh profile.
             Capture("preset");
             require(Found("RoundedPreset") && Found("LayoutConfiguration") && Found("ImportLayout") && Found("EditLayout"),
                 "glass, solid rounding and layout files each have direct controls");
@@ -131,6 +133,7 @@ internal static class ThemePresentationChecks
             Click("调整效果");
             Capture("quick");
             var refraction = Named<Slider>("GlassRefraction");
+            require(!Found("GlassLight"),"the quick menu cannot add a decorative background");
             refraction.Value = 32; Settle();
             require(!Found("GlassSpeed"),"the glass editor has no motion control");
             Named<Slider>("GlassCards").Value = 22; Settle();
@@ -145,7 +148,7 @@ internal static class ThemePresentationChecks
             require(committed.CommunityTheme?.WindowMaterial is { Refraction: .32, Opacity: .33 } &&
                 committed.CommunityTheme.Material.Opacity == .53 && committed.CommunityTheme.Layout.Backdrop == "desktop" &&
                 committed.Theme == 0 && committed.HomeCards.Single().Kind == "custom",
-                "all three quick sliders persist without replacing cards, blue preference or wallpaper-free glass");
+                "quick sliders persist without replacing cards, blue preference or wallpaper-free glass");
             Click("调整效果");
             require(Named<Slider>("GlassRefraction").Value == 32 && Math.Abs(Named<Slider>("GlassCards").Value-47)<.01,
                 "reopening adjustments displays the saved values");
@@ -154,6 +157,8 @@ internal static class ThemePresentationChecks
             Click("调整效果");
             Click("高级编辑");
             Wait(() => Found("ThemeEditorTabs"), "editor opens from settings");
+            require(!Visible<Button>().Any(b => b.Content is "背景图片" or "清除背景与图标") &&
+                Visible<Button>().Any(b => b.Content is "选择标题图标"),"editor separates title icons from external backgrounds");
             Capture("editor");
             Click("官方预设");
             Named<TabControl>("ThemeEditorTabs").SelectedIndex = 3; Settle();
@@ -217,6 +222,32 @@ internal static class ThemePresentationChecks
             require(board.Children[0].Bounds.X < board.Children[1].Bounds.X && board.Children[0].Bounds.Y == board.Children[1].Bounds.Y,
                 "wide layout fits two cards in the first row");
             Capture("wide");
+            var pictures = Directory.CreateDirectory(MainWindow.PicturesFolder(data,null)).FullName;
+            string PathInPictures(string name) => Path.Combine(pictures,name);
+            var picture = PathInPictures("背景.png");
+            var sourceImage = Environment.GetEnvironmentVariable("JIMMCL_TEST_WALLPAPER") ?? originalBackground;
+            File.Copy(sourceImage,picture);
+            File.WriteAllText(PathInPictures("broken.png"),"incomplete");
+            File.SetLastWriteTimeUtc(PathInPictures("broken.png"),DateTime.UtcNow.AddMinutes(1));
+            w.RefreshBackgroundFiles(); Settle();
+            require(!Named<LiquidBackdrop>("LiquidWindowBackground").IsDesktopGlass && Visible<GlassLens>().Any() &&
+                w.TransparencyLevelHint.First() == WindowTransparencyLevel.Transparent,
+                "a usable file behind a broken image enables the window and card lenses");
+            require(settings.Background != picture && !export.CapturePackage(settings).Assets.Any(),
+                "the portable picture is neither saved in the profile nor included in the layout");
+            Capture("with-wallpaper");
+            var secondFile = PathInPictures("new.png");
+            File.Copy(originalBackground,secondFile);
+            File.SetLastWriteTimeUtc(secondFile,DateTime.UtcNow.AddSeconds(3));
+            w.RefreshBackgroundFiles(); Settle();
+            require(Visible<GlassLens>().Any(),"a new picture refreshes the lens without rebuilding the page");
+            File.Delete(secondFile);
+            File.Delete(picture);
+            w.RefreshBackgroundFiles(); Settle();
+            require(Named<LiquidBackdrop>("LiquidWindowBackground").IsDesktopGlass && !Visible<GlassLens>().Any() &&
+                w.TransparencyLevelHint.First() == WindowTransparencyLevel.AcrylicBlur,
+                "removing the last usable file restores system blur and never uses a bundled image");
+            Capture("desktop-restored");
             w.OpenPage("appearance"); Wait(() => Found("RadioLauncherTheme0"), "custom theme retains the palette settings");
             var originalBlue = Named<RadioButton>("RadioLauncherTheme0");
             originalBlue.IsChecked = true;

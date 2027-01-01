@@ -316,7 +316,7 @@ public sealed partial class MainWindow
         launch.Height = 54;
         if (RoundedLayout) launch.CornerRadius=new CornerRadius(27*NavigationRoundScale);
         launch.UseLayoutRounding = false;
-        launch.BorderBrush = new SolidColorBrush(LaunchColor(2));
+        launch.Classes.Add("launchAction");
         AutomationProperties.SetName(launch,game.Text!);
         ToolTip.SetTip(launch,caption);
         Cell(panel,launch,2);

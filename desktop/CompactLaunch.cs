@@ -82,8 +82,7 @@ public sealed partial class MainWindow
         button.HorizontalContentAlignment = HorizontalAlignment.Center;
         if (id is "CompactVersions" or "CompactVersionSettings")
         {
-            button.BorderBrush = Ink("#89929F");
-            button.BorderThickness = new Thickness(1);
+            button.Classes.Add("compactVersion");
         }
         else if (!primary)
         {

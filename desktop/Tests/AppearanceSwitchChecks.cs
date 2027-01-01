@@ -30,6 +30,7 @@ internal static class AppearanceSwitchChecks
         DesktopSettings settings = null!;
         GeometrySnapshot reference = null!;
         GeometrySnapshot defaultReference = null!;
+        byte[]? plainTitle;
         string Background => Path.Combine(directory.FullName,"wallpaper.png");
         string State => $"blue{blue}-g{(window.GlassFinish ? 1 : 0)}-r{(window.RoundedLayout ? 1 : 0)}";
 
@@ -219,6 +220,32 @@ internal static class AppearanceSwitchChecks
                 "rendered arrow surface follows its control");
         }
 
+        void CheckTitle(bool glass,bool rounded)
+        {
+            // Compare a full-height slice, outside the wordmark, navigation
+            // highlight and frame corners. A leaking top rim changes row 0.
+            var frame = Named<Border>("LauncherFrame");
+            var start = frame.TranslatePoint(new Point(172,0),window)!.Value;
+            double scale = window.RenderScaling;
+            int x = (int)Math.Round(start.X*scale), y = (int)Math.Round(start.Y*scale);
+            using var image = window.CaptureRenderedFrame() ?? throw new InvalidOperationException("No title frame");
+            using var pixels = image.Lock();
+            int row = 80*4;
+            var sample = new byte[row*(int)(48*scale)];
+            for (int i = 0; i < sample.Length/row; i++)
+                Marshal.Copy(pixels.Address + (i+y)*pixels.RowBytes+x*4,sample,i*row,row);
+            if (!glass && !rounded) plainTitle = sample;
+            // The normal 10 DIP shadow gutter changes the gradient width.
+            int drift = sample.Zip(plainTitle!, (a,b) => Math.Abs(a-b)).Max();
+            require(drift <= 2,$"opaque title keeps its palette through row zero (maximum channel drift {drift})");
+            if (glass && rounded)
+                require(Named<MainWindow.GlassMenuIndicator>("GlassTopCapsule").Marker.Width > 0,
+                    "the selected navigation button keeps its independent reflection");
+        }
+
+        static bool LightEdge(Button action) => action.Presenter is ContentPresenter
+            { BorderBrush: ISolidColorBrush { Color: { R:255,G:255,B:255 } } };
+
         void Check(bool glass,bool rounded)
         {
             require(window.GlassFinish == glass && window.RoundedLayout == rounded,"both independent toggle values match");
@@ -231,6 +258,11 @@ internal static class AppearanceSwitchChecks
             if (rounded) Compare(shape,reference,"rounded and combined layouts retain official glass geometry");
             require(!Visible<Control>().Any(c => c.BackdropEffect is BlurEffect),
                 "desktop glass and solid layouts avoid per-control backdrop blur");
+            CheckTitle(glass,rounded);
+            require(!Visible<GlassLens>().Any() && glass == Visible<GlassRim>().Any(),
+                "without a Pictures file only desktop glass has a reflective edge");
+            if (glass) require(LightEdge(Visible<Button>().Single(b=>b.Classes.Contains("launchAction"))),
+                "launch action has no dark border");
             Capture("home");
             window.Width=831; window.Height=555; Pump();
             Capture("default-size-home");
@@ -247,6 +279,7 @@ internal static class AppearanceSwitchChecks
             foreach (string name in new[] { "CompactLaunchGame","CompactVersions","CompactVersionSettings" })
             {
                 var button = Named<Button>(name);
+                if (glass) require(LightEdge(button),name + " has no dark border");
                 require(button.Bounds.Width == 44 && button.Bounds.Height == 44,
                     "compact action keeps its expected hit area: " + name);
                 require(button.CornerRadius == new CornerRadius(rounded ? 22 : 6),

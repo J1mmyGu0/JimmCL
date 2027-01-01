@@ -9,25 +9,82 @@ public sealed partial class MainWindow
 {
     (string Path,long Timestamp,long Bytes) wallpaperSource;
 
+    bool externalWallpaper;
+
+    // The Windows single-file host extracts into a cache. Find the real
+    // launcher folder using the same isolation guard as other portable media.
+    internal static string PicturesFolder(string data,string? program) =>
+        program == null ? Path.Combine(data,"Pictures") : Path.Combine(program,"JimmCL","Pictures");
+
+    static IEnumerable<FileInfo> LocalPictures(string data)
+    {
+        var program = LocalState.ProgramFolder(data);
+        var folder = PicturesFolder(data,program);
+        if (program != null)
+        {
+            var parent = Path.GetDirectoryName(folder)!;
+            if (Directory.Exists(parent) && File.GetAttributes(parent).HasFlag(FileAttributes.ReparsePoint)) return [];
+            Directory.CreateDirectory(folder);
+        }
+        if (!Directory.Exists(folder) || File.GetAttributes(folder).HasFlag(FileAttributes.ReparsePoint)) return [];
+        return new DirectoryInfo(folder).EnumerateFiles("*",new EnumerationOptions
+        {
+            AttributesToSkip = FileAttributes.Hidden | FileAttributes.System | FileAttributes.ReparsePoint,
+            IgnoreInaccessible = true
+        }).Where(file => file.Extension.ToLowerInvariant() is ".png" or ".jpg" or ".jpeg" or ".bmp" or ".webp"
+                && file.Length is > 0 and <= 67108864)
+            .OrderByDescending(file => file.LastWriteTimeUtc).ThenBy(file => file.Name,StringComparer.Ordinal).ToArray();
+    }
+
+    // Recheck when returning from the file manager, without a timer or a
+    // persistent file handle. Never persist the portable path in a theme.
+    internal void RefreshBackgroundFiles()
+    {
+        if (disposed) return;
+        var previous = wallpaper;
+        bool wasExternal = externalWallpaper;
+        RefreshWallpaper();
+        if (previous != wallpaper || wasExternal != externalWallpaper) ApplyWindowMaterial();
+    }
+
     void RefreshWallpaper()
     {
-        try
+        bool Load(FileInfo file,bool portable)
         {
-            if (S.CommunityTheme?.Layout.Backdrop != "desktop" && File.Exists(S.Background))
+            var stamp = (file.FullName,file.LastWriteTimeUtc.Ticks,file.Length);
+            if (wallpaper == null || wallpaperSource != stamp)
             {
-                var file = new FileInfo(S.Background);
-                var stamp = (file.FullName,file.LastWriteTimeUtc.Ticks,file.Length);
-                if (wallpaper != null && wallpaperSource == stamp) return;
-                // Keep enough detail for high DPI. Never overwrite or shrink the source.
                 var next = LoadDisplayImage(file.FullName,1920,1200);
                 var old = wallpaper;
                 wallpaper = next;
                 wallpaperSource = stamp;
                 old?.Dispose();
-                return;
+            }
+            externalWallpaper = portable;
+            return true;
+        }
+
+        try
+        {
+            foreach (var file in LocalPictures(ctx.Data))
+            {
+                try { if (Load(file,true)) return; }
+                catch (Exception e) when (e is IOException or InvalidDataException or UnauthorizedAccessException
+                    or ArgumentException or InvalidOperationException or NotSupportedException)
+                {
+                    // A partial file or an invalid image must not mask the next usable one.
+                }
             }
         }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+
+        try
+        {
+            if (S.CommunityTheme?.Layout.Backdrop != "desktop" && File.Exists(S.Background) &&
+                Load(new FileInfo(S.Background),false)) return;
+        }
         catch (Exception ex) { Report(ex.Message); }
+        externalWallpaper = false;
         wallpaper?.Dispose();
         wallpaper = null;
         wallpaperSource = default;

@@ -4,15 +4,21 @@
 
 Open **Settings → Personalization**. The two accent palettes are Original Blue (`BaseTheme: 0`) and Star Blue (`42`).
 
-- **Liquid glass** changes the window and card finish without switching layouts. Choose **Adjust** to change clarity and edge refraction.
+- **Liquid glass** changes the window and card finish without switching layouts. Choose **Adjust** to change window clarity, edge refraction and card clarity. The title bar stays opaque and the selected navigation button keeps its reflection.
 - **Floating sidebar** rounds the controls, detaches the sidebar and enables two columns when space permits. This switch works with either glass or solid surfaces. Turn both switches off for the original appearance.
 - **Layout** lets you import presets or open the current JSON directly. Use the editor to validate, preview and export a layout.
 
 Import a JSON file or portable `.jimmtheme` package to preview it. Layouts cannot execute XAML, scripts or assemblies. Applying saves a separate copy under the launcher's `themes` folder. Review custom text, extra metadata and images before sharing. Use **Restore** or **Ctrl+Shift+F12** to recover the cards, font, wallpaper and logo from before the first community layout was applied. Switching layouts preserves this recovery copy.
 
+## Use a local background
+
+Open the folder containing the launcher and place a PNG, JPG, JPEG, BMP or WebP file in `JimmCL/Pictures`. Manage these files in your file manager. There is no background picker in Settings. At startup and when the window regains focus, JimmCL uses the most recently modified readable image in that folder (up to 64 MiB per file). It skips subfolders and damaged files. These personal images stay out of exported layouts.
+
+Remove the images to return to native desktop blur in the default glass layout. If the system cannot provide blur, the launcher uses a light frosted surface.
+
 ## Start with a template
 
-- [JimmCL Glass](themes/jimmcl-glass.json) is the official Star Blue preset. It uses full-window desktop glass, no wallpaper, and left-side navigation.
+- [JimmCL Glass](themes/jimmcl-glass.json) is the official Star Blue preset. It uses desktop blur and left-side navigation.
 - [JimmCL Rounded](themes/jimmcl-rounded.json) uses the same layout with solid surfaces. `WindowShape.RoundedLayout` sets the rounded layout switch. Set `WindowShape.CornerRadius` (0–32) and `WindowShape.FloatingSidebar` (boolean) independently of `WindowMaterial`.
 - [Blue workbench](themes/blue-workbench.json) includes a full-height launch panel on the left, a toolbar above the cards, and the version choice above Play.
 - [Blue studio](themes/blue-studio.json) includes a bottom header, a left launch panel and a resource/settings toolbar below the cards.
@@ -44,7 +50,7 @@ All nodes accept optional `Width`, `Height`, `Margin`, `Align`, `Row`, `Column`,
 
 Limits are 128 nodes per layout, 512 nodes across the package, 12 nested levels and 16 grid tracks. At most 32 page overrides are accepted. Explicit dimensions are 24–2400. Spacing is at most 120. Font size is 8–96. These limits keep malformed packages bounded. Check the preview at a small window size before applying a template.
 
-`Layout` controls `Backdrop` (`desktop` for wallpaper-free glass, `plain` for the original background or `ice` for a blue gradient), `SidebarSide` (`left`/`right`), `HomeColumns` (1/2), `CardGap` (0–64) and `ContentWidth` (0 for automatic, otherwise 480–1600). At narrow widths, two-column cards fall back to one column.
+`Layout` controls `Backdrop` (`desktop` for native blur when there is no local picture, `plain` for the original background or `ice` for a blue gradient), `SidebarSide` (`left`/`right`), `HomeColumns` (1/2), `CardGap` (0–64) and `ContentWidth` (0 for automatic, otherwise 480–1600). At narrow widths, two-column cards fall back to one column.
 
 Exported JSON keeps Chinese text readable and omits redundant layout-node defaults. A missing `RowSpan` still means `1`. A missing `Orientation` still means `vertical`. Unknown extension metadata survives roundtrips. Removing a background or logo only removes unused packaged images. Images still used by a page layout remain available.
 
@@ -56,7 +62,9 @@ Exported JSON keeps Chinese text readable and omits redundant layout-node defaul
 
 `DesktopBlur: true` requests native desktop blur. The OS controls its radius. `Blur` affects only content within the window. Lower `BackdropOpacity` to let more of the desktop show through. Unsupported systems use a light frosted surface.
 
-`WindowMaterial.Refraction` (0–1) controls the static curvature effect at the edges. The desktop stays under OS control. Only a manually selected local image can be refracted. Older `MotionSpeed` values are ignored. Glass has a uniform body, a cached edge treatment and no animation clock or pointer tracking. Detached panels use the same static tint.
+`WindowMaterial.Refraction` (0–1) controls how far card and window edges bend the local image. `WindowMaterial.Highlight` (0–1) controls the window rim. Detached panels follow the same settings. The launcher never captures desktop pixels. Older `MotionSpeed` values are ignored.
+
+The card optics take inspiration from [Vitra Launcher's glass design](https://github.com/Davizcbia/Vitra-Launcher/blob/581ab764c580fff71edcbfc38bce23dc5671918a/core/launcher/project-glass/LIQUID_GLASS_WINDOWS.md). JimmCL implements them independently in Avalonia and Skia, sharing a sharp and a blurred texture across the cards in each window.
 
 The [Blue studio example](themes/blue-studio.json) uses `WindowMaterial` with a 0.34 surface opacity, 0.28 backdrop opacity and a 22-pixel corner radius. Text and interactive controls retain their own rendering. The entire window is not faded as one translucent image. Check the result on the target operating system because native backdrop support can differ.
 

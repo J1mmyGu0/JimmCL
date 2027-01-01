@@ -245,7 +245,7 @@ public sealed partial class MainWindow
     {
         RefreshGlassBackdrop();
         if (glassBackdrop != null) { frame.Background = Brushes.Transparent; return; }
-        Brush source = wallpaper != null && WindowTheme?.Layout.Backdrop != "desktop" ? new ImageBrush(wallpaper) { Stretch = Stretch.UniformToFill }
+        Brush source = wallpaper != null && (externalWallpaper || WindowTheme?.Layout.Backdrop != "desktop") ? new ImageBrush(wallpaper) { Stretch = Stretch.UniformToFill }
             : WindowTheme?.Layout.Backdrop == "ice" ? Themes.IceBackdrop.Create(S.Theme)
             : Ink("#F5F5F5");
         source.Opacity = WindowBackdropOpacity(WindowTheme?.WindowMaterial,ActualTransparencyLevel);

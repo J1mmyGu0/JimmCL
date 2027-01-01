@@ -8,14 +8,14 @@ using Avalonia.VisualTree;
 
 namespace JimmCL.Desktop.Themes;
 
-// Drawn before the card content: only the already-painted backdrop is blurred.
-// No shader, theme-supplied code or downloaded texture is executed.
+// Only the material is refracted, never the foreground text or controls.
 internal sealed class MaterialSurface : Grid
 {
     readonly Border face = new();
     Border? backdrop;
     NoiseSurface? grain;
     GlassRim? rim;
+    GlassLens? lens;
     static readonly Lazy<Bitmap> noiseTile = new(CreateNoise);
     MaterialOptions options = new();
     Color accent;
@@ -32,8 +32,18 @@ internal sealed class MaterialSurface : Grid
         Apply(options,accent);
     }
 
-    bool UsesDesktopFrost() => TopLevel.GetTopLevel(this) is MainWindow { HasDesktopGlass: true }
-        || (this.TryFindResource("JimmDesktopFrost",out var flag) && flag is true);
+    bool UsesDesktopFrost() => this.TryFindResource("JimmDesktopFrost",out var flag)
+        ? flag is true : TopLevel.GetTopLevel(this) is MainWindow { HasDesktopGlass: true };
+
+    protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
+    {
+        base.OnPropertyChanged(change);
+        if (configured && change.Property == GlassLens.SceneProperty)
+        {
+            desktopFrost = UsesDesktopFrost();
+            Refresh();
+        }
+    }
 
     internal void Apply(MaterialOptions value,Color themeAccent)
     {
@@ -77,9 +87,9 @@ internal sealed class MaterialSurface : Grid
     {
         bool highContrast = contrastOverride ?? platform?.GetColorValues().ContrastPreference == ColorContrastPreference.High;
         double opacity = highContrast ? 1 : Value(options.Opacity,0,1,.92);
-        // The OS already blurs the desktop once. With no wallpaper, another
-        // offscreen capture for every card only blurs the same soft gradient.
-        double blur = highContrast || options.Kind != "glass" || desktopFrost ? 0 : Value(options.Blur,0,32);
+        bool refract = !highContrast && options is not WindowMaterialOptions && options.Kind == "glass"
+            && GetValue(GlassLens.SceneProperty) != null;
+        double blur = highContrast || options.Kind != "glass" || desktopFrost || refract ? 0 : Value(options.Blur,0,32);
         double tint = highContrast ? 0 : Value(options.Tint,0,.3);
         double highlight = highContrast ? 0 : Value(options.Highlight,0,1);
         double noise = highContrast ? 0 : Value(options.Noise,0,.2);
@@ -87,7 +97,7 @@ internal sealed class MaterialSurface : Grid
         double radius = Value(options.CornerRadius,0,32,6);
         double depth = highContrast ? 0 : Value(options.Shadow,0,32);
         var corner = new CornerRadius(radius);
-        bool curved = !highContrast && desktopFrost && options is not WindowMaterialOptions &&
+        bool curved = !refract && !highContrast && desktopFrost && options is not WindowMaterialOptions &&
             options.Kind == "glass" && highlight > 0 && edge > 0;
         if (curved)
         {
@@ -127,13 +137,25 @@ internal sealed class MaterialSurface : Grid
             byte Channel(byte channel) => (byte)Math.Round(255 + (channel-255)*mix);
             return Color.FromArgb((byte)Math.Round(255*alpha),Channel(accent.R),Channel(accent.G),Channel(accent.B));
         }
+        if (refract)
+        {
+            if (lens == null) Children.Insert(Children.IndexOf(face)+1,lens = new GlassLens { Name = "GlassCardLens" });
+            lens.Configure(radius,Value(options.Blur,0,32),highlight,edge,Composite(0));
+            edge = 0;
+        }
+        else if (lens != null)
+        {
+            Children.Remove(lens); lens = null;
+        }
         face.CornerRadius = corner;
-        face.Background = !highContrast && desktopFrost && options is WindowMaterialOptions ? null :
-            highlight == 0 || desktopFrost ? new SolidColorBrush(Composite(0)) : new LinearGradientBrush
+        face.Background = refract ? Brushes.Transparent : !highContrast && desktopFrost && options is WindowMaterialOptions ? null :
+            highlight == 0 ? new SolidColorBrush(Composite(0)) : new LinearGradientBrush
         {
             StartPoint = new RelativePoint(0,0,RelativeUnit.Relative),
             EndPoint = new RelativePoint(.8,1,RelativeUnit.Relative),
-            GradientStops = [new(Composite(112),0),new(Composite(29),.32),new(Composite(0),.68),new(Composite(21),1)]
+            GradientStops = desktopFrost
+                ? [new(Composite(53),0),new(Composite(8),.3),new(Composite(0),.69),new(Composite(21),1)]
+                : [new(Composite(112),0),new(Composite(29),.32),new(Composite(0),.68),new(Composite(21),1)]
         };
         face.BorderThickness = new Thickness(edge);
         face.BorderBrush = edge == 0 ? null : highContrast ? Brushes.Black : new LinearGradientBrush
@@ -147,13 +169,11 @@ internal sealed class MaterialSurface : Grid
                 new(Color.FromArgb((byte)(40 + highlight * 110),255,255,255),1)
             ]
         };
-        // Desktop glass has no high-frequency wallpaper under the cards.
-        // Shade just the outer perimeter; avoid blurring full card-sized masks.
         face.BoxShadow = depth > 0 ? new BoxShadows(new BoxShadow
         {
-            Color = Color.FromArgb(desktopFrost ? (byte)15 : (byte)36,20,43,70),
-            Blur = desktopFrost ? 0 : depth,
-            OffsetY = Math.Min(desktopFrost ? 2 : 8,depth / 4)
+            Color = Color.FromArgb(refract ? (byte)44 : (byte)36,20,43,70),
+            Blur = depth,
+            OffsetY = Math.Min(8,depth / 4)
         }) : default;
         if (noise > 0)
         {

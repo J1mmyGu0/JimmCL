@@ -17,6 +17,7 @@ internal sealed class GlassRim : Control
     static readonly Dictionary<Key,WeakReference<Bitmap>> tiles = new();
     Bitmap? tile;
     Key key;
+    double topInset;
 
     internal GlassRim()
     {
@@ -24,10 +25,11 @@ internal sealed class GlassRim : Control
         RenderOptions.SetBitmapInterpolationMode(this,BitmapInterpolationMode.LowQuality);
     }
 
-    internal void Configure(double radius,double light,bool window)
+    internal void Configure(double radius,double light,bool window,double topInset = 0)
     {
         var next = new Key((int)Math.Round(Math.Clamp(radius,0,32)),(int)Math.Round(Math.Clamp(light,0,1)*12),window);
-        if (next == key && tile != null) return;
+        if (next == key && tile != null && this.topInset == topInset) return;
+        this.topInset = topInset;
         key = next;
         IsVisible = next.Light > 0;
         if (!IsVisible) { tile = null; return; }
@@ -93,6 +95,8 @@ internal sealed class GlassRim : Control
     {
         if (tile == null || Bounds.Width <= 0 || Bounds.Height <= 0) return;
         double width=Bounds.Width,height=Bounds.Height;
+        if (height <= topInset) return;
+        using var body = context.PushClip(new Rect(0,topInset,width,height-topInset));
         double size=tile.Size.Width, source=(size-4*Scale)/2;
         double cap=Math.Min(source/Scale,Math.Min(width,height)*.5);
         // Stretch only straight spans, never a corner. Use the same sampling

@@ -193,8 +193,6 @@ public sealed partial class MainWindow
             GradientStops = [new(Color.FromArgb(235,255,255,255),0),new(Color.FromArgb(175,226,238,255),1)]
         };
         readonly Pen edge = new(new SolidColorBrush(Color.FromArgb(180,255,255,255)),1);
-        readonly Pen shade = new(new SolidColorBrush(Color.FromArgb(32,34,70,140)),1);
-        static readonly IBrush ShadowFill=new SolidColorBrush(Color.FromArgb(24,25,57,105));
         static readonly IBrush ShineFill=new SolidColorBrush(Color.FromArgb(55,255,255,255));
         static readonly IBrush SolidFill=new SolidColorBrush(Color.FromRgb(234,240,252));
         static readonly Pen SolidEdge=new(new SolidColorBrush(Color.FromRgb(205,217,239)),1);
@@ -209,10 +207,7 @@ public sealed partial class MainWindow
                 context.DrawRectangle(SolidFill,SolidEdge,Marker,radius,radius);
                 return;
             }
-            var shadow = Marker.Translate(new Vector(0,1.5));
-            context.DrawRectangle(ShadowFill,null,shadow,radius,radius);
             context.DrawRectangle(fill,edge,Marker,radius,radius);
-            context.DrawRectangle(null,shade,Marker.Deflate(.5),radius,radius);
             var shine = new Rect(Marker.X+5,Marker.Y+1,Math.Max(1,Marker.Width-10),Math.Max(1,Marker.Height*.35));
             context.DrawRectangle(ShineFill,null,shine,radius,radius);
         }
