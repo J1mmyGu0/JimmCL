@@ -5,9 +5,11 @@ using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Headless;
 using Avalonia.Input;
+using Avalonia.Media;
 using Avalonia.VisualTree;
 using JimmCL.Desktop;
 using JimmCL.Desktop.Gallery;
+using NumericText = JimmCL.Desktop.ResourcesUi.NumericText;
 using SkiaSharp;
 
 internal static class GalleryChecks
@@ -31,6 +33,16 @@ internal static class GalleryChecks
         var ctx = (DesktopContext)typeof(MainWindow).GetField("ctx", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(w)!;
         require(Path.GetRelativePath(AppContext.BaseDirectory, ctx.Data).StartsWith("isolated-", StringComparison.Ordinal) &&
                 ctx.Settings.UpdateMode == 2, "gallery checks require an isolated profile with updates disabled");
+        var numericLabel = new TextBlock { Text = "26.2", FontWeight = FontWeight.SemiBold };
+        NumericText.UseLegibleBoldFace(numericLabel);
+        require(numericLabel.Classes.Contains("versionHeading"), "bold numeric labels use the real family face");
+        numericLabel.FontWeight = FontWeight.Normal;
+        NumericText.UseLegibleBoldFace(numericLabel);
+        require(!numericLabel.Classes.Contains("versionHeading"), "regular numeric labels keep the regular PCL face");
+        numericLabel.FontWeight = FontWeight.SemiBold;
+        numericLabel.Text = "version";
+        NumericText.UseLegibleBoldFace(numericLabel);
+        require(!numericLabel.Classes.Contains("versionHeading"), "non-numeric labels do not keep the numeric heading face");
         IEnumerable<T> Visible<T>() where T : Control =>
             w.GetVisualDescendants().OfType<T>().Where(c => c.IsEffectivelyVisible);
         bool Has(string label) => Visible<TextBlock>().Any(c => c.Text == label);
@@ -57,10 +69,28 @@ internal static class GalleryChecks
 
         // The gallery belongs to the selected version's actual game directory, not a global collection.
         ctx.SelectVersion("Test-1");
+        ctx.For("Test-1").Name = "26.2";
+        ctx.For("gallery-decoy").Name = "26.3";
+        ctx.Save();
+        w.ShowHome();
+        Wait(() => Visible<TextBlock>().Any(t => t.Text == "26.2") &&
+                   Visible<Button>().Any(button => button.Classes.Contains("launchAction")),
+            "home shows the numeric selected version");
+        var launchButton = Visible<Button>().First(button => button.Classes.Contains("launchAction"));
+        require(ToolTip.GetTip(launchButton) as string == "26.2", "launch tooltip carries the numeric version caption");
+        ToolTip.SetIsOpen(launchButton, true);
+        Wait(() => w.GetVisualDescendants().OfType<ToolTip>().Any(t => t.IsEffectivelyVisible), "launch tooltip opens");
+        var launchTip = w.GetVisualDescendants().OfType<ToolTip>().First(t => t.IsEffectivelyVisible);
+        var launchTipText = launchTip.GetVisualDescendants().OfType<TextBlock>().FirstOrDefault(t => t.Text == "26.2");
+        require(launchTipText != null &&
+                Equals(launchTipText.FontFamily, Application.Current!.Resources["JimmVersionFont"]),
+            "launch tooltip uses the real numeric font family");
+        ToolTip.SetIsOpen(launchButton, false);
+        pump(60);
         string root = ctx.Root;
         string screens = Path.Combine(ctx.Instance, "screenshots");
         Directory.CreateDirectory(screens);
-        WriteImage(Path.Combine(screens, "old.png"), "#AA2222", new DateTime(2025, 1, 1, 0, 0, 0, DateTimeKind.Utc));
+        WriteImage(Path.Combine(screens, "old-2.png"), "#AA2222", new DateTime(2025, 1, 1, 0, 0, 0, DateTimeKind.Utc));
         WriteImage(Path.Combine(screens, "beta.jpg"), "#2222AA", new DateTime(2025, 2, 1, 0, 0, 0, DateTimeKind.Utc), SKEncodedImageFormat.Jpeg);
         WriteImage(Path.Combine(screens, "alpha.png"), "#22AA22", new DateTime(2025, 3, 1, 0, 0, 0, DateTimeKind.Utc));
         WriteImage(Path.Combine(screens, "uppercase.PNG"), "#AAAA22", new DateTime(2024, 12, 1, 0, 0, 0, DateTimeKind.Utc));
@@ -76,7 +106,7 @@ internal static class GalleryChecks
         static DateTime Utc(int month) => new(2025, month, 1, 0, 0, 0, DateTimeKind.Utc);
         var scan = ScreenshotIndex.ScanFolder(screens);
         require(scan.Items.Count == 5 && scan.Items.Select(item => item.FileName).OrderBy(x => x).SequenceEqual(
-                    ["alpha.png", "beta.jpg", "broken.webp", "old.png", "uppercase.PNG"]),
+                    ["alpha.png", "beta.jpg", "broken.webp", "old-2.png", "uppercase.PNG"]),
             "version gallery scan aggregates one folder, honoring extensions and skipping zero/non-image/nested files");
         require(scan.Warnings.Count == 0 && scan.Items.All(item => item.Path.StartsWith(screens, StringComparison.OrdinalIgnoreCase)),
             "version gallery scan never includes other versions and has no warnings for a readable folder");
@@ -85,7 +115,7 @@ internal static class GalleryChecks
                     new DateTimeOffset(Utc(1)), new DateTimeOffset(2024, 12, 1, 0, 0, 0, TimeSpan.Zero) }),
             "version gallery scan sorts newest first");
         require(ScreenshotIndex.Sort(scan.Items, false).Select(item => item.FileName)
-                    .SequenceEqual(["uppercase.PNG", "old.png", "beta.jpg", "alpha.png", "broken.webp"]),
+                    .SequenceEqual(["uppercase.PNG", "old-2.png", "beta.jpg", "alpha.png", "broken.webp"]),
             "version gallery oldest-first sorting is exact");
         var missing = ScreenshotIndex.ScanFolder(Path.Combine(root, "no-such-gallery-folder"));
         require(missing.Items.Count == 0 && missing.Warnings.Count == 0, "missing screenshot folders scan as empty without throwing");
@@ -98,6 +128,9 @@ internal static class GalleryChecks
         click(Tab("图库"));
         Wait(() => Tiles().Count == 5 && Has("5 张截图") && Has(screens),
             "version Gallery scans only the selected instance screenshot folder");
+        require(Visible<TextBlock>().Any(t => t.Text == "26.2" && t.FontSize == 20 &&
+                t.FontWeight == FontWeight.SemiBold && t.Classes.Contains("versionHeading")),
+            "numeric version Gallery title uses the real bold numeric face");
         require(!Has("全部文件夹") && !Has("文件夹列表") && !Visible<Button>().Any(button => button.Classes.Contains("galleryFolder")),
             "version Gallery has no global folder sidebar");
         require(Tiles().All(button => (button.Tag as ScreenshotItem)?.Path.StartsWith(screens, StringComparison.OrdinalIgnoreCase) == true) &&
@@ -135,6 +168,15 @@ internal static class GalleryChecks
         Wait(() => ViewerText("GalleryViewerCounter").Text == "2 / 5", "Left navigates back");
         for (int i = 0; i < 4; i++) w.KeyPressQwerty(PhysicalKey.ArrowLeft, RawInputModifiers.None);
         Wait(() => ViewerText("GalleryViewerCounter").Text == "3 / 5", "preview navigation wraps at both ends");
+        w.KeyPressQwerty(PhysicalKey.ArrowRight, RawInputModifiers.None);
+        Wait(() => ViewerText("GalleryViewerCounter").Text == "4 / 5" &&
+                   viewer.GetVisualDescendants().OfType<TextBlock>().Any(t => t.Text == "old-2.png"),
+            "Right navigates to the numeric screenshot");
+        var viewerName = viewer.GetVisualDescendants().OfType<TextBlock>().FirstOrDefault(t => t.Text == "old-2.png");
+        require(viewerName?.Classes.Contains("versionHeading") == true,
+            "numeric screenshot filename uses the real bold numeric face");
+        w.KeyPressQwerty(PhysicalKey.ArrowLeft, RawInputModifiers.None);
+        Wait(() => ViewerText("GalleryViewerCounter").Text == "3 / 5", "Left returns to the prior preview");
         capture("gallery-viewer");
         w.KeyPressQwerty(PhysicalKey.Escape, RawInputModifiers.None);
         Wait(() => !w.GetVisualDescendants().OfType<Grid>().Any(grid => grid.Name == "GalleryViewer"), "Escape closes the preview overlay");
@@ -199,6 +241,14 @@ internal static class GalleryChecks
         click(decoyFolder);
         Wait(() => Tiles().Count == 1 && (Tiles()[0].Tag as ScreenshotItem)?.FileName == "decoy.png" && Has("1 张截图"),
             "Global gallery folder entry filters to that version folder");
+        require(Visible<TextBlock>().Any(t => t.Text == "26.3" && t.FontSize == 20 &&
+                t.FontWeight == FontWeight.SemiBold && t.Classes.Contains("versionHeading")),
+            "selected numeric global-gallery folder uses the real bold numeric face");
+        var selectedFolder = Visible<Button>().First(button =>
+            button.Classes.Contains("galleryFolder") && (button.Tag as string) == ScreenshotIndex.VersionSourceId("gallery-decoy"));
+        require(selectedFolder.GetVisualDescendants().OfType<TextBlock>().Any(t => t.Text == "26.3" &&
+                t.FontWeight == FontWeight.SemiBold && t.Classes.Contains("versionHeading")),
+            "selected numeric folder row uses the real bold numeric face");
         var back = Visible<Button>().First(button => button.Classes.Contains("chrome") &&
             AutomationProperties.GetName(button) == "返回");
         click(back);
