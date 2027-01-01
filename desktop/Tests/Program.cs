@@ -37,6 +37,95 @@ internal static class LayoutTests
         {
             UseHeadlessDrawing = false, OverlayPopups = true, ShouldRenderOnUIThread = true
         }).SetupWithoutStarting();
+        if (args.Contains("--material-only"))
+        {
+            MaterialChecks.Run(Require);
+            Console.WriteLine($"PASS {checks} material assertions");
+            return;
+        }
+        if (args.Contains("--theme-styles-only"))
+        {
+            ThemeStyleChecks.Run(Require);
+            Console.WriteLine($"PASS {checks} theme style assertions");
+            return;
+        }
+        if (args.Contains("--community-theme-only"))
+        {
+            CommunityThemeChecks.Run(Require);
+            Console.WriteLine($"PASS {checks} community theme assertions");
+            return;
+        }
+        if (args.Contains("--home-drop-only"))
+        {
+            HomeDragChecks.CheckColumns(Require);
+            Console.WriteLine($"PASS {checks} home column drag assertions");
+            return;
+        }
+        if (args.Contains("--window-glass-only"))
+        {
+            WindowGlassChecks.Run(Require);
+            Console.WriteLine($"PASS {checks} window glass assertions");
+            return;
+        }
+        if (args.Contains("--appearance-switches-only"))
+        {
+            AppearanceSwitchChecks.Run(Require);
+            Console.WriteLine($"PASS {checks} independent appearance assertions");
+            return;
+        }
+        if (args.Contains("--palette-appearance-only"))
+        {
+            PaletteAppearanceChecks.Run(Require);
+            Console.WriteLine($"PASS {checks} palette appearance assertions");
+            return;
+        }
+        if (args.Contains("--social-appearance-only"))
+        {
+            SocialAppearanceChecks.Run(Require);
+            Console.WriteLine($"PASS {checks} social appearance assertions");
+            return;
+        }
+        if (args.Contains("--floating-sidebar-only"))
+        {
+            FloatingSidebarChecks.Run(Require);
+            Console.WriteLine($"PASS {checks} floating sidebar assertions");
+            return;
+        }
+        if (args.Contains("--glass-navigation-only"))
+        {
+            GlassNavigationChecks.Run(Require);
+            Console.WriteLine($"PASS {checks} glass navigation assertions");
+            return;
+        }
+        if (args.Contains("--legacy-glass-only"))
+        {
+            LegacyGlassChecks.Run(Require);
+            Console.WriteLine($"PASS {checks} legacy glass assertions");
+            return;
+        }
+        if (args.Contains("--liquid-background-only"))
+        {
+            LiquidBackdropChecks.Run(Require);
+            Console.WriteLine($"PASS {checks} liquid background assertions");
+            return;
+        }
+        ThemePresentationChecks.Run(Require);
+        if (args.Contains("--theme-presentation-only"))
+        {
+            Console.WriteLine($"PASS {checks} theme presentation assertions");
+            return;
+        }
+        CommunityThemeChecks.Run(Require);
+        LegacyGlassChecks.Run(Require);
+        LiquidBackdropChecks.Run(Require);
+        WindowGlassChecks.Run(Require);
+        GlassNavigationChecks.Run(Require);
+        FloatingSidebarChecks.Run(Require);
+        SocialAppearanceChecks.Run(Require);
+        PaletteAppearanceChecks.Run(Require);
+        AppearanceSwitchChecks.Run(Require);
+        MaterialChecks.Run(Require);
+        ThemeStyleChecks.Run(Require);
         ReportedIssueChecks.Run(Require);
         if (args.Contains("--reported-issues-only"))
         {
@@ -75,6 +164,7 @@ internal static class LayoutTests
         TriviaChecks.Run(Require);
         CommunityPageChecks.Run(Require);
         HomeDragChecks.Run(Require);
+        HomeDragChecks.CheckColumns(Require);
         RadminPlatformChecks.Run(Require);
         ModIconChecks.Run(Require);
         if (args.Contains("--mods-only"))

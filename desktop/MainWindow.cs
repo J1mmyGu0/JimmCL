@@ -43,6 +43,8 @@ public sealed partial class MainWindow : Window
     Bitmap? wallpaper;
     bool navigating;
     internal bool IsGameOrDownloadBusy => runningGames > 0 || operation != null;
+    internal bool IsThemeMotionSurface(Control control) => ReferenceEquals(Content,control) ||
+        ReferenceEquals(page,control) || ReferenceEquals(sidebar,control) || control is InstancePane;
     bool accepted;
     Task? firstPage;
     // Returning users see a populated launch page on the first frame. A
@@ -70,12 +72,20 @@ public sealed partial class MainWindow : Window
         var icon = Path.Combine(AppContext.BaseDirectory,"JimmCL.ico");
         if (File.Exists(icon)) Icon = new WindowIcon(icon);
         ctx = new(this, dataDirectory, initial, handler);
+        try { new Themes.CommunityThemeStore(ctx.Data).Restore(S); }
+        catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException or ArgumentException or FormatException or System.Text.Json.JsonException)
+        {
+            // Preserve the invalid package for editing; boot into a usable default layout.
+            new Themes.CommunityThemeStore(ctx.Data).RestorePreviousAppearance(S);
+        }
+        Themes.LegacyGlass.TryUpgrade(S);
         ApplyDownloadSettings();
         resources = new(ctx); skins = new(ctx); clients = new(ctx); maintenance = new(ctx);
         network = new(ctx); updates = new(ctx); playlist = new(ctx);
         InitializeFriends();
         InitializeShell();
         ApplyPresentation();
+        Activated += (_,_) => RefreshBackgroundFiles();
         Opened += async (_,_) =>
         {
             try

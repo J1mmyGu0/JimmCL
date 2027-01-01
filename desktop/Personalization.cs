@@ -122,6 +122,8 @@ public sealed partial class MainWindow
                 break;
             case "link-settings": S.LinkPlayerName = ""; break;
             case "appearance":
+                if (S.CommunityTheme != null) new Themes.CommunityThemeStore(ctx.Data).RestorePreviousAppearance(S);
+                S.WindowShape = new();
                 S.Theme = 42; S.Font = S.MotdFont = S.Background = "";
                 S.ShowStartupLogo = true; S.LogoMode = 1; S.LogoImage = S.LogoText = "";
                 S.HomeMode = S.HomePreset = 0; S.HomeUrl = "";

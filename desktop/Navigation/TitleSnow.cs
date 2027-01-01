@@ -56,11 +56,13 @@ internal sealed class TitleSnow : Control
     }
     void StateChanged(object? sender, AvaloniaPropertyChangedEventArgs e)
     {
-        if (e.Property == Window.WindowStateProperty || e.Property == IsVisibleProperty) Refresh();
+        if (e.Property == Window.WindowStateProperty || e.Property == IsVisibleProperty || e.Property == Window.IsActiveProperty) Refresh();
     }
-    void Refresh()
+    internal void Refresh()
     {
-        if (enabled && window is { IsVisible:true } && window.WindowState != WindowState.Minimized)
+        if (enabled && window is { IsVisible:true, IsActive:true } && window.WindowState != WindowState.Minimized
+            && window is not MainWindow { StaticGlass: true }
+            && (!window.Resources.TryGetValue("JimmStaticGlass",out var disabled) || disabled is not true))
         { clock.Start(); timer.Start(); }
         else { timer.Stop(); clock.Stop(); }
     }

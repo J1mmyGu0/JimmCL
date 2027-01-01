@@ -114,11 +114,11 @@ public sealed partial class MainWindow
     sealed partial class HomeBoard
     {
         readonly MainWindow owner;
-        readonly StackPanel cards = new() { Name = "HomeCards", Spacing = 15 };
+        readonly Themes.HomeCardPanel cards = new() { Name = "HomeCards" };
         readonly ScrollViewer View;
         public Grid Root { get; } = new();
-        readonly Border marker = new() { IsVisible = false, Height = 3, CornerRadius = new(1.5),
-            IsHitTestVisible = false, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(25,0) };
+        readonly Border marker = new() { Name = "HomeCardDropMarker", IsVisible = false, Height = 3, CornerRadius = new(1.5),
+            IsHitTestVisible = false, VerticalAlignment = VerticalAlignment.Top, HorizontalAlignment = HorizontalAlignment.Left };
         List<HomeCardSpec> Items => owner.S.HomeCards;
         string T(string zh,string en,string tw) => owner.T(zh,en,tw);
 
@@ -128,7 +128,14 @@ public sealed partial class MainWindow
         public HomeBoard(MainWindow owner)
         {
             this.owner = owner;
+            cards.Gap = owner.S.CommunityTheme?.Layout.CardGap ?? 15;
+            cards.Columns = owner.S.CommunityTheme?.Layout.HomeColumns ?? 1;
             var body = D.Sheet();
+            if (owner.S.CommunityTheme?.Layout.ContentWidth is > 0)
+            {
+                body.MaxWidth = owner.S.CommunityTheme.Layout.ContentWidth;
+                body.HorizontalAlignment = HorizontalAlignment.Center;
+            }
             body.Margin = new Thickness(25);
             View = new ScrollViewer { Name = "HomeDashboard", Content = body };
             marker.Background = owner.Blue;
@@ -153,12 +160,18 @@ public sealed partial class MainWindow
             var add = D.Surface(line,() => ShowPalette());
             add.Name = "BtnAddHomeCard";
             add.Height = 62;
-            add.CornerRadius = new(5);
+            add.CornerRadius = new(HomeCornerRadius);
+            RoundHomeSurface(add,HomeCornerRadius);
+            // The parent card is the surface. Opaque button hover/pressed
+            // fills must not replace its glass with a square white slab.
+            add.Background = Brushes.Transparent;
             AutomationProperties.SetName(add,AddTitle);
 
             // Sibling hit targets keep the label centered and the close action out of the picker.
             var row = new Grid { Children = { add } };
             var card = D.Card(row,new Thickness(0));
+            card.Name = "HomeAddCard";
+            ApplyHomeCardAppearance(card);
             var hide = D.Surface(D.Glyph("M1 1 L9 9 M9 1 L1 9",10,10),() =>
             {
                 owner.SetHomeAddHidden(true);
@@ -175,6 +188,12 @@ public sealed partial class MainWindow
             hide.VerticalAlignment = VerticalAlignment.Top;
             hide.Margin = new Thickness(0,3,3,0);
             hide.CornerRadius = new(4);
+            RoundHomeIcon(hide,24);
+            if (owner.RoundedLayout)
+            {
+                double inset = Math.Max(3,Math.Ceiling((HomeCornerRadius-12) * (1-1/Math.Sqrt(2))));
+                hide.Margin = new Thickness(0,inset,inset,0);
+            }
             HomeTip(hide,owner.HideAddCardLabel);
             row.Children.Add(hide);
             body.Children.Add(card);
@@ -197,13 +216,15 @@ public sealed partial class MainWindow
             if (item.Kind is "daily-pack" or "skin-picks")
                 heading = new Border
                 {
-                    CornerRadius = new(5,5,0,0), Margin = new(-15,-9,-15,2), Padding = new(15,11),
+                    CornerRadius = new(owner.RoundedLayout ? HomeCornerRadius : 5,owner.RoundedLayout ? HomeCornerRadius : 5,0,0),
+                    Margin = new(-15,-9,-15,2), Padding = new(15,11),
                     Background = item.Kind == "daily-pack" ? GalleryGradient("#B4E2FF","#B8F4CE")
                         : GalleryGradient("#DBC9FF","#AAF1FF"),
                     Child = head
                 };
             var content = new StackPanel { Spacing = 6, Children = { heading } };
             var card = D.Card(content,new Thickness(15,9,15,14));
+            ApplyHomeCardAppearance(card);
             card.Tag = item;
             card.Name = "HomeCard_" + item.Kind;
             Button Tool(string name, string path, string text, Action click)
@@ -211,6 +232,7 @@ public sealed partial class MainWindow
                 var b = D.Surface(D.Glyph(path,13,name == "MoveHomeCard" ? 9 : 13),click);
                 b.Height = b.Width = 26;
                 b.Name = name;
+                RoundHomeIcon(b,26);
                 HomeTip(b,text);
                 actions.Children.Add(b);
                 return b;

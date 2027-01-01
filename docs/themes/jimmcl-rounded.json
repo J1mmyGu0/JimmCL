@@ -1,0 +1,94 @@
+{
+  "Format": 1,
+  "Name": "JimmCL Rounded",
+  "Author": "JimmCL",
+  "Version": "1.2.0",
+  "MinimumLauncherVersion": "2.0.004",
+  "BaseTheme": 42,
+  "Font": "",
+  "BackgroundAsset": "",
+  "LogoAsset": "",
+  "Layout": {
+    "Backdrop": "plain",
+    "SidebarSide": "left",
+    "HomeColumns": 2,
+    "CardGap": 15,
+    "ContentWidth": 0
+  },
+  "WindowShape": {
+    "RoundedLayout": true,
+    "CornerRadius": 18,
+    "FloatingSidebar": true
+  },
+  "Material": {
+    "Kind": "solid",
+    "Opacity": 1,
+    "Blur": 0,
+    "Tint": 0,
+    "Highlight": 0,
+    "Noise": 0,
+    "CornerRadius": 18,
+    "BorderWidth": 0,
+    "Shadow": 0
+  },
+  "WindowMaterial": null,
+  "Cards": [
+    {
+      "Kind": "version",
+      "Title": "",
+      "Markup": "",
+      "Icon": "custom",
+      "Hidden": false
+    },
+    {
+      "Kind": "shortcuts",
+      "Title": "",
+      "Markup": "",
+      "Icon": "custom",
+      "Hidden": false
+    },
+    {
+      "Kind": "tips",
+      "Title": "",
+      "Markup": "",
+      "Icon": "custom",
+      "Hidden": false
+    }
+  ],
+  "Shell": null,
+  "Home": {
+    "Kind": "grid",
+    "Columns": "Auto,*",
+    "Children": [
+      {
+        "Kind": "border",
+        "Margin": "18,20,0,20",
+        "Material": {
+          "Kind": "solid",
+          "Opacity": 1,
+          "Blur": 0,
+          "Tint": 0,
+          "Highlight": 0,
+          "Noise": 0,
+          "CornerRadius": 22,
+          "BorderWidth": 0,
+          "Shadow": 0
+        },
+        "Children": [
+          {
+            "Kind": "slot",
+            "Slot": "launch"
+          }
+        ]
+      },
+      {
+        "Kind": "slot",
+        "Slot": "cards",
+        "Column": 1
+      }
+    ]
+  },
+  "Launch": null,
+  "Pages": {},
+  "Styles": []
+}

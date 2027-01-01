@@ -4,6 +4,7 @@ using Avalonia.Controls;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
 using JimmCL.Desktop.Navigation;
 
 namespace JimmCL.Desktop;
@@ -36,6 +37,12 @@ public sealed partial class MainWindow
         readonly RotateTransform turn = new();
         readonly TitleTrack motion = new();
         readonly Grid content = new() { RowDefinitions = new("50,*") };
+        readonly Border floatingFrame = new()
+        {
+            Name="FloatingSidebarFrame", Margin=new Thickness(8), CornerRadius=new CornerRadius(16),
+            Background=Brushes.White, BorderBrush=new SolidColorBrush(Color.FromArgb(35,60,85,130)),
+            BorderThickness=new Thickness(1), IsHitTestVisible=false, IsVisible=false
+        };
         readonly ScaleTransform scale = new(1,1);
         double minimum;
         Vector expandedOffset;
@@ -55,7 +62,9 @@ public sealed partial class MainWindow
             ClipToBounds = true;
             content.RenderTransform = scale;
             content.RenderTransformOrigin = new RelativePoint(0,.5,RelativeUnit.Relative);
+            Children.Add(floatingFrame);
             Children.Add(content);
+            SizeChanged+=(_,_)=>UpdateFloatingClip();
             // The launch pane already has headroom beside the login modes.
             // Keep its original full-height layout, including the progress layer.
             if (compact != null) SetRowSpan(expanded,2);
@@ -90,6 +99,35 @@ public sealed partial class MainWindow
             minimum = minimumWidth;
             MinWidth = collapsed ? 0 : minimum;
             UpdateLabel(owner);
+            ApplyFloatingFrame(owner);
+            UpdateToggleGeometry(owner);
+        }
+
+        void ApplyFloatingFrame(MainWindow owner)
+        {
+            // An authored card around the launch/navigation slot already gives
+            // it an independent surface; avoid drawing a second rounded frame.
+            bool alreadyFramed=this.GetVisualAncestors().TakeWhile(a=>a is not SplitPage).Any(a=>a is MyCard);
+            floatingFrame.IsVisible=owner.FloatingSidebar && !alreadyFramed;
+            floatingFrame.CornerRadius=new CornerRadius(owner.LayoutRadius);
+            bool glass=owner.GlassFinish && floatingFrame.IsVisible;
+            floatingFrame.Background=glass ? Brushes.Transparent : Brushes.White;
+            floatingFrame.BorderThickness=new Thickness(glass ? 0 : 1);
+            if (glass && owner.S.CommunityTheme?.Material is { } material)
+            {
+                var pane=material with { CornerRadius=owner.LayoutRadius };
+                var accent=((ISolidColorBrush)owner.Blue).Color;
+                if (floatingFrame.Child is Themes.MaterialSurface existing) existing.Apply(pane,accent);
+                else floatingFrame.Child=new Themes.MaterialSurface(pane,accent);
+            }
+            else floatingFrame.Child=null;
+            UpdateFloatingClip();
+        }
+        void UpdateFloatingClip()
+        {
+            content.Clip=floatingFrame.IsVisible
+                ? new RectangleGeometry { Rect=new Rect(8,8,Math.Max(0,Bounds.Width-16),Math.Max(0,Bounds.Height-16)),RadiusX=floatingFrame.CornerRadius.TopLeft,RadiusY=floatingFrame.CornerRadius.TopLeft }
+                : null;
         }
 
         void UpdateLabel(MainWindow owner)
@@ -100,18 +138,33 @@ public sealed partial class MainWindow
             ToolTip.SetTip(toggle,label);
         }
 
+        void UpdateToggleGeometry(MainWindow owner)
+        {
+            // The toggle stays rectangular even when the launch actions become circles.
+            toggle.Width = collapsed ? 44 : 36;
+            toggle.CornerRadius = new CornerRadius(owner.RoundedLayout ? toggle.Height / 3 * owner.NavigationRoundScale : 6);
+            // Only the inner frame consumes space in the 50-DIP header. A wrapping
+            // home card already provides its own inset outside this pane.
+            double frameInset = floatingFrame.IsVisible ? floatingFrame.Margin.Top : 0;
+            double top = (content.RowDefinitions[0].Height.Value + frameInset - toggle.Height) / 2;
+            double inset = collapsed ? (CompactSidebarWidth - toggle.Width) / 2 : frameInset + 10;
+            toggle.Margin = toggle.HorizontalAlignment == HorizontalAlignment.Left
+                ? new Thickness(inset,top,0,0) : new Thickness(0,top,inset,0);
+        }
+
         public void SetCollapsed(bool value)
         {
             if (collapsed == value || TopLevel.GetTopLevel(this) is not MainWindow owner || owner.changingPage) return;
             if (value) owner.S.CollapsedSidebars.Add(key);
             else owner.S.CollapsedSidebars.Remove(key);
             owner.ctx.Save();
-            Apply(owner,value,owner.S.Animations);
+            Apply(owner,value,owner.GlassNavigation ? owner.GlassMotion : owner.S.Animations);
             if (!Resizing && double.IsFinite(PaneWidth)) owner.ResizeLeft(PaneWidth,false);
         }
 
         void Apply(MainWindow owner,bool value,bool animate)
         {
+            ApplyFloatingFrame(owner);
             double from = Bounds.Width;
             bool changing = value != collapsed;
             if (changing && expanded is ScrollViewer scroll)
@@ -133,10 +186,7 @@ public sealed partial class MainWindow
                 compact.IsVisible = collapsed;
             }
             SetValue(SidebarCollapsedProperty,collapsed);
-            toggle.Width = collapsed ? 44 : 36;
-            double inset = collapsed ? (CompactSidebarWidth - toggle.Width) / 2 : 10;
-            toggle.Margin = toggle.HorizontalAlignment == HorizontalAlignment.Left
-                ? new Thickness(inset,10,0,0) : new Thickness(0,10,inset,0);
+            UpdateToggleGeometry(owner);
             UpdateLabel(owner);
             double start = turn.Angle;
             Resizing = animate && changing && from > 0;
@@ -199,5 +249,26 @@ public sealed partial class MainWindow
         }
 
         public void SetCollapsed(bool collapsed) => pane.SetCollapsed(collapsed);
+
+        internal void ApplyCommunity(MainWindow owner)
+        {
+            var theme = owner.S.CommunityTheme;
+            if (theme == null || Right == null) return;
+            if (theme.Home != null)
+            {
+                Themes.ThemeLayout.Validate(theme.Home,"launch","cards");
+                Children.Clear();
+                ColumnDefinitions = new("*");
+                Grid.SetColumn(pane,0); Grid.SetColumn(Right,0);
+                Children.Add(Themes.ThemeLayout.Build(theme.Home,new Dictionary<string,Control>
+                    { ["launch"] = pane, ["cards"] = Right },theme.BaseTheme,
+                    owner.OpenPage,owner.CommunityImage,theme.Material));
+            }
+            else if (theme.Layout.SidebarSide == "right")
+            {
+                ColumnDefinitions = new("*,Auto");
+                SetColumn(pane,1); SetColumn(Right,0);
+            }
+        }
     }
 }

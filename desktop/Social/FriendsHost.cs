@@ -6,6 +6,7 @@ using Avalonia.Media;
 using Avalonia.Threading;
 using JimmCL.Desktop.Navigation;
 using JimmCL.Desktop.Social;
+using JimmCL.Desktop.Themes;
 using Branding = JimmCL.Desktop.Multiplayer.Engine.JimmBranding;
 using D = JimmCL.Desktop.ResourcesUi.DownloadStyle;
 
@@ -26,6 +27,10 @@ public sealed partial class MainWindow
     readonly TextBlock socialFeedback = D.HintText();
     readonly Border friendContent = new();
     readonly Border feedbackSlot = new();
+    bool SocialGlass => WindowTheme?.WindowMaterial?.Kind == "glass" || WindowTheme?.Material.Kind == "glass";
+    double SocialRadius => Math.Clamp(S.WindowShape.CornerRadius ?? WindowTheme?.Material.CornerRadius ?? 6,0,32);
+    IBrush SocialPanelBrush => SocialGlass ? Ink("#38FFFFFF") : Ink("#F7F9FE");
+    IBrush SocialFooterBrush => SocialGlass ? Ink("#20FFFFFF") : Brushes.White;
     string FriendsTitle => T("网络","Networks","網路");
     readonly StackPanel floatingNotices = new()
     {
@@ -226,6 +231,7 @@ public sealed partial class MainWindow
             FriendsWindow.FontFamily = FontFamily;
             FriendsWindow.Title = "JimmCL · " + FriendsTitle;
             FriendsWindow.Classes.Set("motion",S.Animations);
+            if (floatingHost != null) ApplyCompanionAppearance(FriendsWindow,floatingHost);
         }
         MountFriends();
     }
@@ -238,18 +244,25 @@ public sealed partial class MainWindow
         if (friendsHost.Child is MyCard previous) previous.Child = null;
         if (floatingHost != null) floatingHost.Child = null;
         if (friendContent.Parent is Grid old) old.Children.Clear();
-        var body = new Grid { RowDefinitions = new("*,Auto"), Background = Brushes.White };
+        var body = new Grid { Name = "SocialBody", RowDefinitions = new("*,Auto"),
+            Background = SocialGlass ? Brushes.Transparent : Brushes.White };
         Grid.SetRow(feedbackSlot,1);
         body.Children.Add(friendContent);
         body.Children.Add(feedbackSlot);
         if (FriendsWindow == null)
         {
-            friendsHost.Child = new MyCard { Child = new Border { Child = body, CornerRadius = new(5), ClipToBounds = true } };
+            var card = new MyCard { Name = "SocialCard", Child = new Border
+                { Name = "SocialContentClip", Child = body, CornerRadius = new(SocialRadius), ClipToBounds = true } };
+            if (WindowTheme?.Material is { } material) card.ApplyMaterial(material with { CornerRadius = SocialRadius });
+            else if (S.WindowShape.CornerRadius != null)
+                card.ApplyMaterial(new MaterialOptions { Kind = "solid", Opacity = 1, CornerRadius = SocialRadius });
+            friendsHost.Child = card;
         }
         else
         {
             friendsHost.Child = null;
             floatingHost!.Child = body;
+            PaintCompanion(FriendsWindow,floatingHost);
         }
         RenderFriendScreen();
     }
@@ -265,10 +278,11 @@ public sealed partial class MainWindow
             Icon = Icon, FontFamily = FontFamily, WindowStartupLocation = WindowStartupLocation.CenterScreen
         };
         win.Classes.Set("motion",S.Animations);
-        floatingHost = new Border { ClipToBounds = true };
+        floatingHost = new Border { Name = "SocialWindowFrame", ClipToBounds = true };
         TextOptions.SetTextRenderingMode(floatingHost,TextRenderingMode.Antialias);
         TextOptions.SetTextHintingMode(floatingHost,TextHintingMode.Light);
         var root = LauncherChrome.Create(win,floatingHost,floatingNotices);
+        ApplyCompanionAppearance(win,floatingHost);
         win.Content = root;
         PrepareNetworkWindowMotion(win,root);
         win.KeyDown += ToggleHiddenFeatures;
@@ -350,7 +364,7 @@ public sealed partial class MainWindow
         {
             if (S.Theme != 42) bar.Children.Remove(snow);
         }
-        else if (S.Theme == 42) bar.Children.Insert(0,new TitleSnow(S.Animations));
+        else if (S.Theme == 42) bar.Children.Insert(0,new TitleSnow(S.Animations && !StaticGlass));
     }
 
     Grid FriendSurface(Control top,Control bottom)

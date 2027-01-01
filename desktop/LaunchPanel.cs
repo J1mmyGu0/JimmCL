@@ -314,14 +314,16 @@ public sealed partial class MainWindow
         launch.HorizontalAlignment = HorizontalAlignment.Stretch;
         launch.Padding = new Thickness(12,0);
         launch.Height = 54;
+        if (RoundedLayout) launch.CornerRadius=new CornerRadius(27*NavigationRoundScale);
         launch.UseLayoutRounding = false;
-        launch.BorderBrush = new SolidColorBrush(LaunchColor(2));
+        launch.Classes.Add("launchAction");
         AutomationProperties.SetName(launch,game.Text!);
         ToolTip.SetTip(launch,caption);
         Cell(panel,launch,2);
         var select = ActionButton(T("版本选择","Select version","版本選擇"),() => Navigate("instances"));
         select.HorizontalAlignment = HorizontalAlignment.Stretch;
         select.Height = 35;
+        if (RoundedLayout) select.CornerRadius=new CornerRadius(17.5*NavigationRoundScale);
         select.UseLayoutRounding = false;
         var buttons = new Grid { UseLayoutRounding = false, ColumnDefinitions = new(available ? "*,10,*" : "*") };
         buttons.Children.Add(select);
@@ -330,16 +332,30 @@ public sealed partial class MainWindow
             var configure = ActionButton(T("版本设置","Version settings","版本設定"),() => Navigate("instance"));
             configure.Padding = select.Padding = new Thickness(4,0);
             configure.Height = 35;
+            if (RoundedLayout) configure.CornerRadius=new CornerRadius(17.5*NavigationRoundScale);
             configure.UseLayoutRounding = false;
             configure.HorizontalAlignment = HorizontalAlignment.Stretch;
             Cell(buttons,configure,0,2);
         }
         buttons.IsVisible = !Hidden("version");
         Cell(panel,buttons,4);
+        if (S.CommunityTheme is { Launch: { } layout } theme)
+        {
+            // Keep the original panel as the launch-progress animation target.
+            // Reuse all event handlers, account state and compact-mode bindings.
+            var parts = new Dictionary<string, Control> {
+                ["modes"] = modeHost, ["profile"] = profile, ["play"] = launch, ["versions"] = buttons
+            };
+            panel.Children.Clear();
+            panel.Margin = default;
+            panel.RowDefinitions = new("*");
+            panel.Children.Add(Themes.ThemeLayout.Build(layout,parts,S.Theme,OpenPage,CommunityImage,theme.Material));
+        }
         if (player != null) player.KeyDown += (_,e) =>
         {
             if (e.Key == Key.Enter && !player.IsDropDownOpen) { e.Handled = true; launch.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent)); }
         };
+        ApplyCommunityHome(view);
         return view;
     }
     Border ModeSingle(string id,string name)

@@ -33,7 +33,7 @@ public sealed partial class MainWindow
     };
     static SolidColorBrush Ink(string color) => new(Color.Parse(color));
     IBrush Blue => (IBrush)Application.Current!.Resources["JimmBlue"]!;
-    readonly Border frame = new() { CornerRadius = new CornerRadius(6), ClipToBounds = true };
+    readonly Border frame = new() { Name = "LauncherFrame", CornerRadius = new CornerRadius(6), ClipToBounds = true };
     readonly Stack<(Control Body, string Title, bool Side)> details = new();
     readonly Dictionary<string,string> lastPage = new();
     readonly Dictionary<string,Bitmap> icons = new();
@@ -70,7 +70,8 @@ public sealed partial class MainWindow
         // Grayscale antialiasing avoids colored edges on the transparent window.
         TextOptions.SetTextRenderingMode(frame,TextRenderingMode.Antialias);
         TextOptions.SetTextHintingMode(frame,TextHintingMode.Light);
-        sharedSidebar = new SidebarPane("navigation",new ScrollViewer { Content = side });
+        navigationScroll = new ScrollViewer { Content = side };
+        sharedSidebar = new SidebarPane("navigation",navigationScroll);
         sidebar.Child = sharedSidebar;
         sidebar.Background = Brushes.Transparent;
         sidebar.SizeChanged += (_,e) =>
@@ -93,15 +94,19 @@ public sealed partial class MainWindow
         middle.Children.Add(sidebar);
         Grid.SetColumn(page,1);
         middle.Children.Add(page);
-        var all = new Grid { RowDefinitions = new("48,*") };
-        Grid.SetRow(middle,1); all.Children.Add(middle);
-        all.Children.Add(header);
+        shellMiddle = middle;
+        shellDefault = new Grid { RowDefinitions = new("48,*") };
+        Grid.SetRow(middle,1); shellDefault.Children.Add(middle);
+        shellDefault.Children.Add(header);
+        shellLayoutHost.Child = shellDefault;
+        var all = new Grid { Children = { shellLayoutHost } };
         Grid.SetRowSpan(hints,2); all.Children.Add(hints);
         Grid.SetRowSpan(friendToasts,2); all.Children.Add(friendToasts);
         InitializeExtras(all);
         OverlayHost.Children.Add(all);
         frame.Child = OverlayHost;
         var root = LauncherChrome.Create(this,frame);
+        InitializeWindowMaterial(all);
         Content = root;
         PrepareWindowMotion(root);
         TransparencyBackgroundFallback = Ink("#F5F5F5");
@@ -121,7 +126,7 @@ public sealed partial class MainWindow
     }
     void ToggleHiddenFeatures(object? sender,KeyEventArgs e)
     {
-        if (e.Handled || e.Key != Key.F12 || !accepted || OverlayHost.Children.Count > 1) return;
+        if (e.Handled || e.Key != Key.F12 || e.KeyModifiers != KeyModifiers.None || !accepted || OverlayHost.Children.Count > 1) return;
         revealHidden = !revealHidden;
         e.Handled = true;
         ReloadSetup();
@@ -232,11 +237,19 @@ public sealed partial class MainWindow
         ShowTitle("");
         refreshExtraLabels?.Invoke();
         RefreshSocialPresentation();
+        ApplyCommunityPresentation();
+        ApplyWindowMaterial();
+        ConfigureGlassSideMenu();
     }
     void SetSurface(bool home)
     {
-        frame.Background = wallpaper != null ? new ImageBrush(wallpaper) { Stretch = Stretch.UniformToFill }
+        RefreshGlassBackdrop();
+        if (glassBackdrop != null) { frame.Background = Brushes.Transparent; return; }
+        Brush source = wallpaper != null && (externalWallpaper || WindowTheme?.Layout.Backdrop != "desktop") ? new ImageBrush(wallpaper) { Stretch = Stretch.UniformToFill }
+            : WindowTheme?.Layout.Backdrop == "ice" ? Themes.IceBackdrop.Create(S.Theme)
             : Ink("#F5F5F5");
+        source.Opacity = WindowBackdropOpacity(WindowTheme?.WindowMaterial,ActualTransparencyLevel);
+        frame.Background = source;
     }
     int Where(string id) => groups.FindIndex(g => g.Pages.Any(p => p.Id == id));
     bool SectionShown(Section section) => section.Id != "friends" || FriendsWindow == null;
@@ -321,6 +334,13 @@ public sealed partial class MainWindow
         ++transitionGeneration;
         pendingExit = null;
         changingPage = false;
+        if (GlassNavigation)
+        {
+            ResetGlassPageMotion(); page.IsHitTestVisible = true;
+            SelectTab(Where(current));
+            foreach (var entry in sideEntries) entry.Select(current,GlassMotion);
+            return;
+        }
         var panes = GetPanes(page.Content);
         bool waiting = page.Opacity == 0;
         page.Opacity = sidebar.Opacity = 1;
@@ -346,6 +366,8 @@ public sealed partial class MainWindow
     Task? pendingExit;
     internal async Task SwitchPage(Control next, bool animateLeft, Action mount)
     {
+        if (GlassNavigation) { await SwitchGlassPage(next,animateLeft,mount); return; }
+        if (page.RenderTransform is TransformGroup glassTransform && glassTransform.Children.Contains(glassPageOffset)) ResetGlassPageMotion();
         int generation = ++transitionGeneration;
         changingPage = true;
         var old = page.Content;
@@ -438,6 +460,9 @@ public sealed partial class MainWindow
             if (!cached.TryGetValue(id, out var view))
             {
                 view = section.Page();
+                if (id != "home" && S.CommunityTheme is { } theme && theme.Pages.TryGetValue(id,out var template))
+                    view = Themes.ThemeLayout.Build(template,new Dictionary<string,Control> { ["content"] = view },
+                        S.Theme,OpenPage,CommunityImage,theme.Material);
                 if (section.Cache) cached[id] = view;
             }
             bool leftChange = Where(current) != index || details.Count > 0;

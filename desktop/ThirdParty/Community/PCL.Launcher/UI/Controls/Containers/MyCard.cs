@@ -11,6 +11,7 @@ using Avalonia.Media;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using JimmCL.Desktop.Motion;
+using JimmCL.Desktop.Themes;
 
 namespace JimmCL.Desktop;
 
@@ -104,6 +105,39 @@ internal sealed class MyCard : Grid
     {
         CornerRadius = new CornerRadius(5), Background = new SolidColorBrush(Color.FromArgb(245,255,255,255))
     };
+    MaterialSurface? material;
+    MaterialOptions? materialOverride;
+
+    internal void ApplyMaterial(MaterialOptions? options)
+    {
+        materialOverride = options;
+        RefreshMaterial();
+    }
+
+    void RefreshMaterial()
+    {
+        var options = materialOverride ??
+            (this.TryFindResource("JimmCommunityMaterial",out var resource) ? resource as MaterialOptions : null);
+        if (options == null)
+        {
+            if (material != null) { Children.Remove(material); material = null; }
+            surface.Background = new SolidColorBrush(Color.FromArgb(245,255,255,255));
+            surface.CornerRadius = new CornerRadius(5);
+            chrome.IsVisible = true;
+            return;
+        }
+        var accent = this.TryFindResource("ColorObject2",out var palette) && palette is Color color
+            ? color : Color.FromRgb(11,91,203);
+        if (material == null)
+        {
+            material = new MaterialSurface(options,accent);
+            Children.Insert(1,material);
+        }
+        else material.Apply(options,accent);
+        surface.Background = Brushes.Transparent;
+        surface.CornerRadius = new CornerRadius(double.IsFinite(options.CornerRadius) ? Math.Clamp(options.CornerRadius,0,32) : 6);
+        chrome.IsVisible = false;
+    }
     Control? swapControl;
     RotateTransform? rotation;
     double collapsedAngle;
@@ -121,6 +155,7 @@ internal sealed class MyCard : Grid
 
     internal Control? Child { get => surface.Child; set => surface.Child = value; }
     internal Thickness Padding { get => surface.Padding; set => surface.Padding = value; }
+    internal IDisposable? SetThemePadding(Thickness value) => surface.SetValue(Border.PaddingProperty, value, BindingPriority.Animation);
     internal event Action<bool>? ExpansionChanged;
     internal bool IsExpanded { get; private set; } = true;
     internal Button? ClearButton => clearButton;
@@ -142,15 +177,17 @@ internal sealed class MyCard : Grid
         PointerEntered += (_,_) => AnimateShadow(true);
         PointerExited += (_,_) => AnimateShadow(false);
         SizeChanged += OnCardSizeChanged;
+        ResourcesChanged += (_,_) => RefreshMaterial();
     }
 
     protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
     {
         base.OnAttachedToVisualTree(e);
+        RefreshMaterial();
         motion = !this.TryFindResource("JimmMotion",out var enabled) || enabled is not false;
         AnimateShadow(false);
         var time = TimeSpan.FromMilliseconds(ShadowColorTime);
-        chrome.Transitions = motion ? [
+        chrome.Transitions = motion && material == null ? [
             new ColorTransition { Property = CardShadow.ColorProperty, Duration = time },
             new DoubleTransition { Property = OpacityProperty, Duration = time }
         ] : null;
@@ -185,10 +222,13 @@ internal sealed class MyCard : Grid
     }
     void AnimateShadow(bool hover)
     {
-        var fallback = Color.FromRgb(47,50,59);
-        chrome.Color = this.TryFindResource(hover ? "ColorObject4" : "ColorObject1",out var color)
-            && color is Color theme ? theme : fallback;
-        chrome.Opacity = hover ? DropShadowHoverOpacity : DropShadowIdleOpacity;
+        if (material == null)
+        {
+            var fallback = Color.FromRgb(47,50,59);
+            chrome.Color = this.TryFindResource(hover ? "ColorObject4" : "ColorObject1",out var color)
+                && color is Color theme ? theme : fallback;
+            chrome.Opacity = hover ? DropShadowHoverOpacity : DropShadowIdleOpacity;
+        }
         if (titleText == null && swapIndicator == null) return;
         var ink = this.TryFindResource(hover ? "ColorBrush2" : "ColorBrush1",out var resource)
             && resource is IBrush brush ? brush : Brush.Parse(hover ? "#0B5BCB" : "#2F323B");

@@ -5,6 +5,8 @@ using Avalonia.Controls.Primitives;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Markup.Xaml;
+using Avalonia.Media;
+using Avalonia.Platform;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 
@@ -71,10 +73,23 @@ public partial class App : Application
     public override void Initialize() => AvaloniaXamlLoader.Load(this);
     public override void OnFrameworkInitializationCompleted()
     {
+        if (PlatformSettings is { } settings)
+        {
+            SetGlassButtonContrast(settings.GetColorValues().ContrastPreference);
+            settings.ColorValuesChanged += (_,values) => SetGlassButtonContrast(values.ContrastPreference);
+        }
+        else SetGlassButtonContrast(default);
         StartupTrace.Step("desktop");
         if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
             StartDesktop(desktop);
         base.OnFrameworkInitializationCompleted();
+    }
+
+    void SetGlassButtonContrast(ColorContrastPreference contrast)
+    {
+        bool high = contrast == ColorContrastPreference.High;
+        Resources["JimmGlassButtonEdge"] = high ? Brushes.Black : Brush.Parse("#5BFFFFFF");
+        Resources["JimmGlassButtonHoverEdge"] = high ? Brushes.Black : Brush.Parse("#88FFFFFF");
     }
 
     internal static void StartDesktop(IClassicDesktopStyleApplicationLifetime desktop,string? data = null)

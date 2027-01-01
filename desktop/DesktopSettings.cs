@@ -24,6 +24,14 @@ public sealed record SavedMicrosoftProfile(string Issuer, string Credential, str
     public override string ToString() => Name;
 }
 
+public sealed record WindowShapeOptions
+{
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public bool? RoundedLayout { get; set; }
+    public int? CornerRadius { get; set; }
+    public bool FloatingSidebar { get; set; }
+}
+
 public sealed partial class DesktopSettings
 {
     public string Root { get; set; } = "";
@@ -36,6 +44,7 @@ public sealed partial class DesktopSettings
     public string Font { get; set; } = "";
     public string MotdFont { get; set; } = "";
     public int Theme { get; set; } = 42;
+    public WindowShapeOptions WindowShape { get; set; } = new();
     public bool Animations { get; set; } = true;
     public bool ShowStartupLogo { get; set; } = true;
     public bool Compact { get; set; }
@@ -146,6 +155,8 @@ public sealed partial class DesktopSettings
     {
         CollapsedSidebars ??= [];
         Theme = Theme == 0 ? 0 : 42;
+        WindowShape ??= new();
+        if (WindowShape.CornerRadius is < 0 or > 32) WindowShape.CornerRadius = null;
         DownloadThreads = Math.Clamp(DownloadThreads, 1, 256);
         DownloadSpeed = Math.Clamp(DownloadSpeed, 0, 42);
         if (DownloadSource is < 0 or > 2) DownloadSource = 1;

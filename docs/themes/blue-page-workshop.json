@@ -1,0 +1,35 @@
+{
+  "Format": 1,
+  "Name": "Blue page workshop",
+  "Author": "JimmCL",
+  "Version": "1.0.0",
+  "MinimumLauncherVersion": "2.0.004",
+  "BaseTheme": 42,
+  "Layout": { "Backdrop": "ice" },
+  "Material": { "Kind": "solid", "Opacity": 0.96, "CornerRadius": 8 },
+  "Cards": [ { "Kind": "version" }, { "Kind": "shortcuts" } ],
+  "Pages": {
+    "settings": {
+      "Kind": "grid", "Rows": "Auto,*", "Margin": "14",
+      "Children": [
+        {
+          "Kind": "stack", "Orientation": "horizontal", "Gap": 16,
+          "Children": [
+            { "Kind": "text", "Text": "Your launch setup", "FontSize": 26, "Ink": "accent" },
+            { "Kind": "button", "Text": "Choose a version", "Target": "instances", "Padding": "14,8" }
+          ]
+        },
+        {
+          "Kind": "border", "Row": 1, "Margin": "0,12,0,0", "Padding": "12",
+          "Material": { "Kind": "glass", "Opacity": 0.75, "Blur": 18, "Tint": 0.1, "Highlight": 0.5, "Noise": 0.03, "CornerRadius": 18, "BorderWidth": 1, "Shadow": 12 },
+          "Children": [ { "Kind": "slot", "Slot": "content" } ]
+        }
+      ]
+    },
+    "browse": {
+      "Kind": "border", "Margin": "12", "Padding": "8",
+      "Material": { "Kind": "glass", "Opacity": 0.9, "Blur": 8, "Tint": 0.03, "Highlight": 0.2, "CornerRadius": 26, "BorderWidth": 1, "Shadow": 6 },
+      "Children": [ { "Kind": "slot", "Slot": "content" } ]
+    }
+  }
+}
