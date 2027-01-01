@@ -298,7 +298,7 @@ def correct_windows(release_url, gc_headers, name, original, data):
     raise MirrorError(f'Correction failed for {name}. Original restored, review its new ID before retry')
 
 
-def mirror(tag, gh_token, gc_token, *, correction=False, require_linux_packages=False):
+def mirror(tag, gh_token, gc_token, *, correction=False, require_linux_packages=False, refresh_existing=False):
     gh_headers = {'Authorization': 'Bearer ' + gh_token, 'Accept': 'application/vnd.github+json'}
     gc_headers = {'PRIVATE-TOKEN': gc_token, 'Accept': 'application/json'}
     repo_info = api(f'https://api.github.com/repositories/{REPOSITORY_ID}', gh_headers)
@@ -327,6 +327,8 @@ def mirror(tag, gh_token, gc_token, *, correction=False, require_linux_packages=
 
     release_url = API + '/releases/' + escaped
     existing = api(release_url, gc_headers, missing=True)
+    if refresh_existing and (correction or not existing):
+        raise MirrorError('Metadata refresh requires an existing release')
     if correction:
         require_latest(existing)
         require_latest(api(API + '/releases/latest', gc_headers))
@@ -334,7 +336,7 @@ def mirror(tag, gh_token, gc_token, *, correction=False, require_linux_packages=
     metadata = {'name': source.get('name') or tag, 'body': source.get('body') or '',
                 'release_status': 'pre' if prerelease else 'latest'}
     pending_body = metadata['body'] + '\n\n[Mirror upload pending verification]'
-    if not prerelease:
+    if not prerelease and not refresh_existing:
         latest = api(f'https://api.github.com/repos/{repo}/releases/latest', gh_headers)
         if latest.get('tag_name') != tag or (correction and latest.get('id') != CORRECTION_RELEASE):
             raise MirrorError('Refusing to promote an older stable release over GitHub latest')
@@ -390,6 +392,8 @@ def mirror(tag, gh_token, gc_token, *, correction=False, require_linux_packages=
                 originals[name] = current
         else:
             missing.add(name)
+    if refresh_existing and missing:
+        raise MirrorError('Metadata refresh requires all existing attachments to match')
     for name, data in files.items():
         download_url = urls[name]
         if correction and name == 'SHA256SUMS.txt':
@@ -417,7 +421,10 @@ def mirror(tag, gh_token, gc_token, *, correction=False, require_linux_packages=
         verify_desktop_metadata(release_url, gc_headers, tag, files)
     if correction:
         require_latest(api(API + '/releases/latest', gc_headers))
-    final = api(release_url, gc_headers, method='PATCH', payload=metadata)
+    final_metadata = dict(metadata)
+    if refresh_existing:
+        final_metadata.pop('release_status', None)
+    final = api(release_url, gc_headers, method='PATCH', payload=final_metadata)
     if final.get('tag_name') != tag or bool(final.get('prerelease')) != prerelease:
         raise MirrorError('Destination release metadata verification failed')
     if correction:
@@ -543,6 +550,7 @@ def main():
         manifest = json.load(f)
     tag = os.environ.get('MIRROR_TAG', '')
     correction = correction_requested(path, manifest, tag)
+    refresh_existing = os.environ.get('MIRROR_REFRESH_EXISTING', '').lower() == 'true'
     require_packages = False
     if not tag:
         if manifest.get('withdrawTags'):
@@ -554,7 +562,8 @@ def main():
             raise MirrorError('Invalid linuxPackages request')
         if 'sourceCommit' in manifest and path == '.github/release/gitcode-request.json':
             sync_source(tag, manifest['sourceCommit'])
-    mirror(tag, os.environ['GH_TOKEN'], token, correction=correction, require_linux_packages=require_packages)
+    mirror(tag, os.environ['GH_TOKEN'], token, correction=correction, require_linux_packages=require_packages,
+           refresh_existing=refresh_existing)
     if correction and manifest.get('withdrawAfterPublish') == 'v2.0.0':
         retire_previous({'PRIVATE-TOKEN': token, 'Accept': 'application/json'})
 
@@ -568,4 +577,3 @@ if __name__ == '__main__':
     except Exception:
         print('::error::GitCode mirror failed; no credentials or remote response bodies were logged.')
         sys.exit(1)
-

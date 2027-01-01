@@ -101,7 +101,8 @@ class MirrorTests(unittest.TestCase):
 
     def run_flow(self,pre=False,existing=False,conflict=False,tag='v1.0.9',
                  mac=False,missing_asset=None,bad_hash=False,bad_metadata=None,
-                 correction=False,scenario=None,linux=False,expanded=False,require_packages=False):
+                 correction=False,scenario=None,linux=False,expanded=False,require_packages=False,
+                 refresh_existing=False):
         name=f'JimmCL-{tag}.exe'; data=b'verified binary'; sha=m.digest(data)
         sums=(sha+'  '+name+'\n').encode(); payloads={name:data,'SHA256SUMS.txt':sums}
         win_files = dict(payloads)
@@ -131,6 +132,8 @@ class MirrorTests(unittest.TestCase):
         source=dict(tag_name=tag,name=tag,body='Short notes',prerelease=pre,draft=False,assets=assets,
                     id=42 if scenario=='wrong source' else 503211668,release_status='latest')
         state={'uploads':0,'patches':0,'puts':[],'files':dict(payloads) if existing else {},'release':dict(source) if existing else None}
+        if scenario=='older':
+            state['release']['release_status']='none'
         if existing=='win':
             state['files']=win_files
         if existing=='partial':
@@ -160,6 +163,8 @@ class MirrorTests(unittest.TestCase):
             if url.endswith('/repositories/1495679693'):return dict(id=1495679693,private=False,full_name='J1mmyGu0/JimmCL')
             if url.startswith('https://api.github.com/'):
                 self.assertTrue(url.endswith(f'/releases/tags/{tag}') or url.endswith('/releases/latest'))
+                if scenario=='older' and url.endswith('/releases/latest'):
+                    return dict(source,tag_name='v2.0.005',name='v2.0.005')
                 return source
             if url == m.API:return {'default_branch':'downloads'}
             if url == m.API + '/tags?per_page=100&page=1':
@@ -179,7 +184,8 @@ class MirrorTests(unittest.TestCase):
                 return state['release']
             if method=='PATCH':
                 self.assertEqual(state['files'],payloads)
-                state['patches']+=1;state['release'].update(payload);state['release']['prerelease']=payload['release_status']=='pre'
+                state['patches']+=1;state['release'].update(payload)
+                if 'release_status' in payload:state['release']['prerelease']=payload['release_status']=='pre'
                 if scenario=='demoted':state['release']['release_status']='normal'
                 return state['release']
             if not state['release']: return None
@@ -233,10 +239,13 @@ class MirrorTests(unittest.TestCase):
         with (patch.object(m,'api',fake_api),patch.object(m,'request',fake_request),
               patch.object(m.time,'sleep'),patch.object(m,'ORIGINAL_WINDOWS',known)):
             def run():
-                m.mirror(tag,'gh-secret','gc-secret',correction=correction,require_linux_packages=require_packages)
+                m.mirror(tag,'gh-secret','gc-secret',correction=correction,
+                         require_linux_packages=require_packages,refresh_existing=refresh_existing)
             if (conflict or missing_asset or bad_hash or (existing=='old' and not correction)
                     or scenario=='duplicate package'
-                    or scenario in ('wrong id','wrong bytes','wrong digest','wrong source','not latest')):
+                    or scenario in ('wrong id','wrong bytes','wrong digest','wrong source','not latest')
+                    or (scenario=='older' and not refresh_existing)
+                    or (refresh_existing and existing=='partial')):
                 with self.assertRaises(m.MirrorError):run()
                 self.assertEqual(deleted,[])
                 self.assertEqual(state['uploads'],0);self.assertEqual(state['patches'],0)
@@ -261,6 +270,8 @@ class MirrorTests(unittest.TestCase):
                 run();self.assertEqual(state['patches'],1)
                 self.assertEqual(set(state['puts']),needed)
                 self.assertEqual(state['release']['prerelease'],pre)
+                if scenario=='older':
+                    self.assertEqual(state['release'].get('release_status'),'none')
                 if correction:
                     self.assertEqual(state['release']['release_status'],'latest')
                     expected = [] if existing is True else [name] if scenario in ('resumed','interrupted') else ['SHA256SUMS.txt',name]
@@ -288,7 +299,7 @@ class MirrorTests(unittest.TestCase):
                 m.main()
                 opened.assert_called_once_with(path,encoding='utf-8-sig')
                 run.assert_called_once_with('v2.0.001','example-gh','example-gc',correction=flag,
-                                            require_linux_packages=False)
+                                            require_linux_packages=False,refresh_existing=False)
     def test_linux_package_request(self):
         env={'MANIFEST_PATH':'.github/release/gitcode-request.json','GH_TOKEN':'example-gh','GITCODE_TOKEN':'example-gc'}
         for value in (True, 'true', 1):
@@ -298,7 +309,7 @@ class MirrorTests(unittest.TestCase):
                 if value is True:
                     m.main()
                     run.assert_called_once_with('v2.0.003','example-gh','example-gc',correction=False,
-                                                require_linux_packages=True)
+                                                require_linux_packages=True,refresh_existing=False)
                 else:
                     self.assertRaises(m.MirrorError,m.main)
                     run.assert_not_called()
@@ -325,6 +336,11 @@ class MirrorTests(unittest.TestCase):
     def test_old_experimental_tags_rejected(self):
         with self.assertRaises(m.MirrorError):self.run_flow(pre=True,tag='v2.15.1-ce-modfix.1')
     def test_existing_identical_files_are_not_uploaded(self):self.run_flow(existing=True)
+    def test_existing_older_release_metadata_refresh_is_explicit(self):
+        self.run_flow(existing=True,scenario='older')
+        self.run_flow(existing=True,scenario='older',refresh_existing=True)
+    def test_metadata_refresh_rejects_missing_attachment_without_upload(self):
+        self.run_flow(tag='v2.0.001',mac=True,existing='partial',scenario='older',refresh_existing=True)
     def test_conflicting_binary_is_not_replaced(self):self.run_flow(existing=True,conflict=True)
     def test_add_mac_to_existing_windows_release(self):self.run_flow(tag='v2.0.001',mac=True,existing='win')
     def test_complete_desktop_release(self):

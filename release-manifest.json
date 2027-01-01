@@ -78,7 +78,7 @@
   ],
   "sourceCommit": "ad76b6ff9d6b70309ae83d7e375528d87438edd3",
   "prerelease": false,
-  "notes": "Added local play statistics, Liquid Glass (Beta), drag-and-drop installs and Windows JimmCL:// links. Fixed wardrobe previews, avatar refresh and sign-in feedback during downloads.\n\nWindows x64 requires .NET 10. The macOS apps are unsigned and not notarized. Radmin LAN is Windows-only. Builder uses unencrypted HTTP.\n\n简体\n加入「我的」游玩统计、液态玻璃（Beta）、拖放安装和 Windows 页面链接喵\n修复衣柜预览、换肤后头像刷新和下载时登录无提示的问题喵\n\n繁體\n加入「我的」遊玩統計、液態玻璃（Beta）、拖放安裝和 Windows 頁面連結喵\n修正衣櫃預覽、更換外觀後的頭像更新，以及下載時登入沒有提示的問題喵\n\nRemoved Herobrine. / 移除了 Herobrine。",
+  "notes": "Added local play statistics, Liquid Glass (Beta), drag-and-drop installs and Windows JimmCL:// links. Fixed wardrobe previews, avatar refresh and sign-in feedback during downloads.\n\nWindows x64 requires .NET 10. The macOS apps are unsigned and not notarized. Radmin LAN is Windows-only. Builder uses unencrypted HTTP.\n\n简体：\n加入「我的」游玩统计、液态玻璃（Beta）、拖放安装和 Windows 页面链接喵\n修复衣柜预览、换肤后头像刷新和下载时登录无提示的问题喵\n\n繁體：\n加入「我的」遊玩統計、液態玻璃（Beta）、拖放安裝和 Windows 頁面連結喵\n修正衣櫃預覽、更換外觀後的頭像更新，以及下載時登入沒有提示的問題喵\n\nRemoved Herobrine. / 移除了 Herobrine。",
   "macOS": [
     {
       "assetName": "JimmCL-v2.0.005-osx-arm64.zip",
