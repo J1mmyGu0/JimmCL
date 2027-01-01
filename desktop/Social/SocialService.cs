@@ -9,6 +9,7 @@ using System.Globalization;
 namespace JimmCL.Desktop.Social;
 
 internal enum Receipt { Incoming, Pending, Delivered, Unconfirmed }
+internal enum FriendConnectionState { Disabled, Loading, Connecting, Disconnected, Paused, Ready }
 internal sealed record ChatLine(Guid Id, string Text, DateTime Time, Receipt Receipt);
 
 internal sealed class Conversation
@@ -81,6 +82,10 @@ internal sealed partial class SocialService(DesktopContext ctx) : IDisposable
     internal IPAddress? LocalAddress => wire?.Address;
     internal NetworkInfo? ActiveNetwork => Profile?.Network;
     internal bool Connecting => Configured && !Online && Problem.Length == 0;
+    internal FriendConnectionState ConnectionState => Busy ? FriendConnectionState.Loading :
+        Paused ? FriendConnectionState.Paused : Online ? FriendConnectionState.Ready :
+        Connecting ? FriendConnectionState.Connecting : Configured || Profile != null ?
+        FriendConnectionState.Disconnected : FriendConnectionState.Disabled;
 #if SOCIAL_HEADLESS_TESTS
     internal static Func<string,Guid,IFriendLink>? TestLinkFactory { get; set; }
 #endif
@@ -253,6 +258,25 @@ internal sealed partial class SocialService(DesktopContext ctx) : IDisposable
         Stop();
         FaceChanged?.Invoke();
         Changed?.Invoke();
+    }
+
+    internal bool Reconnect()
+    {
+        if (disposed || Busy || Online || Connecting || storage == null ||
+            Profile is not { RadminEnabled:true } and not { AwaitingInvite:true }) return false;
+        Busy = true;
+        Changed?.Invoke();
+        try
+        {
+            // Retire only the link. The existing identity, group membership,
+            // saved chats and drafts remain owned by this service.
+            Stop();
+            Paused = false;
+            RefreshFace(true);
+            Connect();
+            return true;
+        }
+        finally { Busy = false; if (!disposed) Changed?.Invoke(); }
     }
 
     void Stop()

@@ -64,9 +64,10 @@ public sealed partial class ResourcePages(DesktopContext context)
 
     private Control WithIcon(Project project, Control content)
     {
-        if (!Uri.TryCreate(project.Icon, UriKind.Absolute, out var uri) || uri.Scheme != "https" ||
-            !uri.IsDefaultPort || uri.UserInfo.Length > 0 || uri.Host is not
-                ("cdn.modrinth.com" or "media.forgecdn.net" or "mediafilez.forgecdn.net" or "www.ddmine.qd.je")) return content;
+        if (!Uri.TryCreate(project.Icon, UriKind.Absolute, out var uri) || !uri.IsDefaultPort || uri.UserInfo.Length > 0) return content;
+        bool builder = project.Source == Source.Builder && BuilderEndpoint.Owns(uri);
+        if (builder) uri = BuilderEndpoint.Http(uri);
+        else if (uri.Scheme != "https" || uri.Host is not ("cdn.modrinth.com" or "media.forgecdn.net" or "mediafilez.forgecdn.net")) return content;
         var icon = new Image { Width = 58, Height = 58, VerticalAlignment = VerticalAlignment.Top };
         var grid = new Grid { ColumnDefinitions = new ColumnDefinitions("74,*") };
         grid.Children.Add(icon);
@@ -79,7 +80,8 @@ public sealed partial class ResourcePages(DesktopContext context)
             pending = request;
             try
             {
-                using var reply = await context.Http.GetAsync(uri, HttpCompletionOption.ResponseHeadersRead, request.Token);
+                var transport = builder ? BuilderEndpoint.Client : context.Http;
+                using var reply = await transport.GetAsync(uri, HttpCompletionOption.ResponseHeadersRead, request.Token);
                 if (!reply.IsSuccessStatusCode || reply.Content.Headers.ContentLength > 2097152) return;
                 await reply.Content.LoadIntoBufferAsync(2097152).WaitAsync(request.Token);
                 var bytes = await reply.Content.ReadAsByteArrayAsync(request.Token);

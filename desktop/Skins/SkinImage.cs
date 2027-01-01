@@ -219,6 +219,19 @@ internal static class SkinImage
     public static WriteableBitmap RenderPreview(SkinTexture texture, bool slim) =>
         CreateBitmap(new SkinTexture(PreviewWidth, PreviewHeight, RenderPixels(texture, slim)), premultiplied: true);
 
+    // The Java cape atlas contains a 10 x 16 cloak and a single 10 x 20
+    // wing. Project both models once, using the same texel rasterizer as skins.
+    internal static SkinTexture RenderCape(SkinTexture texture)
+    {
+        if (texture.Width % 64 != 0 || texture.Height < texture.Width / 2)
+            throw new InvalidDataException("Invalid cape texture dimensions.");
+        const int height = 196;
+        var canvas = new SkinCanvas(texture, height);
+        canvas.Cape();
+        canvas.Wings();
+        return new SkinTexture(PreviewWidth, height, canvas.Pixels);
+    }
+
     public static WriteableBitmap CreateBitmap(SkinTexture texture, bool premultiplied)
     {
         var bitmap = new WriteableBitmap(
@@ -490,10 +503,10 @@ internal static class SkinImage
         return crc ^ 0xFFFFFFFFu;
     }
 
-    private sealed class SkinCanvas(SkinTexture texture)
+    private sealed class SkinCanvas(SkinTexture texture, int canvasHeight = PreviewHeight)
     {
         private readonly SkinTexture _texture = texture;
-        private readonly byte[] _pixels = new byte[PreviewWidth * PreviewHeight * 4];
+        private readonly byte[] _pixels = new byte[PreviewWidth * canvasHeight * 4];
         public double OffsetX;
         public byte[] Pixels => _pixels;
 
@@ -522,11 +535,94 @@ internal static class SkinImage
                 0.87 * sx, 0.27 * sx, 0, sy);
         }
 
+        // Orthographic camera just above and to one side of the back.
+        private static readonly Vector Across = new(0.90, 0.13);
+        private static readonly Vector Down = new(0, 0.96);
+        private static readonly Vector Depth = new(0.43, -0.25);
+
+        public void Cape()
+        {
+            const double zoom = 1.36;
+            Vector across = Across * zoom, depth = Depth * zoom;
+            var origin = new Point(2.6, 2.8);
+            Project(1, 0, 10, 1, origin, across, depth, 1.12);
+            // Fold over the shoulders, then fall nearly vertically at the hem.
+            void Strip(int row, int rows, double slope, double light)
+            {
+                var down = Down * zoom - depth * slope;
+                Project(11, row, 1, rows, origin + across * 10, depth, down, .68 * light);
+                Project(1, row, 10, rows, origin, across, down, light);
+                origin += down * rows;
+            }
+            Strip(1, 2, .38, 1.03);
+            Strip(3, 4, .21, 1);
+            Strip(7, 10, .04, .96);
+        }
+
+        public void Wings()
+        {
+            // Standing Java elytra. Each shoulder pivots separately. Pitch
+            // around X first, then roll around Z in opposite directions.
+            const double angle = Math.PI / 12;
+            double sin = Math.Sin(angle), cos = Math.Cos(angle);
+            const double yaw = Math.PI / 9, pitch = Math.PI / 20;
+            var right = new Vector(Math.Cos(yaw), Math.Sin(yaw) * Math.Sin(pitch));
+            var down = new Vector(0, Math.Cos(pitch));
+            var back = new Vector(-Math.Sin(yaw), Math.Cos(yaw) * Math.Sin(pitch));
+            var center = new Point(31.8, 3.9);
+            int scale = _texture.Width / 64;
+            bool HasFace(int u)
+            {
+                for (int y = 2 * scale; y < 22 * scale; y++)
+                for (int x = u * scale; x < (u + 10) * scale; x++)
+                    if (_texture.Pixels[(y * _texture.Width + x) * 4 + 3] != 0) return true;
+                return false;
+            }
+            bool rear = HasFace(36);
+            if (!rear && !HasFace(24)) return;
+            foreach (int side in new[] { -1, 1 })
+            {
+                // The 10 x 20 x 2 texture wraps a box inflated by one unit.
+                // U increases from the outside towards the spine on both backs.
+                Vector x = right * (side * cos) - down * sin;
+                Vector y = (right * (side * sin) + down * cos) * cos + back * sin;
+                Vector z = back * cos - (right * (side * sin) + down * cos) * sin;
+                Point shoulder = center + right * (side * 5) - back * 4;
+                Point outer = shoulder + x - y + z * 3;
+                Vector inward = x * -1.2, length = y * 1.1, depth = z * -2;
+                // Preserve transparent cutouts, including the steps at the tips.
+                // Only the actual box sides have thickness.
+                Project(24, 0, 10, 2, outer + inward * 10 + depth * 2, -inward, -depth, 1.08);
+                if (side > 0) Project(34, 2, 2, 20, outer + depth * 2, -depth, length, .77);
+                else Project(22, 2, 2, 20, outer + inward * 10, depth, length, .77);
+                // The mirrored back planes intersect at world X = 0. Where both
+                // are opaque the nearer face changes at that seam, even in a
+                // three-quarter view. A transparent pixel still reveals its mate.
+                bool Behind(double u, double v) =>
+                    5 + (1 - (rear ? u : 10 - u) * 1.2) * cos +
+                    ((v * 1.1 - 1) * cos - 3 * sin) * sin < 0;
+                Point start = rear ? outer : outer + inward * 10;
+                Vector step = rear ? inward : -inward;
+                Raster(rear ? 36 : 24, 2, 10, 20, start.X, start.Y, step.X, step.Y, length.X, length.Y,
+                    false, side > 0 ? .89 : 1, side > 0 ? Behind : null);
+            }
+        }
+
+        private void Project(int u, int v, int w, int h, Point origin, Vector across, Vector down, double light) =>
+            Raster(u, v, w, h, origin.X, origin.Y, across.X, across.Y, down.X, down.Y, false, light);
+
         private void Face(int u, int v, int w, int h, double x, double y, double z,
             double ax, double ay, double bx, double by, bool rotate = false, double light = 1.0)
         {
             double tx = 0.87 * x + 0.58 * z + OffsetX;
             double ty = y + 0.27 * x - 0.31 * z + 5;
+            Raster(u, v, w, h, tx, ty, ax, ay, bx, by, rotate, light);
+        }
+
+        private void Raster(int u, int v, int w, int h, double tx, double ty,
+            double ax, double ay, double bx, double by, bool rotate, double light,
+            Func<double,double,bool>? behind = null)
+        {
             double det = ax * by - ay * bx;
             if (Math.Abs(det) < 1e-9)
                 return;
@@ -540,7 +636,7 @@ internal static class SkinImage
             int right = Math.Min(PreviewWidth - 1,
                 (int)Math.Ceiling(PreviewZoom * Math.Max(Math.Max(tx, x1), Math.Max(x2, x3))));
             int top = Math.Max(0, (int)Math.Floor(PreviewZoom * Math.Min(Math.Min(ty, y1), Math.Min(y2, y3))));
-            int bottom = Math.Min(PreviewHeight - 1,
+            int bottom = Math.Min(canvasHeight - 1,
                 (int)Math.Ceiling(PreviewZoom * Math.Max(Math.Max(ty, y1), Math.Max(y2, y3))));
             int texelScale = Math.Max(1, _texture.Width / 64);
             int stride = _texture.Width * 4;
@@ -571,6 +667,8 @@ internal static class SkinImage
                     if (alpha == 0)
                         continue;
                     int output = (py * PreviewWidth + px) * 4;
+                    if (behind != null && _pixels[output + 3] == 255 && behind(fx, fy))
+                        continue;
                     for (int channel = 0; channel < 3; channel++)
                     {
                         int color = (int)Math.Min(255.0, _texture.Pixels[input + channel] * light);

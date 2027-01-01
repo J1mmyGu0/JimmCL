@@ -9,9 +9,15 @@ internal static class StartupTrace
 {
     static string? path;
     static bool traceToStderr;
+    static readonly List<double> windowFrameGaps = [];
+    static long previousWindowFrame;
+    static long startupStarted;
 
     internal static void Begin()
     {
+        startupStarted = Stopwatch.GetTimestamp();
+        previousWindowFrame = 0;
+        windowFrameGaps.Clear();
         traceToStderr = Environment.GetEnvironmentVariable("JIMMCL_STARTUP_TRACE") == "1";
         if (!OperatingSystem.IsMacOS()) return;
         try
@@ -33,6 +39,30 @@ internal static class StartupTrace
         if (path is not { } file) return;
         try { File.AppendAllText(file, stage + "\n"); }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { path = null; }
+    }
+
+    // Collect numbers only during entrance. Writing each frame to disk would
+    // introduce precisely the UI-thread stall that this trace is meant to find.
+    internal static void WindowFrame()
+    {
+        if (!traceToStderr && path == null) return;
+        long now = Stopwatch.GetTimestamp();
+        if (previousWindowFrame != 0 && windowFrameGaps.Count < 240)
+            windowFrameGaps.Add(Stopwatch.GetElapsedTime(previousWindowFrame,now).TotalMilliseconds);
+        previousWindowFrame = now;
+    }
+
+    internal static void FinishWindowFrames()
+    {
+        if ((!traceToStderr && path == null) || previousWindowFrame == 0) return;
+        var gaps = windowFrameGaps.ToArray();
+        previousWindowFrame = 0;
+        windowFrameGaps.Clear();
+        double elapsed = startupStarted == 0 ? 0 : Stopwatch.GetElapsedTime(startupStarted).TotalMilliseconds;
+        // Preserve the existing exact phase lines consumed by check-startup.py.
+        Step("entrance-complete");
+        Step(FormattableString.Invariant($"entrance total-startup-ms={elapsed:F1} max-frame-ms={gaps.DefaultIfEmpty().Max():F1}"));
+        Step("entrance frame-ms=" + string.Join(',',gaps.Select(gap => gap.ToString("F1",System.Globalization.CultureInfo.InvariantCulture))));
     }
 
     internal static string Describe(Exception error)

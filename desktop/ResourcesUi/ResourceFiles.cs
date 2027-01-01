@@ -63,13 +63,14 @@ internal static class ResourceFiles
 
     public static async Task Fetch(HttpClient client, ResourceFile file, string target, CancellationToken ct, Game.TaskTransfer? transfer = null)
     {
-        if (!Uri.TryCreate(file.Url, UriKind.Absolute, out var link) || link.Scheme != Uri.UriSchemeHttps ||
-            !link.IsDefaultPort || link.UserInfo.Length > 0 || link.IsLoopback)
+        if (!Uri.TryCreate(file.Url, UriKind.Absolute, out var link) || !link.IsDefaultPort || link.UserInfo.Length > 0 || link.IsLoopback ||
+            (file.FromBuilder ? !BuilderEndpoint.IsJar(link) || file.Size <= 0 : link.Scheme != Uri.UriSchemeHttps))
             throw new InvalidDataException("No HTTPS download: " + file.Name);
         if (file.Hash.Length is not (40 or 128) || !file.Hash.All(Uri.IsHexDigit))
             throw new InvalidDataException("Missing file checksum: " + file.Name);
         if (file.Size > MaxDownload || file.Size < 0) throw new InvalidDataException(file.Name);
-        using var response = await client.GetAsync(link, HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false);
+        var transport = file.FromBuilder ? BuilderEndpoint.Client : client;
+        using var response = await transport.GetAsync(link, HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false);
         response.EnsureSuccessStatusCode();
         if (response.Content.Headers.ContentLength > MaxDownload) throw new InvalidDataException(file.Name);
         using var hash = IncrementalHash.CreateHash(file.Hash.Length == 40 ? HashAlgorithmName.SHA1 : HashAlgorithmName.SHA512);

@@ -10,15 +10,28 @@ public sealed partial class MainWindow
     // without moving the OS window or remeasuring the current page.
     readonly TitleTrack windowTrack = new();
     readonly TaskCompletionSource windowReady = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    readonly TaskCompletionSource windowEntranceStarted = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    internal Task WindowEntranceStarted => windowEntranceStarted.Task;
     bool openingWindow, exitingWindow, finishClose;
+
+    internal Task WaitForWindowEntranceAsync(CancellationToken token) => openingWindow
+        ? windowReady.Task.WaitAsync(token) : Task.CompletedTask;
+
+    // Card previews in their own window do not participate in the main window's
+    // entrance. Attached home cards wait before changing layout or decoding data.
+    Task WaitForWindowEntranceAsync(Control owner, CancellationToken token) =>
+        TopLevel.GetTopLevel(owner) == this ? WaitForWindowEntranceAsync(token) : Task.CompletedTask;
 
     void PrepareWindowMotion(Grid root)
     {
         root.RenderTransformOrigin = RelativePoint.Center;
         if (!S.Animations)
         {
-            Opened += (_,_) => Avalonia.Threading.Dispatcher.UIThread.Post(
-                () => windowReady.TrySetResult(),Avalonia.Threading.DispatcherPriority.Background);
+            Opened += (_,_) => Avalonia.Threading.Dispatcher.UIThread.Post(() =>
+            {
+                windowEntranceStarted.TrySetResult();
+                windowReady.TrySetResult();
+            },Avalonia.Threading.DispatcherPriority.Background);
             return;
         }
         openingWindow = true;
@@ -30,19 +43,36 @@ public sealed partial class MainWindow
             await Avalonia.Threading.Dispatcher.UIThread.InvokeAsync(static () => {},
                 Avalonia.Threading.DispatcherPriority.Loaded);
             if (disposed) return;
+            // Opacity zero skips the first draw entirely. Warm the complete tree
+            // at near-transparent opacity before starting the clock, so cold font,
+            // bitmap and drawing preparation cannot consume the 250 ms fade.
+            var painted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            RequestAnimationFrame(_ => RequestAnimationFrame(_ => painted.TrySetResult()));
+            await Task.WhenAny(painted.Task,Task.Delay(500,closing.Token));
+            if (disposed) return;
+            bool started = false;
             windowTrack.Run(root,S.Animations,600,ms =>
             {
+                if (!started)
+                {
+                    started = true;
+                    StartupTrace.Step("entrance-start");
+                    windowEntranceStarted.TrySetResult();
+                }
+                StartupTrace.WindowFrame();
                 enter(ms);
                 if (ms < 600) return;
                 openingWindow = false;
+                StartupTrace.FinishWindowFrames();
                 windowReady.TrySetResult();
             }, startOnFirstFrame: true);
             // An occluded or minimized window may not receive animation frames.
             await Task.Delay(1500);
             if (!disposed && openingWindow && !exitingWindow)
             {
-                enter(600);
+                windowTrack.Run(root,false,600,enter);
                 openingWindow = false;
+                StartupTrace.FinishWindowFrames();
             }
             windowReady.TrySetResult();
         };
@@ -53,7 +83,7 @@ public sealed partial class MainWindow
     static Action<double> WindowEntrance(Grid root)
     {
         root.RenderTransformOrigin = RelativePoint.Center;
-        root.Opacity = 0;
+        root.Opacity = .001;
         var tilt = new RotateTransform(-4);
         var shift = new TranslateTransform(0,60);
         var pose = new TransformGroup { Children = { tilt,shift } };

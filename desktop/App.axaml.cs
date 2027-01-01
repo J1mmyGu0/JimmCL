@@ -5,8 +5,11 @@ using Avalonia.Controls.Primitives;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Markup.Xaml;
+using Avalonia.Media;
+using Avalonia.Platform;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
+using JimmCL.Desktop.Platform;
 
 namespace JimmCL.Desktop;
 
@@ -15,9 +18,12 @@ internal static class Program
     [STAThread]
     public static int Main(string[] args)
     {
+        if (args.Length == 1 && args[0].Equals("--unregister-protocol", StringComparison.OrdinalIgnoreCase))
+            return JimmProtocolRegistration.Unregister() ? 0 : 1;
         using var instance = new Mutex(true, "JimmCL.Desktop." + Environment.UserName, out bool first);
         if (!first)
         {
+            if (JimmProtocolRuntime.TryForward(args)) return 0;
             Console.Error.WriteLine("JimmCL is already running.");
             return 0;
         }
@@ -41,9 +47,14 @@ internal static class Program
             app.With(new MacOSPlatformOptions { ShowInDock = true });
 #endif
         StartupTrace.Step("platform");
-        int status = app.StartWithClassicDesktopLifetime(args);
-        StartupTrace.Step("exit " + status);
-        return status;
+        JimmProtocolRuntime.StartHosting(args);
+        try
+        {
+            int status = app.StartWithClassicDesktopLifetime(args);
+            StartupTrace.Step("exit " + status);
+            return status;
+        }
+        finally { JimmProtocolRuntime.StopHosting(); }
     }
 }
 public partial class App : Application
@@ -71,10 +82,23 @@ public partial class App : Application
     public override void Initialize() => AvaloniaXamlLoader.Load(this);
     public override void OnFrameworkInitializationCompleted()
     {
+        if (PlatformSettings is { } settings)
+        {
+            SetGlassButtonContrast(settings.GetColorValues().ContrastPreference);
+            settings.ColorValuesChanged += (_,values) => SetGlassButtonContrast(values.ContrastPreference);
+        }
+        else SetGlassButtonContrast(default);
         StartupTrace.Step("desktop");
         if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
             StartDesktop(desktop);
         base.OnFrameworkInitializationCompleted();
+    }
+
+    void SetGlassButtonContrast(ColorContrastPreference contrast)
+    {
+        bool high = contrast == ColorContrastPreference.High;
+        Resources["JimmGlassButtonEdge"] = high ? Brushes.Black : Brush.Parse("#5BFFFFFF");
+        Resources["JimmGlassButtonHoverEdge"] = high ? Brushes.Black : Brush.Parse("#88FFFFFF");
     }
 
     internal static void StartDesktop(IClassicDesktopStyleApplicationLifetime desktop,string? data = null)
@@ -149,11 +173,10 @@ public partial class App : Application
 
     static async void DismissOnFirstFrame(MainWindow main,StartupLogo splash,bool animate)
     {
-        // Keep the startup artwork until the compositor has a laid-out window.
-        // A minimized/occluded window is not guaranteed another render tick.
-        var frame = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        main.RequestAnimationFrame(_ => frame.TrySetResult());
-        if (await Task.WhenAny(frame.Task,Task.Delay(1500)) == frame.Task && main.IsVisible && splash.IsVisible)
+        // Keep the artwork through the cold render warm-up. Fading on the first
+        // layout tick exposes the cost of drawing the main tree for the first time.
+        var entrance = main.WindowEntranceStarted;
+        if (await Task.WhenAny(entrance,Task.Delay(1500)) == entrance && main.IsVisible && splash.IsVisible)
             splash.FadeOut(animate);
         else splash.Dismiss();
     }

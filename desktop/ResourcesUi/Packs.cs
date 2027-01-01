@@ -91,16 +91,21 @@ internal sealed class Packs(DesktopContext context, Catalog catalog)
         finally { if (Directory.Exists(temp)) Directory.Delete(temp, true); }
     }
 
-    public async Task Install(string archive, CancellationToken ct)
-        => await Install(archive, false, ct);
-
-    private async Task Install(string archive, bool nested, CancellationToken ct)
+    internal const int MaxManifestBytes = 32 * 1024 * 1024;
+    internal static ZipArchiveEntry? FindManifest(ZipArchive zip)
     {
-        using var zip = ZipFile.OpenRead(archive);
         string[] types = ["mcbbs.packmeta", "mmc-pack.json", "modrinth.index.json", "manifest.json",
             "modpack.json", "modpack.zip", "modpack.mrpack"];
-        var manifest = zip.Entries.Where(e => e.FullName.Count(ch => ch == '/') <= 1 && types.Contains(e.Name))
-            .OrderBy(e => e.FullName != e.Name).ThenBy(e => Array.IndexOf(types, e.Name)).FirstOrDefault()
+        return zip.Entries.Where(e => e.FullName.Count(ch => ch == '/') <= 1 && types.Contains(e.Name))
+            .OrderBy(e => e.FullName != e.Name).ThenBy(e => Array.IndexOf(types, e.Name)).FirstOrDefault();
+    }
+
+    public Task<bool> Install(string archive, CancellationToken ct) => Install(archive, false, ct);
+
+    private async Task<bool> Install(string archive, bool nested, CancellationToken ct)
+    {
+        using var zip = ZipFile.OpenRead(archive);
+        var manifest = FindManifest(zip)
             ?? throw new InvalidDataException(context.T("找不到整合包清单", "Missing pack manifest", "找不到整合包清單"));
         if (manifest.Name is "modpack.zip" or "modpack.mrpack")
         {
@@ -111,12 +116,11 @@ internal sealed class Packs(DesktopContext context, Catalog catalog)
                 await using (var input = manifest.Open())
                 await using (var output = new FileStream(temp, FileMode.CreateNew, FileAccess.Write))
                     await input.CopyToAsync(output, ct);
-                await Install(temp, true, ct);
+                return await Install(temp, true, ct);
             }
             finally { File.Delete(temp); }
-            return;
         }
-        var raw = JsonNode.Parse(ReadText(manifest, 32 * 1024 * 1024)) ?? throw new InvalidDataException(archive);
+        var raw = JsonNode.Parse(ReadText(manifest, MaxManifestBytes)) ?? throw new InvalidDataException(archive);
         var basePath = manifest.FullName[..^manifest.Name.Length];
         bool modrinth = manifest.Name == "modrinth.index.json";
         bool curse = manifest.Name == "manifest.json" && raw["addons"] == null;
@@ -200,7 +204,10 @@ internal sealed class Packs(DesktopContext context, Catalog catalog)
         if (items.Length > 10000) throw new InvalidDataException(manifest.Name);
         string description = context.T("仅安装可信来源的整合包。将创建独立实例", "Install packs from trusted sources only. Create isolated instance",
             "只安裝可信來源的整合包。將建立獨立實例");
-        if (!await context.ConfirmAsync($"{description}\n{name} · Minecraft {mc}  {loader} {version}\n{items.Length} files")) return;
+        string fileCount = context.T($"{items.Length} 个文件", $"{items.Length} files", $"{items.Length} 個檔案");
+        if (!await context.ConfirmAsync($"{description}\n{name} · Minecraft {mc}  {loader} {version}\n{fileCount}")) return false;
+        ct.ThrowIfCancellationRequested();
+        if (curse && items.Length > 0) await context.LoadCatalogKeysAsync();
         var staging = TempIn(versions);
         Directory.CreateDirectory(staging);
         try
@@ -256,6 +263,7 @@ internal sealed class Packs(DesktopContext context, Catalog catalog)
             context.SelectVersion(name, isolate: true);
             context.Status(destination, HintKind.Green);
             context.Refresh();
+            return true;
         }
         finally { if (Directory.Exists(staging)) Directory.Delete(staging, true); }
     }

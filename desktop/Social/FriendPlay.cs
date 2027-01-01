@@ -89,12 +89,10 @@ public sealed partial class MainWindow
         await Run(async token =>
         {
             var entries = await Task.Run(() => installedVersions.Scan(ctx.Root,false,token),token);
-            var compatible = entries.Where(v => !v.Invalid && GamePresence.Label(v.Minecraft,v.Loader) == label).ToArray();
-            var version = compatible.FirstOrDefault(v => v.Id == ctx.Version) ?? (compatible.Length == 1 ? compatible[0] : null);
-            if (version == null)
-                throw new InvalidOperationException(T("请先安装与房主相同的游戏版本。如果有多个同版本实例，请先选中要使用的实例。",
-                    "Install the host's version. If several instances match, select the one to use first.",
-                    "請先安裝與房主相同的遊戲版本。如果有多個同版本實例，請先選取要使用的實例。"));
+            Validate();
+            var version = await ConfirmFriendVersionAsync(label,entries,ctx.Version,token);
+            if (version == null) return;
+            Validate();
             if (LaunchPolicy.OnlineOnly)
                 LaunchPolicy.RequireOnline(await ctx.GetAccountAsync(token));
             else if (ctx.Account.Type == "legacy" && !ctx.Accounts.HasProfile)
@@ -108,6 +106,38 @@ public sealed partial class MainWindow
             };
             await Launch(token,run,version.Id,endpoint);
         });
+    }
+
+    internal async Task<GameEngine.InstalledVersion?> ConfirmFriendVersionAsync(string label,
+        IReadOnlyList<GameEngine.InstalledVersion> entries,string selected,CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+        var compatible = entries.Where(v => !v.Invalid && GamePresence.Label(v.Minecraft,v.Loader) == label).ToArray();
+        if (compatible.Length == 0)
+            throw new InvalidOperationException(T($"请先安装与房主相同的游戏版本和加载器：{label}",
+                $"Install the host's Minecraft version and loader first: {label}",
+                $"請先安裝與房主相同的遊戲版本和載入器：{label}"));
+        var chosen = compatible.FirstOrDefault(v => v.Id == selected) ?? (compatible.Length == 1 ? compatible[0] : null);
+        var content = new StackPanel { Spacing = 8, Name = "FriendJoinVersionChoices" };
+        content.Children.Add(DialogCaption(T($"房主的游戏：{label}",$"Host's game: {label}",$"房主的遊戲：{label}")));
+        content.Children.Add(DialogCaption(T("选择要启动的本地实例，确认后加入对方的局域网世界。",
+            "Choose a local instance to launch and join the host's LAN world.",
+            "選取要啟動的本機實例，確認後加入對方的區域網路世界。")));
+        string group = "friend-version-" + Guid.NewGuid().ToString("N");
+        foreach (var version in compatible)
+        {
+            var option = new RadioButton
+            {
+                Content = version.Id, GroupName = group, IsChecked = version == chosen, Name = "FriendJoinVersion",
+                ContentTemplate = new Avalonia.Controls.Templates.FuncDataTemplate<string>((text,_) => DialogCaption(text ?? ""))
+            };
+            option.IsCheckedChanged += (_,_) => { if (option.IsChecked == true) chosen = version; };
+            content.Children.Add(option);
+        }
+        bool confirmed = await PromptAsync("",T("确认游戏版本","Confirm game version","確認遊戲版本"),
+            T("启动并加入","Launch and join","啟動並加入"),[],content:content);
+        token.ThrowIfCancellationRequested();
+        return confirmed ? chosen : null;
     }
 
     Control FriendGameActions(string pin,Conversation chat,out Action refresh)

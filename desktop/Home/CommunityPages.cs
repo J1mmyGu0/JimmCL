@@ -45,6 +45,7 @@ public sealed partial class MainWindow
                 : T("正在加载…","Loading…","正在載入…"),12,true);
             try
             {
+                await WaitForWindowEntranceAsync(body,ct);
                 if (!manual && body.Child == null)
                 {
                     try

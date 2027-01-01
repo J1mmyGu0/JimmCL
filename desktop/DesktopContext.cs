@@ -22,6 +22,7 @@ public sealed class DesktopContext : IDisposable
     internal Accounts Accounts { get; }
     public DesktopSettings Settings { get; }
     public string Data { get; }
+    internal PlayStatistics Statistics { get; }
     public CredentialVault Vault { get; }
     public HttpClient Http { get; }
     public string Root => Settings.Root;
@@ -36,6 +37,8 @@ public sealed class DesktopContext : IDisposable
     string builderOverride = Environment.GetEnvironmentVariable("JIMMCL_BUILDER_MOD_API_KEY") ?? "";
     public string CurseForgeKey => string.IsNullOrWhiteSpace(curseForgeOverride) ? packaged.CurseForge.Value : curseForgeOverride;
     internal string BuilderKey => string.IsNullOrWhiteSpace(builderOverride) ? packaged.Builder.Value : builderOverride;
+    // Only the redistributable catalogue token can be used on Builder's HTTP endpoint.
+    internal static string PublicBuilderKey => packaged.Builder.Value;
     internal static (Lazy<string> CurseForge, Lazy<string> Builder) PackagedCatalogKeys(Func<string, Stream?> open)
     {
         return (Key("JimmCL.CurseForge.zlib"), Key("JimmCL.Builder.zlib"));
@@ -66,7 +69,16 @@ public sealed class DesktopContext : IDisposable
         if (builder) builderOverride = value;
         else curseForgeOverride = value;
     }
-    public string OfflineSkinPath { get => Settings.OfflineSkinPath; set { Settings.OfflineSkinPath = value; Save(); } }
+    public string OfflineSkinPath
+    {
+        get => Settings.OfflineSkinPath;
+        set
+        {
+            Settings.OfflineSkinPath = value;
+            Save();
+            if (!LaunchPolicy.OnlineOnly && Account.Type == "legacy") SkinChanged?.Invoke();
+        }
+    }
     // Snapshot mutable settings on the UI thread. Automatic isolation can
     // read several inherited profiles and is resolved on the scan thread.
     internal readonly record struct InstanceLocation(string Root, string Version, bool? Custom, int? Mode, bool Isolate)
@@ -81,6 +93,27 @@ public sealed class DesktopContext : IDisposable
         local ?? new GameEngine(root).UsesIsolation(id, mode, isolate);
     public string Instance => CaptureInstance().Resolve();
     public GameAccount Account => Accounts.Current;
+    // The uploaded PNG is authoritative while the skin CDN/profile catches up.
+    // Scope it to the selected account slot; never repaint another account.
+    private (string Uuid, string Credential, string TextureUrl, byte[] Png)? appliedSkin;
+    internal event Action? SkinChanged;
+    internal byte[]? CurrentAppliedSkin => appliedSkin is { } skin &&
+        Accounts.HasProfile && Account is { Type: "msa", AuthServer: null } &&
+        Settings.ProfileCredential == skin.Credential && Settings.ProfileSkin == skin.TextureUrl &&
+        string.Equals(Skins.MinecraftSkinClient.NormalizeUuid(Account.Uuid), skin.Uuid,
+            StringComparison.OrdinalIgnoreCase) ? skin.Png : null;
+    internal void ClearAppliedSkin() => appliedSkin = null;
+    internal async Task NotifySkinAppliedAsync(byte[] png, string uuid, string textureUrl, Func<bool> stillSelected)
+    {
+        await Dispatcher.UIThread.InvokeAsync(() =>
+        {
+            if (!stillSelected()) return;
+            appliedSkin = (Skins.MinecraftSkinClient.NormalizeUuid(uuid), Settings.ProfileCredential, textureUrl, png.ToArray());
+            Settings.ProfileSkin = textureUrl;
+            Save();
+            SkinChanged?.Invoke();
+        });
+    }
     public Task<GameAccount> GetAccountAsync(CancellationToken ct) => Accounts.ResolveAsync(ct);
     public string Loader => Describe(Version).Loader;
     public DesktopContext(MainWindow window, string? dataDirectory = null, DesktopSettings? initial = null)
@@ -95,6 +128,7 @@ public sealed class DesktopContext : IDisposable
             PooledConnectionLifetime = TimeSpan.FromMinutes(8), UseCookies = false
         }) { Timeout = TimeSpan.FromMinutes(10) };
         Data = dataDirectory == null ? LocalState.DataFolder() : Directory.CreateDirectory(dataDirectory).FullName;
+        Statistics = new(Data);
         Settings = initial ?? LocalState.Load(Data);
         Vault = new(Data);
         Accounts = new(this);
@@ -214,7 +248,8 @@ public sealed class DesktopContext : IDisposable
                 using var folder = Process.Start(FolderCommand(value, reveal));
                 return;
             }
-            if (!reveal && Uri.TryCreate(value,UriKind.Absolute,out var uri) && uri.Scheme == Uri.UriSchemeHttps)
+            if (!reveal && Uri.TryCreate(value,UriKind.Absolute,out var uri) &&
+                (uri.Scheme == Uri.UriSchemeHttps || value == ResourcesUi.BuilderEndpoint.Home))
             {
                 using var browser = Process.Start(new ProcessStartInfo(uri.AbsoluteUri) { UseShellExecute = true });
                 return;
@@ -227,5 +262,9 @@ public sealed class DesktopContext : IDisposable
                 "無法開啟，請檢查存取權限和預設應用程式。"), HintKind.Red);
         }
     }
-    public void Dispose() => Http.Dispose();
+    public void Dispose()
+    {
+        Statistics.Dispose();
+        Http.Dispose();
+    }
 }

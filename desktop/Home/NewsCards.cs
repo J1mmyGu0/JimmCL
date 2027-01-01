@@ -96,6 +96,7 @@ public sealed partial class MainWindow
             state.Text = T("刷新中…","Refreshing…","重新整理中…");
             try
             {
+                await WaitForWindowEntranceAsync(root,request.Token);
                 int[] order = automaticSource ? [source,3-source] : [source];
                 foreach (int site in order)
                 {
@@ -119,6 +120,7 @@ public sealed partial class MainWindow
                 }
                 state.Text = cached ? T("上次内容","Cached","上次內容") : T("离线精选","Offline picks","離線精選");
             }
+            catch (OperationCanceledException) when (request.IsCancellationRequested) { }
             finally
             {
                 if (request == pending)

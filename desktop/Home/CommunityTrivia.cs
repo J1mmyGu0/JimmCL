@@ -135,6 +135,7 @@ public sealed partial class MainWindow
             status.Child = D.Caption(T("正在加载…","Loading…","正在載入…"),12,true);
             try
             {
+                await WaitForWindowEntranceAsync(root,ct);
                 if (triviaIndex is not { Fresh:true })
                 {
                     var json = await Task.Run(() => FetchCommunityText(endpoint,ct),ct);

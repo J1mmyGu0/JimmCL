@@ -114,6 +114,7 @@ public sealed partial class MainWindow
             status.Child = null;
             try
             {
+                await WaitForWindowEntranceAsync(root,ct);
                 if (communityEditions.Length == 0)
                 {
                     status.Child = D.Caption(T("正在加载…","Loading…","正在載入…"),12,true);

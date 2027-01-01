@@ -251,9 +251,17 @@ public sealed partial class MainWindow
                 var resume = ActionButton(T("上线","Go online","上線"),() => StartFriends("",0,false),true);
                 resume.Name = "ResumeSocial";
                 resume.IsVisible = Friends.Paused;
+                var retry = Click(T("重试连接","Retry connection","重試連線"),RetryFriends);
+                retry.Name = "RetrySocial";
+                retry.IsVisible = !Friends.Paused && !Friends.Connecting;
+                retry.IsEnabled = !Friends.Busy;
                 var setup = Click(T("设置连接","Set up","設定連線"),() => { quickJoin = false; GoToStep(GuideStep.Choose); });
                 setup.IsVisible = !Friends.Paused && !Friends.Connecting;
-                var status = D.Line("*,Auto",hint,Friends.Paused ? resume : setup);
+                var actions = new WrapPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right };
+                actions.Children.Add(resume);
+                actions.Children.Add(retry);
+                actions.Children.Add(setup);
+                var status = Column(hint,actions);
                 status.Margin = new Thickness(9,10,8,6);
                 rows.Children.Insert(0,status);
             }

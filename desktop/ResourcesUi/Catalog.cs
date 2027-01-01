@@ -19,6 +19,7 @@ internal sealed record ResourceFile(string Id, string Version, string Name, stri
     // Modrinth's "name" is the human-readable range label (e.g. "[1.21] Fabric API ...").
     // It differs from Version (version_number) and Name (the jar filename).
     public string Display { get; init; } = "";
+    internal bool FromBuilder { get; init; }
     public bool Supports(string game, string loader) =>
         (game.Length == 0 || Games.Contains(game, StringComparer.OrdinalIgnoreCase)) &&
         (loader.Length == 0 || Loaders.Contains(loader, StringComparer.OrdinalIgnoreCase));
@@ -35,16 +36,15 @@ internal static class JsonValues
 
 // The Builder service uses the Modrinth v2 data model, but project IDs, credentials,
 // history and download trust boundaries remain independent for each catalogue.
-internal sealed class Catalog(DesktopContext context)
+internal sealed class Catalog(DesktopContext context, HttpClient? builderClient = null, string? publicBuilderKey = null)
 {
     private const int PageSize = 20;
-    private const string BuilderHost = "www.ddmine.qd.je";
     private static readonly HttpClient Api = new(new HttpClientHandler { AllowAutoRedirect = false, UseCookies = false })
     {
         Timeout = TimeSpan.FromSeconds(30), MaxResponseContentBufferSize = 32 * 1024 * 1024
     };
 
-    private string BuilderKey => context.BuilderKey.Trim();
+    private string BuilderKey => (publicBuilderKey ?? DesktopContext.PublicBuilderKey).Trim();
     private static string Escape(string argument) => Uri.EscapeDataString(argument);
 
     private static string Id(string id) => Regex.IsMatch(id, @"\A[A-Za-z0-9_-]{1,100}\z")
@@ -71,7 +71,7 @@ internal sealed class Catalog(DesktopContext context)
         string origin = source switch
         {
             Source.CurseForge => "https://api.curseforge.com/v1/",
-            Source.Builder => $"https://{BuilderHost}/api/launcher/v2/",
+            Source.Builder => BuilderEndpoint.Home + "api/launcher/v2/",
             Source.Modrinth => mirror ? "https://mod.mcimirror.top/modrinth/v2/" : "https://api.modrinth.com/v2/",
             _ => throw new ArgumentOutOfRangeException(nameof(source))
         };
@@ -85,7 +85,8 @@ internal sealed class Catalog(DesktopContext context)
             message.Headers.Add("x-api-key", key);
         }
         if (post != null) message.Content = JsonContent.Create(post);
-        using var response = await Api.SendAsync(message, ct).ConfigureAwait(false);
+        var transport = source == Source.Builder ? builderClient ?? BuilderEndpoint.Client : Api;
+        using var response = await transport.SendAsync(message, ct).ConfigureAwait(false);
         response.EnsureSuccessStatusCode();
         var json = JsonNode.Parse(await response.Content.ReadAsStringAsync(ct).ConfigureAwait(false));
         return json ?? throw new InvalidDataException("Missing catalog response");
@@ -179,7 +180,7 @@ internal sealed class Catalog(DesktopContext context)
         var projects = result["hits"].Rows().Select(hit => WikiAliases.Identify(new Project(q.Kind, source,
             Id(hit.Field("project_id").Length == 0 ? hit.Field("id") : hit.Field("project_id")), hit.Field("title"),
             hit.Field("author"), hit.Field("description"), hit.Number("downloads"),
-            source == Source.Builder ? $"https://{BuilderHost}/" : $"https://modrinth.com/{type}/{Escape(hit.Field("slug"))}", hit.Field("icon_url")), hit.Field("slug"), language)).ToList();
+            source == Source.Builder ? BuilderEndpoint.Home : $"https://modrinth.com/{type}/{Escape(hit.Field("slug"))}", hit.Field("icon_url")), hit.Field("slug"), language)).ToList();
         return new(projects, projects.Count > 0 && offset + projects.Count < result.Number("total_hits"), []);
     }
 
@@ -193,7 +194,7 @@ internal sealed class Catalog(DesktopContext context)
                 row.Field("summary"), row.Number("downloadCount"), row["links"].Field("websiteUrl"), row["logo"].Field("thumbnailUrl"));
         }
         return new(Kind.Mod, source, id, data.Field("title"), data.Field("author"), data.Field("description"),
-            data.Number("downloads"), source == Source.Builder ? $"https://{BuilderHost}/" : $"https://modrinth.com/mod/{id}", data.Field("icon_url"));
+            data.Number("downloads"), source == Source.Builder ? BuilderEndpoint.Home : $"https://modrinth.com/mod/{id}", data.Field("icon_url"));
     }
 
     public async Task<List<ResourceFile>> Versions(Project p, CancellationToken ct)
@@ -263,18 +264,15 @@ internal sealed class Catalog(DesktopContext context)
         string url = file.Field("url");
         if (builder)
         {
-            if (!Uri.TryCreate(url, UriKind.Absolute, out var address) || address.Host != BuilderHost || !address.IsDefaultPort ||
-                address.UserInfo.Length != 0 || address.Scheme is not ("https" or "http") ||
-                !address.AbsolutePath.StartsWith("/links/dl/", StringComparison.Ordinal) ||
-                !address.AbsolutePath.EndsWith(".jar", StringComparison.OrdinalIgnoreCase) ||
+            if (!Uri.TryCreate(url, UriKind.Absolute, out var address) || !BuilderEndpoint.IsJar(address) ||
                 file.Number("size") <= 0 || sha.Length is not (40 or 128) || !sha.All(Uri.IsHexDigit))
                 return null;
-            url = new UriBuilder(address) { Scheme = "https", Port = -1 }.Uri.AbsoluteUri;
+            url = BuilderEndpoint.Http(address).AbsoluteUri;
         }
         return new(row.Field("id"), row.Field("version_number"), file.Field("filename"), url, file.Number("size"), sha,
             row["game_versions"].Strings(), row["loaders"].Strings(), row.Field("date_published"), row.Field("version_type"),
             row["dependencies"].Rows().Where(d => d.Field("dependency_type") == "required").Select(d => d.Field("project_id"))
-                .Where(id => id.Length > 0).ToArray()) { Display = row.Field("name") };
+                .Where(id => id.Length > 0).ToArray()) { Display = row.Field("name"), FromBuilder = builder };
     }
 
     private static bool IsNewer(ResourceFile old, ResourceFile next, string game, string loader) =>

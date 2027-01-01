@@ -11,8 +11,8 @@ namespace JimmCL.Desktop;
 
 public sealed partial class MainWindow
 {
-    // PageOtherAbout.xaml and JimmBranding.vb define the order, wording and artwork.
-    // The desktop build keeps the original launcher credits separate from port dependencies.
+    const string AboutWebsite = "https://jimmcl.yjlt.top/";
+    const string AboutGroupNumber = "1135741043";
     const string AboutPcl = "https://github.com/Meloong-Git/PCL";
     const string AboutCommunity = "https://github.com/PCL-Community/PCL-CE";
     const string AboutApache = "https://www.apache.org/licenses/LICENSE-2.0";
@@ -66,10 +66,16 @@ public sealed partial class MainWindow
         return image;
     }
 
-    void AboutPerson(Grid list,int row,string art,string name,string description,Button? link = null)
+    static Grid AboutPeople() => new() { ColumnDefinitions = new("40,*,150"), Margin = new Thickness(6,2,6,0) };
+
+    void AboutPerson(Grid list,string art,string name,string description,Button link,Control? metadata = null)
     {
+        int row = list.RowDefinitions.Count;
+        list.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto, MinHeight = 52 });
         Cell(list,AboutArt(art),row);
-        var title = Text(name,14);
+        Control title = Text(name,14);
+        if (metadata != null)
+            title = new WrapPanel { ItemSpacing = 10, LineSpacing = 2, Children = { title, metadata } };
         var subtitle = Text(description,12);
         subtitle.Opacity = .67;
         var labels = new StackPanel
@@ -78,32 +84,34 @@ public sealed partial class MainWindow
             Margin = new Thickness(5,3,12,3), Children = { title,subtitle }
         };
         if (name == Branding.Developer) labels.Name = "ItemAboutJimmAuthor";
-        if (link == null) Grid.SetColumnSpan(labels,2);
         Cell(list,labels,row,1);
-        if (link != null)
-        {
-            link.VerticalAlignment = VerticalAlignment.Center;
-            Cell(list,link,row,2);
-        }
+        link.VerticalAlignment = VerticalAlignment.Center;
+        link.HorizontalAlignment = HorizontalAlignment.Stretch;
+        link.Height = 35;
+        Cell(list,link,row,2);
     }
 
     Control AboutPage()
     {
-        var authors = new Grid { ColumnDefinitions = new("40,*,150"), RowDefinitions = new("50,45"), Margin = new Thickness(6,2,6,0) };
-        AboutPerson(authors,0,"Heads/LTCat.jpg",Branding.OriginalAuthor,
-            T("PCL 原作者","Original author of PCL","PCL 原作者"),AboutLink(T("PCL 仓库","PCL repository","PCL 儲存庫"),AboutPcl));
-        AboutPerson(authors,1,"Branding/Developer.jpg",Branding.Developer,
+        var authors = AboutPeople();
+        AboutPerson(authors,"Branding/Developer.jpg",Branding.Developer,
             T("JimmCL 的开发者","Developer of JimmCL","JimmCL 的開發者"),
             AboutLink(T("GitHub 仓库","GitHub repository","GitHub 儲存庫"),Branding.RepositoryUrl));
+        AboutPerson(authors,"Heads/LTCat.jpg",Branding.OriginalAuthor,
+            T("PCL 原作者","Original author of PCL","PCL 原作者"),AboutLink(T("PCL 仓库","PCL repository","PCL 儲存庫"),AboutPcl));
         var about = Card(Text(T("关于","About","關於"),17),authors);
 
-        var logo = new Grid { ColumnDefinitions = new("50,15,*") };
+        var logo = new Grid { ColumnDefinitions = new("50,15,*,150") };
         logo.Children.Add(AboutArt("Branding/JimmCL.png",true));
         var product = new TextBlock { Text = Branding.ProductName, FontSize = 22, FontWeight = FontWeight.SemiBold };
         var version = Text(updates.DisplayVersion);
         version.Name = "LabAboutVersion";
         version.Opacity = .72;
-        Cell(logo,new StackPanel { Spacing = 2, VerticalAlignment = VerticalAlignment.Center, Children = { product,version } },0,2);
+        var website = AboutLink(T("官方网站","Official website","官方網站"),AboutWebsite,true);
+        website.Name = "BtnAboutWebsite";
+        website.Cursor = new Avalonia.Input.Cursor(Avalonia.Input.StandardCursorType.Hand);
+        var details = new WrapPanel { ItemSpacing = 12, LineSpacing = 2, Children = { version,website } };
+        Cell(logo,new StackPanel { Spacing = 2, VerticalAlignment = VerticalAlignment.Center, Children = { product,details } },0,2);
         var summary = Text(T("把自己想用的小功能塞进 PCL，慢慢改成顺手的样子喵",
             "A few things I wanted in PCL, one small change at a time.",
             "把自己想用的小功能塞進 PCL，慢慢改成順手的樣子喵"));
@@ -118,13 +126,13 @@ public sealed partial class MainWindow
         };
         var update = ActionButton(T("软件更新","Software updates","軟體更新"),() => Navigate("updates"));
         update.Name = "BtnAboutUpdate";
-        update.Width = 130;
-        update.Height = 34;
-        update.HorizontalAlignment = HorizontalAlignment.Left;
+        update.Height = 35;
+        update.HorizontalAlignment = HorizontalAlignment.Stretch;
+        Cell(logo,update,0,3);
         var introduction = Card(new StackPanel
         {
             Margin = new Thickness(6,9,6,4), Spacing = 14,
-            Children = { logo,summary,notice,update }
+            Children = { logo,summary,notice }
         });
 
         var terms = AboutLink(T("查看 JimmCL 条款","JimmCL terms","檢視 JimmCL 條款"),Branding.RepositoryUrl + "/blob/main/JIMMCL-TERMS.md");
@@ -141,74 +149,56 @@ public sealed partial class MainWindow
                 AboutLink(T("赞助原作者","Support the PCL author","贊助原作者"),"https://meloong.com/afd/a/LTCat",true)
             }
         };
-        const string groupNumber = "1135741043";
-        var website = AboutLink("https://jimmcl.yjlt.top/", "https://jimmcl.yjlt.top/", true);
-        website.Name = "BtnAboutWebsite";
-        var copyGroup = Click(T("复制群号","Copy group number","複製群號"), () => { });
-        copyGroup.Name = "BtnAboutCopyGroup";
-        copyGroup.Click += async (_,_) =>
+        var support = Card(Text(T("使用条款与支持","Terms and support","使用條款與支援"),17),
+            new StackPanel { Margin = new Thickness(10,2,10,4), Spacing = 12, Children = { actions,links } });
+        var acknowledgements = Card(Text(T("特别鸣谢","Special thanks","特別鳴謝"),17),AboutAcknowledgements());
+        var licenses = new StackPanel { Margin = new Thickness(24,2,24,18), Spacing = 18 };
+        var copyright = MyCard.Collapsible(T("许可与版权声明","Licenses and copyright","授權與著作權聲明"),licenses,
+            populate: () => FillAboutCredits(licenses));
+        return Scroll(about,introduction,acknowledgements,support,AboutPort(),copyright);
+    }
+
+    Control AboutAcknowledgements()
+    {
+        var list = AboutPeople();
+        list.Name = "AboutAcknowledgements";
+        var copyGroup = ActionButton(T("复制群号","Copy group number","複製群號"), async () =>
         {
             try
             {
                 if (Clipboard is not { } clipboard) throw new InvalidOperationException();
-                await clipboard.SetTextAsync(groupNumber);
+                await clipboard.SetTextAsync(AboutGroupNumber);
                 Report(T("已复制 QQ 群号。","QQ group number copied.","已複製 QQ 群號。"));
             }
             catch (Exception)
             {
                 Report(T("无法复制，请手动选择群号。","Could not copy. Select the number manually.","無法複製，請手動選取群號。"), HintKind.Red);
             }
-        };
-        var community = new WrapPanel
+        });
+        copyGroup.Name = "BtnAboutCopyGroup";
+        var number = new SelectableTextBlock
         {
-            ItemSpacing = 12, LineSpacing = 6,
-            Children =
-            {
-                new SelectableTextBlock { Text = T("QQ 交流群 ","QQ community group ","QQ 交流群 ") + groupNumber,
-                    VerticalAlignment = VerticalAlignment.Center },
-                copyGroup, website
-            }
+            Text = T("QQ 群 ","QQ group ","QQ 群 ") + AboutGroupNumber,
+            FontSize = 12, Opacity = .67, VerticalAlignment = VerticalAlignment.Center
         };
-        var support = Card(Text(T("使用条款与支持","Terms and support","使用條款與支援"),17),
-            new StackPanel { Margin = new Thickness(10,2,10,4), Spacing = 12, Children = { actions,community,links } });
-        var acknowledgements = Card(Text(T("特别鸣谢","Special thanks","特別鳴謝"),17),AboutAcknowledgements());
-        var licenses = new StackPanel { Margin = new Thickness(24,2,24,18), Spacing = 18 };
-        var copyright = MyCard.Collapsible(T("许可与版权声明","Licenses and copyright","授權與著作權聲明"),licenses,
-            populate: () => FillAboutCredits(licenses));
-        return Scroll(about,introduction,support,acknowledgements,AboutPort(),copyright);
-    }
-
-    Control AboutAcknowledgements()
-    {
-        var list = new Grid { ColumnDefinitions = new("40,*,150"), Margin = new Thickness(6,2,6,0) };
-        for (int i = 0; i < 10; i++) list.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto, MinHeight = 45 });
-        AboutPerson(list,0,"Heads/bangbang93.png","bangbang93",
+        AboutPerson(list,"Branding/JimmCL.png","JimmCL 0x01",
+            T("感谢一群的沙雕网友们一直以来对我们的支持和鼓励！",
+                "Thanks to everyone in our first QQ group for cheering us on and making us laugh along the way!",
+                "感謝一群的沙雕網友們一直以來對我們的支持和鼓勵！"),copyGroup,number);
+        AboutPerson(list,"Heads/bangbang93.png","bangbang93",
             T("提供 BMCLAPI 镜像源和 Forge 安装工具，详见 bmclapi.bangbang93.com",
                 "Provides the BMCLAPI mirror and Forge installer at bmclapi.bangbang93.com.",
                 "提供 BMCLAPI 鏡像來源與 Forge 安裝工具，詳見 bmclapi.bangbang93.com"),
             AboutLink(T("赞助镜像源","Support the mirror","贊助鏡像來源"),"https://meloong.com/afd/a/bangbang93"));
-        AboutPerson(list,1,"Heads/wiki.png",T("MC 百科","MC百科","MC 百科"),
+        AboutPerson(list,"Heads/wiki.png",T("MC 百科","MC百科","MC 百科"),
             T("提供了 Mod 名称的中文翻译和更多相关信息！","Chinese translations of mod names and additional details.","提供了 Mod 名稱的中文翻譯與更多相關資訊！"),
             AboutLink(T("打开百科","Open the wiki","開啟百科"),"https://www.mcmod.cn"));
-        AboutPerson(list,2,"Heads/z0z0r4.png","z0z0r4",
+        AboutPerson(list,"Heads/z0z0r4.png","z0z0r4",
             T("提供了 MCIM 社区资源镜像源和帮助库图床！","The MCIM community resource mirror and image hosting for Help.","提供了 MCIM 社群資源鏡像來源與說明庫圖片託管！"),
             AboutLink(T("MCIM 主页","MCIM home","MCIM 首頁"),"https://github.com/mcmod-info-mirror"));
-        AboutPerson(list,3,"Terracotta","Terracotta · Burning_TNT",
+        AboutPerson(list,"Terracotta","Terracotta · Burning_TNT",
             T("使用陶瓦联机分享游戏世界","World sharing with Terracotta multiplayer.","使用陶瓦連線分享遊戲世界"),
             AboutLink(T("GitHub 页面","GitHub page","GitHub 頁面"),"https://github.com/burningtnt/Terracotta"));
-        AboutPerson(list,4,"Heads/ChongQing.png",T("重庆大学开源软件镜像站","Chongqing University Open Source Mirror","重慶大學開源軟體鏡像站"),
-            T("提供了 PCL 启动器及 Minecraft 部分开源项目的镜像分发！","Mirrors PCL and selected open-source Minecraft projects.","提供 PCL 啟動器與部分 Minecraft 開源專案的鏡像分發！"),
-            AboutLink(T("打开镜像站","Visit mirror","開啟鏡像站"),"https://mirrors.cqu.edu.cn/"));
-        AboutPerson(list,5,"Heads/00ll00.png","00ll00",
-            T("提供了 Java Launch Wrapper 和一些重要服务支持！","Java Launch Wrapper and support for key services.","提供了 Java Launch Wrapper 與一些重要服務支援！"));
-        AboutPerson(list,6,"Heads/Patrick.png","Patrick",
-            T("设计并制作了 PCL 图标，让我从做图标的水深火热中得到了解脱……","Designed and created the PCL icon.","設計並製作了 PCL 圖示，讓我從做圖示的水深火熱中得到了解脫……"));
-        AboutPerson(list,7,"Heads/Hao_Tian.jpg","Hao_Tian",
-            T("在内测中找出了一大堆没人想得到的诡异 Bug，有非同寻常的 Bug 体质","Found an extraordinary number of unexpected bugs in private testing.","在內測中找出了一大堆沒人想得到的詭異 Bug，有非同尋常的 Bug 體質"));
-        AboutPerson(list,8,"Heads/MCBBS.png",T("Minecraft 中文论坛","Minecraft Chinese Forum","Minecraft 中文論壇"),
-            T("虽然已经关站了，但感谢此前提供了 MCBBS 镜像源……","For providing the former MCBBS mirror.","雖然已經關站了，但感謝此前提供了 MCBBS 鏡像來源……"));
-        AboutPerson(list,9,"Heads/PCL2.png",T("PCL 内群的各位","PCL’s private testing group","PCL 內群的各位"),
-            T("感谢内群的沙雕网友们这么久以来对我和 PCL 的支持与鼓励！","For years of support and encouragement for PCL and its author.","感謝內群的沙雕網友們這麼久以來對我和 PCL 的支持與鼓勵！"));
         return list;
     }
 

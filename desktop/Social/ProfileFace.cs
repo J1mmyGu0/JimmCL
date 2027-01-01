@@ -41,6 +41,7 @@ internal static class ProfileFace
     internal static string Read(DesktopContext ctx)
     {
         if (LocalName(ctx).Length == 0) return "";
+        if (ctx.CurrentAppliedSkin is { } applied) return FromPng(applied);
         string key = TextureKey(ctx.Settings.ProfileSkin);
         if (key.Length == 0) return "";
         try

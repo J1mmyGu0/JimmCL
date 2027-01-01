@@ -20,6 +20,8 @@ public sealed partial class MainWindow
         "friends" => HomeFriends(),
         "shortcuts" => HomeShortcuts(),
         "simple-home" => SimpleHome(),
+        "playtime" => WeeklyPlaytimeCard(),
+        "launches" => LaunchCountsCard(),
         "saved-home" => LegacyHomeContent() ?? new Border(),
         _ when CommunityCard.Find(spec.Kind) is { } source => CommunityPage(source),
         _ => InlineCard(spec.Markup) ?? Text(BadCardText)

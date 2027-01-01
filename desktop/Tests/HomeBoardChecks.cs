@@ -28,7 +28,7 @@ internal static class HomeBoardChecks
         }
         void Settle() => pump(motion ? 680 : 35);
         Button Add() => Named<Button>(w,"BtnAddHomeCard");
-        StackPanel Board() => w.GetVisualDescendants().OfType<StackPanel>().Single(c => c.Name == "HomeCards");
+        Panel Board() => w.GetVisualDescendants().OfType<Panel>().Single(c => c.Name == "HomeCards");
         HomeCardSpec[] Saved() => LocalState.Load(ctx.Data).HomeCards.ToArray();
         void CheckOrder(params string[] kinds)
         {
@@ -90,6 +90,9 @@ internal static class HomeBoardChecks
             WindowChromeChecks.CheckWindow(picker,require,"card picker");
             require(HomeCardSpec.Kinds.All(k => Button("ToggleCard_" + k).IsEffectivelyEnabled),
                 "all card choices in the owned picker");
+            require(Button("CardChoice_playtime").Tag is HomeCardSpec { Hidden:true } &&
+                Button("CardChoice_launches").Tag is HomeCardSpec { Hidden:true } && Saved().Length == 0,
+                "statistics cards are available but remain off until explicitly added");
             Shot("card-picker");
             var width = picker.Width;
             bool TwoColumns() => Math.Abs(Button("CardChoice_news").TranslatePoint(default,picker)!.Value.Y -
@@ -116,6 +119,25 @@ internal static class HomeBoardChecks
             Toggle("friends");
             CheckOrder("shortcuts","news","tips","changes","version","friends");
 
+            Toggle("playtime");
+            Toggle("launches");
+            CheckOrder("shortcuts","news","tips","changes","version","friends","playtime","launches");
+            var statisticGrip = Named<Button>(Named<MyCard>(w,"HomeCard_launches"),"MoveHomeCard");
+            statisticGrip.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Up });
+            CheckOrder("shortcuts","news","tips","changes","version","friends","launches","playtime");
+            statisticGrip.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Down });
+            CheckOrder("shortcuts","news","tips","changes","version","friends","playtime","launches");
+            Toggle("playtime");
+            CheckOrder("shortcuts","news","tips","changes","version","friends","launches");
+            require(Saved()[^2] is { Kind:"playtime", Hidden:true },"hiding playtime retains its saved position");
+            Toggle("playtime");
+            CheckOrder("shortcuts","news","tips","changes","version","friends","playtime","launches");
+            Toggle("playtime");
+            Toggle("launches");
+            CheckOrder("shortcuts","news","tips","changes","version","friends");
+            require(Saved().TakeLast(2).All(item => item.Hidden),"both statistics choices remember their closed state");
+            int savedBeforeCustom = Saved().Length;
+
             Toggle("custom");
             require(!Save().IsEnabled && Title().MaxLength == 40 && Code().MaxLength == HomeCardSpec.MaxMarkup,
                 "custom editor requires a title and bounds both fields");
@@ -128,11 +150,13 @@ internal static class HomeBoardChecks
                 PreviewChange(() => Preview().Child != previous && !Save().IsEnabled &&
                     Visible<TextBlock>(Preview()).Any(t => t.Text?.Contains("HTTPS") == true),
                     "reject unsupported markup and insecure links: " + invalid);
-                require(Saved().Length == 6,"invalid preview never adds a card");
+                require(Saved().Length == savedBeforeCustom,"invalid preview never adds a card");
             }
             const string note = "出发前，记得带上地图和火把。";
             const string markup = "<TextBlock Text=\"" + note + "\" />";
             Code().Text = markup;
+            Press(Button("HomeIcon_playtime"));
+            Press(Button("HomeIcon_launches"));
             Press(Button("HomeIcon_version"));
             Wait(() => Save().IsEnabled && Has(Preview(),note) && Has(Preview(),"冒险计划"),"live custom card preview");
             Shot("card-editor");
@@ -158,7 +182,8 @@ internal static class HomeBoardChecks
             PreviewChange(() => Save().IsEnabled && Has(Preview(),"记得带指南针。"),"edit a hidden card");
             Press(Save());
             expected = expected with { Title = "远行清单",Markup = revised,Hidden = true };
-            require(Saved() is { Length:7 } saved && saved[^1] == expected && !Has(Board(),expected.Title),
+            var saved = Saved();
+            require(saved.Length == savedBeforeCustom + 1 && saved[^1] == expected && !Has(Board(),expected.Title),
                 "repeat edits preserve hidden status and icon without appending duplicates");
             Press(SavedToggle());
             CheckOrder("shortcuts","news","tips","changes","version","friends","custom");

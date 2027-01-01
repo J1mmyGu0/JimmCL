@@ -122,6 +122,11 @@ public sealed partial class MainWindow
                 break;
             case "link-settings": S.LinkPlayerName = ""; break;
             case "appearance":
+                if (S.CommunityTheme != null) new Themes.CommunityThemeStore(ctx.Data).RestorePreviousAppearance(S);
+                S.WindowShape = new();
+                S.LastGlass = null; S.LastGlassCard = null; S.LastLayoutRadius = null;
+                S.TwoColumnHome = S.RoundedLayout = false;
+                S.LayoutRadius = 18;
                 S.Theme = 42; S.Font = S.MotdFont = S.Background = "";
                 S.ShowStartupLogo = true; S.LogoMode = 1; S.LogoImage = S.LogoText = "";
                 S.HomeMode = S.HomePreset = 0; S.HomeUrl = "";
@@ -315,12 +320,12 @@ public sealed partial class MainWindow
             body.Children.Add(row);
         }
         Add(T("主页面","Pages","主頁面"),("top-install",T("下载","Download","下載")),("top-rooms",T("社交","Social","社交")),
-            ("top-settings",T("设置","Settings","設定")),("top-help",T("更多","More","更多")));
+            ("top-help",T("更多","More","更多")),("top-profile",T("我的","Me","我的")),("top-settings",T("设置","Settings","設定")));
         Add(T("社交 子页面","Social","社交 子頁面"),("friends",FriendsTitle),("rooms",T("联机","Multiplayer","連線")),
             ("servers",T("服务器","Servers","伺服器")));
+        Add(T("更多 子页面","More","更多 子頁面"),("about",T("关于与鸣谢","About","關於與鳴謝")),("help",T("帮助","Help","說明")),("tools",T("百宝箱","Toolbox","百寶箱")));
         Add(T("设置 子页面","Settings","設定 子頁面"),("settings",T("启动","Launch","啟動")),("link-settings",T("联机","Multiplayer","連線")),
             ("appearance",T("个性化","Appearance","個人化")),("system",T("其他","Other","其他")));
-        Add(T("更多 子页面","More","更多 子頁面"),("help",T("帮助","Help","說明")),("about",T("关于与鸣谢","About","關於與鳴謝")),("tools",T("百宝箱","Toolbox","百寶箱")));
         Add(T("特定功能","Features","特定功能"),("mail",T("邮箱隐藏","Hide email","信箱隱藏")),("version",T("版本管理","Versions","版本管理")),
             ("mod-update",T("Mod 更新","Mod updates","Mod 更新")),("hiding",T("功能隐藏","Hide features","功能隱藏")),("modify",T("版本修改","Modify","版本修改")));
         var card = SetupCard(T("功能隐藏","Hide features","功能隱藏"),body);

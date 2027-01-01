@@ -82,6 +82,7 @@ internal sealed class Accounts(DesktopContext context)
 
     void ClearProfile()
     {
+        context.ClearAppliedSkin();
         session = null;
         context.Settings.Microsoft = false;
         context.Settings.ProfileIssuer = "";

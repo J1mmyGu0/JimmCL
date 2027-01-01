@@ -9,7 +9,16 @@
 
 JimmCL is a Minecraft Java Edition launcher for Windows, macOS and Linux. **叶满径** maintains this independent fork of [Plain Craft Launcher](https://github.com/Meloong-Git/PCL) by **龙腾猫跃**. **Version 2.0 moves the desktop interface to Avalonia** and keeps support for existing Minecraft folders, saves and per-instance isolation.
 
-**[v2.0.004](https://github.com/J1mmyGu0/JimmCL/releases/latest) · Windows x64 (EXE, .NET 10) · macOS (Apple silicon and Intel) · Linux x64 & ARM64**
+**[v2.0.005](https://github.com/J1mmyGu0/JimmCL/releases/latest) · Windows x64 (EXE, .NET 10) · macOS (Apple silicon and Intel) · Linux x64 & ARM64**
+
+## What's new in v2.0.005
+
+- Open **Me** between More and Settings to see playtime this week, this year and all time, plus launch counts. You can also add the weekly chart and launch counts to Home. Records stay on this device. Tracking stops when you quit JimmCL.
+- In **Settings → Personalization**, toggle Liquid Glass (Beta), rounded corners and two-column cards independently. Try the [glass preset](docs/themes/jimmcl-glass.json) without changing your blue theme or moving your cards.
+- Drop a modpack, mods or a skin onto the window. The wardrobe previews capes and elytra side by side and refreshes your avatar after a skin change. Signing in during a download now explains when to retry.
+- On Windows, run JimmCL once to enable [page links](desktop/Protocol.md) such as `JimmCL://network`, `JimmCL://setting` and `JimmCL://me`.
+
+Builder (构筑者) uses unencrypted HTTP. Use another catalog if you cannot verify the download.
 
 <details>
 <summary>Which Linux download should I choose?</summary>
