@@ -23,6 +23,11 @@ namespace JimmCL.Desktop;
 
 public sealed partial class MainWindow
 {
+    // Avalonia's Win32 popup width truncation at fractional scaling can make a
+    // wrapped Tooltip move its last glyph to a clipped second line (#23042).
+    // Keep the short version captions on one line.
+    static TextBlock VersionTooltip(string text) => new() { Text = text, TextWrapping = TextWrapping.NoWrap };
+
     // Adapted from PCL-Community/PCL-CE AnimationService/MySkin/MyRadioButton timing
     // behavior, reduced to a frame clock so the launch panel does not need the
     // CE animation infrastructure.
@@ -318,7 +323,7 @@ public sealed partial class MainWindow
         launch.UseLayoutRounding = false;
         launch.Classes.Add("launchAction");
         AutomationProperties.SetName(launch,game.Text!);
-        ToolTip.SetTip(launch,caption);
+        ToolTip.SetTip(launch,VersionTooltip(caption));
         Cell(panel,launch,2);
         var select = ActionButton(T("版本选择","Select version","版本選擇"),() => Navigate("instances"));
         select.HorizontalAlignment = HorizontalAlignment.Stretch;

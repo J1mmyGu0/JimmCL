@@ -8,6 +8,7 @@ using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using JimmCL.Desktop.Gallery;
+using NumericText = JimmCL.Desktop.ResourcesUi.NumericText;
 
 namespace JimmCL.Desktop;
 
@@ -146,6 +147,7 @@ public sealed partial class MainWindow
             var item = items[index];
             counter.Text = string.Format(CultureInfo.CurrentCulture, "{0} / {1}", index + 1, items.Count);
             filename.Text = item.FileName;
+            NumericText.UseLegibleBoldFace(filename);
             details.Text = $"{label} · {item.TakenUtc.ToLocalTime():yyyy/MM/dd HH:mm}";
             ToolTip.SetTip(filename, item.Path);
             previous.IsVisible = next.IsVisible = items.Count > 1;

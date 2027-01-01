@@ -9,6 +9,7 @@ using Avalonia.Media.Imaging;
 using Avalonia.Threading;
 using JimmCL.Desktop.Gallery;
 using D = JimmCL.Desktop.ResourcesUi.DownloadStyle;
+using NumericText = JimmCL.Desktop.ResourcesUi.NumericText;
 
 namespace JimmCL.Desktop;
 
@@ -119,7 +120,7 @@ public sealed partial class MainWindow
             icon.HorizontalAlignment = HorizontalAlignment.Left;
             heading.Children.Add(icon);
             heading.Children.Add(titleText);
-            titleText.Text = global ? T("全部文件夹", "All folders", "全部資料夾") : versionLabel;
+            SetTitle(global ? T("全部文件夹", "All folders", "全部資料夾") : versionLabel);
             if (!global)
             {
                 pathText.Text = folder;
@@ -323,13 +324,19 @@ public sealed partial class MainWindow
             }
         }
 
+        void SetTitle(string text)
+        {
+            titleText.Text = text;
+            NumericText.UseLegibleBoldFace(titleText);
+        }
+
         void UpdateHeader()
         {
             if (global)
             {
                 if (selectedSource != null && sourceMap.TryGetValue(selectedSource, out var source))
                 {
-                    titleText.Text = source.Label;
+                    SetTitle(source.Label);
                     subtitleText.Text = Format(T("{0} 张截图", "{0} screenshots", "{0} 張截圖"), source.Count);
                     pathText.Text = source.Folder;
                     pathText.IsVisible = true;
@@ -339,7 +346,7 @@ public sealed partial class MainWindow
                 }
                 else
                 {
-                    titleText.Text = T("全部文件夹", "All folders", "全部資料夾");
+                    SetTitle(T("全部文件夹", "All folders", "全部資料夾"));
                     subtitleText.Text = scan == null ? T("正在读取截图…", "Loading screenshots…", "正在讀取截圖…")
                         : Format(T("共 {0} 张 · {1} 个文件夹", "{0} screenshots · {1} folders", "共 {0} 張 · {1} 個資料夾"),
                             scan.Items.Count, sources.Count);
@@ -348,7 +355,7 @@ public sealed partial class MainWindow
                 }
                 return;
             }
-            titleText.Text = versionLabel;
+            SetTitle(versionLabel);
             subtitleText.Text = scan == null ? T("正在读取截图…", "Loading screenshots…", "正在讀取截圖…")
                 : Format(T("{0} 张截图", "{0} screenshots", "{0} 張截圖"), scan.Items.Count);
             pathText.Text = folder;
@@ -396,6 +403,7 @@ public sealed partial class MainWindow
                 Foreground = selected ? owner.Blue : D.Ink, TextTrimming = TextTrimming.CharacterEllipsis,
                 VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(8, 0, 6, 0)
             };
+            NumericText.UseLegibleBoldFace(name);
             var number = D.Caption(count.ToString(CultureInfo.InvariantCulture), 11.5, true);
             var row = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto") };
             row.Children.Add(icon);
