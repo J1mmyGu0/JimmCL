@@ -22,7 +22,7 @@ Do not extract such identifiers or credentials from a JimmCL release without aut
 
 Authorization must come from a party entitled to grant it and is subject to the service provider's terms. A publicly visible client ID does not authorize another program to use it to impersonate JimmCL.
 
-JimmCL's maintainer will pursue confirmed violations through lawful means, which may include seeking cessation of the violation, notifying the relevant service provider, or pursuing other legal remedies.
+JimmCL's maintainer will pursue confirmed violations of Section 6 or 7 through lawful means, which may include seeking cessation of the violation, notifying the relevant service provider, or pursuing other legal remedies.
 
 7. Reverse engineering and unpacking release builds
 To the extent restrictions are permitted by applicable law, reverse engineering, decompiling, disassembling, or unpacking the compiled programs and their internals in an official JimmCL Release is prohibited unless separately authorized.

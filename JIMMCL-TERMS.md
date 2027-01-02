@@ -24,7 +24,7 @@ JimmCL 使用独立的本机配置和账号缓存。在线登录、下载、资�
 
 相关授权须来自有权授予授权的一方，并遵守服务提供方的条款。即使某个客户端 ID 公开可见，其他程序也无权据此冒用它。
 
-对查实的违规行为，JimmCL 维护者将依法追究责任，并可依法要求停止违规行为、通知相关服务提供方或寻求其他救济。
+对查实的违反第 6 条或第 7 条的行为，JimmCL 维护者将依法追究责任，并可要求停止违规、通知相关服务提供方或寻求其他救济。
 
 ### 7. 发布版的逆向与解包
 在适用法律允许限制的范围内，除非另获授权，禁止对 JimmCL 官方 Release 的已编译程序及其内部内容进行逆向工程、反编译、反汇编或逆向解包。
@@ -60,7 +60,7 @@ Do not extract such identifiers or credentials from a JimmCL release without aut
 
 Authorization must come from a party entitled to grant it and is subject to the service provider's terms. A publicly visible client ID does not authorize another program to use it to impersonate JimmCL.
 
-JimmCL's maintainer will pursue confirmed violations through lawful means, which may include seeking cessation of the violation, notifying the relevant service provider, or pursuing other legal remedies.
+JimmCL's maintainer will pursue confirmed violations of Section 6 or 7 through lawful means, which may include seeking cessation of the violation, notifying the relevant service provider, or pursuing other legal remedies.
 
 ### 7. Reverse engineering and unpacking release builds
 To the extent restrictions are permitted by applicable law, reverse engineering, decompiling, disassembling, or unpacking the compiled programs and their internals in an official JimmCL Release is prohibited unless separately authorized.
