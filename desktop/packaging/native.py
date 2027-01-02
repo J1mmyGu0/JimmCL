@@ -56,7 +56,7 @@ def contents(root, arch):
     entries = {item["path"]: item for item in data["files"]}
     if len(entries) != len(data["files"]) or not entries["JimmCL"]["executable"]:
         raise ValueError("Duplicate entries or non-executable launcher")
-    if "docs/PCL-LICENSE" not in entries and "LICENCE" not in entries:
+    if "docs/licenses/PCL-LICENSE" not in entries and "LICENCE" not in entries:
         raise ValueError("Missing PCL license notice")
     for required in ("JIMMCL-TERMS.md", "JimmCL.dll", "libcoreclr.so"):
         if required not in entries:

@@ -7,7 +7,7 @@
 <p align="center"><strong>A few things I wanted in PCL, one small change at a time.</strong></p>
 <p align="center"><a href="https://github.com/J1mmyGu0/JimmCL/releases/latest">Download on GitHub</a> · <a href="https://gitcode.com/J1mmyGu0/JimmCL/releases">GitCode mirror</a> · <a href="https://github.com/J1mmyGu0/JimmCL/issues">Report an issue</a></p>
 <p align="center"><a href="https://jimmcl.yjlt.top/">Official website</a> · QQ group <strong>1135741043</strong></p>
-<p align="center"><a href="LICENSES/LicenseRef-JimmCL-Source-1.0.txt">JimmCL Source License 1.0</a> · <a href="docs/PCL-LICENSE">PCL Limited Distribution License</a> · <a href="LICENSE.md">Component licenses</a></p>
+<p align="center"><a href="LICENSES/LicenseRef-JimmCL-Source-1.0.txt">JimmCL Source License 1.0</a> · <a href="docs/licenses/PCL-LICENSE">PCL Limited Distribution License</a> · <a href="LICENSE.md">Component licenses</a></p>
 
 Jimm Craft Launcher (JimmCL) is a Minecraft Java Edition launcher for Windows, macOS and Linux. **叶满径** independently maintains JimmCL, which includes code and assets from [Plain Craft Launcher](https://github.com/Meloong-Git/PCL) by **龙腾猫跃**. **Version 2.0 moves the desktop interface to Avalonia** and keeps support for existing Minecraft folders, saves and per-instance isolation.
 

@@ -8,7 +8,7 @@
 | --- | --- |
 | Running the launcher / 使用启动器 | [JimmCL terms of use · JimmCL 使用条款](JIMMCL-TERMS.md) |
 | Marked JimmCL code (play statistics and tests) / 已标注的原创代码（游玩统计及其测试） | [JimmCL Source License 1.0](LICENSES/LicenseRef-JimmCL-Source-1.0.txt) · [JimmCL 源码许可 1.0 中文版](#简体中文版) |
-| Original PCL code, fonts and images / PCL 原有代码、字体和图片 | [PCL Limited Distribution License · PCL 分发有限许可](docs/PCL-LICENSE) |
+| Original PCL code, fonts and images / PCL 原有代码、字体和图片 | [PCL Limited Distribution License · PCL 分发有限许可](docs/licenses/PCL-LICENSE) |
 | [PCL Community Edition adaptations](https://github.com/J1mmyGu0/JimmCL/blob/main/desktop/ThirdParty/Community/NOTICE.md) / PCL 社区版改编部分 | [Apache License 2.0](https://github.com/J1mmyGu0/JimmCL/blob/main/desktop/ThirdParty/Community/LICENSE) |
 | MeloongCore | [Apache License 2.0](https://github.com/J1mmyGu0/JimmCL/blob/main/upstream/MeloongCore/LICENSE.txt) |
 | Original Lucide icons / Lucide 原创图标 | [ISC License](https://github.com/J1mmyGu0/JimmCL/blob/main/desktop/ThirdParty/Lucide/LICENSE#L1) |

@@ -59,7 +59,7 @@
     <Content Include="../upstream/Plain Craft Launcher 2/Images/ReleaseTypes/*.*" Link="Images/ReleaseTypes/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="../upstream/Plain Craft Launcher 2/Images/Skins/*.*" Link="Images/Skins/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="../upstream/Plain Craft Launcher 2/Images/Branding/*.*" Exclude="$(ApplicationIcon)" Link="Images/Branding/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
-    <Content Include="../docs/PCL-LICENSE" Link="docs/PCL-LICENSE" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="../docs/licenses/PCL-LICENSE" Link="docs/licenses/PCL-LICENSE" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <Content Include="../JIMMCL-TERMS.md" Link="%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="../LICENSE.md;../LICENSING.md" Link="%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <Content Include="../LICENSES/MITNC-1.0.txt;../LICENSES/LicenseRef-JimmCL-Source-1.0.txt" Link="LICENSES/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
