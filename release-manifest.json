@@ -76,7 +76,7 @@
       "size": 787840
     }
   ],
-  "sourceCommit": "5f53702bc06be2734fd14e15fc8f206d5a116df7",
+  "sourceCommit": "39898ae9d60f0fcb4758d5aa2b9aa6c406b8c850",
   "prerelease": false,
   "notes": "Added the screenshot gallery, instance save management, crash summaries and external sign-in. Improved Liquid Glass animations and added compatibility hints for dropped resource packs.\n\nWindows requires .NET 10. macOS builds are unsigned and not notarized.\n\n简体：\n截图图库、存档管理、崩溃分析和外置登录都可以用了喵\n液态玻璃切换更顺滑，拖入材质包时也会显示包内格式和版本提醒喵\n\nWindows 需要 .NET 10。macOS 版本未签名，也未经 Apple 公证。\n\n繁體：\n截圖圖庫、存檔管理、當機分析與外部登入都可以用了喵\n液態玻璃切換更順暢，拖入資源包時也會顯示包內格式及版本提醒喵\n\nWindows 需要 .NET 10。macOS 版本未簽署，也未經 Apple 公證。\n\nRemoved Herobrine. / 移除了 Herobrine。",
   "macOS": [
