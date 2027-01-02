@@ -26,7 +26,7 @@ internal static class PaletteAppearanceChecks
         var settings = new DesktopSettings { Root = Path.Combine(root.FullName,"game"), Language = "en-US",
             Animations = false,ShowStartupLogo = false,UpdateMode = 2,HomeCards = [] };
         Directory.CreateDirectory(settings.Root);
-        File.WriteAllBytes(Path.Combine(root.FullName,"launcher-consent.v1"),[1]);
+        File.WriteAllBytes(Path.Combine(root.FullName,MainWindow.LauncherConsentFileName),[1]);
         bool glass = mode is "glass" or "glass-only";
         bool rounded = mode is not ("plain" or "imported" or "glass-only");
         int radius = mode == "rounded4" ? 4 : mode == "rounded18" ? 18 : 24;

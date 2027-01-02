@@ -41,7 +41,7 @@ internal static class MicrosoftLoginChecks
         {
             require(vault.SaveAsync(legacyKey, "legacy-fixture").GetAwaiter().GetResult() &&
                 vault.SaveAsync(secondKey, "second-fixture").GetAwaiter().GetResult(), "fixture vault unavailable");
-            File.WriteAllText(Path.Combine(root, "launcher-consent.v1"), "1");
+            File.WriteAllText(Path.Combine(root, MainWindow.LauncherConsentFileName), "1");
             var api = new FakeLogin(File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Images", "Skins", "Alex.png")));
             window = new MainWindow(root, settings, api);
             window.Show();

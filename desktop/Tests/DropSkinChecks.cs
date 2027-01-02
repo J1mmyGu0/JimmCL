@@ -129,7 +129,7 @@ internal static class DropSkinChecks
     static void CheckDropUi(string root, string fabric, string invalid, string pack, string skin, Action<bool, string> require)
     {
         string data = Path.Combine(root, "drop-ui"); Directory.CreateDirectory(data);
-        File.WriteAllText(Path.Combine(data, "launcher-consent.v1"), "ok");
+        File.WriteAllText(Path.Combine(data, MainWindow.LauncherConsentFileName), "ok");
         File.WriteAllText(Path.Combine(data, "resources-consent.v1"), "ok");
         var settings = Settings(data);
         string version = Path.Combine(settings.Root, "versions", "Fabric"); Directory.CreateDirectory(version);
@@ -240,7 +240,7 @@ internal static class DropSkinChecks
     static void CheckAvatar(string root, byte[] oldPng, byte[] newPng, Action<bool, string> require)
     {
         string data = Path.Combine(root, "avatar-ui"); Directory.CreateDirectory(data);
-        File.WriteAllText(Path.Combine(data, "launcher-consent.v1"), "ok");
+        File.WriteAllText(Path.Combine(data, MainWindow.LauncherConsentFileName), "ok");
         var settings = Settings(data);
         settings.Microsoft = true; settings.PreferMicrosoft = true; settings.ProfileIssuer = Accounts.Client;
         settings.ProfileUuid = Uuid; settings.ProfileName = "SkinFixture"; settings.ProfileSkin = OldUrl;

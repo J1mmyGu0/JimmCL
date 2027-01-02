@@ -43,7 +43,7 @@ internal static class SocialConnectionChecks
     static void CheckConfirmation(string language,Action<bool,string> require)
     {
         var root = Directory.CreateTempSubdirectory("jimmcl-join-confirm-");
-        File.WriteAllBytes(Path.Combine(root.FullName,"launcher-consent.v1"),[1]);
+        File.WriteAllBytes(Path.Combine(root.FullName,MainWindow.LauncherConsentFileName),[1]);
         var window = new MainWindow(root.FullName,Settings(root.FullName,language));
         try
         {

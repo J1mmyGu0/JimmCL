@@ -27,7 +27,7 @@ internal static class TitleSnowChecks
             Animations = true, ShowStartupLogo = false, UpdateMode = 2, UpdateRelease = false,
             UpdateSnapshot = false, CommunityTheme = glass, WindowShape = glass.WindowShape!, HomeCards = []
         };
-        File.WriteAllBytes(Path.Combine(dir.FullName,"launcher-consent.v1"),[1]);
+        File.WriteAllBytes(Path.Combine(dir.FullName,MainWindow.LauncherConsentFileName),[1]);
         var window = new MainWindow(dir.FullName,settings,new Offline());
         void Pump(int ms)
         {

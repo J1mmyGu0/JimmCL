@@ -34,7 +34,7 @@ internal static class AboutMenuChecks
             config.CommunityTheme = MainWindow.BuiltInAppearance(true,true,18);
             config.WindowShape = config.CommunityTheme.WindowShape!;
         }
-        File.WriteAllBytes(Path.Combine(temp.FullName,"launcher-consent.v1"),[1]);
+        File.WriteAllBytes(Path.Combine(temp.FullName,MainWindow.LauncherConsentFileName),[1]);
         var window = new MainWindow(temp.FullName,config) { Width = 831, Height = 555 };
         void Pump(int ms = 60)
         {

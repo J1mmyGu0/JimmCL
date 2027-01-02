@@ -48,7 +48,7 @@ internal static class StartupLogChecks
                     settings.WindowShape = settings.CommunityTheme.WindowShape!;
                 }
                 LocalState.Save(root, settings);
-                File.WriteAllBytes(Path.Combine(root, "launcher-consent.v1"), [1]);
+                File.WriteAllBytes(Path.Combine(root, MainWindow.LauncherConsentFileName), [1]);
                 string marker = Path.Combine(root, "lunarclient.fixture");
                 File.WriteAllBytes(marker, []);
                 File.WriteAllBytes(Path.Combine(root, "clients-settings.json"),

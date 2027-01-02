@@ -175,7 +175,7 @@ internal static class ExtraLoaderChecks
             {
                 Root = dir.FullName, Language = "zh-CN", Animations = false, UpdateMode = 2
             });
-            File.WriteAllBytes(Path.Combine(dir.FullName, "launcher-consent.v1"), [1]);
+            File.WriteAllBytes(Path.Combine(dir.FullName, MainWindow.LauncherConsentFileName), [1]);
             window = new MainWindow(dir.FullName);
             window.Show();
             var accepted = typeof(MainWindow).GetField("accepted", BindingFlags.Instance | BindingFlags.NonPublic)!;

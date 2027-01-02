@@ -33,7 +33,7 @@ internal static class HomeStatisticsChecks
                 Ticks = minutes.Select(m => TimeSpan.FromMinutes(m).Ticks).ToArray(), LauncherStarts = 35, GameStarts = 24 };
             File.WriteAllBytes(Path.Combine(dir.FullName,"play-statistics.json"), JsonSerializer.SerializeToUtf8Bytes(sample));
         }
-        File.WriteAllBytes(Path.Combine(dir.FullName,"launcher-consent.v1"),[1]);
+        File.WriteAllBytes(Path.Combine(dir.FullName,MainWindow.LauncherConsentFileName),[1]);
         var window = new MainWindow(dir.FullName,config);
         var context = (DesktopContext)typeof(MainWindow).GetField("ctx",BindingFlags.Instance|BindingFlags.NonPublic)!.GetValue(window)!;
         void Pump()

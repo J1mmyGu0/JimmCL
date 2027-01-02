@@ -46,7 +46,7 @@ internal static class GlassButtonChecks
         try
         {
             Wallpaper(data);
-            File.WriteAllBytes(Path.Combine(data.FullName,"launcher-consent.v1"),[1]);
+            File.WriteAllBytes(Path.Combine(data.FullName,MainWindow.LauncherConsentFileName),[1]);
             string marker = Path.Combine(data.FullName,"lunarclient.fixture");
             File.WriteAllBytes(marker,[]);
             File.WriteAllBytes(Path.Combine(data.FullName,"clients-settings.json"),

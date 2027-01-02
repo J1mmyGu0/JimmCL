@@ -26,7 +26,7 @@ internal static class SocialAppearanceChecks
         var settings = new DesktopSettings { Root = Path.Combine(folder.FullName,"game"), Language = "en-US",
             Theme = 42, Animations = false, ShowStartupLogo = false, UpdateMode = 2 };
         Directory.CreateDirectory(settings.Root);
-        File.WriteAllBytes(Path.Combine(folder.FullName,"launcher-consent.v1"),[1]);
+        File.WriteAllBytes(Path.Combine(folder.FullName,MainWindow.LauncherConsentFileName),[1]);
         File.WriteAllBytes(Path.Combine(folder.FullName,"friends-beta-notice.v1"),[1]);
         var store = new CommunityThemeStore(folder.FullName);
         store.Apply(settings,store.Save(new(MainWindow.GlassThemeExample(),[])));

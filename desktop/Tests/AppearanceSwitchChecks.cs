@@ -39,7 +39,7 @@ internal static class AppearanceSwitchChecks
         {
             try
             {
-                File.WriteAllBytes(Path.Combine(directory.FullName,"launcher-consent.v1"),[1]);
+                File.WriteAllBytes(Path.Combine(directory.FullName,MainWindow.LauncherConsentFileName),[1]);
                 CreateWallpaper();
                 // The preview 6 settings predate WindowShape and the glass preset.
                 var baseline = Settings();

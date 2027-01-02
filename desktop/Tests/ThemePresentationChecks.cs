@@ -31,7 +31,7 @@ internal static class ThemePresentationChecks
             using var file = File.Create(originalBackground);
             pixels.Encode(file,SkiaSharp.SKEncodedImageFormat.Png,100);
         }
-        File.WriteAllBytes(Path.Combine(data,"launcher-consent.v1"),[1]);
+        File.WriteAllBytes(Path.Combine(data,MainWindow.LauncherConsentFileName),[1]);
         var w = new MainWindow(data,settings);
         IEnumerable<T> Visible<T>() where T:Control => w.GetVisualDescendants().OfType<T>().Where(c => c.IsEffectivelyVisible);
         T Named<T>(string name) where T:Control => Visible<T>().First(c => c.Name == name);

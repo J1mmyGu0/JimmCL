@@ -13,6 +13,8 @@ internal static class StartupBusyChecks
 {
     internal static void Run(Action<bool,string> require)
     {
+        CheckUpdatedConsent("en-US", true, require);
+        CheckUpdatedConsent("zh-CN", false, require);
         foreach (string language in new[] { "zh-CN","zh-TW","en-US" }) CheckBusyLogin(language,require);
         CheckColdEntrance(require);
     }
@@ -31,6 +33,44 @@ internal static class StartupBusyChecks
         require(ready(),reason);
     }
 
+    static void CheckUpdatedConsent(string language, bool accept, Action<bool,string> require)
+    {
+        var root = Directory.CreateTempSubdirectory("jimmcl-updated-terms-");
+        File.WriteAllBytes(Path.Combine(root.FullName, "launcher-consent.v1"), [1]);
+        string consent = Path.Combine(root.FullName, MainWindow.LauncherConsentFileName);
+        var settings = new DesktopSettings
+        {
+            Root = root.FullName, Language = language, Animations = false,
+            ShowStartupLogo = false, UpdateMode = 2, HomeCards = []
+        };
+        var window = new MainWindow(root.FullName, settings, new HeldDeviceCode());
+        try
+        {
+            window.PrepareFirstPage();
+            window.Show();
+            string label = accept ? "I have read and agree" : "取消";
+            Button? Choice() => window.GetVisualDescendants().OfType<Button>()
+                .FirstOrDefault(button => button.IsEffectivelyVisible && button.Classes.Contains("dialogAction") &&
+                    Equals(button.Content, label));
+            Wait(window, () => Choice() != null, require, "Old consent prompts for revision 2: " + language);
+            string expectedTerms = language == "en-US" ? "7. Reverse engineering and unpacking release builds" : "7. 发布版的逆向与解包";
+            require(window.GetVisualDescendants().OfType<SelectableTextBlock>()
+                .Any(text => text.Text?.Contains(expectedTerms, StringComparison.Ordinal) == true),
+                "Consent displays the updated release terms: " + language);
+            require(!File.Exists(consent), "The new revision requires an explicit choice");
+            Choice()!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Wait(window, () => accept ? File.Exists(consent) : !window.IsVisible, require,
+                "Accept records the current revision and decline closes the window: " + language);
+            require(File.Exists(consent) == accept, "Decline does not record acceptance");
+        }
+        finally
+        {
+            if (window.IsVisible) window.Close();
+            Dispatcher.UIThread.RunJobs();
+            root.Delete(true);
+        }
+    }
+
     static void CheckBusyLogin(string language,Action<bool,string> require)
     {
         var root = Directory.CreateTempSubdirectory("jimmcl-busy-login-");
@@ -39,7 +79,7 @@ internal static class StartupBusyChecks
             Root = root.FullName, Language = language, PreferMicrosoft = true,
             Animations = false, ShowStartupLogo = false, UpdateMode = 2
         };
-        File.WriteAllBytes(Path.Combine(root.FullName,"launcher-consent.v1"),[1]);
+        File.WriteAllBytes(Path.Combine(root.FullName,MainWindow.LauncherConsentFileName),[1]);
         var handler = new HeldDeviceCode();
         var window = new MainWindow(root.FullName,settings,handler);
         try
@@ -96,7 +136,7 @@ internal static class StartupBusyChecks
             Root = root.FullName, Language = "en-US", Animations = true, ShowStartupLogo = false,
             UpdateMode = 2, HomeCards = [new("news")]
         };
-        File.WriteAllBytes(Path.Combine(root.FullName,"launcher-consent.v1"),[1]);
+        File.WriteAllBytes(Path.Combine(root.FullName,MainWindow.LauncherConsentFileName),[1]);
         int requests = 0;
         MainWindow.HomeFeedFixture = _ =>
         {

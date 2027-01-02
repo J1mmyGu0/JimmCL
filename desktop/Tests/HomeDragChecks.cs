@@ -35,7 +35,7 @@ internal static class HomeDragChecks
         }
         LocalState.Save(root.FullName,settings);
         Directory.CreateDirectory(settings.Root);
-        File.WriteAllText(Path.Combine(root.FullName,"launcher-consent.v1"),"ok");
+        File.WriteAllText(Path.Combine(root.FullName,MainWindow.LauncherConsentFileName),"ok");
         var window = new MainWindow(root.FullName,settings) { Width = 1150, Height = 695 };
         void Pump(int ms = 90)
         {
@@ -236,7 +236,7 @@ internal static class HomeDragChecks
         settings.ShowStartupLogo = settings.Animations = settings.UpdateRelease = settings.UpdateSnapshot = false;
         settings.UpdateMode = 2;
         settings.HomeCards = [new("shortcuts"),new("friends",Hidden:true),new("version")];
-        File.WriteAllText(Path.Combine(root.FullName,"launcher-consent.v1"),"ok");
+        File.WriteAllText(Path.Combine(root.FullName,MainWindow.LauncherConsentFileName),"ok");
         var w = new MainWindow(root.FullName,settings);
         void Pump(int ms = 60)
         {

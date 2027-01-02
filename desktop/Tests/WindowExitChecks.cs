@@ -32,7 +32,7 @@ internal static class WindowExitChecks
             UpdateSnapshot = false, CommunityTheme = theme, HomeCards = [new("playtime"),new("launches")]
         };
         if (theme != null) settings.WindowShape = theme.WindowShape!;
-        File.WriteAllBytes(Path.Combine(dir.FullName,"launcher-consent.v1"),[1]);
+        File.WriteAllBytes(Path.Combine(dir.FullName,MainWindow.LauncherConsentFileName),[1]);
         var window = new MainWindow(dir.FullName,settings,new Offline());
         var prior = MainWindow.NavigationClockFixture;
         try

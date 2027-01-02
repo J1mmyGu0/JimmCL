@@ -38,7 +38,7 @@ internal static class InputFocusChecks
         MainWindow? main = null;
         try
         {
-            File.WriteAllText(Path.Combine(home.FullName,"launcher-consent.v1"),"1");
+            File.WriteAllText(Path.Combine(home.FullName,MainWindow.LauncherConsentFileName),"1");
             main = new MainWindow(home.FullName,new DesktopSettings { UpdateMode = 2, Animations = false });
             main.Show();
             var prompt = main.AskInstanceText("Folder","Example");
