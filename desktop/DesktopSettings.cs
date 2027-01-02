@@ -471,9 +471,12 @@ internal static class LocalState
         var ours = SettingsNode(settings);
         if (!MergeFile(path, settings.LoadedSettingsJson, ours, out var merged, conflicts, backups, ref unsupported))
             return;
-        var next = JsonSerializer.Deserialize<DesktopSettings>(SerializeNode(merged), Options) ?? new DesktopSettings();
-        next.Normalize(data);
-        settings.CopyFrom(next);
+        if (!JsonNode.DeepEquals(merged, ours))
+        {
+            var next = JsonSerializer.Deserialize<DesktopSettings>(SerializeNode(merged), Options) ?? new DesktopSettings();
+            next.Normalize(data);
+            settings.CopyFrom(next);
+        }
         settings.Normalize(data);
         byte[] bytesToWrite = JsonSerializer.SerializeToUtf8Bytes(settings, Options);
         Write(path, bytesToWrite);
@@ -487,13 +490,16 @@ internal static class LocalState
         var ours = ConfigStorage.SharedSettings(SettingsNode(settings));
         if (!MergeFile(path, settings.LoadedSharedJson, ours, out var merged, conflicts, backups, ref unsupported))
             return;
-        // The merged shared document lacks user fields; apply it onto a full
-        // serialization of the private settings so account state stays intact.
-        var full = SettingsNode(settings);
-        foreach (var pair in merged) full[pair.Key] = pair.Value?.DeepClone();
-        var next = JsonSerializer.Deserialize<DesktopSettings>(SerializeNode(full), Options) ?? new DesktopSettings();
-        next.Normalize(data);
-        settings.CopyFrom(next);
+        if (!JsonNode.DeepEquals(merged, ours))
+        {
+            // The merged shared document lacks user fields; apply it onto a full
+            // serialization of the private settings so account state stays intact.
+            var full = SettingsNode(settings);
+            foreach (var pair in merged) full[pair.Key] = pair.Value?.DeepClone();
+            var next = JsonSerializer.Deserialize<DesktopSettings>(SerializeNode(full), Options) ?? new DesktopSettings();
+            next.Normalize(data);
+            settings.CopyFrom(next);
+        }
         settings.Normalize(data);
         var finalShared = ConfigStorage.SharedSettings(SettingsNode(settings));
         byte[] bytesToWrite = SerializeNode(finalShared);
@@ -508,11 +514,14 @@ internal static class LocalState
         var ours = ConfigStorage.UserSettings(SettingsNode(settings));
         if (!MergeFile(path, settings.LoadedUserJson, ours, out var merged, conflicts, backups, ref unsupported))
             return;
-        var full = SettingsNode(settings);
-        foreach (var pair in merged) full[pair.Key] = pair.Value?.DeepClone();
-        var next = JsonSerializer.Deserialize<DesktopSettings>(SerializeNode(full), Options) ?? new DesktopSettings();
-        next.Normalize(data);
-        settings.CopyFrom(next);
+        if (!JsonNode.DeepEquals(merged, ours))
+        {
+            var full = SettingsNode(settings);
+            foreach (var pair in merged) full[pair.Key] = pair.Value?.DeepClone();
+            var next = JsonSerializer.Deserialize<DesktopSettings>(SerializeNode(full), Options) ?? new DesktopSettings();
+            next.Normalize(data);
+            settings.CopyFrom(next);
+        }
         settings.Normalize(data);
         var finalUser = ConfigStorage.UserSettings(SettingsNode(settings));
         byte[] bytesToWrite = SerializeNode(finalUser);
