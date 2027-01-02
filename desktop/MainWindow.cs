@@ -65,14 +65,15 @@ public sealed partial class MainWindow : Window
 
     public MainWindow() : this(null) { }
 
-    internal MainWindow(string? dataDirectory, DesktopSettings? initial = null, HttpMessageHandler? handler = null)
+    internal MainWindow(string? dataDirectory, DesktopSettings? initial = null, HttpMessageHandler? handler = null,
+        ConfigStorageMode storageMode = ConfigStorageMode.User, bool storageModeLocked = false)
     {
         Title = "JimmCL";
         Width = 831; Height = 555; MinWidth = 810; MinHeight = 470;
         WindowStartupLocation = WindowStartupLocation.CenterScreen;
         var icon = Path.Combine(AppContext.BaseDirectory,"JimmCL.ico");
         if (File.Exists(icon)) Icon = new WindowIcon(icon);
-        ctx = new(this, dataDirectory, initial, handler);
+        ctx = new(this, dataDirectory, initial, handler, storageMode, storageModeLocked);
         try { new Themes.CommunityThemeStore(ctx.Data).Restore(S); }
         catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException or ArgumentException or FormatException or System.Text.Json.JsonException)
         {

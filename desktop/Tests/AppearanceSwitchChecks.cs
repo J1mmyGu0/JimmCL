@@ -279,7 +279,9 @@ internal static class AppearanceSwitchChecks
         void CheckLayout(bool glass,bool rounded,bool two)
         {
             require(window.GlassFinish == glass && window.RoundedLayout == rounded && settings.TwoColumnHome == two,
-                "all three independent switches match the requested combination");
+                $"all three independent switches match the requested combination " +
+                $"(got glass={window.GlassFinish}, rounded={window.RoundedLayout}, two={settings.TwoColumnHome}; " +
+                $"want glass={glass}, rounded={rounded}, two={two})");
             Preserved(); Home();
             var shape = Geometry();
             require(shape.Columns == (two ? 2 : 1) && shape.Cards.Length == originalCards.Length,

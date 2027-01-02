@@ -22,6 +22,9 @@ public sealed class DesktopContext : IDisposable
     internal Accounts Accounts { get; }
     public DesktopSettings Settings { get; }
     public string Data { get; }
+    internal ConfigStorageMode StorageMode { get; }
+    internal bool StorageModeLocked { get; }
+    internal ConfigStorageMode? PendingStorageMode { get; set; }
     internal PlayStatistics Statistics { get; }
     public CredentialVault Vault { get; }
     public HttpClient Http { get; }
@@ -123,19 +126,23 @@ public sealed class DesktopContext : IDisposable
     public Task<GameAccount> GetAccountAsync(CancellationToken ct) => Accounts.ResolveAsync(ct);
     public string Loader => Describe(Version).Loader;
     public DesktopContext(MainWindow window, string? dataDirectory = null, DesktopSettings? initial = null)
-        : this(window, dataDirectory, initial, null) { }
+        : this(window, dataDirectory, initial, null, ConfigStorageMode.User) { }
 
-    internal DesktopContext(MainWindow window, string? dataDirectory, DesktopSettings? initial, HttpMessageHandler? handler)
+    internal DesktopContext(MainWindow window, string? dataDirectory, DesktopSettings? initial, HttpMessageHandler? handler,
+        ConfigStorageMode storageMode = ConfigStorageMode.User, bool storageModeLocked = false)
     {
         owner = window;
+        StorageMode = storageMode;
+        StorageModeLocked = storageModeLocked;
         Http = new(new WebPolicy.HttpsOnly(handler ?? new SocketsHttpHandler
         {
             AutomaticDecompression = System.Net.DecompressionMethods.All,
             PooledConnectionLifetime = TimeSpan.FromMinutes(8), UseCookies = false
         })) { Timeout = TimeSpan.FromMinutes(10) };
         Data = dataDirectory == null ? LocalState.DataFolder() : Directory.CreateDirectory(dataDirectory).FullName;
+        LocalState.ActiveDataDirectory = Data;
         Statistics = new(Data);
-        Settings = initial ?? LocalState.Load(Data);
+        Settings = initial ?? LocalState.Load(Data, StorageMode);
         Vault = new(Data);
         Accounts = new(this);
         // A configured volume may be offline. Only provision our own default
@@ -167,8 +174,21 @@ public sealed class DesktopContext : IDisposable
         {
             try
             {
-                LocalState.Save(Data, Settings);
+                var result = LocalState.Save(Data, Settings, StorageMode);
                 saveFailed = false;
+                if (result.UnsupportedSchema)
+                {
+                    Status(T("这份配置由更新版本的 JimmCL 写入；当前版本不会覆盖它，请升级 JimmCL 后再修改设置。",
+                        "These settings were written by a newer JimmCL. This version will not overwrite them; update JimmCL before changing settings.",
+                        "這份設定由更新版本的 JimmCL 寫入；目前版本不會覆寫它，請更新 JimmCL 後再修改設定。"), HintKind.Red);
+                }
+                else if (result.Conflicts.Count > 0)
+                {
+                    string fields = string.Join(", ", result.Conflicts);
+                    Status(T($"检测到另一个 JimmCL 进程同时修改了配置；已保留本窗口的修改，并把磁盘上的版本另存为冲突备份。冲突项：{fields}",
+                        $"Another JimmCL process changed the settings at the same time. This window's values were kept and the version on disk was archived as a conflict backup. Conflicting fields: {fields}",
+                        $"偵測到另一個 JimmCL 處理程序同時修改了設定；已保留此視窗的修改，並將磁碟上的版本另存為衝突備份。衝突項目：{fields}"), HintKind.Red);
+                }
                 return;
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)

@@ -47,6 +47,12 @@ internal static class LayoutTests
         {
             UseHeadlessDrawing = false, OverlayPopups = true, ShouldRenderOnUIThread = true
         }).SetupWithoutStarting();
+        if (args.Contains("--config-storage-only"))
+        {
+            ConfigStorageChecks.Run(Require);
+            Console.WriteLine($"PASS {checks} config storage assertions");
+            return;
+        }
         if (args is ["--installer-download-live", ..])
         {
             Environment.ExitCode = Task.Run(() => InstallerPageChecks.Live(args.Skip(1).ToArray())).GetAwaiter().GetResult();
@@ -596,6 +602,7 @@ internal static class LayoutTests
             Console.WriteLine($"PASS {checks} social assertions");
             return;
         }
+        ConfigStorageChecks.Run(Require);
         StartupSettingsChecks.Run(Require);
         var diagnostic = StartupTrace.Describe(new Exception("outer-private",new IOException("path-private")));
         Require(diagnostic.Contains(nameof(IOException)) && !diagnostic.Contains("private"),"startup log must omit messages");
