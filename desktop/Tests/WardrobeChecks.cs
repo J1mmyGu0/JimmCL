@@ -54,16 +54,35 @@ internal static class WardrobeChecks
 
     sealed class Service : HttpMessageHandler
     {
-        public int Profiles, CapeChanges, SkinChanges;
-        public bool Fail;
-        public byte[] Skin = [];
+        public int Profiles, CapeChanges, SkinChanges, SkinAttempts;
+        public bool Fail, NoActiveSkin;
+        public TaskCompletionSource? HoldUpload;
+        public byte[] Skin = [], Uploaded = [];
+        public string Variant = "classic";
+
+        async Task<HttpResponseMessage> Upload(HttpRequestMessage request, CancellationToken ct)
+        {
+            SkinAttempts++;
+            if (request.Method != HttpMethod.Post || request.Content is not MultipartFormDataContent form)
+                return new(HttpStatusCode.BadRequest);
+            HttpContent Part(string name) => form.Single(p => p.Headers.ContentDisposition?.Name?.Trim('"') == name);
+            var variant = await Part("variant").ReadAsStringAsync(ct);
+            Uploaded = await Part("file").ReadAsByteArrayAsync(ct);
+            if (HoldUpload is { } gate) await gate.Task.WaitAsync(ct);
+            if (Fail) return new(HttpStatusCode.ServiceUnavailable);
+            Variant = variant;
+            SkinChanges++;
+            return new(HttpStatusCode.NoContent);
+        }
+
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
         {
             var uri = request.RequestUri!;
-            if (uri.AbsolutePath == "/minecraft/profile/capes/active" || uri.AbsolutePath == "/minecraft/profile/skins")
+            if (uri.AbsolutePath == "/minecraft/profile/skins") return Upload(request,ct);
+            if (uri.AbsolutePath == "/minecraft/profile/capes/active")
             {
                 if (Fail) return Task.FromResult(new HttpResponseMessage(HttpStatusCode.ServiceUnavailable));
-                if (uri.AbsolutePath.EndsWith("skins")) SkinChanges++; else CapeChanges++;
+                CapeChanges++;
                 return Task.FromResult(new HttpResponseMessage(HttpStatusCode.NoContent));
             }
             if (uri.AbsolutePath == "/texture/1111111111111111")
@@ -74,7 +93,8 @@ internal static class WardrobeChecks
                 return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = JsonContent.Create(new
                 {
                     id = Profile, name = "Demo",
-                    skins = new[] { new { state = "ACTIVE", variant = "SLIM", url = "https://textures.minecraft.net/texture/1111111111111111" } },
+                    skins = new[] { new { state = NoActiveSkin ? "INACTIVE" : "ACTIVE", variant = Variant.ToUpperInvariant(),
+                        url = "https://textures.minecraft.net/texture/1111111111111111" } },
                     capes = Names.Select((alias,i) => new { alias, id = i.ToString("x32"),
                         state = i == 0 ? "ACTIVE" : "INACTIVE", url = $"https://textures.minecraft.net/texture/{i:x32}" })
                 }) });
@@ -144,7 +164,10 @@ internal static class WardrobeChecks
             using var png = skin.Encode(SKEncodedImageFormat.Png,100);
             service.Skin = png.ToArray();
         }
-        new WardrobeStore(ctx).Save(service.Skin,"Fixture skin",false);
+        // A model-only change must preserve the account texture, even when the wardrobe contains a different PNG.
+        var localSkin = File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory,"Images","Skins","Alex.png"));
+        var store = new WardrobeStore(ctx);
+        store.Save(localSkin,"Alex",true);
         var wardrobe = new SkinPages(ctx).Wardrobe();
         T Named<T>(string name) where T:Control => wardrobe.GetVisualDescendants().OfType<T>().Single(c => c.Name == name);
         void Pump(int milliseconds = 15)
@@ -205,6 +228,70 @@ internal static class WardrobeChecks
                 b.Content as string == (accept ? "确定" : "取消")));
         }
         List<string> History() => (List<string>)typeof(MainWindow).GetField("history",flags)!.GetValue(window)!;
+        void CheckArmModel()
+        {
+            var model = Named<ComboBox>("WardrobeArmModel");
+            var apply = Named<Button>("WardrobeApplyArmModel");
+            var host = window.GetVisualDescendants().OfType<StackPanel>().Single(p => p.Name == "PanHint");
+            var right = model.TranslatePoint(new Point(model.Bounds.Width,model.Bounds.Height/2),window)!.Value;
+            var left = apply.TranslatePoint(new Point(0,apply.Bounds.Height/2),window)!.Value;
+            require(model.SelectedIndex == 0 && !apply.IsEffectivelyEnabled && apply.Content as string == "应用" &&
+                left.X >= right.X && Math.Abs(left.Y-right.Y) < 2,"apply sits beside the model selector and requires an explicit model");
+
+            void Submit(int index)
+            {
+                model.SelectedIndex = index;
+                Pump();
+                require(apply.IsEffectivelyEnabled,"an explicit arm model enables apply");
+                int profiles = service.Profiles;
+                Click(apply);
+                require(!window.GetVisualDescendants().OfType<Button>().Any(b => b.Classes.Contains("dialogAction")),
+                    "model-only apply does not open a confirmation");
+                Wait(() => service.Profiles > profiles && apply.IsEffectivelyEnabled && model.IsEffectivelyEnabled,
+                    "one click checks the current account and releases the model controls");
+                require(window.IsCurrentDetail(wardrobe,out _) && Named<Button>("WardrobeSkins").Classes.Contains("current"),
+                    "model change stays on the skins tab");
+            }
+            void Change(int index,string variant,string message)
+            {
+                int hints = History().Count, attempts = service.SkinAttempts, changes = service.SkinChanges;
+                Submit(index);
+                require(service.SkinAttempts == attempts+1 && service.SkinChanges == changes+1 && service.Variant == variant &&
+                    service.Uploaded.SequenceEqual(service.Skin) && !service.Uploaded.SequenceEqual(localSkin),
+                    "model-only upload sends the active PNG byte for byte and the requested " + variant + " variant");
+                Wait(() => host.Children.OfType<Border>().Any(b => b.Child is TextBlock t && t.Text == message &&
+                    b.Opacity == 1 && b.RenderTransform is TranslateTransform { X: 0 }),"success hint slides into view");
+                require(History().Count == hints+1 && History()[^1].EndsWith(message,StringComparison.Ordinal) &&
+                    host.Children.OfType<Border>().Count(b => b.Child is TextBlock t && t.Text == message) == 1 &&
+                    !wardrobe.GetVisualDescendants().OfType<TextBlock>().Any(t => t.IsEffectivelyVisible && t.Text == message),
+                    "each change produces a single bottom-right success hint");
+            }
+            Change(2,"slim","已切换为细手臂（Alex）");
+            window.MouseMove(new Point(180,30));
+            Pump(240);
+            Capture("model");
+            string Backup() => Directory.GetFiles(store.Folder,"previous.png",SearchOption.AllDirectories).Single();
+            var backup = Backup();
+            var metadata = File.ReadAllText(Path.Combine(Path.GetDirectoryName(backup)!,"restore.json"));
+            require(File.ReadAllBytes(backup).SequenceEqual(service.Skin) &&
+                System.Text.Json.Nodes.JsonNode.Parse(metadata)?["previousSkin"]?["variant"]?.ToString() == "CLASSIC",
+                "backup preserves the original skin and model");
+            Submit(2);
+            require(service.SkinAttempts == 1 && backup == Backup() && History()[^1].Contains("当前已是细手臂"),
+                "already active model skips backup and upload");
+            service.Fail = true;
+            Submit(1);
+            require(service.SkinAttempts == 2 && service.SkinChanges == 1 && service.Variant == "slim",
+                "failed model upload preserves the current variant and permits retry");
+            service.Fail = false;
+            Change(1,"classic","已切换为粗手臂（Steve）");
+            service.NoActiveSkin = true;
+            Submit(2);
+            require(service.SkinAttempts == 3 && service.SkinChanges == 2,"inactive skin cannot be uploaded as the current skin");
+            service.NoActiveSkin = false;
+            model.SelectedIndex = 0;
+            require(!apply.IsEffectivelyEnabled,"returning to automatic model disables apply");
+        }
         int CheckGrid()
         {
             var grid = Named<UniformGrid>("WardrobeCapeList");
@@ -238,7 +325,19 @@ internal static class WardrobeChecks
             window.ShowDetail("皮肤衣柜",wardrobe);
             Wait(() => window.IsCurrentDetail(wardrobe,out bool moving) && !moving,"wardrobe attached");
             Pump(animate ? 500 : 80);
+            CheckArmModel();
+            if (animate)
+            {
+                service.HoldUpload = new(TaskCreationOptions.RunContinuationsAsynchronously);
+                Named<ComboBox>("WardrobeArmModel").SelectedIndex = 2;
+                Click(Named<Button>("WardrobeApplyArmModel"));
+                Wait(() => service.SkinAttempts == 4,"delayed model request started");
+                require(!Named<Button>("WardrobeApplyArmModel").IsEffectivelyEnabled,
+                    "a pending model change cannot be submitted twice");
+            }
+            int profilesBeforeCapes = service.Profiles;
             Switch(true);
+            service.HoldUpload?.TrySetResult();
             Wait(() => wardrobe.GetVisualDescendants().OfType<Image>().Count(i => i.Name == "WardrobeCapePreview" &&
                 i.Source is Bitmap { PixelSize.Width: 336, PixelSize.Height: 196 }) == Names.Length,"all cape thumbnails rendered");
             Pump(90);
@@ -257,7 +356,7 @@ internal static class WardrobeChecks
             require(CheckGrid() > columns,"cape cards reflow on resize");
             Capture("wide");
             Switch(false); Switch(true);
-            require(service.Profiles == 1,"returning to capes reuses the same account's loaded grid");
+            require(service.Profiles == profilesBeforeCapes+1,"returning to capes reuses the same account's loaded grid");
             // Use real pointer input, a populated scrollable page, and HTTP fixtures.
             window.Width = 831; Pump(80);
             var scroll = wardrobe.GetVisualDescendants().OfType<ScrollViewer>().Single();
@@ -288,14 +387,15 @@ internal static class WardrobeChecks
             require(WardrobeView.TrySelectTab(wardrobe,false),"protocol reuses the current wardrobe");
             Pump(animate ? 480 : 40);
             require(Named<Button>("WardrobeSkins").Classes.Contains("current"),"programmatic page switch returns to skins");
-            Click(wardrobe.GetVisualDescendants().OfType<Button>().Single(b => b.GetVisualDescendants().OfType<TextBlock>().Any(t => t.Text == "Fixture skin")));
+            Click(wardrobe.GetVisualDescendants().OfType<Button>().Single(b => b.GetVisualDescendants().OfType<TextBlock>().Any(t => t.Text == "Alex")));
             var apply = window.GetVisualDescendants().OfType<Button>().Single(b => b.Content as string == "更换皮肤");
             var detail = apply.GetVisualAncestors().OfType<ScrollViewer>().First();
             int avatarUpdates = 0;
             ctx.SkinChanged += () => avatarUpdates++;
-            int hints = History().Count;
+            int hints = History().Count, uploads = service.SkinChanges;
             Click(apply); var detailOffset = detail.Offset; Confirm(true);
-            Wait(() => service.SkinChanges == 1 && apply.IsEnabled && avatarUpdates == 1,"skin upload updates account avatar in place");
+            Wait(() => service.SkinChanges == uploads+1 && apply.IsEnabled && avatarUpdates == 1,"skin upload updates account avatar in place");
+            require(service.Uploaded.SequenceEqual(localSkin),"confirmed full skin change still replaces the texture");
             require(window.IsCurrentDetail(detail,out _) && detail.Offset == detailOffset && ctx.CurrentAppliedSkin != null,
                 "skin application keeps its original detail page and scroll");
             require(History().Count == hints+1 && History()[^1].Contains("皮肤已应用"),"skin application emits only one success hint");

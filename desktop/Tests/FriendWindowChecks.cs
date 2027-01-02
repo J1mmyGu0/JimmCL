@@ -57,9 +57,8 @@ internal static class FriendWindowChecks
             MainWindow.ChatTimestamp(today.AddDays(-1),today.Date) == $"03-09 {today:t}" &&
             MainWindow.ChatTimestamp(today.AddYears(-1),today.Date) == $"2025-03-10 {today:t}",
             "private messages show the date before today and include the year for older years");
+        CheckWindowMotion(check);
         using var networkFixture = new TestFriendNetwork();
-        LocalizedShell("en-US","Social","Networks","Invite friends","I have an invite",check);
-        LocalizedShell("zh-TW","社交","網路","我要邀請朋友","我有邀請碼",check);
         if (!OperatingSystem.IsWindows()) return; // The fixture must never write to a real OS keyring.
         var root = Directory.CreateTempSubdirectory("friends-ui-");
         var home = root.CreateSubdirectory("main").FullName;
@@ -874,6 +873,13 @@ internal static class FriendWindowChecks
             Dispatcher.UIThread.RunJobs();
             root.Delete(true);
         }
+    }
+
+    internal static void CheckWindowMotion(Action<bool,string> check)
+    {
+        using var networkFixture = new TestFriendNetwork();
+        LocalizedShell("en-US","Social","Networks","Invite friends","I have an invite",check);
+        LocalizedShell("zh-TW","社交","網路","我要邀請朋友","我有邀請碼",check);
     }
 
     static void LocalizedShell(string locale,string tab,string section,string invite,string join,Action<bool,string> check)

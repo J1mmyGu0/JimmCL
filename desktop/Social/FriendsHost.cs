@@ -309,7 +309,7 @@ public sealed partial class MainWindow
             floatingHost.Child = null;
             floatingHost = null;
             FriendsWindow = null;
-            if (!disposed)
+            if (!disposed && !exitingWindow)
             {
                 MountFriends();
                 RefreshFriendNavigation();
@@ -379,7 +379,7 @@ public sealed partial class MainWindow
         {
             if (S.Theme != 42) bar.Children.Remove(snow);
         }
-        else if (S.Theme == 42) bar.Children.Insert(0,new TitleSnow(S.Animations && !StaticGlass));
+        else if (S.Theme == 42) bar.Children.Insert(0,new TitleSnow());
     }
 
     Grid FriendSurface(Control top,Control bottom)

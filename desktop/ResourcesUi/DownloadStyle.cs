@@ -11,7 +11,8 @@ namespace JimmCL.Desktop.ResourcesUi;
 // Layout shared by the original game's release cards and the resource file list.
 internal static class DownloadStyle
 {
-    public static readonly IBrush Grey = Brush.Parse("#6E7783");
+    private static readonly IBrush DefaultGrey = Brush.Parse("#6E7783");
+    public static IBrush Grey => Application.Current?.Resources["JimmSecondaryText"] as IBrush ?? DefaultGrey;
     private static readonly IBrush DefaultInk = Brush.Parse("#2F323B");
     public static IBrush Ink => Application.Current?.Resources["ColorBrush1"] as IBrush ?? DefaultInk;
     private static readonly Dictionary<string, Bitmap> Art = new();

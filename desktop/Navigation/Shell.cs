@@ -140,6 +140,8 @@ public sealed partial class MainWindow
         string[] palette = S.Theme == 0
             ? ["#333E48","#0F64B8","#127AE1","#3C96EF","#90C3F6","#CDE4FB","#E3F0FD","#EEF6FE"]
             : ["#2F323B","#203981","#2B4BAD","#3D62CF","#9AADE6","#D6DEF5","#ECEFFA","#F3F6FC"];
+        bool liquid = S.CommunityTheme?.WindowMaterial?.Kind == "glass";
+        if (liquid) palette[0] = "#142139";
         var accent = Color.Parse(palette[2]);
         var res = Application.Current!.Resources;
         // Code-created controls (including an open chat) hold the actual brush.
@@ -161,6 +163,10 @@ public sealed partial class MainWindow
         SetBrush("ColorBrushBg1",background);
         res["SystemAccentColor"] = accent;
         SetBrush("JimmBlue",accent);
+        // These brushes also back code-created labels in the gallery, friends
+        // and downloads. Recolor the live instances during appearance changes.
+        SetBrush("JimmSecondaryText", Color.Parse(liquid ? "#27364D" : "#6E7783"));
+        SetBrush("JimmServerText", Color.Parse(liquid ? "#27364D" : "#81848D"));
         res["JimmMotion"] = S.Animations;
         Classes.Set("motion",S.Animations);
         res["JimmCardGlow"] = Color.FromRgb((byte)((accent.R + 255) / 2),(byte)((accent.G + 255) / 2),(byte)((accent.B + 255) / 2));
@@ -212,18 +218,26 @@ public sealed partial class MainWindow
                 new("shader",T("光影包","Shaders","光影包"),resources.Shaders,true),
                 new("world",T("世界","Worlds","世界"),resources.Worlds,true),
                 new("plugin",T("服务端插件","Plugins","伺服器外掛"),resources.Plugins,true),
-                new("skins",T("皮肤","Skins","皮膚"),skins.Browse)]),
+                new("skins",T("皮肤","Skins","皮膚"),skins.Browse),
+                new("optifine","OptiFine",() => InstallerPage("optifine","OptiFine")),
+                new("forge","Forge",() => InstallerPage("forge","Forge")),
+                new("neoforge","NeoForge",() => InstallerPage("neoforge","NeoForge")),
+                new("cleanroom","Cleanroom",() => InstallerPage("cleanroom","Cleanroom")),
+                new("fabric","Fabric",() => InstallerPage("fabric","Fabric")),
+                new("legacyfabric","Legacy Fabric",() => InstallerPage("legacyfabric","Legacy Fabric")),
+                new("labymod","LabyMod",() => InstallerPage("labymod","LabyMod")),
+                new("liteloader","LiteLoader",() => InstallerPage("liteloader","LiteLoader"))]),
             new("rooms", T("社交","Social","社交"), [
                 new("friends",FriendsTitle,FriendsPage),
                 new("rooms",T("联机","Multiplayer","連線"),network.Rooms,true),
                 new("servers",T("服务器","Servers","伺服器"),network.Servers,true)]),
+            new("profile", T("我的","Me","我的"), [
+                new("profile",T("我的","Me","我的"),ProfilePage)]),
             new("help", T("更多","More","更多"), [
                 new("about",T("关于与鸣谢","About & credits","關於與鳴謝"),About),
                 new("help",T("帮助","Help","說明"),maintenance.Help,true),
                 new("tools",T("百宝箱","Toolbox","百寶箱"),new UtilityPages(ctx).Tools,true),
                 new("migration",T("数据迁移","Migration","資料移轉"),maintenance.Migration)]),
-            new("profile", T("我的","Me","我的"), [
-                new("profile",T("我的","Me","我的"),ProfilePage)]),
             new("settings", T("设置","Settings","設定"), [
                 new("settings",T("启动","Launch","啟動"),Preferences),
                 new("link-settings",T("联机","Multiplayer","連線"),LinkSettings),

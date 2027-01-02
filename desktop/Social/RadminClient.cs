@@ -86,7 +86,7 @@ internal static class RadminClient
         DirectoryInfo? directory = null;
         try
         {
-            using var http = new HttpClient(new HttpClientHandler { AllowAutoRedirect = false, UseCookies = false })
+            using var http = new HttpClient(new WebPolicy.HttpsOnly(new HttpClientHandler { AllowAutoRedirect = false, UseCookies = false }))
             {
                 MaxResponseContentBufferSize = InstallerSize, Timeout = TimeSpan.FromMinutes(5)
             };

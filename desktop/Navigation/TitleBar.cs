@@ -7,6 +7,7 @@ using Avalonia.Controls;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
+using Avalonia.Threading;
 using JimmCL.Desktop.Motion;
 using JimmCL.Desktop.Navigation;
 using Shape = Avalonia.Controls.Shapes.Path;
@@ -57,11 +58,16 @@ public sealed partial class MainWindow
         };
     }
 
+    internal static Func<double>? NavigationClockFixture;
+    static double NavigationTime => NavigationClockFixture?.Invoke() ?? Stopwatch.GetTimestamp()*1000d/Stopwatch.Frequency;
+    const double TabDuration = 220;
+
     // Separate tracks let a pointer reversal start from the current frame without
     // cancelling the independent transition between the two title layers.
     sealed class TitleTrack
     {
         int generation;
+        public void Cancel() => ++generation;
         public void Run(Control owner, bool animate, double duration, Action<double> draw, bool startOnFirstFrame = false)
         {
             int ticket = ++generation;
@@ -70,19 +76,18 @@ public sealed partial class MainWindow
                 draw(duration);
                 return;
             }
-            long? start = startOnFirstFrame ? null : Stopwatch.GetTimestamp();
+            double? start = startOnFirstFrame ? null : NavigationTime;
             double elapsed = 0;
             draw(0);
             window.RequestAnimationFrame(Frame);
             void Frame(TimeSpan _)
             {
                 if (ticket != generation || TopLevel.GetTopLevel(owner) != window) return;
-                var now = Stopwatch.GetTimestamp();
-                var delta = Stopwatch.GetElapsedTime(start ?? now,now).TotalMilliseconds;
+                var now = NavigationTime;
+                var delta = Math.Max(0,now - (start ?? now));
                 start = now;
-                // Only the entrance opts into frame-paced warmup. Keep a
-                // delayed paint from swallowing the entire 250 ms fade.
-                elapsed += startOnFirstFrame && elapsed < 250 ? Math.Min(40,delta) : delta;
+                // A slow frame must not skip either the fade or the settling motion.
+                elapsed += startOnFirstFrame ? Math.Min(32,delta) : delta;
                 draw(Math.Min(elapsed,duration));
                 if (elapsed < duration)
                 {
@@ -143,13 +148,14 @@ public sealed partial class MainWindow
         return logo;
     }
 
-    sealed class HeaderTab(Button button, TextBlock label, TranslateTransform offset, GlassMenuPresenter? glass = null)
+    sealed class HeaderTab(Button button, TextBlock? label, TranslateTransform? offset,
+        GlassMenuPresenter? glass, bool onPanel)
     {
         readonly TitleTrack track = new();
-        readonly GlassTrack glassLabelTrack = new();
         readonly TitleTrack colorTrack = new();
         readonly SolidColorBrush fill = new(Colors.Transparent);
-        readonly SolidColorBrush ink = new(Colors.White);
+        public Button Button => button;
+        readonly SolidColorBrush ink = new(onPanel ? NavigationColor("ColorObject1",Color.Parse("#2F323B")) : Colors.White);
         readonly Color tint = NavigationColor("ColorObject8",Color.Parse("#F3F6FC"));
         public void Attach(bool motion)
         {
@@ -176,9 +182,14 @@ public sealed partial class MainWindow
             bool selected = button.Classes.Contains("current");
             var oldFill = fill.Color;
             var oldInk = ink.Color;
-            var targetInk = selected ? NavigationColor("ColorObject3",Color.Parse("#2B4BAD")) : Colors.White;
-            var targetFill = selected ? glass == null ? Colors.White : Colors.Transparent
-                : Color.FromArgb(button.IsPressed ? (byte)120 : button.IsPointerOver ? (byte)50 : (byte)1,tint.R,tint.G,tint.B);
+            var accent = NavigationColor("ColorObject3",Color.Parse("#2B4BAD"));
+            bool solidPanel = onPanel && glass == null;
+            var targetInk = selected ? (solidPanel ? Colors.White : accent)
+                : !onPanel ? Colors.White : button.IsPointerOver ? accent : NavigationColor("ColorObject1",Color.Parse("#2F323B"));
+            var color = onPanel ? accent : tint;
+            byte alpha = (byte)(button.IsPressed ? (onPanel ? 42 : 120) : button.IsPointerOver ? (onPanel ? 20 : 50) : 1);
+            var targetFill = selected ? (glass != null ? Colors.Transparent : solidPanel ? accent : Colors.White)
+                : Color.FromArgb(alpha,color.R,color.G,color.B);
             double duration = selected ? 120 : button.IsPressed ? 60 : button.IsPointerOver ? 90 : 150;
             colorTrack.Run(button,motion,duration,ms =>
             {
@@ -188,35 +199,110 @@ public sealed partial class MainWindow
         }
         public void Expand(bool open,bool animate)
         {
+            if (label == null || offset == null) return;
             double width = button.Width, x = offset.X, alpha = label.Opacity;
             double target = open ? 32 + Math.Ceiling(label.DesiredSize.Width) : 32;
-            if (glass!=null)
+            // WidthLane contains the layout change. Keep text, clipping and hit
+            // targets on the same timeline, including when the pointer reverses.
+            track.Run(button,animate,TabDuration,ms =>
             {
-                glass.ResizeTab(button,target,animate);
-                glassLabelTrack.Run(label,animate,220,ms =>
-                {
-                    offset.X=TitleMix(x,open ? 0 : 5,TabSlideEase.Ease(ms/200));
-                    label.Opacity=TitleMix(alpha,open ? 1 : 0,open ? TabFadeEase.Ease((ms-60)/150) : TitleSoftOut.Ease(ms/100));
-                });
-                return;
-            }
-            track.Run(button,animate,220,ms =>
-            {
-                button.Width = TitleMix(width,target,TabWidthEase.Ease(ms/220));
+                button.Width = TitleMix(width,target,TabWidthEase.Ease(ms/TabDuration));
                 offset.X = TitleMix(x,open ? 0 : 5,TabSlideEase.Ease(ms/200));
                 label.Opacity = TitleMix(alpha,open ? 1 : 0,
                     open ? TabFadeEase.Ease((ms-92)/125) : TitleSoftOut.Ease(ms/86));
             });
         }
     }
+    // The title and sign-in strips share timing and geometry, but moving
+    // between them must not cancel a pending leave in the other strip.
+    sealed class TabHover(MainWindow owner)
+    {
+        HeaderTab? expanded;
+        int generation;
+        public void Reset(bool animate)
+        {
+            generation++;
+            expanded?.Expand(false,animate);
+            expanded = null;
+        }
+        public void Attach(HeaderTab entry)
+        {
+            var tab = entry.Button;
+            bool keyboard = false;
+            void Enter()
+            {
+                generation++;
+                if (expanded == entry) return;
+                bool motion = owner.TabMotion;
+                expanded?.Expand(false,motion);
+                expanded = entry;
+                entry.Expand(true,motion);
+            }
+            async void Leave()
+            {
+                if (expanded != entry || tab.IsPointerOver || keyboard) return;
+                int ticket = ++generation;
+                if (owner.TabMotion) await Task.Delay(42);
+                if (owner.disposed || ticket != generation || expanded != entry ||
+                    tab.IsPointerOver || keyboard) return;
+                Reset(owner.TabMotion);
+            }
+            tab.PointerEntered += (_,_) => { keyboard = false; Enter(); };
+            tab.PointerExited += (_,_) => Leave();
+            tab.GotFocus += (_,e) =>
+            {
+                keyboard = e.NavigationMethod == Avalonia.Input.NavigationMethod.Tab;
+                if (keyboard) Enter();
+            };
+            tab.LostFocus += (_,_) => { if (keyboard) { keyboard = false; Leave(); } };
+            tab.DetachedFromVisualTree += (_,_) => { if (expanded == entry) Reset(false); };
+        }
+    }
+    bool TabMotion => GlassNavigation ? GlassMotion : S.Animations;
+
+    HeaderTab CreateTab(string name,string caption,Control glyph,GlassMenuPresenter? glass,
+        TabHover? hover,bool onPanel = false,bool compact = false)
+    {
+        bool reveal = hover != null;
+        var symbol = new Grid { Width = compact ? 37 : 32, Children = { glyph } };
+        var content = Line(0,symbol);
+        TextBlock? text = null;
+        TranslateTransform? offset = null;
+        if (!compact)
+        {
+            text = Text(caption,14);
+            text.TextWrapping = TextWrapping.NoWrap;
+            text.Margin = new Thickness(0,0,10,0);
+            text.Opacity = reveal ? 0 : 1;
+            text.RenderTransform = offset = new TranslateTransform(reveal ? 5 : 0,0);
+            content.Children.Add(text);
+        }
+        var tab = Bare(onPanel ? "pill" : "chrome",caption,content);
+        tab.Name = name;
+        tab.Width = compact ? 37 : reveal ? 32 : double.NaN;
+        tab.Margin = compact ? default : new Thickness(5,0);
+        tab.Padding = default;
+        tab.UseLayoutRounding = false;
+        tab.HorizontalContentAlignment = HorizontalAlignment.Left;
+        if (compact)
+        {
+            tab.Height = 34;
+            tab.CornerRadius = new CornerRadius(17);
+            CompactTip(tab,caption);
+        }
+        var entry = new HeaderTab(tab,text,offset,glass,onPanel);
+        entry.Attach(TabMotion);
+        if (glass != null) _ = new GlassMenuFeedback(this,tab,content);
+        hover?.Attach(entry);
+        return entry;
+    }
     readonly List<HeaderTab> tabs = [];
-    HeaderTab? expandedTab;
-    int tabLeaveGeneration;
+    TabHover? titleHover;
 
     Control TabStrip()
     {
-        tabLeaveGeneration++;
-        expandedTab = null;
+        titleHover?.Reset(false);
+        titleHover = new(this);
         tabs.Clear();
         var strip = Line(0);
         strip.Height = 27;
@@ -230,12 +316,6 @@ public sealed partial class MainWindow
                 "home" => (0,14.4), "install" => (1,14.4), "rooms" or "servers" => (2,16.8),
                 "settings" => (3,17.6), _ => (4,14.9)
             };
-            var offset = new TranslateTransform(5,0);
-            var text = Text(group.Label,14);
-            text.TextWrapping = TextWrapping.NoWrap;
-            text.Margin = new Thickness(0,0,10,0);
-            text.Opacity = 0;
-            text.RenderTransform = offset;
             var glyph = group.Key switch
             {
                 "rooms" => FriendsGlyph(18),
@@ -244,34 +324,9 @@ public sealed partial class MainWindow
             };
             // The play triangle carries more visual weight near its left edge.
             if (group.Key == "home") glyph.RenderTransform = new TranslateTransform(2.5,0);
-            var symbol = new Grid { Width = 32, Children = { glyph } };
-            var tab = Bare("chrome",group.Label,Line(0,symbol,text));
-            tab.Name = "NavigationTab_" + group.Key;
+            var entry = CreateTab("NavigationTab_" + group.Key,group.Label,glyph,glass,titleHover);
+            var tab = entry.Button;
             tab.IsVisible = !Hidden("top-" + group.Key) && group.Pages.Any(SectionShown);
-            tab.Width = 32;
-            tab.Margin = new Thickness(5,0);
-            tab.UseLayoutRounding = false;
-            tab.HorizontalContentAlignment = HorizontalAlignment.Left;
-            var entry = new HeaderTab(tab,text,offset,glass);
-            entry.Attach(GlassNavigation ? GlassMotion : S.Animations);
-            if (glass != null) _ = new GlassMenuFeedback(this,tab,(Control)tab.Content!);
-            tab.PointerEntered += (_,_) =>
-            {
-                tabLeaveGeneration++;
-                if (expandedTab == entry) return;
-                expandedTab?.Expand(false,GlassNavigation ? GlassMotion : S.Animations);
-                expandedTab = entry;
-                entry.Expand(true,GlassNavigation ? GlassMotion : S.Animations);
-            };
-            tab.PointerExited += async (_,_) =>
-            {
-                if (expandedTab != entry) return;
-                int ticket = ++tabLeaveGeneration;
-                if (S.Animations) await Task.Delay(42);
-                if (disposed || ticket != tabLeaveGeneration || expandedTab != entry || tab.IsPointerOver) return;
-                expandedTab = null;
-                entry.Expand(false,GlassNavigation ? GlassMotion : S.Animations);
-            };
             tab.Click += async (_,_) =>
             {
                 var target = lastPage.GetValueOrDefault(group.Key);
@@ -302,7 +357,7 @@ public sealed partial class MainWindow
     {
         titleGroups = groups;
         var bar = new Grid { Background = Brushes.Transparent, ClipToBounds = true };
-        if (S.Theme == 42) bar.Children.Add(new TitleSnow(S.Animations));
+        if (S.Theme == 42) bar.Children.Add(new TitleSnow());
         outerBar = new Grid { RenderTransform = new TranslateTransform() };
         titleBrand = Brand(outerBar);
         titleLogoText = new TextBlock
@@ -403,12 +458,7 @@ public sealed partial class MainWindow
         double toOpacity = incoming.IsVisible ? incoming.Opacity : 0;
         outgoing.IsHitTestVisible = false;
         incoming.IsVisible = true;
-        if (inner)
-        {
-            tabLeaveGeneration++;
-            expandedTab?.Expand(false,animate);
-            expandedTab = null;
-        }
+        if (inner) titleHover?.Reset(animate);
         titleSwap.Run(incoming,animate,550,ms =>
         {
             double t = Math.Min(ms/150,1);
@@ -442,28 +492,26 @@ public sealed partial class MainWindow
     }
     void SelectTab(int selected,bool animate = true)
     {
-        for (int i = 0; i < tabs.Count; i++) tabs[i].Select(i == selected,animate && (GlassNavigation ? GlassMotion : S.Animations));
+        bool motion = animate && TabMotion;
+        for (int i = 0; i < tabs.Count; i++) tabs[i].Select(i == selected,motion);
     }
 
     Control SideIcon(string id)
     {
-        if (id == "friends") return FriendsGlyph(20);
-        if (id == "horizon")
+        string? symbol = id switch
         {
-            var path = Path.Combine(AppContext.BaseDirectory,"Images","Icons","Horizon.png");
-            if (File.Exists(path))
-            {
-                if (!icons.TryGetValue(id,out var source)) icons[id] = source = new Bitmap(path);
-                return new Image { Source = source, Width = 20, Height = 20 };
-            }
-        }
+            "optifine" => "gauge", "forge" => "anvil", "neoforge" => "cat", "cleanroom" => "flask-conical",
+            "fabric" or "legacyfabric" => "scroll", "labymod" => "box", "liteloader" => "egg", _ => null
+        };
+        if (symbol != null) return ResourceGlyph.Create(symbol);
+        if (id == "friends") return FriendsGlyph(20);
+        if (id == "horizon") return VersionIcon("Horizon",20);
         if (id == "lunar") return new PathIcon { Data = Geometry.Parse(Clients.InstanceIcons.Lunar),Width=17,Height=17 };
         if (id == "horizon-mod")
         {
-            // ItemMod's second contour cuts out the center. Keep the original outer silhouette.
-            var puzzle = PathGeometry.Parse(shapes["ItemMod"]);
-            if (puzzle.Figures is { Count: 2 } contours) contours.RemoveAt(1);
-            return new PathIcon { Data = puzzle, Width = 19, Height = 19, Foreground = Brushes.Black,
+            // Keep both contours of ItemMod and add a small H inside its opening.
+            const string mark = " M450 388 H510 V520 H618 V388 H678 V640 H618 V574 H510 V640 H450 Z";
+            return new PathIcon { Data = Geometry.Parse(shapes["ItemMod"] + mark), Width = 19, Height = 19,
                 VerticalAlignment = VerticalAlignment.Center };
         }
         var name = id switch
@@ -498,7 +546,7 @@ public sealed partial class MainWindow
             // edge. Keep the button's transform free for PageLeft's slide.
             motionEnabled = motion;
             back.Background = tint;
-            if (glass != null) { back.CornerRadius = new CornerRadius(14*glass.RoundScale); back.Margin = new Thickness(6,2); indicator.IsVisible = false; }
+            if (glass != null) { back.CornerRadius = new CornerRadius(14*glass.RoundScale); back.Margin = new Thickness(glass.SideInset,2); indicator.IsVisible = false; }
             content.Children.Insert(0, back);
             button.Background = Brushes.Transparent;
             button.Foreground = ink;
@@ -561,14 +609,21 @@ public sealed partial class MainWindow
     }
     Group? sideGroup;
     readonly List<SideEntry> sideEntries = [];
+    void RevealCurrentSideItem()
+    {
+        if (sidebar.IsEffectivelyVisible && navigationScroll.Extent.Height > navigationScroll.Viewport.Height)
+            side.Children.OfType<Button>().FirstOrDefault(b => b.Name == "NavigationItem_" + current)?.BringIntoView();
+    }
     void BuildSide(Group group)
     {
         ConfigureGlassSideMenu();
         side.Margin = default;
         sharedSidebar.Configure(this,group.Key switch
         {
-            "settings" => 121, _ when S.Compact => 102, "help" => 135, "install" => 155, _ => 121
+            "settings" => 121, "install" => 155, _ when S.Compact => 102, "help" => 135, _ => 121
         });
+        // A direct link or the remembered page can select a row below the fold.
+        Dispatcher.UIThread.Post(RevealCurrentSideItem,DispatcherPriority.Loaded);
         if (ReferenceEquals(sideGroup,group))
         {
             foreach (var entry in sideEntries) entry.Select(current,S.Animations);
@@ -579,9 +634,9 @@ public sealed partial class MainWindow
         side.Children.Clear();
         foreach (var item in group.Pages.Where(SectionShown))
         {
-            if (item.Id == "browse")
+            if (item.Id is "browse" or "optifine")
             {
-                var heading = new TextBlock { Text = T("社区资源","Community","社群資源"), Margin = new Thickness(13,20,5,4), Opacity = .6, FontSize = 12 };
+                var heading = new TextBlock { Text = item.Id == "optifine" ? T("安装器","Installers","安裝程式") : T("社区资源","Community","社群資源"), Margin = new Thickness(13,20,5,4), Classes = { "secondary" }, FontSize = 12 };
                 OnSidebarMode(heading,compact => heading.IsVisible = !compact);
                 side.Children.Add(heading);
             }
@@ -592,7 +647,7 @@ public sealed partial class MainWindow
             var words = Text(item.Label,14);
             words.TextWrapping = TextWrapping.NoWrap;
             var label = Line(10,icon,words);
-            label.Margin = new Thickness(14,0,S.Compact ? 12 : item.Id is "language" or "updates" or "migration" ? 4 : group.Key == "settings" ? 28 : 35,0);
+            label.Margin = new Thickness(14,0,S.Compact && group.Key != "install" ? 12 : item.Id is "language" or "updates" or "migration" or "legacyfabric" ? 4 : group.Key == "settings" ? 28 : 35,0);
             var margin = label.Margin;
             var content = new Grid { Children = { accent, label } };
             var button = Bare("side",item.Label,content);

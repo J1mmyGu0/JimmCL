@@ -42,7 +42,42 @@ internal sealed class Accounts(DesktopContext context)
     bool Online => HasProfile && (LaunchPolicy.OnlineOnly || context.Settings.PreferMicrosoft != false);
     GameAccount? ActiveSession => !LaunchPolicy.OnlineOnly || session is { Type: "msa", AuthServer: null }
         ? session : null;
-    public GameAccount Current => ActiveSession is { AuthServer: not null } provider ? provider : Online
+    InstanceSettings? ProviderSettings(string id) =>
+        !LaunchPolicy.OnlineOnly && id.Length != 0 &&
+        context.Settings.Instances.TryGetValue(Path.Combine(context.Root, "versions", id), out var instance) &&
+        instance.LoginProvider != null ? instance : null;
+
+    internal ExternalLogin? VersionProvider => IndependentClient ? null : ProviderSettings(context.Version)?.LoginProvider;
+    internal bool ProviderLocked => !IndependentClient && ProviderSettings(context.Version) is { SwitchableProvider: false };
+
+    void ChooseProvider(bool useProvider)
+    {
+        if (IndependentClient || LaunchPolicy.OnlineOnly) return;
+        if (ProviderSettings(context.Version) is not { } instance) context.Settings.PreferProvider = useProvider;
+        else if (instance.SwitchableProvider)
+            instance.LoginMode = useProvider ? VersionLoginMode.External : VersionLoginMode.Standard;
+    }
+
+    // An independent client keeps the last Java version in settings so the
+    // user can return to it, but never uses that version's authlib provider.
+    internal bool IndependentClient { get; set; }
+    internal ExternalLogin? ProviderFor(string id)
+    {
+        if (LaunchPolicy.OnlineOnly) return null;
+        if (ProviderSettings(id) is { } instance)
+            return instance.LoginMode == VersionLoginMode.Standard ? null : instance.LoginProvider;
+        return context.Settings.PreferProvider ? context.Settings.LastProvider ?? ExternalLogin.Unconfigured : null;
+    }
+    internal ExternalLogin? SelectedProvider => IndependentClient ? null : ProviderFor(context.Version);
+
+    // A version can require its own service. Never silently launch that
+    // version as offline, Microsoft, or a different provider's character.
+    public GameAccount Current => AccountFor(SelectedProvider);
+    internal GameAccount ForLaunch(string id) => AccountFor(ProviderFor(id));
+    GameAccount AccountFor(ExternalLogin? selected) => selected != null
+        ? providerSession is { AuthServer.Length: > 0 } account && account.AuthServer == selected.Server
+            ? account : new GameAccount("", "", "", "signed-out")
+        : Online
         ? ActiveSession ?? new GameAccount(context.Settings.ProfileName, context.Settings.ProfileUuid, "") { ClientId = context.Settings.ProfileIssuer }
         : LaunchPolicy.OnlineOnly ? new GameAccount("", "", "", "signed-out") : Offline(context.Settings.OfflineName);
 
@@ -58,8 +93,11 @@ internal sealed class Accounts(DesktopContext context)
     {
         if (!microsoft && LaunchPolicy.OnlineOnly) throw new InvalidOperationException(LaunchPolicy.Notice(context));
         if (gate.CurrentCount == 0) throw new InvalidOperationException("Sign-in in progress.");
-        if (session?.AuthServer != null) session = null;
-        if (!LaunchPolicy.OnlineOnly) context.Settings.PreferMicrosoft = microsoft;
+        if (!LaunchPolicy.OnlineOnly)
+        {
+            ChooseProvider(false);
+            context.Settings.PreferMicrosoft = microsoft;
+        }
         context.Save();
         ProfileChanged?.Invoke();
     }
@@ -99,19 +137,28 @@ internal sealed class Accounts(DesktopContext context)
         {
             await RememberActiveProfileAsync();
             ClearProfile();
-            if (!LaunchPolicy.OnlineOnly) context.Settings.PreferMicrosoft = true;
+            if (!LaunchPolicy.OnlineOnly)
+            {
+                ChooseProvider(false);
+                context.Settings.PreferMicrosoft = true;
+            }
             context.Save();
             ProfileChanged?.Invoke();
         }
         finally { gate.Release(); }
     }
 
-    public async Task SignOut()
+    public async Task SignOut(bool microsoft = false)
     {
         await gate.WaitAsync();
         try
         {
-            if (session?.AuthServer != null) { session = null; ProfileChanged?.Invoke(); return; }
+            if (!microsoft && SelectedProvider != null)
+            {
+                ClearProviderSession();
+                ProfileChanged?.Invoke();
+                return;
+            }
             if (HasProfile)
             {
                 string slot = context.Settings.ProfileCredential;
@@ -132,7 +179,7 @@ internal sealed class Accounts(DesktopContext context)
         if (!Regex.IsMatch(name, @"\A[A-Za-z0-9_]{1,16}\z"))
             throw new ArgumentException(context.T("游戏名需为 1 至 16 位字母、数字或下划线。",
                 "Use 1–16 letters, digits or underscores.", "遊戲名需為 1 至 16 位字母、數字或底線。"));
-        if (session?.AuthServer != null) session = null;
+        ChooseProvider(false);
         context.Settings.OfflineName = name;
         context.Settings.PreferMicrosoft = false;
         context.Settings.OfflineNames = context.Settings.OfflineNames.Prepend(name).Distinct().Take(20).ToList();
@@ -140,40 +187,109 @@ internal sealed class Accounts(DesktopContext context)
         ProfileChanged?.Invoke();
     }
 
-#if !JIMMCL_ONLINE_ONLY
-    public async Task SignInServiceAsync(Uri server, string username, string password, CancellationToken ct)
+    GameAccount? providerSession;
+    // Reselecting a character needs a new authentication, not a refresh of
+    // the existing role-bound token. Never put this in the settings or vault.
+    byte[]? protectedProviderSecret;
+    internal void ClearProviderSession()
     {
-        if (!server.IsAbsoluteUri || server.Scheme != "https" || server.UserInfo != "" || server.Query != "" || server.Fragment != "")
-            throw new ArgumentException("HTTPS");
+        providerSession = null;
+        if (protectedProviderSecret != null) CryptographicOperations.ZeroMemory(protectedProviderSecret);
+        protectedProviderSecret = null;
+    }
+#if !JIMMCL_ONLINE_ONLY
+    internal void SelectProvider()
+    {
+        if (gate.CurrentCount == 0) throw new InvalidOperationException("Sign-in in progress.");
+        ChooseProvider(true);
+        context.Save();
+        ProfileChanged?.Invoke();
+    }
+
+    static readonly HttpClient ProviderHttp = new(new WebPolicy.HttpsOnly(new HttpClientHandler
+        { AllowAutoRedirect = false, UseCookies = false }));
+#if SOCIAL_HEADLESS_TESTS
+    internal HttpClient? ProviderFixture { get; set; }
+#endif
+
+    static byte[]? ProtectForReselection(string server,string password)
+    {
+        if (!OperatingSystem.IsWindows()) return null;
+        var bytes = Encoding.UTF8.GetBytes(password);
+        try { return ProtectedData.Protect(bytes,Encoding.UTF8.GetBytes(server),DataProtectionScope.CurrentUser); }
+        catch (CryptographicException) { return null; }
+        finally { CryptographicOperations.ZeroMemory(bytes); }
+    }
+
+    internal async Task<bool> ReselectAsync(GameAccount active,Func<Task<string?>> askPassword,
+        Func<IReadOnlyList<string>,Task<int?>> choose,CancellationToken ct)
+    {
+        if (!ReferenceEquals(Current,active) || active.AuthServer == null ||
+            string.IsNullOrEmpty(active.ServiceUsername)) throw ProviderRequired();
+        var server = active.AuthServer;
+        string? secret = null;
+        if (OperatingSystem.IsWindows() && protectedProviderSecret != null)
+        {
+            try
+            {
+                var bytes = ProtectedData.Unprotect(protectedProviderSecret,Encoding.UTF8.GetBytes(server),DataProtectionScope.CurrentUser);
+                try { secret = Encoding.UTF8.GetString(bytes); }
+                finally { CryptographicOperations.ZeroMemory(bytes); }
+            }
+            catch (CryptographicException) { }
+        }
+        secret ??= await askPassword();
+        if (string.IsNullOrEmpty(secret)) return false;
+        if (!ReferenceEquals(Current,active)) throw ProviderRequired();
+        return await SignInServiceAsync(new(server),active.ServiceUsername,secret,choose,ct,active);
+    }
+
+    public async Task<bool> SignInServiceAsync(ExternalLogin provider, string username, string password,
+        Func<IReadOnlyList<string>, Task<int?>> choose, CancellationToken ct,GameAccount? reselect = null)
+    {
+        var server = YggdrasilClient.Server(provider.Server);
+        var root = context.Root;
+        var version = context.Version;
+        var required = VersionProvider;
+        if (IndependentClient || required != null && required.Server != server.AbsoluteUri) throw ProviderRequired();
         await gate.WaitAsync(ct);
         try
         {
-            using var http = new HttpClient(new HttpClientHandler { AllowAutoRedirect = false, UseCookies = false });
-            using var response = await http.PostAsJsonAsync(new Uri(server,"authserver/authenticate"), new
-            {
-                agent = new { name = "Minecraft", version = 1 }, username, password, clientToken = Guid.NewGuid().ToString("N")
-            },ct);
-            response.EnsureSuccessStatusCode();
-            var json = await response.Content.ReadFromJsonAsync<JsonNode>(ct);
-            var profile = json?["selectedProfile"];
-            if (profile == null) throw new InvalidOperationException(context.T("请在外置登录服务中选择角色。",
-                "Select a character at your account provider.", "請在外部登入服務中選擇角色。"));
-            var authenticated = new GameAccount(profile["name"]!.GetValue<string>(),profile["id"]!.GetValue<string>(),
-                json!["accessToken"]!.GetValue<string>(), "mojang")
-                { AuthServer = server.AbsoluteUri, ClientId = "", ServiceUsername = username };
-            context.Settings.PreferMicrosoft = null;
-            session = authenticated;
+            if (reselect != null && !ReferenceEquals(Current,reselect)) throw ProviderRequired();
+            var client = ProviderHttp;
+#if SOCIAL_HEADLESS_TESTS
+            client = ProviderFixture ?? client;
+#endif
+            var authenticated = await new YggdrasilClient(context,client)
+                .LoginAsync(server, username, password, choose, ct);
+            if (authenticated == null) return false;
+            ct.ThrowIfCancellationRequested();
+            if (IndependentClient || root != context.Root || version != context.Version || VersionProvider != required)
+                throw ProviderRequired();
+            if (reselect != null && !ReferenceEquals(Current,reselect)) throw ProviderRequired();
+            if (required == null) context.Settings.LastProvider = new(server.AbsoluteUri);
+            ChooseProvider(true);
+            var protectedSecret = ProtectForReselection(server.AbsoluteUri,password);
+            ClearProviderSession();
+            protectedProviderSecret = protectedSecret;
+            providerSession = authenticated;
             context.Save();
             ProfileChanged?.Invoke();
+            return true;
         }
         finally { gate.Release(); }
     }
 
 #endif
+    InvalidOperationException ProviderRequired() => new(context.T("请先用该版本的外置账号登录。",
+        "Sign in with this version's provider first.", "請先用該版本的外部帳號登入。"));
+
+    internal Task<GameAccount> ResolveLaunchAsync(string id, CancellationToken ct) => ResolveAsync(ct,launchId:id);
+
     sealed class MicrosoftSignInExpiredException(string message) : InvalidOperationException(message);
 
     public async Task<GameAccount> ResolveAsync(CancellationToken ct, Func<Uri,string,Task>? present = null,
-        SavedMicrosoftProfile? saved = null, Action<int>? progress = null)
+        SavedMicrosoftProfile? saved = null, Action<int>? progress = null, string? launchId = null)
     {
         await gate.WaitAsync(ct);
         try
@@ -182,11 +298,13 @@ internal sealed class Accounts(DesktopContext context)
             if (present == null)
             {
                 var activeSession = ActiveSession;
-                if (activeSession?.AuthServer != null) return activeSession;
+                var service = launchId == null ? SelectedProvider : ProviderFor(launchId);
+                if (service != null)
+                    return AccountFor(service) is { AuthServer: not null } provider ? provider : throw ProviderRequired();
                 if (!Online)
                 {
                     if (LaunchPolicy.OnlineOnly) throw new InvalidOperationException(LaunchPolicy.Notice(context));
-                    var account = Current;
+                    var account = Offline(context.Settings.OfflineName);
                     if (!Regex.IsMatch(account.Name, @"\A[A-Za-z0-9_]{1,16}\z"))
                         throw new InvalidOperationException(context.T("游戏名需为 1 至 16 位字母、数字或下划线。",
                             "Use 1–16 letters, digits or underscores for the player name.", "遊戲名需為 1 至 16 位字母、數字或底線。"));
@@ -291,7 +409,12 @@ internal sealed class Accounts(DesktopContext context)
             context.Settings.ProfileName = result.Name;
             context.Settings.ProfileUuid = profileId;
             context.Settings.ProfileCredential = slot;
-            if (!LaunchPolicy.OnlineOnly) context.Settings.PreferMicrosoft = true;
+            // A background renewal for another version must not change the selected tab.
+            if (!LaunchPolicy.OnlineOnly && present != null)
+            {
+                ChooseProvider(false);
+                context.Settings.PreferMicrosoft = true;
+            }
             var active = (profile["skins"] as JsonArray)?.OfType<JsonObject>().FirstOrDefault(s =>
                 string.Equals(s["state"]?.ToString(), "ACTIVE", StringComparison.OrdinalIgnoreCase));
             context.Settings.ProfileSkin = MinecraftSkinClient.TextureUri(active?["url"]?.ToString() ?? "")?.AbsoluteUri ?? "";

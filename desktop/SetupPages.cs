@@ -780,9 +780,27 @@ public sealed partial class MainWindow
     {
         // PageSetupSystem.xaml.vb currently uses the same hint for both buttons.
         void Pending() => Report(T("该功能尚在开发中！","This feature is still under development!","此功能尚在開發中！"));
-        var launcher = SetupCard(T("启动器", "Launcher", "啟動器"),SetupButtons(
-            Click(T("导出设置", "Export settings", "匯出設定"),Pending),
-            Click(T("导入设置", "Import settings", "匯入設定"),Pending)),new Thickness(25,40,25,20));
+        var log = Check(T("每次打开 JimmCL 时保存启动日志", "Save a startup log each time JimmCL opens", "每次開啟 JimmCL 時儲存啟動記錄"),S.SaveStartupLog);
+        log.Name = "SaveStartupLog";
+        log.Click += (_,_) => { S.SaveStartupLog = log.IsChecked == true; ctx.Save(); };
+        ToolTip.SetTip(log,T("下次启动生效。每次单独保存一份，关闭后保留已有日志。",
+            "Applies on next start. Each launch creates a new file. Existing logs are kept.",
+            "下次啟動生效。每次單獨儲存一份，關閉後保留已有記錄。"));
+        var openLogs = Click(T("打开日志文件夹","Open log folder","開啟記錄資料夾"), () =>
+        {
+            try { ctx.Open(Directory.CreateDirectory(StartupTrace.LogFolder(ctx.Data)).FullName); }
+            catch (Exception ex) when (ex is UnauthorizedAccessException or IOException)
+            {
+                Report(T("无法打开日志文件夹，请检查读写权限。","Cannot open the log folder. Check permissions.","無法開啟記錄資料夾，請檢查讀寫權限。"),HintKind.Red);
+            }
+        });
+        openLogs.Name = "OpenStartupLogs";
+        var launcher = SetupCard(T("启动器", "Launcher", "啟動器"),new StackPanel { Spacing = 12, Children =
+        {
+            new WrapPanel { ItemSpacing = 15, LineSpacing = 8, Children = { log,openLogs } },
+            SetupButtons(Click(T("导出设置", "Export settings", "匯出設定"),Pending),
+                Click(T("导入设置", "Import settings", "匯入設定"),Pending))
+        }},new Thickness(25,40,25,20));
         var animations = SetupCombo([T("正常","Normal","正常"), T("关闭","Off","關閉")],
             S.Animations ? 0 : 1, i => { S.Animations = i == 0; ReloadSetup(); });
         var pane = SetupRows((T("动画速度", "Animation speed", "動畫速度"), animations));

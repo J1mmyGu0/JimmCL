@@ -24,6 +24,7 @@ public sealed record GameOptions(string? JavaPath, int MemoryMb, bool Isolate, s
     public int GamePriority { get; init; } = 1;
     public bool AutoMemory { get; init; }
     public bool OptimizeMemory { get; init; }
+    public string? World { get; init; }
     public string? Server { get; init; }
     public int ServerPort { get; init; } = 25565;
 }

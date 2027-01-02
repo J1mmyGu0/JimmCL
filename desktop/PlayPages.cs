@@ -116,26 +116,38 @@ public sealed partial class MainWindow
     }
 
     async Task Launch(CancellationToken token) => await Launch(token, new LaunchRun());
-    async Task Launch(CancellationToken token, LaunchRun run,string? launchId = null,System.Net.IPEndPoint? friendRoom = null)
+    async Task Launch(CancellationToken token, LaunchRun run,string? launchId = null,System.Net.IPEndPoint? friendRoom = null,string? world = null)
     {
         var engine = Game;
         string id = launchId ?? ctx.Version;
+        string launchRoot = ctx.Root;
         var instance = ctx.For(id);
         string? address = null;
         int port = 25565;
         if (friendRoom != null) { address = friendRoom.Address.ToString(); port = friendRoom.Port; }
-        else if (instance.Server.Trim() is { Length: > 0 } server)
+        else if (world == null && instance.Server.Trim() is { Length: > 0 } server)
         {
             var uri = new Uri("minecraft://" + server);
             address = uri.Host; port = uri.Port > 0 ? uri.Port : 25565;
         }
         var options = LaunchOptions(S, instance, ctx.JavaPath, ctx.UsesIsolation(id), frame.Bounds.Size, RenderScaling) with
         {
-            Server = address, ServerPort = port, OfflineSkinPath = ctx.Account.Type == "legacy" ? ctx.OfflineSkinPath : null
+            World = world, Server = address, ServerPort = port, OfflineSkinPath = ctx.Accounts.ForLaunch(id).Type == "legacy" ? ctx.OfflineSkinPath : null
         };
         Report(T("正在准备游戏…","Preparing Minecraft…","正在準備遊戲…"));
-        var process = await engine.LaunchAsync(id, options, ctx.GetAccountAsync,
-            TaskProgress(), run, token);
+        System.Diagnostics.Process process;
+        try
+        {
+            process = await engine.LaunchAsync(id, options, ct => launchRoot == ctx.Root
+                    ? ctx.Accounts.ResolveLaunchAsync(id,ct)
+                    : throw new InvalidOperationException(T("游戏目录已切换，请重新启动。","Game folder changed. Launch again.","遊戲目錄已切換，請重新啟動。")),
+                TaskProgress(), run, token);
+        }
+        catch (GameWindowExit ex) when (run.Diagnostics != null && !token.IsCancellationRequested)
+        {
+            if (!await InspectGameExitAsync(run.Diagnostics,ex.ExitCode,true)) throw;
+            return;
+        }
         ctx.Statistics.Track(process);
         gamePresence.Started(run);
         OnSocialGameChanged();
@@ -155,7 +167,10 @@ public sealed partial class MainWindow
                 gamePresence.Exited(run);
                 OnSocialGameChanged();
                 playlist.OnGameExited();
+                bool crashed = run.Diagnostics is { } session && await InspectGameExitAsync(session,process.ExitCode,false);
+                if (disposed) return;
                 if (visibility == 1 && runningGames == 0) { Close(); return; }
+                if (crashed) return;
                 if (!IsVisible && runningGames == 0) Show();
                 Report($"{id} · {T("游戏已退出","Game exited","遊戲已結束")} ({process.ExitCode})");
             }

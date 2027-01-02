@@ -195,7 +195,7 @@ public sealed partial class MainWindow
             if (info.Length > 0)
             {
                 var infoLabel = D.Caption(info, 12);
-                infoLabel.Opacity = 0.6;
+                infoLabel.Classes.Add("secondary");
                 text.Children.Add(infoLabel);
             }
             Grid.SetColumn(text, 2);
@@ -420,11 +420,17 @@ public sealed partial class MainWindow
         return host;
     }
 
+    internal sealed record ComponentLists(
+        Func<string,string,CancellationToken,Task<IReadOnlyList<string>>> Loaders,
+        Func<string,CancellationToken,Task<List<OptBuild>>> OptiFine);
+    internal ComponentLists? ComponentListsFixture { get; set; }
+
     private Control InstallOptions(GameVersion game, Action back, InstanceEdit? edit = null,
         GameVersion? originalGame = null, Action<ModifyChoice, bool>? chooseGame = null, ModifyChoice? previous = null)
     {
         string? sourceId = edit?.Id;
         string mc = game.Id;
+        var lists = ComponentListsFixture ?? new ComponentLists(Game.LoadersAsync, OptComponents.OptList);
         int drop = D.VersionDrop(mc, game.ReleaseTime);
         bool editing = sourceId != null;
         bool changedGame = originalGame != null && originalGame.Id != mc;
@@ -609,6 +615,8 @@ public sealed partial class MainWindow
         void RefreshName()
         {
             string? error = NameError();
+            if (components?.Opt?.NeoForge != null && !components.AllowsLoader(selectedLoader,selectedBuild))
+                error ??= T("请先选择兼容的 NeoForge 版本", "Choose a compatible NeoForge build first", "請先選取相容的 NeoForge 版本");
             nameHintText.Text = error ?? "";
             nameHint.IsVisible = error != null;
             if (download != null) download.IsEnabled = error == null && !submitting && !matchingLoader && HasChanges();
@@ -620,27 +628,31 @@ public sealed partial class MainWindow
                 if (Version.TryParse(mc, out var forgeVersion) && forgeVersion >= new Version(1, 1) && forgeVersion <= new Version(1, 5, 1))
                     return empty;
                 if (selectedLoader != null && selectedLoader != kind) return Incompatible(selectedLoader);
-                if (components?.Opt != null && D.IsForgeOptiFineBlocked(mc)) return Incompatible("OptiFine");
+                if (components?.Opt is { } opt && (opt.NeoForge != null || D.IsForgeOptiFineBlocked(mc))) return Incompatible("OptiFine");
                 if (loaderLoaded.Contains(kind) && loaderItems.TryGetValue(kind, out var forgeItems))
                 {
                     if (forgeItems.Count == 0)
                         return components?.Opt != null ? Incompatible("OptiFine") : empty;
-                    if (components?.Opt != null && !forgeItems.Any(build => components.AllowsForgeBuild(build)))
+                    if (components?.Opt != null && !forgeItems.Any(build => components.AllowsLoader(kind,build)))
                         return Incompatible("OptiFine");
                 }
                 return null;
             }
             if (kind == "NeoForge")
             {
-                if (components?.Opt != null) return Incompatible("OptiFine");
+                if (components?.Opt is { NeoForge:null }) return Incompatible("OptiFine");
                 if (selectedLoader != null && selectedLoader != kind) return Incompatible(selectedLoader);
-                if (loaderLoaded.Contains(kind) && loaderItems.TryGetValue(kind, out var neoItems) && neoItems.Count == 0)
-                    return empty;
+                if (loaderLoaded.Contains(kind) && loaderItems.TryGetValue(kind, out var neoItems))
+                {
+                    if (neoItems.Count == 0) return empty;
+                    if (components?.Opt != null && !neoItems.Any(build => components.AllowsLoader(kind,build)))
+                        return Incompatible("OptiFine");
+                }
                 return null;
             }
             if (kind == "Fabric")
             {
-                if (components?.Opt != null && D.IsFabricOptiFineBlocked(mc)) return Incompatible("OptiFine");
+                if (components?.Opt is { } opt && (opt.NeoForge != null || D.IsFabricOptiFineBlocked(mc))) return Incompatible("OptiFine");
                 if (selectedLoader != null && selectedLoader != kind) return Incompatible(selectedLoader);
                 if (loaderLoaded.Contains(kind) && loaderItems.TryGetValue(kind, out var fabricItems) && fabricItems.Count == 0)
                     return empty;
@@ -723,8 +735,8 @@ public sealed partial class MainWindow
             bool oldOptiFabric = D.IsOptiFabricOldRange(drop);
             hintOptiFabric.IsVisible = optiFabricMissing && !oldOptiFabric;
             hintOptiFabricOld.IsVisible = optiFabricMissing && oldOptiFabric;
-            hintModOptiFine.IsVisible = drop >= 160 && components.Opt != null &&
-                (selectedLoader == "Forge" || selectedLoader == "Fabric");
+            hintModOptiFine.IsVisible = components.Opt != null &&
+                (selectedLoader == "NeoForge" || drop >= 160 && selectedLoader is "Forge" or "Fabric");
             RefreshName();
         }
         void PickApi(ResourceFile? file)
@@ -822,6 +834,7 @@ public sealed partial class MainWindow
         void Pick(string loader, string version)
         {
             if (selectedLoader != null && selectedLoader != loader) return;
+            if (components?.AllowsLoader(loader,version) == false) return;
             bool changedLoader = selectedLoader != loader;
             selectedLoader = loader;
             selectedBuild = version;
@@ -861,15 +874,15 @@ public sealed partial class MainWindow
                 try
                 {
                     var items = loaderItems.TryGetValue(kind, out var prior)
-                        ? prior : (await Game.LoadersAsync(mc, kind, ct)).ToList();
+                        ? prior : (await lists.Loaders(mc, kind, ct)).ToList();
                     ct.ThrowIfCancellationRequested();
                     loaderItems[kind] = items;
                     loaderLoaded.Add(kind);
                     void Render()
                     {
                         body.Children.Clear();
-                        var visible = kind == "Forge" && components?.Opt != null
-                            ? items.Where(build => components.AllowsForgeBuild(build)).ToList()
+                        var visible = kind is "Forge" or "NeoForge" && components?.Opt != null
+                            ? items.Where(build => components.AllowsLoader(kind,build)).ToList()
                             : items;
                         if (visible.Count == 0)
                         {
@@ -877,11 +890,7 @@ public sealed partial class MainWindow
                             return;
                         }
                         foreach (string build in visible)
-                            body.Children.Add(D.Item(icon, build, "", () =>
-                            {
-                                if (kind == "Forge" && components?.Opt != null && !components.AllowsForgeBuild(build)) return;
-                                Pick(kind, build);
-                            }));
+                            body.Children.Add(D.Item(icon, build, "", () => Pick(kind, build)));
                     }
                     loaderRender[kind] = Render;
                     Render();
@@ -906,7 +915,7 @@ public sealed partial class MainWindow
             apiRows.Margin = new Thickness(0);
             body.Children.Add(apiRows);
         }, "Blocks/Fabric", () => PickApi(null), T("取消安装", "Clear selection", "取消安裝"), editing);
-        components = new LoaderCards(ctx, mc, Update, ct, drop, editing);
+        components = new LoaderCards(ctx, mc, Update, ct, lists.OptiFine, drop, editing);
         if (chooseGame != null && originalGame != null)
         {
             var minecraft = new D.Fold("Minecraft", _ => { }, BlockFor(game), editing:true);
@@ -962,6 +971,8 @@ public sealed partial class MainWindow
                     var bridge = components.Bridge;
                     bool layered = lite != null || opt != null;
                     bool oldOptiFabric = D.IsOptiFabricOldRange(drop);
+                    if (opt != null && (opt.NeoForge != null || loader == "NeoForge") && !opt.Allows(loader,build))
+                        throw new InvalidOperationException(T("请先选择兼容的 NeoForge 版本", "Choose a compatible NeoForge build first", "請先選取相容的 NeoForge 版本"));
                     if (opt != null && loader == "Fabric" && bridge == null && !oldOptiFabric)
                         throw new InvalidOperationException(T("请先选择兼容的 OptiFabric。", "Select a compatible OptiFabric build.", "請先選取相容的 OptiFabric。"));
                     if (opt != null && loader == null && Version.TryParse(mc, out var standalone) &&
@@ -1129,7 +1140,9 @@ public sealed partial class MainWindow
                 RefreshName();
             }
         }
-        name.TextChanged += (_, _) =>
+        // TextChanged is deferred until after updatingName has been reset.
+        // Treat only synchronous user edits as overrides of the generated name.
+        name.TextChanging += (_, _) =>
         {
             if (!updatingName) nameEdited = true;
             SyncOriginalName();
@@ -1197,7 +1210,7 @@ public sealed partial class MainWindow
             RefreshName();
             try
             {
-                var versions = await Game.LoadersAsync(mc, kind, ct);
+                var versions = await lists.Loaders(mc, kind, ct);
                 ct.ThrowIfCancellationRequested();
                 loaderItems[kind] = versions.ToList();
                 loaderLoaded.Add(kind);

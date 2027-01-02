@@ -13,12 +13,17 @@ public sealed partial class ResourcePages(DesktopContext context)
     private readonly Catalog catalog = new(context);
     private readonly Func<Query, int, CancellationToken, Task<HitPage>>? searchProvider;
     private readonly Func<Project, CancellationToken, Task<List<ResourceFile>>>? versionProvider;
+    private readonly Func<Task<string?>>? pickPackFolder;
+    private readonly Func<string?, string, Task<string?>>? pickSavePath;
 
     internal ResourcePages(DesktopContext context, Func<Query, int, CancellationToken, Task<HitPage>> search,
-        Func<Project, CancellationToken, Task<List<ResourceFile>>> versions) : this(context)
+        Func<Project, CancellationToken, Task<List<ResourceFile>>> versions, Func<Task<string?>>? folderPicker = null,
+        Func<string?, string, Task<string?>>? savePicker = null) : this(context)
     {
         searchProvider = search;
         versionProvider = versions;
+        pickPackFolder = folderPicker;
+        pickSavePath = savePicker;
     }
 
     private string T(string zh, string en, string tw) => context.T(zh, en, tw);
@@ -65,9 +70,10 @@ public sealed partial class ResourcePages(DesktopContext context)
     private Control WithIcon(Project project, Control content)
     {
         if (!Uri.TryCreate(project.Icon, UriKind.Absolute, out var uri) || !uri.IsDefaultPort || uri.UserInfo.Length > 0) return content;
-        bool builder = project.Source == Source.Builder && BuilderEndpoint.Owns(uri);
-        if (builder) uri = BuilderEndpoint.Http(uri);
-        else if (uri.Scheme != "https" || uri.Host is not ("cdn.modrinth.com" or "media.forgecdn.net" or "mediafilez.forgecdn.net")) return content;
+        bool builder = project.Source == Source.Builder;
+        if (builder ? !BuilderEndpoint.Owns(uri) :
+            uri.Scheme != "https" || uri.Host is not ("cdn.modrinth.com" or "media.forgecdn.net" or "mediafilez.forgecdn.net"))
+            return content;
         var icon = new Image { Width = 58, Height = 58, VerticalAlignment = VerticalAlignment.Top };
         var grid = new Grid { ColumnDefinitions = new ColumnDefinitions("74,*") };
         grid.Children.Add(icon);
@@ -119,6 +125,7 @@ public sealed partial class ResourcePages(DesktopContext context)
     private sealed class Work(DesktopContext app)
     {
         private CancellationTokenSource? running;
+        public QuickList Quick { get; } = new();
         public readonly TextBlock Message = Label("");
         public readonly ProgressBar Activity = new() { IsIndeterminate = true, IsVisible = false, Height = 3 };
 

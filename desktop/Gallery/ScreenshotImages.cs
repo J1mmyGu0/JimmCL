@@ -20,7 +20,9 @@ internal static class ScreenshotImages
         Interlocked.Increment(ref decodeCallsForTests);
 #endif
         ct.ThrowIfCancellationRequested();
-        using var stream = File.OpenRead(path);
+        // A background thumbnail read must not lock a screenshot against
+        // deletion or atomic replacement while a folder is being refreshed.
+        using var stream = File.Open(path, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete);
         int width, height;
         using (var codec = SKCodec.Create(new SKManagedStream(stream, false)))
         {

@@ -10,8 +10,7 @@ namespace JimmCL.Desktop;
 
 public sealed partial class MainWindow
 {
-    // Existing home-avatar downloads publish locally; opening the profile page never
-    // resolves an account or starts a second texture request.
+    // The Microsoft portrait uses the local home-avatar cache.
     event Action? PortraitCacheChanged;
 
     internal Control ProfilePortrait()
@@ -29,9 +28,34 @@ public sealed partial class MainWindow
         var painter = new PortraitPaint(face,hat);
         bool attached = false;
         int generation = 0;
+        void DefaultPortrait()
+        {
+            if (!painter.Paint(Path.Combine(AppContext.BaseDirectory,"Images","Skins","Steve.png"))) painter.Clear();
+        }
+#if !JIMMCL_ONLINE_ONLY
+        CancellationTokenSource? pending = null;
+        async Task PaintProviderAsync(GameAccount account)
+        {
+            using var request = pending = new CancellationTokenSource();
+            var portrait = await ProviderPortrait.LoadAsync(ctx,account,request.Token);
+            if (pending != request) return;
+            pending = null;
+            if (portrait != null && attached && !request.IsCancellationRequested && ReferenceEquals(ctx.Account,account))
+                painter.PaintPixels(portrait.Face,portrait.Hat);
+        }
+#endif
         void Paint()
         {
             if (!attached) return;
+#if !JIMMCL_ONLINE_ONLY
+            pending?.Cancel();
+            if (ctx.Accounts.SelectedProvider != null)
+            {
+                DefaultPortrait();
+                if (ctx.Account is { AuthServer: not null } account) _ = PaintProviderAsync(account);
+                return;
+            }
+#endif
             if (ctx.Accounts.HasProfile)
             {
                 if (ctx.CurrentAppliedSkin is { } applied && painter.PaintBytes(applied)) return;
@@ -49,7 +73,7 @@ public sealed partial class MainWindow
                 }
             }
             else if (!LaunchPolicy.OnlineOnly && painter.Paint(ctx.OfflineSkinPath)) return;
-            if (!painter.Paint(Path.Combine(AppContext.BaseDirectory,"Images","Skins","Steve.png"))) painter.Clear();
+            DefaultPortrait();
         }
         void Refresh()
         {
@@ -71,6 +95,10 @@ public sealed partial class MainWindow
         {
             attached = false;
             generation++;
+#if !JIMMCL_ONLINE_ONLY
+            pending?.Cancel();
+            pending = null;
+#endif
             ctx.Accounts.ProfileChanged -= Refresh;
             ctx.SkinChanged -= Refresh;
             PortraitCacheChanged -= Refresh;
@@ -134,12 +162,20 @@ public sealed partial class MainWindow
 
         internal bool PaintBytes(byte[] bytes)
         {
+            try
+            {
+                return PortraitPixels(SkinImage.Decode(bytes)) is { } pixels && PaintPixels(pixels.Face,pixels.Hat);
+            }
+            catch (Exception e) when (e is not OutOfMemoryException) { return false; }
+        }
+
+        internal bool PaintPixels(SkinTexture head,SkinTexture? overlay)
+        {
             Bitmap? nextFace = null,nextHat = null;
             try
             {
-                if (PortraitPixels(SkinImage.Decode(bytes)) is not { } pixels) return false;
-                nextFace = SkinImage.CreateBitmap(pixels.Face,premultiplied:false);
-                if (pixels.Hat is { } overlay) nextHat = SkinImage.CreateBitmap(overlay,premultiplied:false);
+                nextFace = SkinImage.CreateBitmap(head,premultiplied:false);
+                if (overlay != null) nextHat = SkinImage.CreateBitmap(overlay,premultiplied:false);
                 Clear();
                 faceBitmap = nextFace;
                 hatBitmap = nextHat;

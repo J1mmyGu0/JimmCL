@@ -19,6 +19,15 @@ internal static class LayoutTests
     [STAThread]
     public static void Main(string[] args)
     {
+        bool skipRegistration = args.Contains("--no-registry");
+        if (skipRegistration) args = args.Where(a => a != "--no-registry").ToArray();
+        if (args is ["--crash-fixture"])
+        {
+            Console.Error.WriteLine("PRIVATE_FIXTURE");
+            Console.Error.WriteLine("Caused by: java.lang.OutOfMemoryError: Java heap space");
+            Environment.ExitCode = 23;
+            return;
+        }
         if (args is ["--playtime-test-process"]) { Console.ReadLine(); return; }
         Environment.SetEnvironmentVariable("PCL_MS_CLIENT_ID","test-client",EnvironmentVariableTarget.Process);
         Require(Accounts.Client == "6c7a72a2-eb07-4179-b567-bff878c9a4cb",
@@ -38,6 +47,45 @@ internal static class LayoutTests
         {
             UseHeadlessDrawing = false, OverlayPopups = true, ShouldRenderOnUIThread = true
         }).SetupWithoutStarting();
+        if (args is ["--installer-download-live", ..])
+        {
+            Environment.ExitCode = Task.Run(() => InstallerPageChecks.Live(args.Skip(1).ToArray())).GetAwaiter().GetResult();
+            return;
+        }
+        if (args.Contains("--online-only"))
+        {
+            Require(LaunchPolicy.OnlineOnly, "build with -p:JimmCLOnlineOnly=true");
+            OnlineEditionChecks.CheckChannels(Require);
+            PlatformUpdateChecks.Run(Require);
+            ExternalLoginChecks.Run(Require);
+            OnlineEditionChecks.Run(Require);
+            if (OperatingSystem.IsWindows()) MicrosoftLoginChecks.Run(Require);
+            Console.WriteLine($"PASS {checks} online sign-in and channel assertions");
+            return;
+        }
+#if !JIMMCL_ONLINE_ONLY
+        if (args.Length == 0 || args.Contains("--login-tabs-only"))
+        {
+            LoginStripChecks.Run(Require);
+            if (args.Length != 0)
+            {
+                Console.WriteLine($"PASS {checks} login tab assertions");
+                return;
+            }
+        }
+#endif
+        if (args.Length == 0 || args.Contains("--https-login-only"))
+        {
+            WebLinkChecks.Run(Require);
+            ProviderPortraitChecks.Run(Require);
+            ExternalLoginChecks.Run(Require);
+            if (args.Length != 0)
+            {
+                BuilderChecks.Run(Require);
+                Console.WriteLine($"PASS {checks} HTTPS and external sign-in assertions");
+                return;
+            }
+        }
         if (args.Contains("--profile-glass-only"))
         {
             ProfileGlassChecks.Run(Require);
@@ -62,8 +110,27 @@ internal static class LayoutTests
             Console.WriteLine($"PASS {checks} community theme assertions");
             return;
         }
+        if (args.Length == 0 || args.Contains("--simple-home-only"))
+        {
+            SimpleHomeLayoutChecks.Run(Require);
+            if (args.Length != 0)
+            {
+                Console.WriteLine($"PASS {checks} simple home layout assertions");
+                return;
+            }
+        }
+        if (args.Length == 0 || args.Contains("--home-rows-only"))
+        {
+            HomeRowStabilityChecks.Run(Require);
+            if (args.Length != 0)
+            {
+                Console.WriteLine($"PASS {checks} home row stability assertions");
+                return;
+            }
+        }
         if (args.Contains("--home-drop-only"))
         {
+            HomeDragChecks.Run(Require);
             HomeDragChecks.CheckColumns(Require);
             Console.WriteLine($"PASS {checks} home column drag assertions");
             return;
@@ -73,6 +140,118 @@ internal static class LayoutTests
             WindowGlassChecks.Run(Require);
             Console.WriteLine($"PASS {checks} window glass assertions");
             return;
+        }
+        if (args.Length == 0 || args.Contains("--title-snow-only"))
+        {
+            TitleSnowChecks.Run(Require);
+            if (args.Length > 0)
+            {
+                Console.WriteLine($"PASS {checks} snow assertions");
+                return;
+            }
+        }
+        if (args.Contains("--layout-only"))
+        {
+            Inspect(1,false);
+            Inspect(1.5,true);
+            Console.WriteLine($"PASS {checks} layout assertions");
+            return;
+        }
+        if (args.Length == 0 || args.Contains("--saves-only") || args.Contains("--save-data-packs-only"))
+        {
+            SaveDataPackChecks.Run(Require);
+            if (args.Contains("--save-data-packs-only"))
+            {
+                Console.WriteLine($"PASS {checks} world data pack assertions");
+                return;
+            }
+        }
+        if (args.Length == 0 || args.Contains("--saves-only"))
+        {
+            Inspect(1,false,savesOnly:true);
+            Inspect(1.5,true,savesOnly:true);
+            if (args.Length > 0)
+            {
+                Console.WriteLine($"PASS {checks} save manager assertions");
+                return;
+            }
+        }
+        if (args.Length == 0 || args.Contains("--installers-only"))
+        {
+            InstallerMetaChecks.Run(Require);
+            InstallerForgeChecks.Run(Require);
+            InstallerPageChecks.Files(Require);
+            Inspect(1,false,installersOnly:true);
+            Inspect(1.5,true,installersOnly:true);
+            if (args.Length > 0)
+            {
+                Console.WriteLine($"PASS {checks} installer assertions");
+                return;
+            }
+        }
+        if (args.Length == 0 || args.Contains("--pack-only"))
+        {
+            Inspect(1,false,packOnly:true);
+            Inspect(1.5,true,packOnly:true);
+            if (args.Length > 0)
+            {
+                Console.WriteLine($"PASS {checks} pack install assertions");
+                return;
+            }
+        }
+        if (args.Length == 0 || args.Contains("--server-only"))
+        {
+            ServerSettingsChecks.Run(Require);
+            ServerWorldChecks.Run(Require);
+            if (args.Length > 0)
+            {
+                Inspect(1,false,serverOnly:true);
+                Inspect(1.5,true,serverOnly:true);
+                Console.WriteLine($"PASS {checks} server assertions");
+                return;
+            }
+        }
+        if (args.Length == 0 || args.Contains("--crash-only"))
+        {
+            CrashAnalysisChecks.Run(Require);
+            CrashSessionChecks.Run(Require);
+            if (args.Length > 0)
+            {
+                Inspect(1,false,crashOnly:true);
+                Inspect(1.5,true,crashOnly:true);
+                Console.WriteLine($"PASS {checks} crash diagnostics assertions");
+                return;
+            }
+        }
+        if (args.Length == 0 || args.Contains("--catalog-only"))
+        {
+            ResourceDescriptionChecks.Run(Require);
+            OptionalPackChecks.Run(Require);
+            CatalogFilterChecks.Run(Require);
+            ResourceQuickChecks.Run(Require);
+            if (args.Length > 0)
+            {
+                Inspect(1,false,catalogOnly:true);
+                Inspect(1.5,true,catalogOnly:true);
+                Console.WriteLine($"PASS {checks} community catalog assertions");
+                return;
+            }
+        }
+        if (args.Contains("--horizon-only"))
+        {
+            Inspect(1,false,horizonOnly:true);
+            Inspect(1.5,true,horizonOnly:true);
+            Console.WriteLine($"PASS {checks} Horizon assertions");
+            return;
+        }
+        if (args.Length == 0 || args.Contains("--glass-buttons-only"))
+        {
+            GlassButtonChecks.Run(Require);
+            if (args.Length > 0)
+            {
+                Console.WriteLine($"PASS {checks} glass button assertions");
+                return;
+            }
         }
         if (args.Contains("--appearance-switches-only"))
         {
@@ -86,11 +265,39 @@ internal static class LayoutTests
             Console.WriteLine($"PASS {checks} palette appearance assertions");
             return;
         }
+        if (args.Length == 0 || args.Contains("--window-exit-only"))
+        {
+            WindowExitChecks.Run(Require);
+            if (args.Length > 0)
+            {
+                FriendWindowChecks.CheckWindowMotion(Require);
+                Console.WriteLine($"PASS {checks} window exit assertions");
+                return;
+            }
+        }
+        if (args.Length == 0 || args.Contains("--social-header-only"))
+        {
+            SocialHeaderChecks.Run(Require);
+            if (args.Length > 0)
+            {
+                Console.WriteLine($"PASS {checks} dynamic social header assertions");
+                return;
+            }
+        }
         if (args.Contains("--social-appearance-only"))
         {
             SocialAppearanceChecks.Run(Require);
             Console.WriteLine($"PASS {checks} social appearance assertions");
             return;
+        }
+        if (args.Length == 0 || args.Contains("--sidebar-scroll-only"))
+        {
+            SidebarScrollChecks.Run(Require);
+            if (args.Length > 0)
+            {
+                Console.WriteLine($"PASS {checks} sidebar scroll assertions");
+                return;
+            }
         }
         if (args.Contains("--floating-sidebar-only"))
         {
@@ -162,21 +369,103 @@ internal static class LayoutTests
             Console.WriteLine($"PASS {checks} wardrobe assertions");
             return;
         }
+        if (args.Length == 0 || args.Contains("--drop-archives-only"))
+        {
+            DroppedArchiveChecks.Run(Require);
+            DroppedArchiveUiChecks.Run(Require);
+            if (args.Length > 0)
+            {
+                Console.WriteLine($"PASS {checks} dropped archive assertions");
+                return;
+            }
+        }
         if (args.Contains("--drop-skins-only"))
         {
             DropSkinChecks.Run(Require);
             Console.WriteLine($"PASS {checks} drop and skin assertions");
             return;
         }
+        if (args.Contains("--sidebar-only"))
+        {
+            Inspect(1,false,sidebarOnly:true);
+            Inspect(1.5,true,sidebarOnly:true);
+            Console.WriteLine($"PASS {checks} window and sidebar assertions");
+            return;
+        }
+        if (args.Contains("--launch-transition-only"))
+        {
+            Inspect(1,false,launchOnly:true);
+            Inspect(1.5,true,launchOnly:true);
+            Console.WriteLine($"PASS {checks} launch transition assertions");
+            return;
+        }
+        if (args.Length == 0 || args.Contains("--startup-log-only"))
+        {
+            StartupLogChecks.Run(Require);
+            if (args.Length > 0)
+            {
+                Console.WriteLine($"PASS {checks} opt-in launcher log assertions");
+                return;
+            }
+        }
         if (args.Contains("--startup-busy-only"))
         {
             StartupBusyChecks.Run(Require);
+            CheckStartup();
             Console.WriteLine($"PASS {checks} startup and busy-login assertions");
+            return;
+        }
+        if (args.Contains("--compact-launch-only"))
+        {
+            Inspect(1,false,compactOnly:true);
+            Inspect(1.5,true,compactOnly:true);
+            Console.WriteLine($"PASS {checks} compact launch assertions");
+            return;
+        }
+        if (args.Contains("--home-window-only"))
+        {
+            Inspect(1,false);
+            Inspect(1.5,true);
+            Console.WriteLine($"PASS {checks} home and window assertions");
+            return;
+        }
+        if (args.Length == 0 || args.Contains("--version-sidebar-only"))
+        {
+            VersionSidebarChecks.Run(Require);
+            if (args.Length > 0)
+            {
+                Console.WriteLine($"PASS {checks} version sidebar assertions");
+                return;
+            }
+        }
+        if (args.Contains("--instance-edit-only"))
+        {
+            InstanceEditChecks.Run(Require);
+            Console.WriteLine($"PASS {checks} instance edit assertions");
+            return;
+        }
+        if (args.Contains("--version-flow-only"))
+        {
+            Inspect(1, false, versionOnly: true);
+            Inspect(1.5, true, versionOnly: true);
+            Console.WriteLine($"PASS {checks} version sidebar and modify assertions");
+            return;
+        }
+        if (args.Contains("--gallery-only"))
+        {
+            Inspect(1.0, false, galleryOnly: true);
+            Console.WriteLine($"PASS {checks} gallery assertions");
+            return;
+        }
+        if (args.Contains("--gallery-motion"))
+        {
+            Inspect(1.5, true, galleryOnly: true);
+            Console.WriteLine($"PASS {checks} gallery motion assertions");
             return;
         }
         if (args.Contains("--protocol-only"))
         {
-            ProtocolChecks.Run(Require);
+            ProtocolChecks.Run(Require, skipRegistration);
             ProtocolChecks.RunWindow(Require);
             Console.WriteLine($"PASS {checks} protocol assertions");
             return;
@@ -189,7 +478,7 @@ internal static class LayoutTests
         }
         DropSkinChecks.Run(Require);
         StartupBusyChecks.Run(Require);
-        ProtocolChecks.Run(Require);
+        ProtocolChecks.Run(Require, skipRegistration);
         ProtocolChecks.RunWindow(Require);
         SocialConnectionChecks.Run(Require);
         BuilderChecks.Run(Require);
@@ -226,38 +515,11 @@ internal static class LayoutTests
             Console.WriteLine($"PASS {checks} window chrome assertions");
             return;
         }
-        if (args.Contains("--sidebar-only"))
-        {
-            Inspect(1,false,sidebarOnly:true);
-            Inspect(1.5,true,sidebarOnly:true);
-            Console.WriteLine($"PASS {checks} window and sidebar assertions");
-            return;
-        }
-        if (args.Contains("--gallery-only"))
-        {
-            Inspect(1.0, false, galleryOnly: true);
-            Console.WriteLine($"PASS {checks} gallery assertions");
-            return;
-        }
-        if (args.Contains("--gallery-motion"))
-        {
-            Inspect(1.5, true, galleryOnly: true);
-            Console.WriteLine($"PASS {checks} gallery motion assertions");
-            return;
-        }
         OnlineEditionChecks.CheckChannels(Require);
         PlatformUpdateChecks.Run(Require);
         if (args.Contains("--platform-updates-only"))
         {
             Console.WriteLine($"PASS {checks} update channel and platform assertions");
-            return;
-        }
-        if (args.Contains("--online-only"))
-        {
-            Require(LaunchPolicy.OnlineOnly, "build with -p:JimmCLOnlineOnly=true");
-            OnlineEditionChecks.Run(Require);
-            if (OperatingSystem.IsWindows()) MicrosoftLoginChecks.Run(Require);
-            Console.WriteLine($"PASS {checks} online sign-in and channel assertions");
             return;
         }
         NewsCardChecks.Run(Require);
@@ -306,7 +568,7 @@ internal static class LayoutTests
             Console.WriteLine($"PASS {checks} Microsoft account assertions");
             return;
         }
-        Require(JimmCL.Desktop.Updates.UpdateReleaseParser.CurrentVersion() == "2.0.005" &&
+        Require(JimmCL.Desktop.Updates.UpdateReleaseParser.CurrentVersion() == "2.0.006" &&
             JimmCL.Desktop.Updates.UpdateReleaseParser.IsNewerVersion("2.0.005","1.3.007") &&
             JimmCL.Desktop.Updates.UpdateReleaseParser.IsNewerVersion("2.0.005","2.0.0") &&
             JimmCL.Desktop.Updates.UpdateReleaseParser.IsNewerVersion("2.0.005","2.0.001") &&
@@ -404,18 +666,44 @@ internal static class LayoutTests
                 using var file = File.Create(Path.Combine(folder,"startup-logo.png"));
                 snapshot!.Save(file,new PngBitmapEncoderOptions());
             }
-            splash.FadeOut(animate);
-            var timer = Stopwatch.StartNew();
-            bool intermediate = false;
-            while (splash.IsVisible && timer.ElapsedMilliseconds < 1600)
+            var test = Directory.CreateTempSubdirectory("jimmcl-startup-sync-");
+            var settings = new DesktopSettings
             {
-                Dispatcher.UIThread.RunJobs();
-                AvaloniaHeadlessPlatform.ForceRenderTimerTick();
-                intermediate |= image.Opacity is > 0 and < 1;
-                Thread.Sleep(4);
+                Root = test.FullName, Animations = animate, UpdateMode = 2, LegacyFoldersScanned = true,
+                UpdateRelease = false, UpdateSnapshot = false
+            };
+            var main = new MainWindow(test.FullName,settings) { OpeningLogo = splash };
+            try
+            {
+                main.Show();
+                var surface = (Grid)main.Content!;
+                var timer = Stopwatch.StartNew();
+                bool intermediate = false, transparentTail = false;
+                while (splash.IsVisible && timer.ElapsedMilliseconds < 4000)
+                {
+                    Dispatcher.UIThread.RunJobs();
+                    AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+                    if (surface.Opacity is > .02 and < .98)
+                    {
+                        intermediate = true;
+                        Require(Math.Abs(image.Opacity - (1 - surface.Opacity * 250 / 400)) < .001,
+                            "the splash and launcher share one animation clock");
+                    }
+                    transparentTail |= splash.IsVisible && image.Opacity == 0 && surface.RenderTransform != null;
+                    Thread.Sleep(4);
+                }
+                Require(!splash.IsVisible && intermediate == animate && transparentTail == animate &&
+                    surface.CacheMode == null && surface.RenderTransform == null && surface.Opacity == 1,
+                    "the logo is released after motion, leaving a live main window");
             }
-            Require(!splash.IsVisible && intermediate == animate && (!animate || timer.ElapsedMilliseconds >= 390),
-                "startup fade and close");
+            finally
+            {
+                settings.Animations = false;
+                main.Close();
+                splash.Dismiss();
+                Dispatcher.UIThread.RunJobs();
+                test.Delete(true);
+            }
         }
 
         // Exercise the real handoff with a clean profile, including an early
@@ -439,7 +727,7 @@ internal static class LayoutTests
         }
     }
 
-    private static void Inspect(double scale,bool motion,bool modsOnly = false,bool sidebarOnly = false,bool homeOnly = false,bool galleryOnly = false)
+    private static void Inspect(double scale,bool motion,bool modsOnly = false,bool sidebarOnly = false,bool homeOnly = false,bool galleryOnly = false,bool compactOnly = false,bool versionOnly = false,bool launchOnly = false,bool horizonOnly = false,bool savesOnly = false,bool installersOnly = false,bool packOnly = false,bool serverOnly = false,bool catalogOnly = false,bool crashOnly = false)
     {
         // Use a fresh window and profile. Never launch a game, request a real code,
         // use the clipboard, sign out a real user, import data or accept downloads.
@@ -1342,6 +1630,53 @@ internal static class LayoutTests
             WaitFor(() => Has("已阅读并同意"),"first-run prompt");
             Click(ButtonNamed("已阅读并同意"));
             WaitPage("启动游戏");
+            if (launchOnly)
+            {
+                LaunchChecks.Run(w,scale,motion,Capture,Pump,Click,Require);
+                return;
+            }
+            if (versionOnly)
+            {
+                InstanceMotionChecks.Run(w,scale,motion,Capture,Pump,Click,Require);
+                VersionFlowChecks.Run(w,scale,motion,Capture,Pump,Click,Require);
+                return;
+            }
+            if (crashOnly)
+            {
+                CrashNoticeChecks.Run(w,scale,motion,Capture,Pump,Click,Require);
+                return;
+            }
+            if (catalogOnly)
+            {
+                ResourceFilterUiChecks.Run(w,scale,motion,Capture,Pump,Click,Require);
+                CatalogChecks.Run(w,scale,motion,Capture,Pump,Click,Require);
+                return;
+            }
+            if (savesOnly)
+            {
+                InstanceSaveChecks.Run(w,scale,motion,Capture,Pump,Click,Require);
+                return;
+            }
+            if (installersOnly)
+            {
+                InstallerPageChecks.Run(w,scale,motion,Capture,Pump,Click,Require);
+                return;
+            }
+            if (packOnly)
+            {
+                ResourcePackInstallChecks.Run(w,scale,motion,Capture,Pump,Click,Require);
+                return;
+            }
+            if (serverOnly)
+            {
+                ServerChecks.Run(w,scale,motion,Capture,Pump,Click,Require);
+                return;
+            }
+            if (horizonOnly)
+            {
+                HorizonChecks.Run(w,scale,motion,Capture,Pump,Click,Require);
+                return;
+            }
             if (galleryOnly)
             {
                 GalleryChecks.Run(w,scale,motion,Capture,Pump,Click,Require);
@@ -1361,6 +1696,11 @@ internal static class LayoutTests
                 HorizonChecks.Run(w,scale,motion,Capture,Pump,Click,Require);
                 CatalogChecks.Run(w,scale,motion,Capture,Pump,Click,Require);
                 VersionFlowChecks.Run(w,scale,motion,Capture,Pump,Click,Require);
+                return;
+            }
+            if (compactOnly)
+            {
+                CompactLaunchChecks.Run(w,scale,motion,Capture,Pump,Click,Require);
                 return;
             }
             if (!sidebarOnly) HomeBoardChecks.Run(w,scale,motion,Capture,Pump,Click,Require);

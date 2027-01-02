@@ -11,14 +11,9 @@ JimmCL is a Minecraft Java Edition launcher for Windows, macOS and Linux. **叶�
 
 **[v2.0.005](https://github.com/J1mmyGu0/JimmCL/releases/latest) · Windows x64 (EXE, .NET 10) · macOS (Apple silicon and Intel) · Linux x64 & ARM64**
 
-## What's new in v2.0.005
+## What's new in v2.0.006
 
-- Open **Me** between More and Settings to see playtime this week, this year and all time, plus launch counts. You can also add the weekly chart and launch counts to Home. Records stay on this device. Tracking stops when you quit JimmCL.
-- In **Settings → Personalization**, toggle Liquid Glass (Beta), rounded corners and two-column cards independently. Try the [glass preset](docs/themes/jimmcl-glass.json) without changing your blue theme or moving your cards.
-- Drop a modpack, mods or a skin onto the window. The wardrobe previews capes and elytra side by side and refreshes your avatar after a skin change. Signing in during a download now explains when to retry.
-- On Windows, run JimmCL once to enable [page links](desktop/Protocol.md) such as `JimmCL://network`, `JimmCL://setting` and `JimmCL://me`.
-
-Builder (构筑者) uses unencrypted HTTP. Use another catalog if you cannot verify the download.
+Browse screenshots under **Me**, manage saves from instance settings, and see a short diagnosis when Minecraft crashes. External sign-in supports profiles from compatible providers. Dropped resource packs show the format declared inside the ZIP. Builder now uses [HTTPS](https://ddmine.qd.je/).
 
 <details>
 <summary>Which Linux download should I choose?</summary>

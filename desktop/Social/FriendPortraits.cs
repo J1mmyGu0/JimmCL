@@ -9,12 +9,12 @@ namespace JimmCL.Desktop.Social;
 internal sealed class FriendPortraits(DesktopContext context) : IDisposable
 {
     private sealed record Entry(string Pixels,DateTimeOffset Until);
-    private static readonly HttpClient PublicHttp = new(new SocketsHttpHandler
+    private static readonly HttpClient PublicHttp = new(new WebPolicy.HttpsOnly(new SocketsHttpHandler
     {
         AllowAutoRedirect = false, UseCookies = false,
         AutomaticDecompression = DecompressionMethods.All,
         PooledConnectionLifetime = TimeSpan.FromMinutes(5)
-    });
+    }));
     private readonly CancellationTokenSource stop = new();
     private readonly Dictionary<string,Entry> cache = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string,Task<string>> pending = new(StringComparer.OrdinalIgnoreCase);

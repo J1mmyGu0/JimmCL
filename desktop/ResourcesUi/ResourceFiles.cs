@@ -11,11 +11,18 @@ internal static class ResourceFiles
     public static readonly StringComparison IgnoreCase = StringComparison.OrdinalIgnoreCase;
     private const long MaxDownload = 4L * 1024 * 1024 * 1024;
 
-    public static string Leaf(string name)
+    internal static bool ValidateSegmentAndCheckDeviceName(string name)
     {
         if (string.IsNullOrWhiteSpace(name) || name.Length > 240 || name.EndsWith('.') || name.EndsWith(' ') ||
-            name.IndexOfAny(['/', '\\', ':', '"', '<', '>', '?', '*', '|']) >= 0 || name.Any(char.IsControl) ||
-            Regex.IsMatch(name, @"^(CON|PRN|AUX|NUL|COM[0-9]|LPT[0-9])(\.|$)", RegexOptions.IgnoreCase))
+            name.IndexOfAny(['/', '\\', ':', '"', '<', '>', '?', '*', '|']) >= 0 || name.Any(char.IsControl))
+            throw new InvalidDataException("Invalid resource filename: " + name);
+        // A Windows device name can exist inside a ZIP but never on the host.
+        return Regex.IsMatch(name, @"^(CON|PRN|AUX|NUL|COM[0-9]|LPT[0-9])(\.|$)", RegexOptions.IgnoreCase);
+    }
+
+    public static string Leaf(string name)
+    {
+        if (ValidateSegmentAndCheckDeviceName(name))
             throw new InvalidDataException("Invalid resource filename: " + name);
         return name;
     }
@@ -61,14 +68,40 @@ internal static class ResourceFiles
         }
     }
 
-    public static async Task Fetch(HttpClient client, ResourceFile file, string target, CancellationToken ct, Game.TaskTransfer? transfer = null)
+    // Saving a ZIP as a file stays permissive. Only installation requires
+    // the layout Minecraft or the shader loader expects to discover.
+    internal static void VerifyInstallPack(string path, Kind kind, DesktopContext context)
     {
-        if (!Uri.TryCreate(file.Url, UriKind.Absolute, out var link) || !link.IsDefaultPort || link.UserInfo.Length > 0 || link.IsLoopback ||
-            (file.FromBuilder ? !BuilderEndpoint.IsJar(link) || file.Size <= 0 : link.Scheme != Uri.UriSchemeHttps))
+        if (kind is not (Kind.Shader or Kind.Resourcepack))
+        {
+            VerifyArchive(path,kind);
+            return;
+        }
+        using var archive = ZipFile.OpenRead(path);
+        if (archive.Entries.Count is 0 or > 100000) throw new InvalidDataException("Invalid archive");
+        if (kind == Kind.Resourcepack && archive.GetEntry("pack.mcmeta") is not { Length: > 0 })
+            throw new InvalidDataException(context.T("资源包根目录缺少 pack.mcmeta。","The resource pack is missing pack.mcmeta at the root.","資源包根目錄缺少 pack.mcmeta。"));
+        if (kind == Kind.Shader && !archive.Entries.Any(entry => entry.Length > 0 &&
+            (entry.FullName.StartsWith("shaders/",StringComparison.Ordinal) || entry.FullName.Contains("/shaders/",StringComparison.Ordinal)) &&
+            !entry.FullName.StartsWith("assets/",StringComparison.Ordinal)))
+            throw new InvalidDataException(context.T("光影包缺少 shaders 文件夹。","The shader pack is missing a shaders folder.","光影包缺少 shaders 資料夾。"));
+    }
+
+    internal static Uri ValidateDownload(ResourceFile file)
+    {
+        if (!Uri.TryCreate(file.Url, UriKind.Absolute, out var link) || link.Scheme != Uri.UriSchemeHttps ||
+            !link.IsDefaultPort || link.UserInfo.Length > 0 || link.IsLoopback ||
+            (file.FromBuilder ? !BuilderEndpoint.IsJar(link) || file.Size <= 0 : BuilderEndpoint.IsBuilderHost(link)))
             throw new InvalidDataException("No HTTPS download: " + file.Name);
         if (file.Hash.Length is not (40 or 128) || !file.Hash.All(Uri.IsHexDigit))
             throw new InvalidDataException("Missing file checksum: " + file.Name);
         if (file.Size > MaxDownload || file.Size < 0) throw new InvalidDataException(file.Name);
+        return link;
+    }
+
+    public static async Task Fetch(HttpClient client, ResourceFile file, string target, CancellationToken ct, Game.TaskTransfer? transfer = null)
+    {
+        var link = ValidateDownload(file);
         var transport = file.FromBuilder ? BuilderEndpoint.Client : client;
         using var response = await transport.GetAsync(link, HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false);
         response.EnsureSuccessStatusCode();

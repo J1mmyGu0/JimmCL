@@ -2,6 +2,7 @@ using System.IO.Compression;
 using System.Security.Cryptography;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
+using JimmCL.Desktop.Game;
 
 namespace JimmCL.Desktop.ResourcesUi;
 
@@ -9,10 +10,24 @@ namespace JimmCL.Desktop.ResourcesUi;
 // Keep all URLs on the repositories used for each dependency, never a free-form URL
 // taken from one of the version lists.
 internal sealed record LiteBuild(string Game, string Version, string File, string Digest, string[] Libraries, string Url);
-internal sealed record OptBuild(string Game, string Label, string File, string Forge, string Url)
+internal sealed record OptBuild(string Game, string Label, string File, string Forge, string Url, string? NeoForge = null)
 {
+    // The mirror identifies a NeoForge build by its full version or by the
+    // last component (e.g. #119 means 26.3.0.119 for Minecraft 26.3).
+    private bool AllowsNeoForge(string? build)
+    {
+        if (NeoForge == null || build == null || !Version.TryParse(Game, out _)) return false;
+        string version = build.Split('-', '+')[0];
+        string prefix = GameEngine.ForgePrefix("neoforge", Game);
+        if (!version.StartsWith(prefix, StringComparison.Ordinal) || !Version.TryParse(version, out _)) return false;
+        string number = version[prefix.Length..];
+        return !number.Contains('.') && (NeoForge == version || NeoForge == number);
+    }
+
     public bool Allows(string? loader, string? build) => loader switch
     {
+        "NeoForge" => AllowsNeoForge(build),
+        _ when NeoForge != null => false,
         "Forge" => Forge != "N/A" && Version.TryParse(Game, out var v) && (v < new Version(1, 13) || v > new Version(1, 14, 3)) &&
             (Forge == "" || (Forge.Contains('.') ? build?.Split('-')[0] : build?.Split('-')[0].Split('.').Last()) == Forge),
         "Fabric" => Version.TryParse(Game, out var f) && f >= new Version(1, 16) && f <= new Version(1, 20, 4),
@@ -28,7 +43,7 @@ internal static class OptComponents
     private const string LiteTweaker = "com.mumfrey.liteloader.launch.LiteLoaderTweaker";
     private const string Vanilla = "https://libraries.minecraft.net/";
     private const string Maven = "https://repo.maven.apache.org/maven2/";
-    private static readonly HttpClient Http = new(new HttpClientHandler { UseCookies = false })
+    private static readonly HttpClient Http = new(new WebPolicy.HttpsOnly(new HttpClientHandler { UseCookies = false }))
     {
         MaxResponseContentBufferSize = 32 * 1024 * 1024, Timeout = TimeSpan.FromSeconds(60),
         DefaultRequestHeaders = { { "User-Agent", $"JimmCL/{Updates.UpdateReleaseParser.CurrentVersion()} (+https://github.com/J1mmyGu0/JimmCL)" } }
@@ -37,6 +52,11 @@ internal static class OptComponents
     public static async Task<List<OptBuild>> OptList(string game, CancellationToken token)
     {
         var root = JsonNode.Parse(await Http.GetStringAsync(Mirror + "/optifine/versionList", token).ConfigureAwait(false));
+        return ParseOptList(game, root);
+    }
+
+    internal static List<OptBuild> ParseOptList(string game, JsonNode? root)
+    {
         var rows = new List<OptBuild>();
         foreach (var row in root.Rows())
         {
@@ -46,8 +66,18 @@ internal static class OptComponents
             if (!Regex.IsMatch(type, @"\AHD_U(?:_[A-Z][0-9]+)?\z") || !Regex.IsMatch(patch, @"\A[a-zA-Z0-9_]+\z")) continue;
             string tag = $"{mc}_{type}_{patch}";
             if (file != $"OptiFine_{tag}.jar" && file != $"preview_OptiFine_{tag}.jar") continue;
-            string forge = row.Field("forge").Replace("Forge ", "").Replace("#", "").Trim();
-            rows.Add(new(game, $"{type}_{patch}", file, forge, $"{Mirror}/optifine/{mc}/{type}/{patch}"));
+            // Both loaders share the "forge" field. Never strip "Forge "
+            // from inside "NeoForge " or treat a missing marker as NeoForge.
+            string requirement = row.Field("forge").Trim();
+            string? neo = null;
+            if (requirement.StartsWith("NeoForge", StringComparison.OrdinalIgnoreCase))
+            {
+                var match = Regex.Match(requirement, @"\ANeoForge\s+([#]?[0-9]+(?:\.[0-9]+){0,3})\z", RegexOptions.IgnoreCase);
+                if (!match.Success) continue;
+                neo = match.Groups[1].Value.TrimStart('#');
+            }
+            string forge = neo == null ? requirement.Replace("Forge ", "").Replace("#", "").Trim() : "N/A";
+            rows.Add(new(game, $"{type}_{patch}", file, forge, $"{Mirror}/optifine/{mc}/{type}/{patch}", neo));
         }
         // Numeric sorting keeps e.g. an I10 build ahead of I9 and pre10 ahead of pre9.
         string SortKey(OptBuild entry) => Regex.Replace(entry.Label, "[0-9]+", n => n.Value.PadLeft(8, '0'));

@@ -17,35 +17,38 @@ public sealed partial class MainWindow
         var welcome = new TextBlock
         {
             Text = T("欢迎使用 Simple Mainpage!", "Welcome to Simple Mainpage!", "歡迎使用 Simple Mainpage!"),
-            FontSize = 20, Foreground = Blue, TextAlignment = TextAlignment.Center, TextWrapping = TextWrapping.Wrap
+            FontSize = 16, Foreground = Blue, VerticalAlignment = VerticalAlignment.Center, TextWrapping = TextWrapping.Wrap
         };
-        var message = Text("", 13.5);
+        var message = Text("", 13);
         message.Name = "SimpleMessage";
-        message.TextAlignment = TextAlignment.Center;
-        message.Margin = new Thickness(5, 0);
+        message.MaxLines = 2;
+        message.TextTrimming = TextTrimming.CharacterEllipsis;
+        message.Foreground = D.Grey;
         var messages = ctx.Language == "en-US" ? Array.Empty<string>() : UtilityPages.GetCaveMessages();
         int last = -1;
         var calendar = SimpleCalendar(out var today);
         void Refresh()
         {
             today();
-            if (messages.Length == 0) { message.Text = RandomLaunchHint(); return; }
-            int next = Random.Shared.Next(messages.Length);
-            if (next == last) next = (next + 1) % messages.Length;
-            last = next;
-            message.Text = messages[next].Replace("\\n", Environment.NewLine);
+            if (messages.Length == 0) message.Text = RandomLaunchHint();
+            else
+            {
+                int next = Random.Shared.Next(messages.Length);
+                if (next == last) next = (next + 1) % messages.Length;
+                last = next;
+                message.Text = messages[next].Replace("\\n", Environment.NewLine);
+            }
+            ToolTip.SetTip(message,Text(message.Text));
         }
         Refresh();
 
         Button Dock(string name, string glyph, string title, Action action)
         {
             var icon = Glyph(glyph, 15);
-            var caption = D.Caption(title);
-            icon.Foreground = caption.Foreground = Blue;
-            var line = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 7,
-                HorizontalAlignment = HorizontalAlignment.Center, Children = { icon, caption } };
-            var button = D.Surface(line, action);
-            button.Height = 35;
+            icon.Foreground = Blue;
+            var button = D.Surface(icon, action);
+            button.HorizontalContentAlignment = HorizontalAlignment.Center;
+            button.Width = button.Height = 28;
             button.Name = name;
             HomeTip(button, title);
             return button;
@@ -57,23 +60,28 @@ public sealed partial class MainWindow
                 "原版簡單首頁由 MFn233 創作。JimmCL 的本機版本可離線使用。"),
                 aboutTitle, T("我知道了", "OK", "我知道了"), [], singleButton: true));
         var refresh = Dock("SimpleRefresh", "IconButtonRefresh", T("刷新主页", "Refresh", "重新整理首頁"), Refresh);
-        var root = new StackPanel { Name = "SimpleWelcome", Spacing = 10, Children =
-        {
-            welcome, calendar, message, D.Line("*,*", about, refresh),
-            new Border { Height = 1, Background = Ink("#E5E9F2") }, shortcuts
-        } };
+        var groups = new Grid { Name = "SimpleTools", ColumnSpacing = 9, RowSpacing = 6 };
 
         void Page(StackPanel body, string group, string key, string icon, string title, string info)
         {
             if (Hidden(group) || Hidden(key)) return;
-            var button = D.Item("Blocks/" + icon, title, info, () => OpenPage(key));
+            var label = Text(title);
+            var detail = Text(info,12);
+            detail.Foreground = D.Grey;
+            var row = D.Line("32,*",D.Icon("Blocks/" + icon,24),Words(label,detail));
+            row.Margin = new Thickness(0,5);
+            var button = D.Surface(row, () => OpenPage(key));
             button.Name = "SimplePage_" + key;
             HomeTip(button, title);
             body.Children.Add(button);
         }
         void Group(string name, StackPanel body)
         {
-            if (body.Children.Count > 0) root.Children.Add(MyCard.Collapsible(name, body));
+            if (body.Children.Count == 0) return;
+            body.Margin = new Thickness(12,0,12,10);
+            var card = MyCard.Collapsible(name,body);
+            card.VerticalAlignment = VerticalAlignment.Top;
+            groups.Children.Add(card);
         }
 
         var tools = D.Content();
@@ -96,12 +104,36 @@ public sealed partial class MainWindow
         Group(T("其它页面", "Other pages", "其他頁面"), pages);
 
         var credits = D.Content();
-        credits.Children.Add(D.Caption("Simple Mainpage  ·  MFn233", 13, true));
+        credits.Children.Add(new TextBlock { Text = "Simple Mainpage  ·  MFn233", FontSize = 12,
+            Foreground = D.Grey, TextWrapping = TextWrapping.Wrap });
         Page(credits, "top-settings", "updates", "RedstoneLampOn", T("软件更新", "Updates", "軟體更新"),
             T("查看 JimmCL 版本", "View the JimmCL version", "檢視 JimmCL 版本"));
         Page(credits, "top-help", "about", "Egg", T("关于与鸣谢", "About & credits", "關於與鳴謝"),
             T("开发者与贡献者", "Developers and contributors", "開發者與貢獻者"));
         Group(T("关于", "About", "關於"), credits);
+
+        // The halves stay side by side even in a small window. Change only the
+        // tool grid, retaining each card's expansion state and animation.
+        void ArrangeTools(int columns)
+        {
+            if (groups.ColumnDefinitions.Count == columns) return;
+            groups.ColumnDefinitions = new(columns == 2 ? "*,*" : "*");
+            groups.RowDefinitions = new(string.Join(",",Enumerable.Repeat("Auto",(groups.Children.Count+columns-1)/columns)));
+            for (int i = 0; i < groups.Children.Count; i++)
+            {
+                Grid.SetColumn(groups.Children[i],i%columns);
+                Grid.SetRow(groups.Children[i],i/columns);
+            }
+        }
+        ArrangeTools(1);
+        groups.SizeChanged += (_,e) => ArrangeTools(e.NewSize.Width >= 340 ? 2 : 1);
+        var right = new StackPanel { Spacing = 6, Children =
+        {
+            D.Line("*,28,28",welcome,about,refresh), message, shortcuts, groups
+        } };
+        var root = D.Line("*,1,*",calendar,new Border { Background = Ink("#DBE3EE") },right);
+        root.Name = "SimpleWelcome";
+        root.ColumnSpacing = 12;
         return root;
     }
 
@@ -112,7 +144,7 @@ public sealed partial class MainWindow
         var title = D.Caption("", 14);
         title.Foreground = Blue;
         title.HorizontalAlignment = HorizontalAlignment.Center;
-        var days = new Grid { ColumnDefinitions = new("*,*,*,*,*,*,*"), RowDefinitions = new("23,23,23,23,23,23,23") };
+        var days = new Grid { Name = "SimpleDays", ColumnDefinitions = new("*,*,*,*,*,*,*") };
         var month = DateTime.Today;
         void Show(DateTime date)
         {
@@ -121,11 +153,12 @@ public sealed partial class MainWindow
             days.Children.Clear();
             void Cell(int index, string text, bool current = false)
             {
-                var label = D.Caption(text, 12, index < 7);
+                var label = D.Caption(text, index < 7 ? 12 : 14, index < 7);
                 label.HorizontalAlignment = HorizontalAlignment.Center;
                 if (current) label.Foreground = Brushes.White;
-                var cell = new Border { Child = label, Width = 23, Height = 23, CornerRadius = new(12),
-                    Background = current ? Blue : null, HorizontalAlignment = HorizontalAlignment.Center };
+                var cell = new Border { Child = label, Width = 24, Height = 24, CornerRadius = new(12),
+                    Background = current ? Blue : null, HorizontalAlignment = HorizontalAlignment.Center,
+                    VerticalAlignment = VerticalAlignment.Center };
                 Grid.SetColumn(cell, index % 7);
                 Grid.SetRow(cell, index / 7);
                 days.Children.Add(cell);
@@ -133,7 +166,9 @@ public sealed partial class MainWindow
             int first = (int)format.FirstDayOfWeek;
             for (int i = 0; i < 7; i++) Cell(i, format.ShortestDayNames[(first + i) % 7]);
             int offset = ((int)month.DayOfWeek - first + 7) % 7;
-            for (int i = 0; i < DateTime.DaysInMonth(month.Year, month.Month); i++)
+            int count = DateTime.DaysInMonth(month.Year, month.Month);
+            days.RowDefinitions = new(string.Join(",",Enumerable.Repeat("*",1 + (offset+count+6)/7)));
+            for (int i = 0; i < count; i++)
                 Cell(7 + offset + i, (i + 1).ToString(culture), month.AddDays(i) == DateTime.Today);
         }
         Button Arrow(int step, string label)
@@ -146,15 +181,20 @@ public sealed partial class MainWindow
                     month.Year == 9999 && month.Month == 12 && step > 0) return;
                 Show(month.AddMonths(step));
             });
+            button.Name = step < 0 ? "SimplePreviousMonth" : "SimpleNextMonth";
             HomeTip(button, label);
             return button;
         }
         today = () => Show(DateTime.Today);
         var reset = D.Surface(title, today);
+        reset.Name = "SimpleToday";
         HomeTip(reset, T("回到今天", "Go to today", "回到今天"));
         var header = D.Line("28,*,28", Arrow(-1, T("上个月", "Previous month", "上個月")),
             reset, Arrow(1, T("下个月", "Next month", "下個月")));
-        header.Height = 28;
-        return new StackPanel { Name = "SimpleCalendar", MaxWidth = 252, Spacing = 2, Children = { header, days } };
+        var calendar = VerticalRows("32,*",header,days);
+        calendar.Name = "SimpleCalendar";
+        calendar.MinHeight = 252;
+        calendar.MaxHeight = 420;
+        return calendar;
     }
 }

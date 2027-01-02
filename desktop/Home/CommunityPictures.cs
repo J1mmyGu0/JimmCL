@@ -29,7 +29,7 @@ public sealed partial class MainWindow
         var interpolation = RenderOptions.GetBitmapInterpolationMode(image);
         var edge = Math.Clamp((int)Math.Ceiling(size * 2), 1, 384);
         CancellationTokenSource? pending = null;
-        Bitmap? displayed = null;
+        var entrance = new ImageEntrance();
         bool visible = false;
 
         async Task Load()
@@ -44,9 +44,8 @@ public sealed partial class MainWindow
                 var picture = await Task.Run(() => ReadCommunityPicture(url, edge, request.Token), request.Token);
                 if (picture == null) return;
                 if (pending != request || request.IsCancellationRequested) { picture.Dispose(); return; }
-                displayed = picture;
                 RenderOptions.SetBitmapInterpolationMode(image, BitmapInterpolationMode.MediumQuality);
-                image.Source = picture;
+                entrance.Show(image, picture, 12);
                 image.Classes.Add("communityLoaded");
             }
             catch (Exception) { /* An unavailable thumbnail leaves the built-in icon in place. */ }
@@ -60,12 +59,10 @@ public sealed partial class MainWindow
             if (value) { _ = Load(); return; }
             pending?.Cancel();
             pending = null;
-            if (displayed == null) return;
+            if (ReferenceEquals(image.Source, placeholder)) return;
             image.Classes.Remove("communityLoaded");
-            image.Source = placeholder;
+            entrance.Clear(image, placeholder);
             RenderOptions.SetBitmapInterpolationMode(image, interpolation);
-            displayed.Dispose();
-            displayed = null;
         }
 
         frame.EffectiveViewportChanged += (_, e) => SetVisible(frame.IsEffectivelyVisible &&

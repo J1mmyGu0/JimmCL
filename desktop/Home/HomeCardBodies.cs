@@ -45,37 +45,50 @@ public sealed partial class MainWindow
 
     Control SimpleHome()
     {
-        var overview = new StackPanel { Name = "SimpleHome", Spacing = 12, Children = { HomeVersion() } };
+        var overview = new StackPanel { Name = "SimpleHome", Spacing = 6, Children = { HomeVersion(simple:true) } };
         if (!Hidden("top-install"))
         {
             overview.Children.Add(new Border { Height = 1, Background = Ink("#E5E9F2") });
-            overview.Children.Add(HomeShortcuts());
+            overview.Children.Add(HomeShortcuts(simple:true));
         }
         return SimpleWelcome(overview);
     }
 
-    Control HomeShortcuts()
+    Control HomeShortcuts(bool simple = false)
     {
         var group = new Grid { ColumnDefinitions = new("*,*,*,*") };
         void Link(string id,string icon,string label)
         {
-            var stack = new StackPanel { Spacing = 6, HorizontalAlignment = HorizontalAlignment.Center,
-                Children = { D.Icon("Blocks/" + icon,26),D.Caption(label) } };
+            var image = D.Icon("Blocks/" + icon,simple ? 22 : 26);
+            var stack = new StackPanel { Spacing = simple ? 4 : 6, HorizontalAlignment = HorizontalAlignment.Center,
+                Children = { image,D.Caption(label,simple ? 12 : 13) } };
             var button = D.Surface(stack,() => OpenPage(id));
             button.Name = "HomeGo_" + id;
-            button.Height = 62;
+            button.Height = simple ? 52 : 62;
             HomeTip(button,label);
-            Grid.SetColumn(button,group.Children.Count);
+            int index = group.Children.Count;
+            Grid.SetColumn(button,index);
+            if (simple) group.SizeChanged += (_,e) =>
+            {
+                bool compact = e.NewSize.Width < 284;
+                Grid.SetColumn(button,compact ? index%2 * 2 : index);
+                Grid.SetColumnSpan(button,compact ? 2 : 1);
+                Grid.SetRow(button,compact ? index/2 : 0);
+                stack.Orientation = compact ? Orientation.Horizontal : Orientation.Vertical;
+                image.Width = image.Height = compact ? 18 : 22;
+                button.Height = compact ? 30 : 52;
+            };
             group.Children.Add(button);
         }
         Link("install","Grass",T("下载游戏","Install","下載遊戲"));
         Link("browse","Anvil",T("下载 Mod","Find mods","下載 Mod"));
         Link("pack","CommandBlock",T("整合包","Modpacks","整合包"));
         Link("world","GrassPath",T("世界","Worlds","世界"));
+        if (simple) group.RowDefinitions = new("Auto,Auto");
         return group;
     }
 
-    Control HomeVersion()
+    Control HomeVersion(bool simple = false)
     {
         var client = clients.Selected();
         var id = S.Version;
@@ -95,6 +108,29 @@ public sealed partial class MainWindow
             catch (Exception) { /* Keep the version picker available for incomplete installations. */ }
         }
         var pick = Click(choose,() => OpenPage("instances"));
+        if (simple)
+        {
+            pick.Name = "SimpleVersionButton";
+            var name = D.Caption(current,14);
+            var detail = D.Caption(description,12,true);
+            detail.IsVisible = description != choose;
+            var labels = Words(name,detail);
+            ToolTip.SetTip(labels,detail.IsVisible ? current + Environment.NewLine + description : current);
+            var row = D.Line("30,*,Auto",VersionIcon(icon,28),labels,pick);
+            row.Name = "SimpleVersion";
+            row.ColumnSpacing = 7;
+            row.RowDefinitions = new("Auto,Auto");
+            row.SizeChanged += (_,e) =>
+            {
+                bool compact = e.NewSize.Width < 312;
+                Grid.SetColumn(pick,compact ? 0 : 2);
+                Grid.SetColumnSpan(pick,compact ? 3 : 1);
+                Grid.SetRow(pick,compact ? 1 : 0);
+                pick.Margin = new Thickness(0,compact ? 6 : 0,0,0);
+                pick.HorizontalAlignment = HorizontalAlignment.Stretch;
+            };
+            return row;
+        }
         return D.Line("36,10,*,8,Auto", VersionIcon(icon,32),new Border(),
             Words(D.Caption(current,14),D.Caption(description == choose ? "" : description,12,true)),new Border(),pick);
     }

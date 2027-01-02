@@ -4,6 +4,17 @@ using System.Text.Json.Serialization;
 
 namespace JimmCL.Desktop;
 
+public sealed record ExternalLogin(string Server)
+{
+    // The blank selection keeps the external tab active without implying a destination.
+    internal static readonly ExternalLogin Unconfigured = new("");
+    internal static readonly ExternalLogin LittleSkin = new("https://littleskin.cn/api/yggdrasil/");
+}
+
+// Legacy previews stored only the URL. A dropped service is a remembered
+// choice, whereas a service pinned in version settings is mandatory.
+public enum VersionLoginMode { Legacy, Fixed, External, Standard }
+
 public sealed class InstanceSettings
 {
     public string Name { get; set; } = "";
@@ -14,6 +25,12 @@ public sealed class InstanceSettings
     public string Jvm { get; set; } = "";
     public string Arguments { get; set; } = "";
     public string Server { get; set; } = "";
+    public ExternalLogin? LoginProvider { get; set; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public VersionLoginMode LoginMode { get; set; }
+    internal bool SwitchableProvider => LoginProvider != null &&
+        (LoginMode is VersionLoginMode.External or VersionLoginMode.Standard ||
+         LoginMode == VersionLoginMode.Legacy && LoginProvider == ExternalLogin.LittleSkin);
     public int Width { get; set; } = 960;
     public int Height { get; set; } = 540;
     public int? WindowMode { get; set; }
@@ -50,10 +67,13 @@ public sealed partial class DesktopSettings
     public WindowShapeOptions WindowShape { get; set; } = new();
     public bool Animations { get; set; } = true;
     public bool ShowStartupLogo { get; set; } = true;
+    public bool SaveStartupLog { get; set; }
     public bool Compact { get; set; }
     public HashSet<string> CollapsedSidebars { get; set; } = [];
     public string LinkPlayerName { get; set; } = "";
     public bool? PreferMicrosoft { get; set; }
+    public bool PreferProvider { get; set; }
+    public ExternalLogin? LastProvider { get; set; }
     public string ProfileSkin { get; set; } = "";
     public List<string> OfflineNames { get; set; } = [];
     public string CacheDownloadFolder { get; set; } = "";

@@ -166,18 +166,17 @@ internal static class UiKit
         return Size(bytesPerSecond) + "/s";
     }
 
-    public static bool IsSafeHttpLink(string? value)
-    {
-        return Uri.TryCreate(value, UriKind.Absolute, out Uri? uri) &&
-            (uri.Scheme == Uri.UriSchemeHttps || uri.Scheme == Uri.UriSchemeHttp);
-    }
+    private static Uri? WebLink(string? value) =>
+        Uri.TryCreate(value, UriKind.Absolute, out var uri) && WebPolicy.IsHttps(uri) ? uri : null;
+
+    public static bool IsSafeHttpLink(string? value) => WebLink(value) != null;
 
     public static void OpenUrl(string? value)
     {
-        if (!IsSafeHttpLink(value)) return;
+        if (WebLink(value) is not { } uri) return;
         try
         {
-            using Process? process = Process.Start(new ProcessStartInfo(value!) { UseShellExecute = true });
+            using Process? process = Process.Start(new ProcessStartInfo(uri.AbsoluteUri) { UseShellExecute = true });
         }
         catch
         {

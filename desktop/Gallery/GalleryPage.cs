@@ -26,6 +26,7 @@ public sealed partial class MainWindow
         const int BatchSize = 60;
         const int ThumbnailEdge = 384;
         const string FolderGlyph = "M10 4H4C2.9 4 2.01 4.9 2.01 6L2 18C2 19.1 2.9 20 4 20H20C21.1 20 22 19.1 22 18V8C22 6.9 21.1 6 20 6H12L10 4Z";
+        const string SharedGlyph = "M3 13 6 5H18L21 13V19H3ZM3 13H21M6 16H7M10 16H11";
         const string PhotoGlyph = "M19 3H5C3.9 3 3 3.9 3 5V19C3 20.1 3.9 21 5 21H19C20.1 21 21 20.1 21 19V5C21 3.9 20.1 3 19 3ZM19 19H5V5H19V19ZM9 13.5L11.5 16.5L15 12L18 17H6L9 13.5Z";
 
         readonly MainWindow owner;
@@ -35,6 +36,11 @@ public sealed partial class MainWindow
         readonly string versionLabel;
         readonly ScrollViewer galleryScroll;
         readonly StackPanel folderList = new() { Spacing = 2 };
+        readonly TitleTrack reveal = new();
+        readonly TranslateTransform slide = new();
+        readonly StackPanel results = new() { Name = "GalleryResults", Spacing = 15 };
+        readonly GlassMenuPresenter? folderMenu;
+        SideEntry? selectedRow;
         readonly List<Action> tileCleanups = [];
         readonly List<Border> previews = [];
         readonly List<ScreenshotSource> sources = [];
@@ -158,24 +164,35 @@ public sealed partial class MainWindow
             sheet.Children.Add(header);
             sheet.Children.Add(warningBorder);
             sheet.Children.Add(loadingText);
-            sheet.Children.Add(tiles);
-            sheet.Children.Add(emptyHost);
-            sheet.Children.Add(morePanel);
+            // The page transition sees one stable target, even if a fast scan
+            // has already populated dozens of buttons before its first layout.
+            results.RenderTransform = slide;
+            sheet.Children.Add(new Border { Background = Brushes.Transparent, Child = results });
+            results.Children.Add(tiles);
+            results.Children.Add(emptyHost);
+            results.Children.Add(morePanel);
             galleryScroll = new ScrollViewer { Name = "GalleryScroll", Content = sheet };
             tiles.SizeChanged += (_, _) => UpdateTileLayout();
 
             if (global)
             {
-                var leftTitle = new TextBlock { Text = T("文件夹", "Folders", "資料夾"), FontSize = 15, FontWeight = FontWeight.SemiBold, Margin = new Thickness(6, 0, 0, 3) };
+                var leftTitle = new TextBlock { Text = T("文件夹", "Folders", "資料夾"), FontSize = 15, FontWeight = FontWeight.SemiBold, Margin = new Thickness(17, 0, 0, 3) };
                 var leftHint = new TextBlock
                 {
                     Text = T("选择要查看的截图文件夹", "Choose a screenshots folder", "選擇要檢視的截圖資料夾"),
-                    FontSize = 11.5, Foreground = D.Grey, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(6, 0, 4, 7)
+                    FontSize = 11.5, Foreground = D.Grey, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(17, 0, 10, 7)
                 };
-                var leftStack = new StackPanel { Margin = new Thickness(15, 16, 10, 16), Spacing = 2 };
+                var expandedMargin = new Thickness(4, 16, 4, 16);
+                var leftStack = new StackPanel { Name = "GalleryFolders", Margin = expandedMargin, Spacing = 2 };
                 leftStack.Children.Add(leftTitle);
                 leftStack.Children.Add(leftHint);
-                leftStack.Children.Add(folderList);
+                if (owner.GlassNavigation) folderMenu = new(owner,folderList,false,prefix:"GlassGallery");
+                leftStack.Children.Add(new Border { Background = Brushes.Transparent, Child = folderMenu ?? (Control)folderList });
+                OnSidebarMode(leftStack, compact =>
+                {
+                    leftTitle.IsVisible = leftHint.IsVisible = !compact;
+                    leftStack.Margin = compact ? new Thickness(4, 4, 4, 16) : expandedMargin;
+                });
                 var left = new ScrollViewer { Content = leftStack, HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled };
                 Root = new SplitPage(190, left, galleryScroll, scaleLeft: false, key: "gallery");
             }
@@ -204,7 +221,7 @@ public sealed partial class MainWindow
             selectedSource = null;
             sources.Clear();
             sourceMap.Clear();
-            folderList.Children.Clear();
+            ClearFolders();
             scanGeneration++;
             scanCts?.Cancel();
             scanCts?.Dispose();
@@ -231,6 +248,9 @@ public sealed partial class MainWindow
         {
             var session = active;
             active = null;
+            reveal.Cancel();
+            results.Opacity = 1;
+            slide.X = 0;
             scanCts?.Cancel();
             scanCts?.Dispose();
             scanCts = null;
@@ -264,23 +284,12 @@ public sealed partial class MainWindow
                 if (global)
                 {
                     string root = context.Root;
-                    var names = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-                    try
-                    {
-                        string versions = Path.Combine(root, "versions");
-                        if (Directory.Exists(versions))
-                            foreach (string directory in Directory.EnumerateDirectories(versions))
-                            {
-                                string id = Path.GetFileName(directory);
-                                if (id.Length == 0) continue;
-                                string key = Path.Combine(root, "versions", id);
-                                names[id] = context.Settings.Instances.TryGetValue(key, out var settings)
-                                    ? DisplayName(id, settings) : id;
-                            }
-                    }
-                    catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Security.SecurityException) { }
+                    // Snapshot display names here. ScanAll enumerates the actual folders on its worker.
+                    var names = context.Settings.Instances.ToDictionary(pair => pair.Key, pair => pair.Value.Name,
+                        context.Settings.Instances.Comparer);
                     string sharedLabel = T("共享游戏目录", "Shared game folder", "共享遊戲目錄");
-                    catalog = await Task.Run(() => ScreenshotIndex.ScanAll(root, id => names.GetValueOrDefault(id, id), sharedLabel, ct), ct);
+                    catalog = await Task.Run(() => ScreenshotIndex.ScanAll(root,
+                        id => names.GetValueOrDefault(Path.Combine(root, "versions", id), id), sharedLabel, ct), ct);
                     result = new ScreenshotScan(catalog.Items, catalog.Warnings);
                 }
                 else
@@ -288,6 +297,7 @@ public sealed partial class MainWindow
                     result = await Task.Run(() => ScreenshotIndex.ScanFolder(folder, ct), ct);
                 }
                 if (ct.IsCancellationRequested || request != scanGeneration || !ReferenceEquals(active, session)) return;
+                bool opening = scan == null;
                 scan = result;
                 if (global && catalog != null)
                 {
@@ -304,7 +314,7 @@ public sealed partial class MainWindow
                 warningBorder.IsVisible = result.Warnings.Count > 0;
                 UpdateHeader();
                 if (global) RenderFolders();
-                RenderItems(true);
+                RenderItems(true, opening);
             }
             catch (OperationCanceledException) when (ct.IsCancellationRequested) { }
             catch (Exception ex)
@@ -365,9 +375,16 @@ public sealed partial class MainWindow
             openFolderButton.IsEnabled = Directory.Exists(folder);
         }
 
+        void ClearFolders()
+        {
+            selectedRow = null;
+            folderMenu?.ResetSelection();
+            folderList.Children.Clear();
+        }
+
         void RenderFolders()
         {
-            folderList.Children.Clear();
+            ClearFolders();
             if (scan == null) return;
             AddFolderRow(null, T("全部文件夹", "All folders", "全部資料夾"), scan.Items.Count, null);
             var shared = sources.Where(source => source.Shared).ToList();
@@ -387,23 +404,21 @@ public sealed partial class MainWindow
         void AddSection(string text)
         {
             var label = D.Caption(text, 11.5, true);
-            label.Margin = new Thickness(7, 8, 0, 2);
+            label.Margin = new Thickness(18, 8, 0, 2);
+            OnSidebarMode(label, compact => label.IsVisible = !compact);
             folderList.Children.Add(label);
         }
 
         void AddFolderRow(string? id, string label, int count, string? path)
         {
-            bool selected = selectedSource == id;
-            var icon = D.Glyph(FolderGlyph, 15, 15);
-            icon.Stroke = selected ? owner.Blue : D.Grey;
-            icon.HorizontalAlignment = HorizontalAlignment.Left;
+            var icon = D.Glyph(id == null ? PhotoGlyph : id == ScreenshotIndex.SharedSourceId ? SharedGlyph : FolderGlyph, 17, 17);
+            icon.Name = "GalleryFolderIcon";
+            icon.Stretch = Stretch.Uniform;
             var name = new TextBlock
             {
-                Text = label, FontSize = 13, FontWeight = selected ? FontWeight.SemiBold : FontWeight.Normal,
-                Foreground = selected ? owner.Blue : D.Ink, TextTrimming = TextTrimming.CharacterEllipsis,
+                Text = label, FontSize = 13, TextTrimming = TextTrimming.CharacterEllipsis,
                 VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(8, 0, 6, 0)
             };
-            NumericText.UseLegibleBoldFace(name);
             var number = D.Caption(count.ToString(CultureInfo.InvariantCulture), 11.5, true);
             var row = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto") };
             row.Children.Add(icon);
@@ -411,28 +426,72 @@ public sealed partial class MainWindow
             row.Children.Add(name);
             Grid.SetColumn(number, 2);
             row.Children.Add(number);
-            var button = D.Surface(new Border { Child = row, Padding = new Thickness(9, 7, 9, 7) }, () =>
+            var accent = new Border
             {
-                selectedSource = id;
-                if (scan != null)
-                {
-                    UpdateHeader();
-                    RenderFolders();
-                    RenderItems(true);
-                }
-            });
-            button.Classes.Add("galleryFolder");
-            button.Tag = id;
-            AutomationProperties.SetName(button, $"{label} ({count})");
-            if (path != null) ToolTip.SetTip(button, path);
-            var outer = new Border
-            {
-                Child = button, CornerRadius = new CornerRadius(5), BorderThickness = new Thickness(1),
-                BorderBrush = selected ? owner.Blue : Brushes.Transparent,
-                Background = selected ? Application.Current?.Resources["ColorBrush7"] as IBrush : Brushes.Transparent,
-                Margin = new Thickness(0, 1, 0, 1)
+                Name = "RectCheck", Width = 5, Height = 0, Opacity = 0, Background = owner.Blue,
+                Margin = new Thickness(owner.FloatingSidebar ? 8 : -1,0,0,0), CornerRadius = new CornerRadius(2),
+                HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Center, IsHitTestVisible = false
             };
+            var content = new Grid { Children = { accent,row } };
+            string caption = $"{label} ({count})";
+            var button = Bare("side",caption,content);
+            button.Classes.Add("galleryFolder");
+            button.Height = 36;
+            button.MinWidth = 0;
+            button.Tag = id;
+            var outer = new Border { Child = button, Margin = new Thickness(0, 1) };
+            // Source IDs are "shared" or "version:…"; the empty key is All folders.
+            string key = id ?? "";
+            var entry = new SideEntry(key,button,accent,folderMenu);
+            entry.Attach(content,owner.TabMotion);
+            if (folderMenu != null) _ = new GlassMenuFeedback(owner,button,row);
+            icon[!Avalonia.Controls.Shapes.Shape.StrokeProperty] = button[!Button.ForegroundProperty];
+            entry.SelectionChanged = () =>
+            {
+                bool selected = button.Classes.Contains("current");
+                outer.Classes.Set("current", selected);
+                name.FontWeight = selected ? FontWeight.SemiBold : FontWeight.Normal;
+                NumericText.UseLegibleBoldFace(name);
+            };
+            button.Click += (_,_) =>
+            {
+                if (active == null || scan == null || selectedSource == id) return;
+                selectedSource = id;
+                bool motion = owner.TabMotion;
+                selectedRow?.Select(key,motion);
+                selectedRow = entry;
+                entry.Select(key,motion);
+                UpdateHeader();
+                galleryScroll.Offset = default;
+                RenderItems(true);
+            };
+            var margin = new Thickness(17,0,16,0);
+            row.Margin = margin;
+            if (path != null) ToolTip.SetTip(button, path);
+            OnSidebarMode(button, compact =>
+            {
+                name.IsVisible = number.IsVisible = !compact;
+                row.HorizontalAlignment = compact ? HorizontalAlignment.Center : HorizontalAlignment.Stretch;
+                row.Margin = compact ? default : margin;
+                ToolTip.SetTip(button, compact ? caption : path);
+            });
+            if (selectedSource == id)
+            {
+                selectedRow = entry;
+                entry.Select(key,false);
+            }
             folderList.Children.Add(outer);
+        }
+
+        void RevealResults(bool opening)
+        {
+            int duration = opening ? 280 : 200;
+            reveal.Run(results, owner.TabMotion, duration, ms =>
+            {
+                double progress = EaseOutCubic(ms / duration);
+                slide.X = (opening ? 18 : 12) * (1 - progress);
+                results.Opacity = progress;
+            }, startOnFirstFrame: true);
         }
 
         void UpdateTileLayout()
@@ -444,19 +503,22 @@ public sealed partial class MainWindow
             foreach (var preview in previews) preview.Height = height;
         }
 
-        void RenderItems(bool reset)
+        void RenderItems(bool reset, bool opening = false)
         {
             if (scan == null) return;
-            var rows = ScreenshotIndex.Sort(global ? ScreenshotIndex.Filter(scan.Items, selectedSource) : scan.Items, newestFirst).ToList();
             if (reset)
             {
+                // Both index scans are newest-first. Keep this order when filtering
+                // folders and reuse the list for subsequent "Load more" batches.
+                var items = global && selectedSource != null ? ScreenshotIndex.Filter(scan.Items, selectedSource) : scan.Items;
+                currentItems = (newestFirst ? items : ScreenshotIndex.Sort(items, false)).ToList();
                 foreach (var cleanup in tileCleanups.ToArray()) cleanup();
                 tileCleanups.Clear();
                 previews.Clear();
                 tiles.Children.Clear();
                 shownCount = BatchSize;
             }
-            currentItems = rows;
+            var rows = currentItems;
             int target = Math.Min(shownCount, rows.Count);
             int start = reset ? 0 : tiles.Children.Count;
             for (int i = start; i < target; i++) AddTile(rows[i]);
@@ -491,6 +553,7 @@ public sealed partial class MainWindow
                 }
             }
             UpdateTileLayout();
+            if (reset) RevealResults(opening);
         }
 
         void AddTile(ScreenshotItem item)
@@ -522,6 +585,7 @@ public sealed partial class MainWindow
             AutomationProperties.SetName(button, item.FileName);
             ToolTip.SetTip(button, item.Path);
 
+            var entrance = new ImageEntrance();
             var stateSession = active;
             if (stateSession == null)
             {
@@ -546,11 +610,8 @@ public sealed partial class MainWindow
 
             void ClearImage()
             {
-                var source = image.Source as Bitmap;
-                image.Source = null;
-                image.IsVisible = false;
+                entrance.Clear(image);
                 placeholder.IsVisible = true;
-                source?.Dispose();
             }
 
             void CancelLoad()
@@ -611,9 +672,10 @@ public sealed partial class MainWindow
                         failed = true;
                         return;
                     }
-                    image.Source = bitmap;
-                    image.IsVisible = true;
+                    // Scrolling out releases the bitmap, but a returning tile
+                    // should not replay its entrance every time it is decoded.
                     placeholder.IsVisible = false;
+                    entrance.Show(image, bitmap, 26);
                 }
                 catch (OperationCanceledException) { }
                 catch (Exception) { if (!cleaned && visible) failed = true; }

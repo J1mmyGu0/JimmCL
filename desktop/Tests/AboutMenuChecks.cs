@@ -29,6 +29,11 @@ internal static class AboutMenuChecks
             Language = language, Root = Path.Combine(temp.FullName,"game"), Theme = 42, RoundedLayout = rounded,
             UpdateMode = 2, ShowStartupLogo = false, Animations = false, UpdateRelease = false, UpdateSnapshot = false, HomeCards = []
         };
+        if (scale == 1.5)
+        {
+            config.CommunityTheme = MainWindow.BuiltInAppearance(true,true,18);
+            config.WindowShape = config.CommunityTheme.WindowShape!;
+        }
         File.WriteAllBytes(Path.Combine(temp.FullName,"launcher-consent.v1"),[1]);
         var window = new MainWindow(temp.FullName,config) { Width = 831, Height = 555 };
         void Pump(int ms = 60)
@@ -76,8 +81,26 @@ internal static class AboutMenuChecks
             var author = Find<TextBlock>().Single(t => t.Text == "叶满径");
             var original = Find<TextBlock>().Single(t => t.Text == "龙腾猫跃");
             var repo = Find<Button>().Single(b => ToolTip.GetTip(b) as string == "https://github.com/Meloong-Git/PCL");
-            require(Position(author).Y < Position(original).Y &&
-                Math.Abs(Position(original).Y - Position(repo).Y) < 18,"original author and repository share second row");
+            var collaborator = Find<TextBlock>().Single(t => t.Text == "leaf-CatLin");
+            var role = language switch
+            {
+                "zh-CN" => "JimmCL协力开发者喵",
+                "zh-TW" => "JimmCL協力開發者喵",
+                _ => "JimmCL co-developer"
+            };
+            var authors = author.GetVisualAncestors().OfType<Grid>().First();
+            var portrait = authors.Children.OfType<Image>().Single(i => Grid.GetRow(i) == 1);
+            var profile = authors.Children.OfType<Button>().Single(b => Grid.GetRow(b) == 1);
+            require(Position(author).Y < Position(collaborator).Y && Position(collaborator).Y < Position(original).Y &&
+                Math.Abs(Position(original).Y - Position(repo).Y) < 18 && Grid.GetRow(repo) == 2,
+                "JimmCL developer, co-developer and original PCL author appear in order");
+            require(portrait.Source is Bitmap && portrait.Clip is Avalonia.Media.EllipseGeometry &&
+                Math.Abs(Position(portrait).Y - Position(collaborator).Y) < 10 &&
+                collaborator.Parent is StackPanel labels && labels.Children.OfType<TextBlock>().Any(t => t.Text == role),
+                "co-developer has a bundled circular portrait and localized role");
+            require(ToolTip.GetTip(profile) as string == "https://github.com/leaf-CatLin" &&
+                Math.Abs(Position(profile).X - Position(repo).X) < 1 && profile.IsEffectivelyEnabled,
+                "co-developer links to the correct GitHub profile");
             var website = Find<Button>().Single(b => b.Name == "BtnAboutWebsite");
             var version = Find<TextBlock>().Single(t => t.Name == "LabAboutVersion");
             require(website.Content as string == site && ToolTip.GetTip(website) as string == "https://jimmcl.yjlt.top/" &&

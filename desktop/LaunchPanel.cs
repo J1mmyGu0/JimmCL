@@ -126,10 +126,25 @@ public sealed partial class MainWindow
     // Returning from another tab during a launch must recover the same run
     // and cancel button. Outside that interval the home page is not cached.
     SplitPage? launchingHome;
+    Func<string,Task>? launchLocalSave;
+    async Task QuickPlaySave(string worldFolder)
+    {
+        if (operation != null || isLaunching || clients.Selected() != null) return;
+        var version = ctx.Version;
+        var folder = Path.TrimEndingDirectorySeparator(Path.GetFullPath(worldFolder));
+        var leaf = ResourcesUi.ResourceFiles.Leaf(Path.GetFileName(folder));
+        bool CurrentSave() => ctx.Version == version && clients.Selected() == null &&
+            ResourcesUi.ResourceFiles.Resolve(Path.Combine(ctx.Instance,"saves"),leaf) == folder &&
+            File.Exists(Path.Combine(folder,"level.dat"));
+        if (!CurrentSave()) throw new IOException(T("存档或游戏版本已变更。","The save or version has changed.","存檔或遊戲版本已變更。"));
+        await Navigate("home");
+        if (current == "home" && CurrentSave() && launchLocalSave != null) await launchLocalSave(leaf);
+    }
     Control Home()
     {
         if (launchingHome != null) return launchingHome;
         var external = clients.Selected();
+        ctx.Accounts.IndependentClient = external != null;
         // Returning home normally needs only one existence check. Do not scan
         // and sort every Java installation when the current client is valid.
         bool unavailable = false;
@@ -151,27 +166,25 @@ public sealed partial class MainWindow
             available ? DisplayName(S.Version,ctx.For(S.Version)) :
             T("未找到可用的游戏版本","No game version found","未找到可用的遊戲版本"));
         var left = new Border { Name = "PanLaunchLeft" };
+        // Keep the login tree attached. Reparenting it clears and reloads the
+        // avatar on both entry to the progress page and return from it.
+        var layers = new Grid { Children = { left } };
         var compactHost = new Grid { Name = "PanLaunchCompact" };
-        var view = new SplitPage(300,left,HomeDashboard(),scaleLeft:true,compact:compactHost);
+        var view = new SplitPage(300,layers,HomeDashboard(),scaleLeft:true,compact:compactHost);
         CompactLaunch? compact = null;
         var panel = new Grid { Name = "PanInput", RowDefinitions = new("49,*,54,10,35,20"), Margin = new Thickness(20,0) };
         left.Child = panel;
-        var (ms, setMs) = LoginTab("RadioLoginType5",T("正版","Microsoft","正版"),16);
-        var modes = Line(8,ms);
-        Button? offline = null;
-        Action<bool,bool>? setOffline = null;
-        if (!LaunchPolicy.OnlineOnly)
+        bool locked = external == null && ctx.Accounts.ProviderLocked;
+        var modes = new LoginStrip(this,compact:false,allowProvider:external == null && !locked)
         {
-            (offline, setOffline) = LoginTab("RadioLoginType0",T("离线","Offline","離線"),13.6);
-            modes.Children.Add(offline);
-        }
-        modes.HorizontalAlignment = HorizontalAlignment.Center;
-        modes.Margin = new Thickness(0,22,0,0);
+            Margin = new Thickness(0,22,0,0), IsVisible = !locked
+        };
+        layers.PropertyChanged += (_,e) => { if (e.Property == IsVisibleProperty && !layers.IsVisible) modes.ResetHover(); };
         var modeHost = new Grid { Children = { modes } };
         Border? single = null;
-        if (!LaunchPolicy.OnlineOnly)
+        if (locked)
         {
-            single = ModeSingle("RadioLoginType5",T("第三方登录","Third-party sign-in","第三方登入"));
+            single = ModeSingle("ServerLogo",T("外置登录","External sign-in","外部登入"));
             single.HorizontalAlignment = HorizontalAlignment.Center;
             single.Margin = modes.Margin;
             modeHost.Children.Add(single);
@@ -201,7 +214,7 @@ public sealed partial class MainWindow
             legacy.Spacing = 15;
             legacy.Margin = new Thickness(0,0,0,5);
         }
-        bool provider = ctx.Account.AuthServer != null;
+        bool provider = external == null && ctx.Accounts.SelectedProvider != null;
         // The online edition ignores the standard edition's saved mode without changing it.
         bool microsoft = !provider && (LaunchPolicy.OnlineOnly || (S.PreferMicrosoft ?? ctx.Accounts.HasProfile));
         int modeVersion = 0;
@@ -223,31 +236,45 @@ public sealed partial class MainWindow
             if (version != modeVersion) return;
             Tween(profile,fadeSlot,0d,1d,100,0,value => profile.Opacity = value,EaseInCubic);
         }
-        void SelectMode(bool online, bool change)
+        void SelectMode(bool online, bool change, bool externalLogin = false)
         {
             if (change)
             {
                 if (operation != null) return;
-                try { ctx.Accounts.SelectMode(online); }
+                try
+                {
+#if !JIMMCL_ONLINE_ONLY
+                    if (externalLogin) ctx.Accounts.SelectProvider();
+                    else
+#endif
+                    ctx.Accounts.SelectMode(online);
+                }
                 catch (Exception ex) { Report(ex.Message, HintKind.Red); return; }
-                provider = false;
+                provider = externalLogin;
             }
             microsoft = online;
-            setMs(online && !provider,change);
-            setOffline?.Invoke(!online && !provider,change);
-            compact?.Select(online,provider,change);
-            modes.IsVisible = !provider;
-            if (single != null) single.IsVisible = provider;
+            modes.Select(online,provider,change);
+            compact?.Modes.Select(online,provider);
             Control content;
             Func<Control> small;
-            if (provider || (online && ctx.Accounts.HasProfile && S.ProfileName.Length != 0))
-                content = SignedIn(provider ? ctx.Account.Name : S.ProfileName,!provider,out small);
+#if !JIMMCL_ONLINE_ONLY
+            if (provider)
+            {
+                content = ProviderLogin(ctx.Accounts.VersionProvider != null);
+                small = () => CompactAction("CompactProviderLogin",T("外置登录","External sign-in","外部登入"),
+                    Glyph("ServerLogo",19), () => { view.SetCollapsed(false); return Task.CompletedTask; });
+            }
+            else
+#endif
+            if (online && ctx.Accounts.HasProfile && S.ProfileName.Length != 0)
+                content = SignedIn(S.ProfileName,true,out small);
             else if (online || legacy == null || compactLegacy == null)
                 content = MicrosoftLogin(view,out small);
             else (content,small) = (legacy,compactLegacy);
-            if (!change || !S.Animations)
+            if (!change || !TabMotion)
             {
                 modeVersion++;
+                fadeSlot.Version++;
                 profile.Opacity = 1;
                 SetProfile(content,small);
                 return;
@@ -260,10 +287,13 @@ public sealed partial class MainWindow
         }
         void ChooseMode(bool online)
         {
-            if (!provider && online != microsoft) SelectMode(online,true);
+            if (!locked && (provider || online != microsoft)) SelectMode(online,true);
         }
-        ms.Click += (_,_) => ChooseMode(true);
-        if (offline != null) offline.Click += (_,_) => ChooseMode(false);
+        void ChooseProvider()
+        {
+            if (!locked && !provider) SelectMode(false,true,true);
+        }
+        modes.Bind(ChooseMode,ChooseProvider);
         SelectMode(microsoft,false);
         var game = Text(unavailable ? T("选择游戏文件夹","Select game folder","選擇遊戲資料夾") :
             available ? T("启动游戏","Launch game","啟動遊戲") : T("下载游戏","Download game","下載遊戲"));
@@ -271,11 +301,12 @@ public sealed partial class MainWindow
         var version = Text(caption,11);
         version.TextTrimming = TextTrimming.CharacterEllipsis;
         version.TextWrapping = TextWrapping.NoWrap;
-        version.Foreground = Ink("#909090");
+        version.Classes.Add("launchVersion");
         version.HorizontalAlignment = HorizontalAlignment.Center;
         var label = Column(game,version);
         label.Spacing = 2;
-        async Task StartSelected()
+        Task StartSelected() => StartGame(null);
+        async Task StartGame(string? world)
         {
             if (!available) { await Navigate(unavailable ? "instances" : "install"); return; }
             if (operation != null || isLaunching) return;
@@ -289,6 +320,12 @@ public sealed partial class MainWindow
             }
             else if (external?.Kind != "lunar")
             {
+                if (provider && ctx.Account.AuthServer == null)
+                {
+                    view.SetCollapsed(false);
+                    Report(T("请先登录外置账号。","Sign in with your provider first.","請先登入外部帳號。"));
+                    return;
+                }
                 if (!provider && !microsoft && player != null)
                 {
                     ctx.Accounts.UseOffline(player.Text?.Trim() ?? "");
@@ -301,15 +338,19 @@ public sealed partial class MainWindow
             }
             await StartFromHome(left,panel,caption,external?.Kind, (ct, run) => external is { } selected
                 ? clients.LaunchSelectedAsync(selected.Kind,ct,run)
-                : Launch(ct,run));
+                : Launch(ct,run,world:world));
         }
         var launch = ActionButton(game.Text!,StartSelected,true);
+        left.AttachedToVisualTree += (_,_) => launchLocalSave = StartGame;
+        left.DetachedFromVisualTree += (_,_) => { if (launchLocalSave == StartGame) launchLocalSave = null; };
         // Keep the ordinary login path lean. Build the icon controls only on first collapse.
         compactHost.PropertyChanged += (_,e) =>
         {
-            if (e.Property != IsVisibleProperty || !compactHost.IsVisible || compact != null) return;
-            compact = new CompactLaunch(this,panel,profile,ChooseMode);
-            compact.Select(microsoft,provider,false);
+            if (e.Property != IsVisibleProperty) return;
+            if (!compactHost.IsVisible) { compact?.Modes.Close(); return; }
+            if (compact != null) return;
+            compact = new CompactLaunch(this,panel,profile,ChooseMode,ChooseProvider,modes.HasProvider);
+            compact.Modes.Select(microsoft,provider);
             compact.Profile.Child = compactProfile();
             CompactGameActions(compact,game.Text!,caption,available,StartSelected);
             compactHost.Children.Insert(0,compact);
@@ -384,128 +425,73 @@ public sealed partial class MainWindow
             Child = Line(15,icon,label)
         };
     }
-    (Button Button, Action<bool,bool> Select) LoginTab(string id,string name,double iconSize,bool compact = false)
+    // The expanded panel keeps its three independent title-style tabs.
+    // The narrow rail uses the icon-only variant inside a click-open popup.
+    sealed class LoginStrip : Grid
     {
-        // Adapted from PCL-CE MyRadioButton.axaml.cs Highlight colors/timings and
-        // WPF PageLaunchLeft MyRadioButton (13.5 radius, height 27, 16/13.6 icons,
-        // 8 px logo-text gap, 13 px text and the current theme's accent).
-        const int mouseIn = 90;
-        const int mouseOut = 150;
-        const int checkTime = 120;
-        var accent = LaunchColor(3);
-        var semiTransparent = Color.FromArgb(1,255,255,255);
-        var hoverColor = LaunchColor(7);
-        var pressColor = LaunchColor(6);
-        var foreground = new SolidColorBrush(accent);
-        var background = new SolidColorBrush(semiTransparent);
-        var icon = Glyph(id,compact ? 18 : 16);
-        if (!compact && id == "RadioLoginType5") icon.Width = 13.75;
-        // WPF sizes the icon to its natural aspect ratio, then scales the offline
-        // link glyph without shrinking the layout slot reserved for it.
-        icon.RenderTransform = new ScaleTransform(iconSize / 16, iconSize / 16);
-        icon.RenderTransformOrigin = RelativePoint.Center;
-        icon.Foreground = foreground;
-        Control content = icon;
-        if (!compact)
+        readonly MainWindow owner;
+        readonly TabHover? hover;
+        readonly StackPanel strip = Line(0);
+        readonly HeaderTab microsoft;
+        readonly HeaderTab? offline;
+        readonly HeaderTab? external = null;
+        public bool HasProvider => external != null;
+        public IEnumerable<Button> Buttons => strip.Children.OfType<Button>();
+        public Button Selected => Buttons.Single(b => b.Classes.Contains("current"));
+
+        public LoginStrip(MainWindow owner,bool compact,bool allowProvider)
         {
-            var label = Text(name,13);
-            label.TextWrapping = TextWrapping.NoWrap;
-            label.Foreground = foreground;
-            label.UseLayoutRounding = false;
-            content = Line(8,icon,label);
+            this.owner = owner;
+            UseLayoutRounding = false;
+            strip.HorizontalAlignment = HorizontalAlignment.Center;
+            strip.UseLayoutRounding = false;
+            if (compact) strip.Spacing = 4;
+            var glass = owner.GlassNavigation ? new GlassMenuPresenter(owner,strip,true,login:true) : null;
+            hover = compact || LaunchPolicy.OnlineOnly ? null : new TabHover(owner);
+            HeaderTab Add(string id,string caption,string icon,double size)
+            {
+                var glyph = Glyph(icon,compact ? 18 : size);
+                if (!compact && icon == "RadioLoginType5") glyph.Width = 13.75;
+                var entry = owner.CreateTab(id,caption,glyph,glass,hover,onPanel:true,compact:compact);
+                if (compact) ToolTip.SetPlacement(entry.Button,PlacementMode.Bottom);
+                strip.Children.Add(entry.Button);
+                return entry;
+            }
+            microsoft = Add(compact ? "CompactMicrosoft" : "MicrosoftLoginTab",
+                owner.T("正版","Microsoft","正版"),"RadioLoginType5",16);
+            if (!LaunchPolicy.OnlineOnly)
+            {
+                offline = Add(compact ? "CompactOffline" : "OfflineLoginTab",
+                    owner.T("离线","Offline","離線"),"RadioLoginType0",13.6);
+#if !JIMMCL_ONLINE_ONLY
+                if (allowProvider)
+                    external = Add(compact ? "CompactProvider" : "ExternalLoginTab",
+                        compact ? owner.T("外置登录","External sign-in","外部登入") : owner.T("外置","External","外部"),
+                        "ServerLogo",14);
+#endif
+            }
+            Control row = glass ?? (Control)strip;
+            Children.Add(compact ? row : new WidthLane { Child = row, UseLayoutRounding = false });
         }
-        var button = Bare("pill",name,content);
-        button.MinHeight = button.MaxHeight = button.Height = compact ? 34 : 27;
-        button.CornerRadius = new CornerRadius(button.Height/2);
-        button.Padding = compact ? default : new Thickness(12,0);
-        if (compact)
+        public void ResetHover() => hover?.Reset(false);
+        public void CenterSelected()
         {
-            button.Name = id == "RadioLoginType5" ? "CompactMicrosoft" : "CompactOffline";
-            button.Width = 37;
-            CompactTip(button,name);
+            if (strip.Children.Count == 3) strip.Children.Move(strip.Children.IndexOf(Selected),1);
         }
-        button.Background = background;
-        button.Foreground = foreground;
-        button.BorderThickness = new Thickness(0);
-        button.UseLayoutRounding = false;
-        bool selected = false;
-        bool over = false;
-        bool pressed = false;
-        var backgroundSlot = new TweenSlot();
-        var foregroundSlot = new TweenSlot();
-        void Apply(bool animate)
+        public void Bind(Action<bool> choose,Action chooseProvider)
         {
-            Color back;
-            Color fore;
-            int time;
-            if (selected)
-            {
-                back = accent;
-                fore = Colors.White;
-                time = checkTime;
-            }
-            else if (pressed)
-            {
-                back = pressColor;
-                fore = accent;
-                time = mouseIn;
-            }
-            else if (over)
-            {
-                back = hoverColor;
-                fore = accent;
-                time = mouseIn;
-            }
-            else
-            {
-                back = semiTransparent;
-                fore = accent;
-                time = mouseOut;
-            }
-            if (!animate || !S.Animations)
-            {
-                backgroundSlot.Version++;
-                foregroundSlot.Version++;
-                background.Color = back;
-                foreground.Color = fore;
-                return;
-            }
-            AnimateBrush(button,backgroundSlot,background,back,time);
-            AnimateBrush(button,foregroundSlot,foreground,fore,time);
+            microsoft.Button.Click += (_,_) => choose(true);
+            if (offline != null) offline.Button.Click += (_,_) => choose(false);
+            if (external != null) external.Button.Click += (_,_) => chooseProvider();
         }
-        button.PointerEntered += (_,_) =>
+        public void Select(bool online,bool provider,bool animate)
         {
-            over = true;
-            if (!pressed) Apply(true);
-        };
-        button.PointerExited += (_,_) =>
-        {
-            over = false;
-            pressed = false;
-            Apply(true);
-        };
-        button.AddHandler(InputElement.PointerPressedEvent,(_,e) =>
-        {
-            if (!e.GetCurrentPoint(button).Properties.IsLeftButtonPressed) return;
-            pressed = !selected;
-            Apply(true);
-        },RoutingStrategies.Tunnel);
-        button.AddHandler(InputElement.PointerReleasedEvent,(_,e) =>
-        {
-            if (e.InitialPressMouseButton != MouseButton.Left) return;
-            pressed = false;
-            Apply(true);
-        },RoutingStrategies.Tunnel);
-        Apply(false);
-        void Select(bool value,bool animate)
-        {
-            if (selected == value) return;
-            selected = value;
-            if (!value) pressed = false;
-            button.Classes.Set("current",value);
-            Apply(animate);
+            IsVisible = !provider || HasProvider;
+            bool motion = animate && IsEffectivelyVisible && owner.TabMotion;
+            microsoft.Select(online && !provider,motion);
+            offline?.Select(!online && !provider,motion);
+            external?.Select(provider,motion);
         }
-        return (button,Select);
     }
     Button LinkButton(string label,Action action)
     {
@@ -565,7 +551,7 @@ public sealed partial class MainWindow
     internal async Task StartFromHome(Border left, Grid panel, string caption, string? kind,
         Func<CancellationToken, LaunchRun, Task> launchGame)
     {
-        if (operation != null || isLaunching) return;
+        if (operation != null || isLaunching || left.Parent is not Grid layers) return;
         var run = new LaunchRun(kind == "horizon");
         var loader = new MyLoading
         {
@@ -644,7 +630,7 @@ public sealed partial class MainWindow
         Info(0, T("当前步骤", "Current step", "目前步驟"), stage);
         Info(1, T("登录方式", "Sign-in method", "登入方式"), method);
         var progressLabel = Info(2, T("启动进度", "Launch progress", "啟動進度"), percent);
-        progressLabel.Opacity = .6;
+        progressLabel.Classes.Add("secondary");
         var speedLabel = Info(3, T("下载速度", "Download speed", "下載速度"), download);
         speedLabel.IsVisible = download.IsVisible = false;
         speedLabel.Opacity = download.Opacity = 0;
@@ -813,11 +799,7 @@ public sealed partial class MainWindow
         launching.RenderTransform = newScale;
         launching.Opacity = 0;
         launching.IsHitTestVisible = false;
-        left.Child = null;
-        var layers = new Grid();
-        layers.Children.Add(panel);
         layers.Children.Add(launching);
-        left.Child = layers;
         var monitor = WatchProgress();
         var stateTrack = new TitleTrack();
         void DrawEntry(double ms)
@@ -833,7 +815,7 @@ public sealed partial class MainWindow
             if (ms >= 200) launching.IsHitTestVisible = true;
             entered = ms >= 650;
         }
-        stateTrack.Run(launching, S.Animations, 650, DrawEntry);
+        stateTrack.Run(launching, S.Animations, 650, DrawEntry, startOnFirstFrame: true);
         // A detached page no longer receives frame callbacks. Complete the
         // pending state so a return to Home never leaves the user mid-fade.
         launching.DetachedFromVisualTree += (_,_) =>
@@ -881,8 +863,7 @@ public sealed partial class MainWindow
             panel.IsHitTestVisible = true;
             panel.Opacity = 1;
             panel.RenderTransform = null;
-            if (layers.Children.Contains(panel)) layers.Children.Remove(panel);
-            left.Child = panel;
+            layers.Children.Remove(launching);
             if (compactLayer != null) compactHost!.Children.Remove(compactLayer);
             launchingHome = null;
             isLaunching = false;
@@ -896,7 +877,7 @@ public sealed partial class MainWindow
             return ctx.Account.Type switch
             {
                 "legacy" => T("离线登录", "Offline login", "離線登入"),
-                "auth" or "yggdrasil" => "Authlib-Injector",
+                "mojang" when ctx.Account.AuthServer != null => "Authlib-Injector",
                 _ => T("正版登录", "Microsoft login", "正版登入")
             };
         }
@@ -1175,9 +1156,13 @@ public sealed partial class MainWindow
                 dismiss?.Invoke();
                 return SwitchAccount();
             });
-            return new Border { CornerRadius = new CornerRadius(5), Background = new SolidColorBrush(LaunchColor(8)),
-                Padding = new Thickness(10,3,9,3), HorizontalAlignment = HorizontalAlignment.Center,
-                Child = Line(9,wardrobe,profile,change) };
+            var actions = Line(9,wardrobe,profile,change);
+            if (RoundedLayout)
+                foreach (var button in actions.Children.OfType<Button>())
+                    button.CornerRadius = new CornerRadius(12 * NavigationRoundScale);
+            return new Border { Name = "AccountTray", CornerRadius = new CornerRadius(RoundedLayout ? 15 * NavigationRoundScale : 5),
+                Background = new SolidColorBrush(LaunchColor(8)), Padding = new Thickness(10,3,9,3),
+                HorizontalAlignment = HorizontalAlignment.Center, Child = actions };
         }
         compact = () =>
         {

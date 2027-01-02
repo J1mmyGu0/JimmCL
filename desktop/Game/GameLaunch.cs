@@ -70,7 +70,6 @@ public sealed partial class GameEngine
             string folder = options.Isolate ? VersionDirectory(id) : home;
             natives = Path.Combine(home, "bin", "JimmCL-" + Guid.NewGuid().ToString("N"));
             string logs = Directory.CreateDirectory(Path.Combine(folder, "logs")).FullName;
-            string logPath = Path.Combine(logs, $"JimmCL-{DateTime.Now:yyyyMMdd-HHmmss-fff}.log");
 
             Begin(LaunchStepId.Arguments);
             if (options.OptimizeMemory)
@@ -127,6 +126,7 @@ public sealed partial class GameEngine
             if (run.ValidateFriendConnection != null)
                 await run.ValidateFriendConnection().ConfigureAwait(false);
             ct.ThrowIfCancellationRequested();
+            var startedUtc = DateTime.UtcNow;
             process = Process.Start(start) ?? throw new InvalidOperationException("Java did not start.");
             if (options.GamePriority is 0 or 2)
             {
@@ -137,7 +137,9 @@ public sealed partial class GameEngine
                 }
             }
             run.World = new LanWorld(process);
-            _ = FollowGameAsync(process, logPath, natives, account.AccessToken, run.World);
+            string logPath = Path.Combine(logs, $"JimmCL-{DateTime.Now:yyyyMMdd-HHmmss-fff}-{process.Id}.log");
+            var drain = FollowGameAsync(process, logPath, natives, account.AccessToken, run.World);
+            run.Diagnostics = new CrashSession(folder,startedUtc,process.Id,logPath,drain,minecraft,loader).Track();
             run.Complete(LaunchStepId.StartProcess);
 
             Begin(LaunchStepId.WaitWindow);
@@ -153,13 +155,15 @@ public sealed partial class GameEngine
         }
         catch (OperationCanceledException)
         {
+            run.Diagnostics?.Untrack();
             run.Cancel();
             if (!windowSeen) StopUnlaunchedProcess(process);
             if (process is null && natives is not null) CleanupNatives(natives);
             throw;
         }
-        catch
+        catch (Exception error)
         {
+            if (error is not GameWindowExit) run.Diagnostics?.Untrack();
             run.Fail();
             if (!windowSeen) StopUnlaunchedProcess(process);
             if (process is null && natives is not null) CleanupNatives(natives);
@@ -178,8 +182,7 @@ public sealed partial class GameEngine
             ct.ThrowIfCancellationRequested();
             process.Refresh();
             if (process.HasExited)
-                throw new InvalidOperationException(
-                    $"Minecraft exited before a game window appeared (exit code {process.ExitCode}).");
+                throw new GameWindowExit(process.ExitCode);
             if (supportsWindowHandle && process.MainWindowHandle != IntPtr.Zero) return;
             if (Stopwatch.GetElapsedTime(started) >= timeout) return;
             await Task.Delay(150, ct).ConfigureAwait(false);
@@ -225,6 +228,7 @@ public sealed partial class GameEngine
             ["clientid"] = account.ClientId, ["client_id"] = account.ClientId,
             ["user_properties"] = "{}", ["profile_properties"] = "{}",
             ["resolution_width"] = options.Width.ToString(), ["resolution_height"] = options.Height.ToString(),
+            ["quickPlaySingleplayer"] = options.World ?? "",
             ["quickPlayMultiplayer"] = address, ["quickPlayPath"] = Path.Combine(folder, "quickPlay", "log.json"),
             ["path"] = game.Logging ?? ""
         };
@@ -269,7 +273,28 @@ public sealed partial class GameEngine
             else args.AddRange(["--server", server, "--port", port.ToString()]);
         }
         args.AddRange(SplitArguments(options.ExtraGame));
+        if (options.World is { Length: > 0 } world) SelectLocalWorld(args,folder,world);
         return jvm.Append(main).Concat(args).Select(Expand).ToList();
+    }
+
+    internal static void SelectLocalWorld(List<string> args, string folder, string world)
+    {
+        ResourcesUi.ResourceFiles.Leaf(world);
+        if (!File.Exists(Path.Combine(ResourcesUi.ResourceFiles.Resolve(Path.Combine(folder,"saves"),world),"level.dat")))
+            throw new FileNotFoundException("Missing level.dat");
+        // An explicit singleplayer selection wins over saved auto-join options.
+        for (int i = args.Count-1; i >= 0; --i)
+        {
+            var flag = args[i];
+            int equals = flag.IndexOf('=');
+            if (equals >= 0) flag = flag[..equals];
+            if (flag is "--quickPlaySingleplayer" or "--quickPlayMultiplayer" or "--quickPlayRealms" or "--server" or "--port")
+            {
+                bool hasValue = equals < 0 && i+1 < args.Count && !args[i+1].StartsWith("--",StringComparison.Ordinal);
+                args.RemoveRange(i,hasValue ? 2 : 1);
+            }
+        }
+        args.AddRange(["--quickPlaySingleplayer","${quickPlaySingleplayer}"]);
     }
 
     private static (string Host, int Port) ServerAddress(string? value, int port)

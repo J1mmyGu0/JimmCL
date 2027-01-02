@@ -21,7 +21,7 @@ public sealed partial class GameEngine
         loader.Equals("neoforge", StringComparison.OrdinalIgnoreCase) && mcId == "1.20.1"
             ? "https://maven.neoforged.net/releases/net/neoforged/forge" : LoaderApi(loader);
 
-    private static string ForgePrefix(string loader, string mcId)
+    internal static string ForgePrefix(string loader, string mcId)
     {
         if (loader.Equals("forge", StringComparison.OrdinalIgnoreCase) || mcId == "1.20.1") return mcId + "-";
         bool legacy = mcId.StartsWith("1.", StringComparison.Ordinal);
