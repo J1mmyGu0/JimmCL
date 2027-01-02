@@ -6,8 +6,11 @@
 
 <p align="center"><strong>把自己想用的小功能塞进 PCL，慢慢改成顺手的样子喵</strong></p>
 <p align="center"><a href="https://gitcode.com/J1mmyGu0/JimmCL/releases">GitCode 国内下载</a>　·　<a href="https://github.com/J1mmyGu0/JimmCL/releases/latest">GitHub 下载</a>　·　<a href="https://github.com/J1mmyGu0/JimmCL/issues">反馈问题</a></p>
+<p align="center"><a href="https://jimmcl.yjlt.top/">官方网站</a> · QQ群 <strong>1135741043</strong></p>
 
-JimmCL 是 **叶满径** 基于 **龙腾猫跃** 的 [Plain Craft Launcher](https://github.com/Meloong-Git/PCL) 独立维护的 Minecraft Java 版启动器。**2.0 已将桌面界面移植到 Avalonia**，可以继续使用原来的游戏目录、存档和版本隔离设置。
+Jimm Craft Launcher (JimmCL) 是由 **叶满径** 独立维护的 Minecraft Java 版启动器，部分代码和资源来自 **龙腾猫跃** 开发的 [Plain Craft Launcher](https://github.com/Meloong-Git/PCL)。**2.0 已将桌面界面移植到 Avalonia**，可以继续使用原来的游戏目录、存档和版本隔离设置。
+
+JimmCL 是非官方启动器，与 Mojang 和 Microsoft 无关联，也未获其认可。
 
 **[v2.0.006](https://github.com/J1mmyGu0/JimmCL/releases/latest) · Windows x64（EXE，.NET 10）· macOS（Apple 芯片和 Intel）· Linux x64 和 ARM64**
 
@@ -86,4 +89,4 @@ xattr -dr com.apple.quarantine "/Applications/JimmCL.app"
 
 原作者 **龙腾猫跃** · [支持 PCL](https://meloong.com/afd/a/LTCat) · 协力开发者 **HerobrineXia**
 
-感谢 MeloongCore、Terracotta（Burning_TNT）、EasyTier、BMCLAPI、MC 百科和所有贡献者。J 图标参考了 Patrick 的 PCL 六边形图标。保留原始署名和[许可证](LICENCE)。JimmCL 由叶满径独立维护，遇到问题请在本仓库反馈喵
+感谢 MeloongCore、Terracotta（Burning_TNT）、EasyTier、BMCLAPI、MC 百科和所有贡献者。J 图标参考了 Patrick 的 PCL 六边形图标。保留原始署名和[许可与第三方声明](LICENSING.md)。JimmCL 由叶满径独立维护，遇到问题请在本仓库反馈喵
