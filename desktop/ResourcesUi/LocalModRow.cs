@@ -106,7 +106,7 @@ internal sealed class LocalModRow : Grid
         if (!item.Enabled) title.TextDecorations = TextDecorations.Strikethrough;
         var sub = D.Caption("  |  " + item.Version, 12);
         sub.Name = "LabSubtitle";
-        sub.Opacity = .4;
+        sub.Classes.Add("versionNote");
         sub.VerticalAlignment = VerticalAlignment.Bottom;
         sub.IsVisible = item.Version.Length > 0;
         var heading = new DockPanel { LastChildFill = true };

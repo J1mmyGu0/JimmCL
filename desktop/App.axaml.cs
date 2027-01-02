@@ -57,7 +57,10 @@ internal static class Program
         }
         StartupTrace.Begin();
         AppDomain.CurrentDomain.UnhandledException += (_, e) =>
+        {
             StartupTrace.Failure(e.ExceptionObject as Exception);
+            StartupTrace.Finish();
+        };
 #if JIMMCL_WIN32
         // Same initialization order as Avalonia.Desktop's Windows branch.
         var app = AppBuilder.Configure<App>().UseHarfBuzz().UseWin32().UseSkia();
@@ -82,7 +85,16 @@ internal static class Program
             StartupTrace.Step("exit " + status);
             return status;
         }
-        finally { JimmProtocolRuntime.StopHosting(); }
+        catch (Exception ex)
+        {
+            StartupTrace.Failure(ex);
+            throw;
+        }
+        finally
+        {
+            StartupTrace.Finish();
+            JimmProtocolRuntime.StopHosting();
+        }
     }
 }
 public partial class App : Application
@@ -93,6 +105,7 @@ public partial class App : Application
     static App()
     {
         ButtonMotion.Install();
+        ResourcesUi.NumericText.Install();
         Window.PointerPressedEvent.AddClassHandler<Window>(ReleaseTextFocus,RoutingStrategies.Bubble,true);
     }
 
@@ -125,7 +138,11 @@ public partial class App : Application
     void SetGlassButtonContrast(ColorContrastPreference contrast)
     {
         bool high = contrast == ColorContrastPreference.High;
-        Resources["JimmGlassButtonEdge"] = high ? Brushes.Black : Brush.Parse("#5BFFFFFF");
+        Resources["JimmGlassButtonFace"] = high ? Brushes.White : Resources["GlassButtonRest"];
+        Resources["JimmGlassButtonHover"] = high ? Brushes.White : Resources["GlassButtonHover"];
+        Resources["JimmGlassButtonDown"] = high ? Brushes.LightBlue : Resources["GlassButtonDown"];
+        Resources["JimmGlassButtonLight"] = high ? 0d : 1d;
+        Resources["JimmGlassButtonEdge"] = high ? Brushes.Black : Brush.Parse("#44FFFFFF");
         Resources["JimmGlassButtonHoverEdge"] = high ? Brushes.Black : Brush.Parse("#88FFFFFF");
     }
 
@@ -168,6 +185,7 @@ public partial class App : Application
         }
         StartupTrace.Step("settings");
         var settings = LocalState.Load(data, storageMode);
+        StartupTrace.Configure(data,settings.SaveStartupLog);
         StartupTrace.Step("splash");
         var splash = StartupLogo.TryCreate(settings);
         MainWindow CreateMain()
@@ -195,9 +213,9 @@ public partial class App : Application
                 {
                     var main = CreateMain();
                     desktop.MainWindow = main;
+                    main.OpeningLogo = splash;
                     main.Closed += (_,_) => splash.Dismiss();
                     main.Show();
-                    if (main.IsVisible) DismissOnFirstFrame(main,splash,settings.Animations);
                 }
                 catch
                 {
@@ -206,15 +224,5 @@ public partial class App : Application
                 }
             }, DispatcherPriority.Loaded);
         }
-    }
-
-    static async void DismissOnFirstFrame(MainWindow main,StartupLogo splash,bool animate)
-    {
-        // Keep the artwork through the cold render warm-up. Fading on the first
-        // layout tick exposes the cost of drawing the main tree for the first time.
-        var entrance = main.WindowEntranceStarted;
-        if (await Task.WhenAny(entrance,Task.Delay(1500)) == entrance && main.IsVisible && splash.IsVisible)
-            splash.FadeOut(animate);
-        else splash.Dismiss();
     }
 }

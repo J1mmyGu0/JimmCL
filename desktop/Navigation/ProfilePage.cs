@@ -1,4 +1,5 @@
 using Avalonia;
+using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Layout;
 using Avalonia.Media;
@@ -27,15 +28,15 @@ public sealed partial class MainWindow
         {
             if (!Dispatcher.UIThread.CheckAccess()) { Dispatcher.UIThread.Post(DisplayAccount); return; }
             bool premium = ctx.Accounts.HasProfile;
-            name.Text = premium ? S.ProfileName : S.OfflineName;
+            var external = ctx.Account is { AuthServer: not null } account ? account : null;
+            name.Text = external?.Name ?? (premium ? S.ProfileName : S.OfflineName);
             name.IsVisible = !string.IsNullOrWhiteSpace(name.Text);
-            status.Text = premium ? T("正版","Microsoft","正版") : T("离线","Offline","離線");
+            status.Text = external != null ? T("外置","External","外部") :
+                premium ? T("正版","Microsoft","正版") : T("离线","Offline","離線");
         }
         row.AttachedToVisualTree += (_,_) => { ctx.Accounts.ProfileChanged += DisplayAccount; DisplayAccount(); };
         row.DetachedFromVisualTree += (_,_) => ctx.Accounts.ProfileChanged -= DisplayAccount;
         var identity = new StackPanel { Spacing = 3, Children = { ProfilePortrait(),row } };
-        // MyCard already resolves the window material for all four statistics.
-        // Only the plain identity header needs a surface of its own.
         if (!GlassFinish || S.CommunityTheme?.Material is not { Kind: "glass" } material) return identity;
         badge.Background = Ink("#B8FFFFFF");
         identity.Margin = new Thickness(20,0);
@@ -99,12 +100,14 @@ public sealed partial class MainWindow
         var week = WeeklyPlaytimeChart(true,out var updateWeek);
         // Keep the whole identity together during the same entrance as the other pages.
         var identity = new Border { Background = Brushes.Transparent, Child = ProfileIdentity() };
-        var panel = new Grid { RowDefinitions = new("*,Auto,*,Auto,15,Auto,*"), MaxWidth = 1000,
-            MaxHeight = 480, VerticalAlignment = VerticalAlignment.Stretch, Margin = new Thickness(25,0) };
-        panel.RowDefinitions[0].MinHeight = panel.RowDefinitions[2].MinHeight = panel.RowDefinitions[6].MinHeight = 14;
+        bool showGallery = !Hidden("global-gallery");
+        var panel = new Grid { RowDefinitions = new(showGallery ? "*,Auto,*,Auto,15,Auto,12,Auto" : "*,Auto,*,Auto,15,Auto"),
+            MaxWidth = 1000, MaxHeight = 480, VerticalAlignment = VerticalAlignment.Stretch, Margin = new Thickness(25,0) };
+        panel.RowDefinitions[0].MinHeight = panel.RowDefinitions[2].MinHeight = 14;
         Cell(panel,identity,1,0);
         Cell(panel,Tile("Week",week),3,0);
         Cell(panel,metrics,5,0);
+        if (showGallery) Cell(panel,ProfileGalleryEntry(),7,0);
         var view = new ScrollViewer { Name = "MyProfilePage", Content = panel };
         return StatisticsView(view,snapshot =>
         {
@@ -114,5 +117,43 @@ public sealed partial class MainWindow
             total.Text = PlayDuration(snapshot.TotalPlaytime);
             year.Text = PlayDuration(snapshot.YearPlaytime);
         },calendar:true);
+    }
+
+    Control ProfileGalleryEntry()
+    {
+        const string galleryGlyphPath = "M19 3H5C3.9 3 3 3.9 3 5V19C3 20.1 3.9 21 5 21H19C20.1 21 21 20.1 21 19V5C21 3.9 20.1 3 19 3ZM19 19H5V5H19V19ZM9 13.5L11.5 16.5L15 12L18 17H6L9 13.5Z";
+        var galleryGlyph = D.Glyph(galleryGlyphPath,20,20);
+        galleryGlyph.Stroke = Blue;
+        galleryGlyph.Margin = new Thickness(0,0,10,0);
+        var galleryArrow = D.Glyph("M8 5 L15 12 L8 19",14,14);
+        galleryArrow.Stroke = D.Grey;
+        var galleryTitle = T("全局图库","Global gallery","全域圖庫");
+        var gallerySubtitle = T("查看我的截图","View my screenshots","查看我的截圖");
+        var galleryText = new StackPanel { Spacing = 2, Children = {
+            CardHeading(galleryTitle,15), D.Caption(gallerySubtitle,12,muted: !GlassFinish)
+        } };
+        var galleryRow = new Grid { ColumnDefinitions = new("Auto,*,Auto") };
+        galleryRow.Children.Add(galleryGlyph);
+        Grid.SetColumn(galleryText,1);
+        galleryRow.Children.Add(galleryText);
+        Grid.SetColumn(galleryArrow,2);
+        galleryRow.Children.Add(galleryArrow);
+        var globalGallery = D.Surface(new Border { Padding = new Thickness(15,11), Child = galleryRow }, () =>
+        {
+            if (!Hidden("global-gallery")) ShowDetail(galleryTitle,GlobalScreenshotGalleryPage());
+        });
+        globalGallery.Name = "GlobalGalleryEntry";
+        AutomationProperties.SetName(globalGallery,galleryTitle);
+        // At minimum height a cursor-relative tip can flip back over the click point.
+        ToolTip.SetPlacement(globalGallery,PlacementMode.Top);
+        ToolTip.SetVerticalOffset(globalGallery,-6);
+        ToolTip.SetTip(globalGallery,gallerySubtitle);
+        if (!GlassFinish || S.CommunityTheme?.Material is not { } material) return globalGallery;
+        // Keep the same card material behind the button in every pointer state.
+        var pane = new MaterialSurface(material,NavigationColor("ColorObject2",((ISolidColorBrush)Blue).Color))
+            { Name = "ProfileGalleryGlass" };
+        globalGallery.CornerRadius = new CornerRadius(double.IsFinite(material.CornerRadius)
+            ? Math.Clamp(material.CornerRadius,0,32) : 6);
+        return new Grid { Children = { pane,globalGallery } };
     }
 }

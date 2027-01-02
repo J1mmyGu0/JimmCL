@@ -1,6 +1,8 @@
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Media;
+using Avalonia.Rendering.Composition;
+using System.Diagnostics;
 
 namespace JimmCL.Desktop;
 
@@ -22,59 +24,81 @@ public sealed partial class MainWindow
     Task WaitForWindowEntranceAsync(Control owner, CancellationToken token) =>
         TopLevel.GetTopLevel(owner) == this ? WaitForWindowEntranceAsync(token) : Task.CompletedTask;
 
+    internal StartupLogo? OpeningLogo { get; set; }
+
+    // Animation callbacks can run several frames ahead of the renderer. Wait
+    // for completed draws, including the first texture upload, before moving.
+    async Task WarmEntranceAsync(Grid root)
+    {
+        var compositor = ElementComposition.GetElementVisual(root)?.Compositor;
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(closing.Token);
+        timeout.CancelAfter(1200);
+        int stable = 0;
+        try
+        {
+            for (int i = 0; stable < 4; i++)
+            {
+                var start = Stopwatch.GetTimestamp();
+                var frame = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                RequestAnimationFrame(_ => frame.TrySetResult());
+                // Both values round to one alpha level, never zero (culled).
+                root.Opacity = i % 2 == 0 ? .005 : .004;
+                await frame.Task.WaitAsync(timeout.Token);
+                if (compositor != null)
+                    await compositor.RequestCompositionBatchCommitAsync().Rendered.WaitAsync(timeout.Token);
+                stable = Stopwatch.GetElapsedTime(start).TotalMilliseconds <= 34 ? stable + 1 : 0;
+            }
+        }
+        catch (OperationCanceledException) when (timeout.IsCancellationRequested) { }
+    }
+
     void PrepareWindowMotion(Grid root)
     {
         root.RenderTransformOrigin = RelativePoint.Center;
-        if (!S.Animations)
+        openingWindow = S.Animations;
+        var enter = openingWindow ? WindowEntrance(root) : null;
+        var cache = openingWindow ? new BitmapCache() : null;
+        if (cache != null) root.CacheMode = cache;
+        void Ready()
         {
-            Opened += (_,_) => Avalonia.Threading.Dispatcher.UIThread.Post(() =>
-            {
-                windowEntranceStarted.TrySetResult();
-                windowReady.TrySetResult();
-            },Avalonia.Threading.DispatcherPriority.Background);
-            return;
+            if (cache != null && root.CacheMode == cache) root.CacheMode = null;
+            openingWindow = false;
+            StartupTrace.FinishWindowFrames();
+            // Closing a native window waits for its compositor. Keep that
+            // work outside the moving part of the transition.
+            OpeningLogo?.Dismiss();
+            OpeningLogo = null;
+            windowReady.TrySetResult();
         }
-        openingWindow = true;
-        var enter = WindowEntrance(root);
         Opened += async (_, _) =>
         {
-            // Start with measured controls. Slow local storage must not eat
-            // the first part of the animation, and fast starts need no delay.
             await Avalonia.Threading.Dispatcher.UIThread.InvokeAsync(static () => {},
                 Avalonia.Threading.DispatcherPriority.Loaded);
             if (disposed) return;
-            // Opacity zero skips the first draw entirely. Warm the complete tree
-            // at near-transparent opacity before starting the clock, so cold font,
-            // bitmap and drawing preparation cannot consume the 250 ms fade.
-            var painted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-            RequestAnimationFrame(_ => RequestAnimationFrame(_ => painted.TrySetResult()));
-            await Task.WhenAny(painted.Task,Task.Delay(500,closing.Token));
+            if (enter == null)
+            {
+                windowEntranceStarted.TrySetResult();
+                Ready();
+                return;
+            }
+            await WarmEntranceAsync(root);
             if (disposed) return;
-            bool started = false;
+            StartupTrace.Step("entrance-start");
+            windowEntranceStarted.TrySetResult();
             windowTrack.Run(root,S.Animations,600,ms =>
             {
-                if (!started)
-                {
-                    started = true;
-                    StartupTrace.Step("entrance-start");
-                    windowEntranceStarted.TrySetResult();
-                }
                 StartupTrace.WindowFrame();
                 enter(ms);
-                if (ms < 600) return;
-                openingWindow = false;
-                StartupTrace.FinishWindowFrames();
-                windowReady.TrySetResult();
+                OpeningLogo?.SetElapsed(ms);
+                if (ms >= 600) Ready();
             }, startOnFirstFrame: true);
             // An occluded or minimized window may not receive animation frames.
-            await Task.Delay(1500);
+            await Task.WhenAny(windowReady.Task,Task.Delay(1800,closing.Token));
             if (!disposed && openingWindow && !exitingWindow)
             {
                 windowTrack.Run(root,false,600,enter);
-                openingWindow = false;
-                StartupTrace.FinishWindowFrames();
+                Ready();
             }
-            windowReady.TrySetResult();
         };
     }
 
@@ -83,7 +107,7 @@ public sealed partial class MainWindow
     static Action<double> WindowEntrance(Grid root)
     {
         root.RenderTransformOrigin = RelativePoint.Center;
-        root.Opacity = .001;
+        root.Opacity = .004;
         var tilt = new RotateTransform(-4);
         var shift = new TranslateTransform(0,60);
         var pose = new TransformGroup { Children = { tilt,shift } };
@@ -91,14 +115,14 @@ public sealed partial class MainWindow
         return ms =>
         {
             if (root.RenderTransform != pose) return;
-            root.Opacity = Math.Clamp(ms / 250,.001,1);
+            root.Opacity = Math.Clamp(ms / 250,.004,1);
             shift.Y = 60 * (1 - TitleBack.Ease(ms / 600));
             tilt.Angle = -4 * (1 - TitleBack.Ease(ms / 500));
             if (ms >= 600) root.RenderTransform = null;
         };
     }
 
-    static void PlayWindowExit(Grid root,TitleTrack track)
+    static Action<double> WindowExit(Grid root)
     {
         root.IsHitTestVisible = false;
         double opacity = root.Opacity;
@@ -112,14 +136,50 @@ public sealed partial class MainWindow
         var shift = new TranslateTransform(0,offset);
         var zoom = new ScaleTransform(1,1);
         root.RenderTransform = new TransformGroup { Children = { tilt,shift,zoom } };
-        track.Run(root,true,180,ms =>
+        return ms =>
         {
             double t = ms / 180;
             zoom.ScaleX = zoom.ScaleY = 1 - .12 * t;
             shift.Y = TitleMix(offset,20,TitleSoftOut.Ease(t));
             tilt.Angle = TitleMix(angle,.6,TabFadeEase.Ease(t));
             root.Opacity = opacity * (1 - TitleSoftOut.Ease((ms - 40) / 140));
-        });
+        };
+    }
+
+    async Task AnimateCloseAsync(Grid root, TitleTrack track)
+    {
+        // Freeze an interrupted entrance at its current pose. Cache the whole
+        // page once instead of rasterizing every card at each angle and scale.
+        track.Cancel();
+        var draw = WindowExit(root);
+        root.CacheMode ??= new BitmapCache();
+        var compositor = ElementComposition.GetElementVisual(root)?.Compositor;
+        using var limit = CancellationTokenSource.CreateLinkedTokenSource(closing.Token);
+        limit.CancelAfter(1000); // Hidden or occluded windows can stop receiving frames.
+        try
+        {
+            if (compositor != null)
+                await compositor.RequestCompositionBatchCommitAsync().Rendered.WaitAsync(limit.Token);
+            if (disposed || TopLevel.GetTopLevel(root) == null) return;
+            var end = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            track.Run(root,true,180,ms =>
+            {
+                draw(ms);
+                if (ms >= 180) end.TrySetResult();
+            }, startOnFirstFrame: true);
+            await end.Task.WaitAsync(limit.Token);
+            // Send the transparent frame before native teardown or saving state.
+            if (compositor != null)
+                await compositor.RequestCompositionBatchCommitAsync().Rendered.WaitAsync(limit.Token);
+        }
+        catch (OperationCanceledException) when (limit.IsCancellationRequested)
+        {
+            track.Cancel();
+            root.Opacity = 0;
+        }
+        // Rendered may resume us synchronously inside the compositor. Closing
+        // there would recursively render the same batch during native disposal.
+        await Avalonia.Threading.Dispatcher.Yield();
     }
 
     void PrepareNetworkWindowMotion(Window window,Grid root) =>
@@ -149,15 +209,13 @@ public sealed partial class MainWindow
             if (exiting) { e.Cancel = true; return; }
             if (!S.Animations) return;
             exiting = e.Cancel = true;
-            PlayWindowExit(root,track);
             _ = FinishAsync();
         };
         async Task FinishAsync()
         {
-            await Task.Delay(230);
+            await AnimateCloseAsync(root,track);
             if (disposed || !active()) return;
             completed = true;
-            root.Opacity = 0;
             window.Close();
         }
     }
@@ -178,18 +236,14 @@ public sealed partial class MainWindow
         if (e.Cancel || openingWindow || !S.Animations || Content is not Grid root) return;
         e.Cancel = true;
         exitingWindow = true;
-        PlayWindowExit(root,windowTrack);
-        // EndProgram leaves a short tail after the last frame. The timer also
-        // completes the close if the compositor stops producing frames.
         _ = CompleteWindowExit(root);
     }
 
     async Task CompleteWindowExit(Grid root)
     {
-        await Task.Delay(230);
+        await AnimateCloseAsync(root,windowTrack);
         if (!disposed)
         {
-            root.Opacity = 0;
             finishClose = true;
             Close();
         }

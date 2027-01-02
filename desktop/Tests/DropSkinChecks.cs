@@ -152,6 +152,12 @@ internal static class DropSkinChecks
                 $"file drag enters with a copy cursor and visible overlay (effect {enter.DragEffects}; accepted {typeof(MainWindow).GetField("accepted", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(w)}; overlays {((Grid)typeof(MainWindow).GetField("OverlayHost", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(w)!).Children.Count}; files {dragged.TryGetFiles()?.Length})");
             w.RaiseEvent(new DragEventArgs(DragDrop.DragLeaveEvent, dragged, w, default, KeyModifiers.None));
             require(!Visible<Border>(w).Any(c => c.Name == "FileDropOverlay"), "leaving the window cancels the overlay");
+            dragged.Add(DataTransferItem.CreateText("https://littleskin.cn/api/yggdrasil/"));
+            var mixed = new DragEventArgs(DragDrop.DragEnterEvent,dragged,w,new Point(100,100),KeyModifiers.None);
+            w.RaiseEvent(mixed);
+            require(Visible<Border>(w).Single(c => c.Name == "FileDropOverlay").Child is TextBlock prompt &&
+                prompt.Text!.Contains("Drop modpacks"), "a real local file keeps the installer even alongside a web link");
+            w.RaiseEvent(new DragEventArgs(DragDrop.DragLeaveEvent,dragged,w,default,KeyModifiers.None));
             settings.Version = ""; // home can automatically select the first installed version
             var work = w.ImportDroppedPathsAsync([fabric, invalid, pack, skin]);
             Wait(w, () => Visible<ComboBox>(w).Any(c => c.Name == "DroppedModTarget"), "missing mod target dialog");
@@ -260,6 +266,16 @@ internal static class DropSkinChecks
             require(settings.ProfileSkin == NewUrl && ctx.CurrentAppliedSkin!.SequenceEqual(newPng), "successful response replaces stale profile URL and local pixels");
             require(!ReferenceEquals(previous, images[0].Source), "visible avatar refreshes immediately without navigating or restarting");
             require(ProfileFace.Read(ctx) == ProfileFace.FromPng(newPng), "local social avatar follows the uploaded skin");
+            try
+            {
+                Complete(w, client.ApplyCurrentModelAsync(true, "fixture-token", Uuid, default, () => true));
+                require(false, "a stale profile must not restore the pre-upload skin");
+            }
+            catch (SkinSyncException)
+            {
+                require(handler.Uploads == 1 && ctx.CurrentAppliedSkin!.SequenceEqual(newPng),
+                    "model action waits for profile sync without uploading the stale PNG");
+            }
             handler.RejectUpload = true;
             var goodPortrait = images[0].Source;
             try
@@ -294,7 +310,7 @@ internal static class DropSkinChecks
             typeof(Accounts).GetField("session", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(ctx.Accounts,
                 new GameAccount("OtherFixture", settings.ProfileUuid, "other-token"));
             require(ctx.CurrentAppliedSkin is null, "another account never inherits the previous account's local skin");
-            var notify = ctx.NotifySkinAppliedAsync(oldPng, Uuid, OldUrl, () => false);
+            var notify = ctx.NotifySkinAppliedAsync(oldPng, Uuid, OldUrl, () => false, false);
             Wait(w, () => notify.IsCompleted, "ignored avatar notification timed out");
             require(settings.ProfileSkin == NewUrl && ctx.CurrentAppliedSkin is null, "late upload result cannot change a newly selected account");
         }

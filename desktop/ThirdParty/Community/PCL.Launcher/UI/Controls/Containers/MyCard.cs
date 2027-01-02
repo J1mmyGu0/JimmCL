@@ -242,6 +242,9 @@ internal sealed class MyCard : Grid
     }
     void OnCardSizeChanged(object? sender, SizeChangedEventArgs e)
     {
+        // HomeCardPanel owns the shared row height. Animating each sibling's
+        // stretched height feeds it back into the next measure of the same row.
+        if (Parent is HomeCardPanel board && (board.Reordering || board.ColumnCount == 2)) return;
         if (!motion || !IsExpanded || heightAnimating || descendantAnimations != 0) return;
         var settled = settledHeight;
         settledHeight = null;

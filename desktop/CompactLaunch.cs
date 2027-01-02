@@ -22,14 +22,13 @@ public sealed partial class MainWindow
     // account session and the active LaunchRun in the expanded panel.
     sealed class CompactLaunch : Grid
     {
-        public readonly StackPanel Modes = new() { Spacing = 4, HorizontalAlignment = HorizontalAlignment.Center };
+        public readonly CompactLoginPicker Modes;
         public readonly Border Profile = new() { VerticalAlignment = VerticalAlignment.Center };
         public readonly StackPanel Actions = new() { Spacing = 8, HorizontalAlignment = HorizontalAlignment.Center };
-        readonly Action<bool,bool> selectMicrosoft;
-        readonly Action<bool,bool>? selectOffline;
 
-        public CompactLaunch(MainWindow owner,Grid original,Border profile,Action<bool> choose)
+        public CompactLaunch(MainWindow owner,Grid original,Border profile,Action<bool> choose,Action chooseProvider,bool allowProvider)
         {
+            Modes = new CompactLoginPicker(owner,choose,chooseProvider,allowProvider);
             RowDefinitions = new("Auto,*,Auto");
             Margin = new Thickness(0,5,0,14);
             Cell(this,Modes,0);
@@ -40,24 +39,107 @@ public sealed partial class MainWindow
             this[!IsVisibleProperty] = original[!IsVisibleProperty];
             this[!IsHitTestVisibleProperty] = original[!IsHitTestVisibleProperty];
             this[!IsEnabledProperty] = original[!IsHitTestVisibleProperty];
-            var ms = owner.LoginTab("RadioLoginType5",owner.T("正版","Microsoft","正版"),16,true);
-            selectMicrosoft = ms.Select;
-            ms.Button.Click += (_,_) => choose(true);
-            Modes.Children.Add(ms.Button);
-            if (!LaunchPolicy.OnlineOnly)
+        }
+    }
+
+    // The rail has one stable hit target. The choices live in the window
+    // overlay so opening them never resizes the rail or shifts the profile.
+    sealed class CompactLoginPicker : Grid
+    {
+        readonly LoginStrip choices;
+        readonly Popup popup;
+        readonly Button trigger;
+        readonly PathIcon icon = Glyph("RadioLoginType5",18);
+        readonly GlassTrack reveal = new();
+
+        public CompactLoginPicker(MainWindow owner,Action<bool> choose,Action chooseProvider,bool allowProvider)
+        {
+            Width = 37;
+            Height = 34;
+            HorizontalAlignment = HorizontalAlignment.Center;
+            var anchor = new Grid();
+            var glass = owner.GlassNavigation ? new GlassMenuPresenter(owner,anchor,false,login:true) : null;
+            var entry = owner.CreateTab("CompactLoginMode","",icon,glass,null,onPanel:true,compact:true);
+            trigger = entry.Button;
+            anchor.Children.Add(trigger);
+            Children.Add(glass ?? (Control)anchor);
+            entry.Select(true,false);
+            choices = new LoginStrip(owner,compact:true,allowProvider:allowProvider);
+            var offset = new TranslateTransform();
+            var tray = new Border
             {
-                var offline = owner.LoginTab("RadioLoginType0",owner.T("离线","Offline","離線"),16,true);
-                selectOffline = offline.Select;
-                offline.Button.Click += (_,_) => choose(false);
-                Modes.Children.Add(offline.Button);
-            }
+                Name = "CompactLoginMenu", Child = choices, Padding = new Thickness(5),
+                Background = Ink(owner.GlassNavigation ? "#F9DFE9FA" : "#FFFFFF"),
+                BorderBrush = Ink(owner.GlassNavigation ? "#E8FFFFFF" : "#D1DDF1"), BorderThickness = new Thickness(1),
+                BoxShadow = BoxShadows.Parse("0 2 7 0 #350D2450"),
+                CornerRadius = new CornerRadius(owner.RoundedLayout ? 22 * owner.NavigationRoundScale : 8),
+                RenderTransform = offset
+            };
+            popup = new Popup
+            {
+                PlacementTarget = trigger, Placement = PlacementMode.Right,
+                HorizontalOffset = (CompactSidebarWidth - Width) / 2 + 6,
+                IsLightDismissEnabled = true, ShouldUseOverlayLayer = true, Child = tray
+            };
+            Children.Add(popup);
+            choices.Bind(value => { Close(); choose(value); },() => { Close(); chooseProvider(); });
+            trigger.Click += (_,_) =>
+            {
+                if (LaunchPolicy.OnlineOnly) return;
+                if (popup.IsOpen) { Close(); return; }
+                choices.CenterSelected();
+                popup.Open();
+            };
+            popup.Opened += (_,_) =>
+            {
+                ToolTip.SetIsOpen(trigger,false);
+                ToolTip.SetTip(trigger,null);
+                choices.Selected.Focus();
+                reveal.Run(tray,owner.TabMotion,150,ms =>
+                {
+                    double t = TabSlideEase.Ease(ms/150);
+                    tray.Opacity = t;
+                    offset.X = -8*(1-t);
+                });
+            };
+            popup.Closed += (_,_) =>
+            {
+                ToolTip.SetTip(trigger,AutomationProperties.GetName(trigger));
+                if (trigger.IsAttachedToVisualTree() && trigger.IsEffectivelyVisible && trigger.IsEffectivelyEnabled)
+                    trigger.Focus();
+            };
+            KeyboardNavigation.SetTabNavigation(tray,KeyboardNavigationMode.Cycle);
+            tray.KeyDown += (_,e) =>
+            {
+                if (e.Key == Key.Escape) Close();
+                else if (e.Key is Key.Left or Key.Right && e.KeyModifiers == KeyModifiers.None)
+                {
+                    var buttons = choices.Buttons.ToArray();
+                    int i = Array.FindIndex(buttons,b => b.IsKeyboardFocusWithin);
+                    int step = e.Key == Key.Left ? -1 : 1;
+                    buttons[(i+step+buttons.Length)%buttons.Length].Focus(NavigationMethod.Directional);
+                }
+                else return;
+                e.Handled = true;
+            };
+            DetachedFromVisualTree += (_,_) => Close();
+            trigger.PropertyChanged += (_,e) =>
+            {
+                if (e.Property == IsEffectivelyEnabledProperty && !trigger.IsEffectivelyEnabled) Close();
+            };
         }
 
-        public void Select(bool online,bool provider,bool animate)
+        public void Close() { if (popup.IsOpen) popup.Close(); }
+
+        public void Select(bool online,bool provider)
         {
-            Modes.IsVisible = !provider;
-            selectMicrosoft(online && !provider,animate);
-            selectOffline?.Invoke(!online && !provider,animate);
+            choices.Select(online,provider,false);
+            IsVisible = choices.IsVisible;
+            if (!IsVisible) { Close(); return; }
+            icon.Data = Geometry.Parse(shapes[provider ? "ServerLogo" : online ? "RadioLoginType5" : "RadioLoginType0"]);
+            var caption = AutomationProperties.GetName(choices.Selected);
+            AutomationProperties.SetName(trigger,caption);
+            if (!popup.IsOpen) ToolTip.SetTip(trigger,caption);
         }
     }
 
@@ -97,7 +179,7 @@ public sealed partial class MainWindow
     void CompactGameActions(CompactLaunch compact,string command,string caption,bool available,Func<Task> launch)
     {
         var play = CompactAction("CompactLaunchGame",command,Glyph("ItemLaunch",20),launch,true);
-        ToolTip.SetTip(play,command + Environment.NewLine + caption);
+        ToolTip.SetTip(play,VersionTooltip(command + Environment.NewLine + caption));
         compact.Actions.Children.Add(play);
         if (Hidden("version")) return;
         var icon = D.Glyph(FolderIconPath,19,16.5);

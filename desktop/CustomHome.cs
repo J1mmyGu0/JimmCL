@@ -16,10 +16,10 @@ public sealed partial class MainWindow
     // A group of enabled cards must not flood the connection on each visit.
     static readonly SemaphoreSlim homeDownloads = new(2);
     private const int MaxHomeBytes = 512 * 1024;
-    private static readonly HttpClient HomeClient = new(new SocketsHttpHandler
+    private static readonly HttpClient HomeClient = new(new WebPolicy.HttpsOnly(new SocketsHttpHandler
     {
         AllowAutoRedirect = false, UseCookies = false, MaxResponseHeadersLength = 32
-    });
+    }));
 
     internal static bool IsHomeUrl(string? value) =>
         Uri.TryCreate(value, UriKind.Absolute, out var url) && url.Scheme == Uri.UriSchemeHttps &&

@@ -4,6 +4,7 @@
     <TargetFramework>net10.0</TargetFramework>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
+    <DefineConstants Condition="'$(JimmCLOnlineOnly)' == 'true'">$(DefineConstants);JIMMCL_ONLINE_ONLY</DefineConstants>
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../JimmCL.Desktop.csproj" AdditionalProperties="SocialHeadlessTests=true"/>

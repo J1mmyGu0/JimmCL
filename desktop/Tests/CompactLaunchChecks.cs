@@ -31,6 +31,50 @@ internal static class CompactLaunchChecks
         var home = left.FindAncestorOfType<MainWindow.SplitPage>()!;
         var compact = (Grid)home.CompactLeft!;
         var dashboard = home.Right;
+        bool LoginOpen() => Visible<Border>().Any(b => b.Name == "CompactLoginMenu");
+        bool IsChoice(Button b) => b.Name is "CompactMicrosoft" or "CompactOffline" or "CompactProvider";
+        void ClosedLogin(string label)
+        {
+            Wait(() => !LoginOpen() && !Visible<Button>().Any(IsChoice),"sign-in choices close");
+            var mode = ButtonNamed("CompactLoginMode");
+            require(mode.Classes.Contains("current") && AutomationProperties.GetName(mode) == label &&
+                mode.Content is Control && compact.IsEffectivelyVisible,"single compact mode reflects " + label);
+        }
+        Point Center(Control c) => c.TranslatePoint(new Point(c.Bounds.Width/2,c.Bounds.Height/2),w)!.Value;
+        void OpenLogin(string selected,bool keyboard = false)
+        {
+            var mode = ButtonNamed("CompactLoginMode");
+            if (keyboard)
+            {
+                require(mode.IsFocused,"keyboard opens the focused compact sign-in button");
+                Press(PhysicalKey.Enter);
+            }
+            else click(mode);
+            Wait(() => LoginOpen() && Visible<Button>().Count(IsChoice) == 3,"open the three compact sign-in choices");
+            pump(motion ? 250 : 35);
+            var menu = Visible<Border>().Single(b => b.Name == "CompactLoginMenu");
+            var choices = menu.GetVisualDescendants().OfType<Button>().Where(IsChoice).OrderBy(b => Center(b).X).ToArray();
+            var start = menu.TranslatePoint(default,w)!.Value;
+            var edge = mode.TranslatePoint(new Point(mode.Bounds.Width,mode.Bounds.Height/2),w)!.Value;
+            require(Math.Abs(compact.Bounds.Width-72) < 1 && home.Right == dashboard &&
+                start.X >= edge.X - 1 && start.X + menu.Bounds.Width <= w.Bounds.Width &&
+                start.Y >= 0 && start.Y + menu.Bounds.Height <= w.Bounds.Height &&
+                Math.Abs(Center(menu).Y - edge.Y) < mode.Bounds.Height/2,"sign-in popup fits to the right of the rail");
+            require(choices.Length == 3 && choices.All(b => b.Content is Control && b.IsEffectivelyEnabled &&
+                    Math.Abs(Center(b).Y-Center(menu).Y) < 2) &&
+                choices.Zip(choices.Skip(1),(a,b) => Center(b).X-Center(a).X >= (a.Bounds.Width+b.Bounds.Width)/2-1).All(x => x),
+                "three non-overlapping horizontal sign-in icons");
+            require(choices[1].Name == selected && choices[1].IsFocused &&
+                choices.Single(b => b.Classes.Contains("current")) == choices[1],
+                "the active sign-in choice is centered, selected and focused");
+        }
+        void SelectLogin(string from,string to,string label)
+        {
+            OpenLogin(from);
+            click(ButtonNamed(to));
+            Settle();
+            ClosedLogin(label);
+        }
         Toggle();
         require(!left.IsEffectivelyVisible && compact.IsEffectivelyVisible && Math.Abs(compact.Bounds.Width-72) < 1 &&
             home.Right == dashboard && dashboard!.IsAttachedToVisualTree(),"collapse preserves dashboard and login controls");
@@ -39,8 +83,8 @@ internal static class CompactLaunchChecks
         var setup = ButtonNamed("CompactVersionSettings");
         require(new[]{play,folder,setup}.All(b => b.Bounds.Width == 44 && b.Bounds.Height == 44 &&
             ToolTip.GetTip(b) != null && ToolTip.GetPlacement(b) == PlacementMode.Right &&
-            AutomationProperties.GetName(b) != null) &&
-            ButtonNamed("CompactMicrosoft").Classes.Contains("current"),"compact mode, launch and version actions");
+            AutomationProperties.GetName(b) != null),"compact launch and version actions");
+        ClosedLogin("正版");
         require(new[]{ folder,setup }.All(b => b.BorderBrush is Avalonia.Media.ISolidColorBrush ink &&
             ink.Color == Avalonia.Media.Color.Parse("#89929F") && b.BorderThickness == new Thickness(1)) &&
             play.Classes.Contains("primary"),"gray secondary outlines and blue play button");
@@ -91,11 +135,26 @@ internal static class CompactLaunchChecks
         w.MouseDown(outside,MouseButton.Left);
         w.MouseUp(outside,MouseButton.Left);
         Wait(() => !TrayOpen(),"outside click dismisses the tray");
-        click(ButtonNamed("CompactOffline"));
-        Settle();
+        OpenLogin("CompactMicrosoft");
+        capture("compact-login-menu");
+        var right = Visible<Button>().Where(IsChoice).OrderBy(b => Center(b).X).Last();
+        Press(PhysicalKey.ArrowRight);
+        require(right.IsFocused && ButtonNamed("CompactMicrosoft").Classes.Contains("current"),
+            "arrow navigation moves focus without changing the account");
+        Press(PhysicalKey.Escape);
+        ClosedLogin("正版");
+        OpenLogin("CompactMicrosoft",keyboard:true);
+        var outsideMenu = ButtonNamed("CompactLoginMode").TranslatePoint(new Point(-6,10),w)!.Value;
+        w.MouseMove(outsideMenu);
+        w.MouseDown(outsideMenu,MouseButton.Left);
+        w.MouseUp(outsideMenu,MouseButton.Left);
+        ClosedLogin("正版");
+        require(account.IsEffectivelyVisible && !TrayOpen(),"dismissing the menu keeps the Microsoft profile");
+        SelectLogin("CompactMicrosoft","CompactProvider","外置登录");
+        require(ButtonNamed("CompactProviderLogin").IsEffectivelyVisible,"external mode stays on the narrow rail");
+        SelectLogin("CompactProvider","CompactOffline","离线");
         var portrait = ButtonNamed("CompactAvatar");
-        require(ButtonNamed("CompactOffline").Classes.Contains("current") &&
-            portrait.GetVisualDescendants().OfType<Image>().Any(i => i.Source != null),"compact offline avatar");
+        require(portrait.GetVisualDescendants().OfType<Image>().Any(i => i.Source != null),"compact offline avatar");
         capture("home-compact");
         click(ButtonNamed("CompactAccountOptions"));
         Settle();
@@ -106,17 +165,20 @@ internal static class CompactLaunchChecks
         Toggle();
         require(ToolTip.GetTip(ButtonNamed("CompactAccountOptions"))?.ToString()?.Contains("Maple") == true,
             "the compact profile follows the unsaved name");
-        click(ButtonNamed("CompactMicrosoft"));
+        OpenLogin("CompactOffline");
+        var microsoft = ButtonNamed("CompactMicrosoft");
+        Press(Center(microsoft).X < Center(ButtonNamed("CompactOffline")).X ? PhysicalKey.ArrowLeft : PhysicalKey.ArrowRight);
+        require(microsoft.IsFocused,"keyboard reaches the Microsoft choice");
+        Press(PhysicalKey.Enter);
         Settle();
-        click(ButtonNamed("CompactOffline"));
-        Settle();
+        ClosedLogin("正版");
+        SelectLogin("CompactMicrosoft","CompactOffline","离线");
         Toggle();
         require(Visible<ComboBox>().Single(b => b.Name == "ComboName") == player && player.Text == "Maple",
             "toggling layouts and accounts preserves the live editor");
         player.Text = previous;
         Toggle();
-        click(ButtonNamed("CompactMicrosoft"));
-        Settle();
+        SelectLogin("CompactOffline","CompactMicrosoft","正版");
 
         // Exercise the production launch state machine, without logging in,
         // downloading files or starting a game.
@@ -128,7 +190,8 @@ internal static class CompactLaunchChecks
         });
         Wait(() => Visible<Button>().Any(b => b.Name == "CompactCancel" && b.IsEffectivelyEnabled) &&
             Visible<TextBlock>().Any(t => t.Name == "CompactLaunchPercent" && t.Text != "0%") &&
-            !play.IsEffectivelyVisible,"compact launch progress replaces login");
+            !play.IsEffectivelyVisible && !LoginOpen() && !Visible<Button>().Any(b => b.Name == "CompactLoginMode"),
+            "compact launch progress replaces login");
         Settle();
         capture("home-compact-progress");
         w.OpenPage("settings");
@@ -147,6 +210,7 @@ internal static class CompactLaunchChecks
         run.GetAwaiter().GetResult();
         require(play.IsEffectivelyVisible && !Visible<Button>().Any(b => b.Name == "CompactCancel"),
             "cancel restores the compact controls");
+        ClosedLogin("正版");
         Toggle();
         require(left.Child == input && input.IsEffectivelyVisible && Visible<TextBlock>().Any(t => t.Text == "Demo"),
             "restored the original expanded Microsoft profile");

@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using System.Globalization;
 using System.Xml;
 using System.Xml.Linq;
@@ -443,6 +442,9 @@ internal sealed class HelpRenderer
         }
     }
 
+    internal static Uri? ResolveWebLink(HelpCatalog catalog, string url) =>
+        Uri.TryCreate(catalog.ResolveUrl(url), UriKind.Absolute, out var uri) && WebPolicy.IsHttps(uri) ? uri : null;
+
     private void OpenWeb(string raw)
     {
         if (string.IsNullOrWhiteSpace(raw)) return;
@@ -452,22 +454,13 @@ internal sealed class HelpRenderer
             navigate(reference);
             return;
         }
-        string resolved = catalog.ResolveUrl(url);
-        if (!Uri.TryCreate(resolved, UriKind.Absolute, out var uri) ||
-            (uri.Scheme != Uri.UriSchemeHttp && uri.Scheme != Uri.UriSchemeHttps) ||
-            string.IsNullOrWhiteSpace(uri.Host))
+        if (ResolveWebLink(catalog, url) is not { } uri)
         {
-            status(context.T("帮助中的链接无效。", "The help link is invalid.", "說明中的連結無效。"));
+            status(context.T("帮助中的网页链接必须是有效的 HTTPS 地址。",
+                "Help links must use a valid HTTPS URL.", "說明中的網頁連結必須是有效的 HTTPS 網址。"));
             return;
         }
-        try
-        {
-            Process.Start(new ProcessStartInfo(uri.AbsoluteUri) { UseShellExecute = true });
-        }
-        catch (Exception)
-        {
-            status(context.T("无法打开网页。", "Could not open the website.", "無法開啟網頁。"));
-        }
+        context.Open(uri.AbsoluteUri);
     }
 
     private async Task CopyTextAsync(string text, Control anchor)

@@ -18,8 +18,8 @@ public sealed partial class ResourcePages
         sheet.Margin = new Thickness(25);
         var view = new ScrollViewer { Content = sheet };
         var links = new WrapPanel { Margin = new Thickness(0, 8, 0, 0) };
-        if (Uri.TryCreate(project.Url, UriKind.Absolute, out var url) && (url.Scheme == "https" ||
-            project.Source == Source.Builder && project.Url == BuilderEndpoint.Home))
+        if (Uri.TryCreate(project.Url, UriKind.Absolute, out var url) && url.Scheme == Uri.UriSchemeHttps &&
+            (project.Source == Source.Builder ? project.Url == BuilderEndpoint.Home : !BuilderEndpoint.IsBuilderHost(url)))
             links.Children.Add(Command(T("转到 ", "Open ", "前往 ") + project.Source, () => context.Open(url.AbsoluteUri), true));
         if (project.WikiId > 0)
             links.Children.Add(Command(T("转到 MC 百科", "MCMod Wiki", "前往 MC 百科"),
@@ -49,13 +49,7 @@ public sealed partial class ResourcePages
         };
         var loadingCard = loader.CreateCard();
         loadingCard.IsVisible = false;
-        work.Message.PropertyChanged += (_, e) =>
-        {
-            if (e.Property == TextBlock.TextProperty) work.Message.IsVisible = !string.IsNullOrWhiteSpace(work.Message.Text);
-        };
-        work.Message.IsVisible = false;
         sheet.Children.Add(loadingCard);
-        sheet.Children.Add(work.Message);
         var filterButtons = new WrapPanel();
         var filters = D.Card(filterButtons, new Thickness(12, 8));
         filters.IsVisible = false;
@@ -65,6 +59,7 @@ public sealed partial class ResourcePages
         bool ready = false;
         string more = T("显示更多", "Show more", "顯示更多");
         var dependencies = new Dictionary<string, Project>(StringComparer.Ordinal);
+        IReadOnlyList<ResourceFile> packFiles = [];
         string? lastFolder = null;
         int nameFormat = context.Language.StartsWith("zh", StringComparison.Ordinal) ? context.Settings.DownloadNameFormat : 4;
 
@@ -79,21 +74,27 @@ public sealed partial class ResourcePages
                 bool compatible = project.Kind != Kind.Mod || (file.Games.Length == 0 || file.Games.Contains(profile.Game))
                     && (file.Loaders.Length == 0 || file.Loaders.Contains(profile.Loader, StringComparer.OrdinalIgnoreCase));
                 folder = compatible && context.Version.Length > 0
-                    ? ResourceFiles.DirectoryFor(context.Instance, project.Kind switch
+                    ? ResourceFiles.Resolve(context.Instance, project.Kind switch
                         { Kind.Mod => "mods", Kind.Shader => "shaderpacks", _ => "resourcepacks" })
                     : context.Root;
+                if (!Directory.Exists(folder)) folder = context.Instance;
             }
             var provider = context.Window.StorageProvider;
             var original = ResourceFiles.Leaf(file.Name);
             string extension = Path.GetExtension(original);
             string suggested = DownloadName(project, file, nameFormat);
-            var location = folder == null || !Directory.Exists(folder) ? null : await provider.TryGetFolderFromPathAsync(folder);
-            var targetFile = await provider.SaveFilePickerAsync(new FilePickerSaveOptions
+            async Task<string?> Pick()
             {
-                Title = T("另存为", "Save as", "另存新檔"), SuggestedFileName = suggested,
-                SuggestedStartLocation = location, DefaultExtension = extension.TrimStart('.')
-            });
-            if (targetFile?.TryGetLocalPath() is not { } path) return;
+                if (pickSavePath != null) return await pickSavePath(folder, suggested);
+                var location = folder == null || !Directory.Exists(folder) ? null : await provider.TryGetFolderFromPathAsync(folder);
+                var targetFile = await provider.SaveFilePickerAsync(new FilePickerSaveOptions
+                {
+                    Title = T("另存为", "Save as", "另存新檔"), SuggestedFileName = suggested,
+                    SuggestedStartLocation = location, DefaultExtension = extension.TrimStart('.')
+                });
+                return targetFile?.TryGetLocalPath();
+            }
+            if (await Pick() is not { } path) return;
             var name = ResourceFiles.Leaf(Path.GetFileName(path));
             if (!Path.GetExtension(name).Equals(extension, StringComparison.OrdinalIgnoreCase))
                 throw new InvalidDataException(T("请保留文件扩展名", "Keep the file extension", "請保留檔案副檔名") + " " + extension);
@@ -103,7 +104,9 @@ public sealed partial class ResourcePages
             await context.Window.Run(async job =>
             {
                 context.Status(T("正在下载 ", "Downloading ", "正在下載 ") + name);
-                await ResourceFiles.Download(context.Http, file with { Name = name }, destination, project.Kind, job, context.Window.TaskProgress());
+                var progress = context.Window.TaskProgress();
+                try { await Task.Run(() => ResourceFiles.Download(context.Http, file with { Name = name }, destination, project.Kind, job, progress), job); }
+                catch (Exception ex) when (!job.IsCancellationRequested) { throw new IOException(work.Describe(ex), ex); }
                 context.Status(T($"下载 {name} 成功！", $"Downloaded {name}.", $"下載 {name} 成功！"), HintKind.Green);
             });
         }
@@ -152,17 +155,23 @@ public sealed partial class ResourcePages
         {
             string icon = "ReleaseTypes/" + (file.Channel switch { "release" => "Release", "beta" => "Beta", _ => "Alpha" });
             string meta = $"{file.Published.Split('T')[0]}    {file.Size / 1048576d:N2} MiB    {string.Join(" / ", file.Loaders)}";
-            // WPF lets packs/maps install directly; data packs only use Save As.
-            // Plugins choose a configured compatible server or Save As on click.
-            bool direct = project.Kind is Kind.Modpack or Kind.World or Kind.Plugin;
+            bool pack = project.Kind is Kind.Shader or Kind.Resourcepack;
+            bool inSave = project.Kind == Kind.Datapack && DataPackTarget.HasValue;
+            bool direct = inSave || pack || project.Kind is Kind.Modpack or Kind.World or Kind.Plugin;
             void Primary() => work.Run(async token =>
             {
+                if (pack)
+                {
+                    await InstallPack(project, packFiles, file, work, token);
+                    return;
+                }
                 if (project.Kind == Kind.Plugin)
                 {
                     await PluginClick(file, token);
                     return;
                 }
-                if (direct) await context.Window.Run(job => Install(project, file with { Name = DownloadName(project, file, nameFormat) }, job));
+                if (inSave) await InstallInSave(project, file with { Name = DownloadName(project, file, nameFormat) }, token);
+                else if (direct) await context.Window.Run(job => Install(project, file with { Name = DownloadName(project, file, nameFormat) }, job));
                 else await Save(file, token);
             });
             var row = D.Item(icon, duplicate || file.Version.Length == 0 ? file.Name : file.Version, meta, Primary);
@@ -172,6 +181,24 @@ public sealed partial class ResourcePages
             var save = D.Surface(D.Glyph("M8,0 V11 M3,6 8,11 13,6 M1,11 V15 H15 V11", 14, 15), () => work.Run(token => Save(file, token)));
             save.Width = save.Height = 28;
             ToolTip.SetTip(save, T("另存为", "Save as", "另存新檔"));
+            if (pack)
+            {
+                save.Name = "ResourcePackSaveAs";
+                save.Tag = file;
+                var install = new Button
+                {
+                    Name = "ResourcePackInstall", Tag = file, Content = T("安装", "Install", "安裝"),
+                    Height = 30, MinWidth = 64, Margin = new Thickness(6,0), VerticalAlignment = VerticalAlignment.Center
+                };
+                if (!ResourceQuickInstall.ValidPack(file))
+                {
+                    row.IsEnabled = install.IsEnabled = false;
+                    install.Content = NoPackLabel;
+                    ToolTip.SetTip(install, NoPackFile);
+                }
+                install.Click += (_, _) => Primary();
+                return D.Line("*,Auto,Auto", row, install, save);
+            }
             return D.Line("*,Auto", row, save);
         }
 
@@ -236,6 +263,7 @@ public sealed partial class ResourcePages
 
         void Populate(List<ResourceFile> files)
         {
+            if (project.Kind is Kind.Resourcepack or Kind.Shader) packFiles = files;
             var games = files.SelectMany(x => x.Games.DefaultIfEmpty("")).Distinct()
                 .OrderByDescending(x => Version.TryParse(x, out var ver) ? ver : new Version()).ToArray();
             var loaders = files.SelectMany(v => v.Loaders).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
@@ -312,7 +340,6 @@ public sealed partial class ResourcePages
             loader.Running = true;
             loadingCard.IsVisible = true;
             filters.IsVisible = releases.IsVisible = false;
-            work.Message.IsVisible = false;
             work.Run(async token =>
             {
                 releases.Children.Clear();

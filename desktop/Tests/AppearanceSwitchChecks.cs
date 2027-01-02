@@ -12,6 +12,7 @@ using Avalonia.Platform;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using JimmCL.Desktop;
+using JimmCL.Desktop.Navigation;
 using JimmCL.Desktop.Themes;
 
 internal static class AppearanceSwitchChecks
@@ -223,15 +224,31 @@ internal static class AppearanceSwitchChecks
                 "switches preserve installed version, offline player and language");
         }
 
-        void CheckArrow(bool compact, double radius)
+        void CheckArrow(bool compact, double radius, bool home = true)
         {
             var arrow = Named<Button>("BtnToggleSidebar");
-            require(arrow.Bounds.Width == (compact ? 44 : 36) && arrow.Bounds.Height == 30 &&
+            require(arrow.Bounds.Width == (compact ? 44 : home ? 28 : 36) && arrow.Bounds.Height == (home && !compact ? 24 : 30) &&
                 Math.Abs(arrow.CornerRadius.TopLeft - radius) < .01 && arrow.CornerRadius.TopLeft < arrow.Bounds.Height / 2,
                 "sidebar arrow follows the radius but stays rectangular");
             require(arrow.GetVisualDescendants().OfType<ContentPresenter>()
                 .Single(c => c.Name == "PART_ContentPresenter").CornerRadius == arrow.CornerRadius,
                 "rendered arrow surface follows its control");
+        }
+
+        WriteableBitmap CaptureTitleBackground()
+        {
+            // Compare the paint beneath the snow. Even with motion disabled,
+            // antialiasing its white dots can change individual colour channels.
+            // Keep the overlay in layout and restore it for the normal captures.
+            var snow = Visible<TitleSnow>().SingleOrDefault();
+            require((snow != null) == (blue == 42),State + ": snow belongs only to the star blue title");
+            double opacity = snow?.Opacity ?? 0;
+            try
+            {
+                if (snow != null) { snow.Opacity = 0; Pump(); }
+                return window.CaptureRenderedFrame() ?? throw new InvalidOperationException("No title frame");
+            }
+            finally { if (snow != null) snow.Opacity = opacity; }
         }
 
         void CheckTitle(bool glass,bool rounded)
@@ -242,7 +259,7 @@ internal static class AppearanceSwitchChecks
             var start = frame.TranslatePoint(new Point(172,0),window)!.Value;
             double scale = window.RenderScaling;
             int x = (int)Math.Round(start.X*scale), y = (int)Math.Round(start.Y*scale);
-            using var image = window.CaptureRenderedFrame() ?? throw new InvalidOperationException("No title frame");
+            using var image = CaptureTitleBackground();
             using var pixels = image.Lock();
             int row = 80*4;
             var sample = new byte[row*(int)(48*scale)];
@@ -251,7 +268,7 @@ internal static class AppearanceSwitchChecks
             if (!glass && !rounded) plainTitle = sample;
             // The normal 10 DIP shadow gutter changes the gradient width.
             int drift = sample.Zip(plainTitle!, (a,b) => Math.Abs(a-b)).Max();
-            require(drift <= 2,$"opaque title keeps its palette through row zero (maximum channel drift {drift})");
+            require(drift <= 2,$"{State}: opaque title keeps its palette through row zero (maximum channel drift {drift})");
             require(Visible<MainWindow.GlassMenuIndicator>().Any(i => i.Name == "GlassTopCapsule" && i.Marker.Width > 0) == glass,
                 "the selected navigation button has its reflection only in glass mode");
         }
@@ -302,7 +319,7 @@ internal static class AppearanceSwitchChecks
             window.Width=1000; window.Height=700; Pump();
             var player = Named<ComboBox>("ComboName");
             var typed = player.Text;
-            CheckArrow(false, rounded ? 10 : 6);
+            CheckArrow(false, rounded ? 8 : 6);
             Click(Named<Button>("BtnToggleSidebar"));
             Wait(() => Visible<Button>().Any(b => b.Name == "CompactLaunchGame"),"compact launch controls are visible");
             CheckArrow(true, rounded ? 10 : 6);
@@ -332,9 +349,56 @@ internal static class AppearanceSwitchChecks
                 Named<ToggleSwitch>("RoundedLayoutSwitch").IsChecked == rounded &&
                 Named<ToggleSwitch>("TwoColumnHomeSwitch").IsChecked == two,"settings show all three independent values");
             Capture("settings");
+            CheckDialog();
             Close();
             Open(LocalState.Load(directory.FullName));
             CheckLayout(glass,rounded,two);
+        }
+
+        void CheckDialog()
+        {
+            var panel = Named<ToggleSwitch>("RoundedLayoutSwitch").GetVisualAncestors().OfType<MyCard>().First();
+            var face = panel.Children.OfType<Border>().Single(b => b.Child == panel.Child);
+            var prompt = window.PromptAsync("是否要初始化本页的所有设置？该操作不可撤销。","JimmCL","确定",[]);
+            Pump();
+            var dialog = Named<Border>("PanBorder");
+            void CheckRadius(double expected)
+            {
+                var radius = new CornerRadius(expected);
+                require(dialog.CornerRadius == radius && dialog.Child is Border { ClipToBounds: true } clip &&
+                    clip.CornerRadius == radius && clip.Bounds.Size == dialog.Bounds.Size &&
+                    !dialog.ClipToBounds && dialog.BoxShadow.Count == 1,
+                    $"dialog clips its contents at {expected} DIP and keeps the outer shadow");
+                if (window.RoundedLayout || window.GlassFinish)
+                    require(face.CornerRadius == radius,"dialog matches the current settings card");
+            }
+            CheckRadius(window.RoundedLayout ? window.LayoutRadius : window.GlassFinish ? 5 : 7);
+            Capture("dialog");
+            if (window.RoundedLayout)
+            {
+                var slider = Named<Slider>("LayoutRadius");
+                double original = slider.Value;
+                foreach (double value in new[] { 0d,32d,original })
+                {
+                    slider.Value = value;
+                    Pump();
+                    CheckRadius(value);
+                }
+            }
+            else if (window.GlassFinish)
+            {
+                var material = (MaterialOptions)window.Resources["JimmCommunityMaterial"]!;
+                window.Resources["JimmCommunityMaterial"] = material with { CornerRadius = 9 };
+                Pump();
+                CheckRadius(9);
+                window.Resources["JimmCommunityMaterial"] = material;
+                Pump();
+                CheckRadius(5);
+            }
+            window.KeyPressQwerty(PhysicalKey.Escape,RawInputModifiers.None);
+            window.KeyReleaseQwerty(PhysicalKey.Escape,RawInputModifiers.None);
+            Wait(() => prompt.IsCompletedSuccessfully && !prompt.Result && !dialog.IsAttachedToVisualTree(),
+                "Escape closes the rounded dialog and restores the settings page");
         }
 
         void CheckPalette(bool glass,bool rounded)
@@ -368,7 +432,7 @@ internal static class AppearanceSwitchChecks
             require(window.LayoutRadius == radius && Named<Border>("LauncherFrame").CornerRadius == new CornerRadius(radius),
                 "radius slider immediately updates the window without applying or navigating: " + radius);
             Home();
-            CheckArrow(false, 10 * Math.Min(1, radius / 18d));
+            CheckArrow(false, 8 * Math.Min(1, radius / 18d));
             var hide = Named<Button>("BtnHideAddHomeCard");
             window.MouseMove(hide.TranslatePoint(new Point(12,12),window)!.Value); Pump();
             double expected = Math.Min(12,radius*2d/3);
@@ -382,7 +446,7 @@ internal static class AppearanceSwitchChecks
             require(Named<Button>("BtnAddHomeCard").CornerRadius == new CornerRadius(radius),"add tile follows radius " + radius);
             Capture("radius-" + radius);
             Appearance();
-            CheckArrow(false, 10 * Math.Min(1, radius / 18d));
+            CheckArrow(false, 10 * Math.Min(1, radius / 18d),home:false);
             var checkBorders = Visible<CheckBox>().SelectMany(check=>check.GetVisualDescendants().OfType<Border>())
                 .Where(border=>border.Name=="PART_CheckBorder").ToArray();
             require(checkBorders.Length > 0 && checkBorders.All(border=>border.CornerRadius==new CornerRadius(Math.Min(9,radius))),

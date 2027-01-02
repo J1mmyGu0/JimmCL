@@ -23,6 +23,9 @@ internal sealed record MinecraftProfile(
     IReadOnlyList<MinecraftSkinInfo> Skins,
     IReadOnlyList<MinecraftCapeInfo> Capes);
 
+internal sealed class NoActiveSkinException() : InvalidOperationException("No active Minecraft skin.") { }
+internal sealed class SkinSyncException() : InvalidOperationException("The latest skin is still syncing.") { }
+
 internal sealed class MinecraftSkinClient(DesktopContext context)
 {
     private const string Origin = "https://api.minecraftservices.com/minecraft/";
@@ -51,9 +54,32 @@ internal sealed class MinecraftSkinClient(DesktopContext context)
         if (!SkinImage.IsJavaSkin(texture))
             throw new InvalidDataException("Minecraft Java requires a 64 × 64 or 64 × 32 skin.");
 
+        return (await ApplySkinCoreAsync(png, slim, token, expectedUuid, source, ct, stillSelected).ConfigureAwait(false))!;
+    }
+
+    internal async Task<bool> ApplyCurrentModelAsync(bool slim, string token, string expectedUuid,
+        CancellationToken ct, Func<bool> stillSelected)
+    {
+        var backup = await ApplySkinCoreAsync(null, slim, token, expectedUuid, slim ? "model:slim" : "model:classic",
+            ct, stillSelected).ConfigureAwait(false);
+        return backup is not null;
+    }
+
+    // A model-only change reuses the active PNG. Only that operation can be a no-op.
+    private async Task<string?> ApplySkinCoreAsync(byte[]? png, bool slim, string token, string expectedUuid,
+        string source, CancellationToken ct, Func<bool> stillSelected)
+    {
+        void CheckSelection()
+        {
+            ct.ThrowIfCancellationRequested();
+            if (!stillSelected())
+                throw new UnauthorizedAccessException("The selected account changed.");
+        }
+
         await MutationLock.WaitAsync(ct).ConfigureAwait(false);
         try
         {
+            if (png is null) CheckSelection();
             JsonObject root = await GetProfileJsonAsync(token, expectedUuid, ct).ConfigureAwait(false);
             JsonObject? activeSkin = null;
             if (root["skins"] is JsonArray skins)
@@ -61,6 +87,29 @@ internal sealed class MinecraftSkinClient(DesktopContext context)
                 activeSkin = skins.OfType<JsonObject>().FirstOrDefault(skin =>
                     string.Equals(skin["state"]?.ToString(), "ACTIVE", StringComparison.OrdinalIgnoreCase));
             }
+
+            if (png is null) CheckSelection();
+            byte[]? previous = null;
+            if (activeSkin is not null)
+            {
+                var recent = png is null ? context.RecentSkinUpload : null;
+                var variant = activeSkin["variant"]?.ToString();
+                if (recent is { } last && !string.Equals(variant, last.Slim ? "SLIM" : "CLASSIC", StringComparison.OrdinalIgnoreCase))
+                    throw new SkinSyncException();
+                if (png is null && string.Equals(variant, slim ? "SLIM" : "CLASSIC", StringComparison.OrdinalIgnoreCase))
+                    return null;
+
+                string previousUrl = activeSkin["url"]?.ToString() ?? "";
+                previous = await MinecraftTextureAsync(previousUrl, ct).ConfigureAwait(false);
+                var texture = SkinImage.Decode(previous);
+                if (!SkinImage.IsJavaSkin(texture))
+                    throw new InvalidDataException("The current skin is not a valid Java skin.");
+                if (recent is { } applied && !texture.Pixels.AsSpan().SequenceEqual(SkinImage.Decode(applied.Png).Pixels))
+                    throw new SkinSyncException();
+                if (png is null) CheckSelection();
+                png ??= previous;
+            }
+            else if (png is null) throw new NoActiveSkinException();
 
             string folder = Path.Combine(LegacyDirectories.Resolve(context.Data, "skins"),
                 DateTime.UtcNow.ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture) + "-" +
@@ -75,21 +124,12 @@ internal sealed class MinecraftSkinClient(DesktopContext context)
                 ["replacement"] = source
             };
 
-            if (activeSkin is not null)
-            {
-                string previousUrl = activeSkin["url"]?.ToString() ?? "";
-                byte[] previous = await MinecraftTextureAsync(previousUrl, ct).ConfigureAwait(false);
-                var previousTexture = SkinImage.Decode(previous);
-                if (!SkinImage.IsJavaSkin(previousTexture))
-                    throw new InvalidDataException("The current skin is not a valid Java skin.");
+            if (previous is not null)
                 WriteDurable(Path.Combine(folder, "previous.png"), previous);
-            }
             // Write recovery metadata only after the old skin is safely stored.
             WriteDurable(Path.Combine(folder, "restore.json"), Encoding.UTF8.GetBytes(metadata.ToJsonString()));
 
-            ct.ThrowIfCancellationRequested();
-            if (!stillSelected())
-                throw new UnauthorizedAccessException("The selected account changed.");
+            CheckSelection();
 
             using var upload = CreateBearerRequest(HttpMethod.Post, Origin + "profile/skins", token);
             var form = new MultipartFormDataContent();
@@ -110,7 +150,7 @@ internal sealed class MinecraftSkinClient(DesktopContext context)
             catch (Exception ex) when (ex is System.Text.Json.JsonException or InvalidOperationException) { }
             // A successful upload must refresh locally even if the service
             // returns no profile or its public texture endpoint is delayed.
-            await context.NotifySkinAppliedAsync(png, expectedUuid, textureUrl, stillSelected).ConfigureAwait(false);
+            await context.NotifySkinAppliedAsync(png, expectedUuid, textureUrl, stillSelected, slim).ConfigureAwait(false);
             return folder;
         }
         finally

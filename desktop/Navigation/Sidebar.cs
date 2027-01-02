@@ -1,6 +1,9 @@
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
+using Avalonia.Controls.Templates;
+using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Threading;
@@ -36,7 +39,7 @@ public sealed partial class MainWindow
         readonly Button toggle;
         readonly RotateTransform turn = new();
         readonly TitleTrack motion = new();
-        readonly Grid content = new() { RowDefinitions = new("50,*") };
+        readonly Grid content = new() { RowDefinitions = new("50,*,0") };
         readonly Border floatingFrame = new()
         {
             Name="FloatingSidebarFrame", Margin=new Thickness(8), CornerRadius=new CornerRadius(16),
@@ -44,8 +47,11 @@ public sealed partial class MainWindow
             BorderThickness=new Thickness(1), IsHitTestVisible=false, IsVisible=false
         };
         readonly ScaleTransform scale = new(1,1);
+        ScrollBar? menuBar;
+        Thickness barMargin;
         double minimum;
         Vector expandedOffset;
+        string? pageBeforeCollapse;
         bool collapsed;
 
         public Control Active => collapsed && compact != null ? compact : expanded;
@@ -70,6 +76,16 @@ public sealed partial class MainWindow
             if (compact != null) SetRowSpan(expanded,2);
             else SetRow(expanded,1);
             content.Children.Add(expanded);
+            if (expanded is ScrollViewer menu)
+            {
+                menu.KeyDown += MenuKeyDown;
+                menu.TemplateApplied += (_,_) =>
+                {
+                    menuBar = menu.GetTemplateDescendants().OfType<ScrollBar>().FirstOrDefault(b => b.Orientation == Orientation.Vertical);
+                    barMargin = menuBar?.Margin ?? default;
+                    AlignScrollBar();
+                };
+            }
             if (compact != null)
             {
                 SetRow(compact,1);
@@ -94,6 +110,29 @@ public sealed partial class MainWindow
             };
         }
 
+        void AlignScrollBar()
+        {
+            // The overlay thumb has to follow the right edge of the card too.
+            if (menuBar != null)
+                menuBar.Margin = floatingFrame.IsVisible
+                    ? new Thickness(barMargin.Left,barMargin.Top,barMargin.Right+floatingFrame.Margin.Right,barMargin.Bottom)
+                    : barMargin;
+        }
+
+        static void MenuKeyDown(object? sender,KeyEventArgs e)
+        {
+            if (sender is not ScrollViewer menu || e.Source is not Button source || !source.Classes.Contains("side") ||
+                e.KeyModifiers != KeyModifiers.None || e.Key is not (Key.Home or Key.End)) return;
+            var rows = menu.GetVisualDescendants().OfType<Button>()
+                .Where(b => b.Classes.Contains("side") && b.IsEffectivelyVisible && b.IsEffectivelyEnabled);
+            var target = e.Key == Key.End ? rows.LastOrDefault() : rows.FirstOrDefault();
+            if (target == null) return;
+            target.Focus(NavigationMethod.Tab);
+            if (e.Key == Key.End) menu.ScrollToEnd();
+            else menu.ScrollToHome();
+            e.Handled = true;
+        }
+
         public void Configure(MainWindow owner,double minimumWidth)
         {
             minimum = minimumWidth;
@@ -115,6 +154,15 @@ public sealed partial class MainWindow
             bool alreadyFramed=this.GetVisualAncestors().TakeWhile(a=>a is not SplitPage).Any(a=>a is MyCard);
             floatingFrame.IsVisible=owner.FloatingSidebar && !alreadyFramed;
             floatingFrame.CornerRadius=new CornerRadius(owner.LayoutRadius);
+            // Clipping the frame alone leaves part of the scroll viewport behind
+            // the bottom edge. Reserve that space in layout, also for keyboard focus.
+            if (expanded is ScrollViewer)
+            {
+                double gap = floatingFrame.IsVisible
+                    ? floatingFrame.Margin.Bottom + Math.Max(6,Math.Ceiling(owner.LayoutRadius / 2)) : 6;
+                content.RowDefinitions[2].Height = new GridLength(gap);
+                AlignScrollBar();
+            }
             bool glass=owner.GlassFinish && floatingFrame.IsVisible;
             floatingFrame.Background=glass ? Brushes.Transparent : Brushes.White;
             floatingFrame.BorderThickness=new Thickness(glass ? 0 : 1);
@@ -145,14 +193,18 @@ public sealed partial class MainWindow
 
         void UpdateToggleGeometry(MainWindow owner)
         {
-            // The toggle stays rectangular even when the launch actions become circles.
-            toggle.Width = collapsed ? 44 : 36;
+            // Only the expanded Play pane shares its header with three sign-in tabs.
+            // Retain the larger expand target in the narrow icon rail.
+            bool besideAccounts = compact != null && !collapsed;
+            toggle.Width = besideAccounts ? 28 : collapsed ? 44 : 36;
+            toggle.MinHeight = toggle.Height = besideAccounts ? 24 : 30;
+            if (toggle.Content is PathIcon arrow) arrow.Width = arrow.Height = besideAccounts ? 11 : 14;
             toggle.CornerRadius = new CornerRadius(owner.RoundedLayout ? toggle.Height / 3 * owner.NavigationRoundScale : 6);
             // Only the inner frame consumes space in the 50-DIP header. A wrapping
             // home card already provides its own inset outside this pane.
             double frameInset = floatingFrame.IsVisible ? floatingFrame.Margin.Top : 0;
             double top = (content.RowDefinitions[0].Height.Value + frameInset - toggle.Height) / 2;
-            double inset = collapsed ? (CompactSidebarWidth - toggle.Width) / 2 : frameInset + 10;
+            double inset = collapsed ? (CompactSidebarWidth - toggle.Width) / 2 : frameInset + (besideAccounts ? 8 : 10);
             toggle.Margin = toggle.HorizontalAlignment == HorizontalAlignment.Left
                 ? new Thickness(inset,top,0,0) : new Thickness(0,top,inset,0);
         }
@@ -174,10 +226,17 @@ public sealed partial class MainWindow
             bool changing = value != collapsed;
             if (changing && expanded is ScrollViewer scroll)
             {
-                if (value) expandedOffset = scroll.Offset;
+                if (value)
+                {
+                    expandedOffset = scroll.Offset;
+                    pageBeforeCollapse = owner.current;
+                }
                 else Dispatcher.UIThread.Post(() =>
                 {
-                    if (!collapsed && TopLevel.GetTopLevel(scroll) == owner) scroll.Offset = expandedOffset;
+                    if (collapsed || TopLevel.GetTopLevel(scroll) != owner) return;
+                    scroll.Offset = expandedOffset;
+                    if (scroll == owner.navigationScroll && owner.current != pageBeforeCollapse)
+                        owner.RevealCurrentSideItem();
                 },DispatcherPriority.Loaded);
             }
             if (changing) PageMotion.Reset(Active);

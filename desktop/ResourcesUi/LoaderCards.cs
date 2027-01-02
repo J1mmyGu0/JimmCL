@@ -8,8 +8,7 @@ namespace JimmCL.Desktop.ResourcesUi;
 // expansion and independent header clear are adapted from WPF
 // PageDownloadInstall.xaml(.vb) (Load*GetError/ReloadSelected) and
 // PCL-Community/PCL-CE InstallLoaderSelector.cs (GetCardError/RefreshCard).
-// Only Port's three add-on cards are kept; CE's extra loaders and
-// NeoForge+OptiFine policy are intentionally not imported. Lists load lazily,
+// Only Port's three add-on cards are kept. Lists load lazily,
 // matching Port's existing backend, but loaded/empty states feed real errors.
 internal sealed class LoaderCards
 {
@@ -18,6 +17,7 @@ internal sealed class LoaderCards
     private readonly int gameDrop;
     private readonly Action changed;
     private readonly CancellationToken token;
+    private readonly Func<string,CancellationToken,Task<List<OptBuild>>> readOpt;
     private readonly D.Fold optCard, fabricCard;
     private readonly D.Fold? liteCard;
     private StackPanel? optRows, fabricRows, liteRows;
@@ -40,12 +40,14 @@ internal sealed class LoaderCards
     private string Incompatible(string name) =>
         T($"与 {name} 不兼容", $"Incompatible with {name}", $"與 {name} 不相容");
 
-    public LoaderCards(DesktopContext context, string mc, Action refresh, CancellationToken ct, int drop = 0, bool editing = false)
+    public LoaderCards(DesktopContext context, string mc, Action refresh, CancellationToken ct,
+        Func<string,CancellationToken,Task<List<OptBuild>>> readOpt, int drop = 0, bool editing = false)
     {
         app = context;
         game = mc;
         gameDrop = drop != 0 ? drop : D.VersionDrop(mc);
         token = ct;
+        this.readOpt = readOpt;
         changed = refresh;
         optCard = new D.Fold("OptiFine", rows => { optRows = rows; _ = LoadOpt(); }, "Blocks/GrassPath",
             ClearOptiFine, ClearTip, editing);
@@ -71,8 +73,7 @@ internal sealed class LoaderCards
         if (resetAuto) autoBridge = false;
     }
 
-    // WPF Forge_Loaded filters Forge builds against the selected OptiFine.
-    internal bool AllowsForgeBuild(string build) => Opt == null || AllowsOpt(Opt, "Forge", build);
+    internal bool AllowsLoader(string? kind, string? build) => Opt == null || AllowsOpt(Opt, kind, build);
 
     private void ClearOptiFine()
     {
@@ -153,13 +154,18 @@ internal sealed class LoaderCards
         if (startBridge) _ = LoadBridge();
     }
 
+    // 26.3 introduced explicitly tagged NeoForge builds. Selecting one
+    // before the loader is a pending choice, never a standalone install.
     private bool StandaloneOptiFineNote() =>
-        Opt == null && loader == null && Version.TryParse(game, out var v) && v >= new Version(1, 14);
+        Opt == null && loader == null && Version.TryParse(game, out var v) && v >= new Version(1, 14) &&
+        (v < new Version(26, 3) || optList?.Any(item => item.NeoForge != null) == false);
+
+    private bool Selectable(OptBuild item) =>
+        loader == null && item.NeoForge != null || AllowsOpt(item, loader, loaderBuild);
 
     private string? OptiFineStaticError()
     {
         if (!Version.TryParse(game, out var version) || version < new Version(1, 7)) return Empty;
-        if (loader == "NeoForge") return Incompatible("NeoForge");
         if (loader == "Forge" && D.IsForgeOptiFineBlocked(game)) return Incompatible("Forge");
         if (loader == "Fabric" && D.IsFabricOptiFineBlocked(game)) return Incompatible("Fabric");
         if (StandaloneOptiFineNote())
@@ -180,9 +186,12 @@ internal sealed class LoaderCards
                 ? T("仅兼容特定版本的 Forge", "Compatible only with specific Forge versions", "僅相容特定版本的 Forge")
                 : Incompatible("Forge");
         }
-        if (loader == null)
-            return optList.Any(x => AllowsOpt(x, null, loaderBuild)) ? null : Empty;
-        return optList.Any(x => AllowsOpt(x, loader, loaderBuild)) ? null : Empty;
+        if (optList.Any(Selectable)) return null;
+        if (loader == "NeoForge")
+            return optList.Any(x => x.NeoForge != null)
+                ? T("仅兼容特定版本的 NeoForge", "Compatible only with specific NeoForge builds", "僅相容特定版本的 NeoForge")
+                : Incompatible("NeoForge");
+        return Empty;
     }
 
     private string? OptiFabricError()
@@ -206,12 +215,8 @@ internal sealed class LoaderCards
     // (1.14-1.20.4) instead of Port's too narrow 1.16-1.20.4 restriction.
     private static bool AllowsOpt(OptBuild item, string? loader, string? build) => loader switch
     {
-        "Forge" => item.Forge != "N/A" && Version.TryParse(item.Game, out var v) &&
-            (v < new Version(1, 13) || v > new Version(1, 14, 3)) &&
-            (item.Forge == "" || (item.Forge.Contains('.') ? build?.Split('-')[0] : build?.Split('-')[0].Split('.').Last()) == item.Forge),
-        "Fabric" => Version.TryParse(item.Game, out var f) && f >= new Version(1, 14) && f <= new Version(1, 20, 4),
-        null => Version.TryParse(item.Game, out var s) && s >= new Version(1, 7) && s < new Version(1, 14),
-        _ => false
+        "Fabric" => item.NeoForge == null && Version.TryParse(item.Game, out var f) && f >= new Version(1, 14) && f <= new Version(1, 20, 4),
+        _ => item.Allows(loader, build)
     };
 
     private static Button Button(string title, Action action)
@@ -235,6 +240,13 @@ internal sealed class LoaderCards
         try
         {
             optRows.Children.Clear();
+            if (OptiFineStaticError() == null && optList == null)
+            {
+                optRows.Children.Add(MyLoading.Inline(Loading));
+                optList = await readOpt(game, token);
+                token.ThrowIfCancellationRequested();
+                optRows.Children.Clear();
+            }
             string? staticError = OptiFineStaticError();
             if (staticError != null)
             {
@@ -251,12 +263,9 @@ internal sealed class LoaderCards
                     optRows.Children.Add(Button(T("打开 OptiFine 官网", "Open OptiFine", "開啟 OptiFine 官網"),
                         () => app.Open("https://optifine.net/downloads")));
                 }
+                changed();
                 return;
             }
-            optRows.Children.Add(MyLoading.Inline(Loading));
-            optList ??= await OptComponents.OptList(game, token);
-            token.ThrowIfCancellationRequested();
-            optRows.Children.Clear();
             string? listError = OptiFineError();
             if (listError != null)
             {
@@ -264,21 +273,12 @@ internal sealed class LoaderCards
                 changed();
                 return;
             }
-            var builds = optList.Where(x => AllowsOpt(x, loader, loaderBuild)).ToArray();
-            if (builds.Length == 0)
-            {
-                string reason = loader == "Forge"
-                    ? (optList.Any(x => x.Forge is not ("N/A" or ""))
-                        ? T("仅兼容特定版本的 Forge", "Compatible only with specific Forge versions", "僅相容特定版本的 Forge")
-                        : Incompatible("Forge"))
-                    : Empty;
-                optRows.Children.Add(D.Caption(reason));
-                changed();
-                return;
-            }
+            var builds = optList!.Where(Selectable).ToArray();
             D.RenderAll(optRows, builds, item => D.Item("Blocks/GrassPath", item.Label,
-                item.Forge is "N/A" or "" ? "OptiFine" : "Forge " + item.Forge, () =>
+                item.NeoForge is { } neo ? "NeoForge " + (neo.Contains('.') ? neo : "#" + neo) :
+                    item.Forge is "N/A" or "" ? "OptiFine" : "Forge " + item.Forge, () =>
                 {
+                    if (!Selectable(item)) return;
                     Opt = item;
                     optCard.Expand(false);
                     changed();

@@ -15,7 +15,6 @@ public sealed partial class MainWindow
     CommunityTheme? glassPreview;
     CommunityTheme? WindowTheme => glassPreview ?? S.CommunityTheme;
     internal bool HasDesktopGlass => !externalWallpaper && WindowTheme is { Layout.Backdrop: "desktop", WindowMaterial.Kind: "glass" };
-    internal bool StaticGlass => HasDesktopGlass;
     internal bool FloatingSidebar => S.WindowShape.FloatingSidebar;
     readonly Dictionary<Window,Border> companions = new();
 
@@ -34,7 +33,6 @@ public sealed partial class MainWindow
         window.Classes.Set("liquid",glass);
         ApplyLayoutShape(window);
         window.Resources["JimmDesktopFrost"] = glass;
-        window.Resources["JimmStaticGlass"] = glass;
         if (theme != null) window.Resources["JimmCommunityMaterial"] = theme.Material;
         else window.Resources.Remove("JimmCommunityMaterial");
         window.TransparencyBackgroundFallback = Ink("#F5F5F5");
@@ -42,7 +40,6 @@ public sealed partial class MainWindow
             ? [WindowTransparencyLevel.AcrylicBlur,WindowTransparencyLevel.Blur,WindowTransparencyLevel.Transparent]
             : [WindowTransparencyLevel.Transparent];
         PaintCompanion(window,border);
-        foreach (var sky in border.GetVisualDescendants().OfType<Navigation.TitleSnow>()) sky.Refresh();
     }
 
     void CompanionState(object? sender,AvaloniaPropertyChangedEventArgs e)
@@ -60,7 +57,7 @@ public sealed partial class MainWindow
             S.WindowShape.CornerRadius ?? m?.CornerRadius ?? (OperatingSystem.IsMacOS() ? 0 : 6);
         LauncherChrome.SetGlassFrame(window,edge,radius);
         border.CornerRadius = new CornerRadius(radius);
-        UpdateGlassRim(border,m,radius);
+        UpdateGlassRim(window,border,m,radius);
         if (border.Parent is MyDropShadow shadow)
             shadow.Color = edge ? Colors.Transparent : Color.Parse("#21000000");
         if (border.Child is Grid body)
@@ -87,7 +84,7 @@ public sealed partial class MainWindow
         (actual == WindowTransparencyLevel.AcrylicBlur || actual == WindowTransparencyLevel.Blur)
             ? material.BackdropOpacity : 1;
 
-    static void UpdateGlassRim(Border frame,WindowMaterialOptions? material,double radius)
+    static void UpdateGlassRim(Window window,Border frame,WindowMaterialOptions? material,double radius)
     {
         var root = (frame.Parent is MyDropShadow shadow ? shadow.Parent : frame.Parent) as Grid;
         if (root == null) return;
@@ -98,9 +95,14 @@ public sealed partial class MainWindow
             if (rim != null) root.Children.Remove(rim);
             return;
         }
-        if (rim == null) root.Children.Add(rim = new GlassRim { Name = "GlassWindowRim" });
+        if (rim == null)
+        {
+            rim = new GlassRim { Name = "GlassWindowRim" };
+            rim[!GlassRim.HeaderHeightProperty] = window[!LauncherChrome.TitleBarHeightProperty];
+            root.Children.Add(rim);
+        }
         rim.Margin = frame.Margin;
-        rim.Configure(radius,material.Highlight*material.Refraction,true,48);
+        rim.Configure(radius,material.Highlight*material.Refraction,true);
     }
 
     void InitializeWindowMaterial(Grid layers)
@@ -139,7 +141,6 @@ public sealed partial class MainWindow
 
     void UpdateWindowCorners()
     {
-        foreach (var sky in header.GetVisualDescendants().OfType<Navigation.TitleSnow>()) sky.Refresh();
         var material = WindowTheme?.WindowMaterial;
         bool expanded = WindowState is WindowState.Maximized or WindowState.FullScreen;
         double radius = expanded ? 0 : (glassPreview == null ? S.WindowShape.CornerRadius : glassPreview.WindowShape?.CornerRadius)
@@ -147,7 +148,7 @@ public sealed partial class MainWindow
         bool desktopGlass = OperatingSystem.IsWindows() && !externalWallpaper && material is { Kind: "glass", DesktopBlur: true };
         LauncherChrome.SetGlassFrame(this,desktopGlass,radius);
         frame.CornerRadius = new CornerRadius(radius);
-        UpdateGlassRim(frame,material,radius);
+        UpdateGlassRim(this,frame,material,radius);
         if (frame.Parent is MyDropShadow shadow)
         {
             shadow.CornerRadius = frame.CornerRadius;

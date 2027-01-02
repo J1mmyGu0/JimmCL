@@ -47,6 +47,10 @@ if ($hasMac -and (!$stableDesktop -or $manifest.prerelease -isnot [bool] -or
         $manifest.notes -isnot [string] -or [string]::IsNullOrWhiteSpace($manifest.notes))) {
     throw 'Platform updates require a stable desktop release and release notes.'
 }
+if ($manifest.notes -is [string] -and
+    $manifest.notes -match '(?m)^[ \t]*(?:简体|简体中文|繁體|繁體中文|中文)[ \t]*$') {
+    throw 'Release note language headers require a colon (简体： / 繁體：).'
+}
 if ($replace) {
     # Only this specific, verified publication may be replaced in place.
     $old = $manifest.replaceRelease

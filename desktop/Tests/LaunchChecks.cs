@@ -17,6 +17,9 @@ internal static class LaunchChecks
             w.GetVisualDescendants().OfType<T>().Single(c => c.Name == name);
         var left = Named<Border>("PanLaunchLeft");
         var input = (Grid)left.Child!;
+        int detachments = 0;
+        void OnDetached(object? sender, VisualTreeAttachmentEventArgs args) => detachments++;
+        input.DetachedFromVisualTree += OnDetached;
         void Wait(Func<bool> ready, string reason)
         {
             var clock = Stopwatch.StartNew();
@@ -27,6 +30,7 @@ internal static class LaunchChecks
         Wait(() => immediate.IsCompleted, "preflight did not finish");
         require(immediate.IsCompletedSuccessfully && left.Child == input && input.Opacity == 1 &&
             input.IsHitTestVisible && input.RenderTransform == null, "launch preflight flashed the wrong layer");
+        require(detachments == 0, "a quick launch reloaded the login panel");
 
         LaunchRun? session = null;
         const string version = "Horizon · Nightly 2026-12-13 · 7ec3f5b";
@@ -49,6 +53,8 @@ internal static class LaunchChecks
         require(session != null && Math.Abs(session.Snapshot().Progress - 2d / 13d) < 1e-6,
             "Horizon launch should use its own WPF weights");
         require(!input.IsHitTestVisible, "login still accepts clicks while launching");
+        require(detachments == 0 && left.Child == input && input.IsAttachedToVisualTree(),
+            "entering launch progress detached the login panel");
         if (motion)
         {
             require(layer.Opacity == 0 && input.Opacity == 1, "missing preflight grace period");
@@ -123,6 +129,8 @@ internal static class LaunchChecks
         finally { input.PropertyChanged -= ObserveReturn; }
         Wait(() => busy.IsCompleted, "cancel did not finish");
         busy.GetAwaiter().GetResult();
+        input.DetachedFromVisualTree -= OnDetached;
+        require(detachments == 0, "canceling launch reloaded the login panel");
         require(left.Child == input && input.IsVisible && input.Opacity == 1 && input.IsHitTestVisible &&
             input.RenderTransform == null && !layer.IsAttachedToVisualTree(), "launch left an orphan layer");
     }

@@ -45,7 +45,8 @@ public sealed partial class MainWindow
         internal async Task Switch(string key, Func<Control> create, bool refresh = false)
         {
             int ticket = ++generation;
-            bool animate = owner.S.Animations && !owner.changingPage && TopLevel.GetTopLevel(this) != null;
+            bool animate = owner.TabMotion && !owner.changingPage && TopLevel.GetTopLevel(this) != null;
+            if (!animate) exit = null;
             if (Mounted == key && !refresh)
             {
                 exit = null;
@@ -84,7 +85,7 @@ public sealed partial class MainWindow
             Children.Clear();
             Mounted = key;
             Children.Add(next);
-            if (animate && owner.S.Animations)
+            if (animate && owner.TabMotion)
             {
                 IsHitTestVisible = false;
                 Opacity = 0;

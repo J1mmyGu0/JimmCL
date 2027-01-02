@@ -95,8 +95,8 @@ public sealed partial class MainWindow
             Validate();
             if (LaunchPolicy.OnlineOnly)
                 LaunchPolicy.RequireOnline(await ctx.GetAccountAsync(token));
-            else if (ctx.Account.Type == "legacy" && !ctx.Accounts.HasProfile)
-                ctx.Accounts.UseOffline(S.OfflineName);
+            // ResolveLaunchAsync validates the target version's offline name.
+            // Selecting its mode here would also switch the version currently on Play.
             Validate();
             // Account refresh and game preparation may take several minutes.
             // Recheck the same network member's link just before spawning Java.

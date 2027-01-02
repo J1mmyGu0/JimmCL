@@ -7,12 +7,12 @@ namespace JimmCL.Desktop.Game;
 
 public sealed partial class GameEngine
 {
-    private static readonly HttpClient Web = new(new SocketsHttpHandler
+    private static readonly HttpClient Web = new(new WebPolicy.HttpsOnly(new SocketsHttpHandler
     {
         AutomaticDecompression = DecompressionMethods.All,
         PooledConnectionLifetime = TimeSpan.FromMinutes(5),
         MaxConnectionsPerServer = DownloadLimits.MaxThreads
-    })
+    }))
     {
         Timeout = TimeSpan.FromMinutes(5),
         DefaultRequestHeaders = { { "User-Agent", $"JimmCL/{Updates.UpdateReleaseParser.CurrentVersion()} (https://github.com/J1mmyGu0/JimmCL)" } }
@@ -81,7 +81,7 @@ public sealed partial class GameEngine
         if (await MatchesAsync(file, file.Path, verify, ct).ConfigureAwait(false)) return;
         if (string.IsNullOrWhiteSpace(file.Url))
             throw new FileNotFoundException($"Missing local game file: {file.Path}", file.Path);
-        if (!Uri.TryCreate(file.Url, UriKind.Absolute, out var uri) || uri.Scheme != Uri.UriSchemeHttps)
+        if (!Uri.TryCreate(file.Url, UriKind.Absolute, out var uri) || !WebPolicy.IsHttps(uri))
             throw new InvalidDataException($"An HTTPS download is required for {Path.GetFileName(file.Path)}.");
         Directory.CreateDirectory(Path.GetDirectoryName(file.Path)!);
         string temporary = file.Path + "." + Guid.NewGuid().ToString("N") + ".part";

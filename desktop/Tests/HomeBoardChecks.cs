@@ -36,10 +36,63 @@ internal static class HomeBoardChecks
             require(shown.Select(c => c.Kind).SequenceEqual(kinds) &&
                 shown.SequenceEqual(Saved().Where(x => !x.Hidden)),"visible card order matches saved settings");
         }
+        void MenuKey(PhysicalKey key)
+        {
+            w.KeyPressQwerty(key,RawInputModifiers.None);
+            w.KeyReleaseQwerty(key,RawInputModifiers.None);
+            pump(20);
+        }
+        ContextMenu RightClick(Control host,Control? target = null,Point? position = null)
+        {
+            target ??= host;
+            if (position == null) { target.BringIntoView(); pump(55); }
+            var point = position ?? target.TranslatePoint(new Point(target.Bounds.Width/2,target.Bounds.Height/2),w)!.Value;
+            w.MouseMove(point);
+            w.MouseDown(point,MouseButton.Right);
+            w.MouseUp(point,MouseButton.Right);
+            Wait(() => host.ContextMenu?.IsOpen == true,"right-click " + host.Name);
+            pump(motion ? 210 : 25);
+            return host.ContextMenu!;
+        }
+        void Choose(ContextMenu menu,string label,bool mouse = false)
+        {
+            require(menu.Items.Count == 1,"single home menu command: " + label);
+            var command = menu.Items.OfType<MenuItem>().Single();
+            require(command.Header as string == label,"home menu command: " + label);
+            if (motion || mouse)
+            {
+                var at = command.TranslatePoint(new Point(command.Bounds.Width/2,command.Bounds.Height/2),w)!.Value;
+                w.MouseMove(at);
+                w.MouseDown(at,MouseButton.Left);
+                w.MouseUp(at,MouseButton.Left);
+            }
+            else
+            {
+                MenuKey(PhysicalKey.ArrowDown);
+                MenuKey(PhysicalKey.Enter);
+            }
+            Wait(() => !menu.IsOpen,"menu closes after " + label);
+        }
+        void CloseCard(MyCard card,Control? target = null)
+        {
+            Choose(RightClick(card,target),"关闭卡片");
+            Wait(() => !card.IsAttachedToVisualTree(),"card disappears without a confirmation");
+        }
         require(ctx.Settings.HomeCards.Count == 0 && !Board().IsVisible && Add().IsEffectivelyEnabled,
             "fresh home offers the add action without preset cards");
         try
         {
+            var dashboard = Named<ScrollViewer>(w,"HomeDashboard");
+            ContextMenu BackgroundMenu(Point? position = null)
+            {
+                var menu = RightClick(dashboard,position:position);
+                require(Palette() == null && menu.Items.Count == 1 && menu.Items[0] is MenuItem { Header: "添加卡片" },
+                    "right-click on the home background opens only the Add cards menu, not the picker");
+                return menu;
+            }
+            var blank = BackgroundMenu();
+            MenuKey(PhysicalKey.Escape);
+            Wait(() => !blank.IsOpen && Palette() == null,"dismiss the background menu without opening the picker");
             click(Add());
             w.MouseMove(new Point(145,151));
             Wait(() => Palette() is { IsVisible:true },"open card picker");
@@ -111,9 +164,47 @@ internal static class HomeBoardChecks
             Toggle("news");
             CheckOrder("shortcuts","news","tips");
             Settle();
-            Named<ScrollViewer>(w,"HomeDashboard").Offset = default;
+            dashboard.Offset = default;
             pump(40);
             capture("home-cards");
+            picker.Close();
+            Wait(() => Palette() == null,"close picker before testing the gap between two cards");
+            Settle();
+            var first = Named<MyCard>(w,"HomeCard_shortcuts");
+            var second = Named<MyCard>(w,"HomeCard_news");
+            var bottom = first.TranslatePoint(new Point(first.Bounds.Width/2,first.Bounds.Height),w)!.Value;
+            var top = second.TranslatePoint(default,w)!.Value;
+            require(top.Y > bottom.Y && Add().IsEffectivelyEnabled,"the gap and Add cards row are both available");
+            var gap = BackgroundMenu(new Point(bottom.X,(bottom.Y + top.Y)/2));
+            capture("home-background-menu");
+            Choose(gap,"添加卡片",mouse:true);
+            Wait(() => Palette() is { IsVisible:true },"clicking the single menu item opens the card picker");
+            picker = Palette()!;
+            picker.SetRenderScaling(scale);
+            Settle();
+            CheckOrder("shortcuts","news","tips");
+            var tips = Named<MyCard>(w,"HomeCard_tips");
+            var child = Named<Button>(tips,"NextHomeTip");
+            child.ContextMenu = new ContextMenu { Items = { new MenuItem { Header = "子菜单" } } };
+            var ownMenu = RightClick(child);
+            require(tips.ContextMenu?.IsOpen == false && !gap.IsOpen,"a nested context menu takes precedence over card and background actions");
+            MenuKey(PhysicalKey.Escape);
+            Wait(() => !ownMenu.IsOpen,"dismiss child menu");
+            child.ContextMenu = null;
+            var grip = Named<Button>(tips,"MoveHomeCard");
+            var cancel = RightClick(tips,grip);
+            require(!gap.IsOpen && cancel.Items.Count == 1 && cancel.Items[0] is MenuItem { Header: "关闭卡片" },
+                "the card menu never includes background actions");
+            capture("home-card-menu");
+            MenuKey(PhysicalKey.Escape);
+            Wait(() => !cancel.IsOpen,"dismiss card menu without changing order");
+            CheckOrder("shortcuts","news","tips");
+            CloseCard(tips,grip);
+            CheckOrder("shortcuts","news");
+            require(Saved()[2].Hidden && Button("CardChoice_tips").Tag is HomeCardSpec { Hidden:true },
+                "closing via grip updates the open picker and persists the hidden slot");
+            Toggle("tips");
+            CheckOrder("shortcuts","news","tips");
             Toggle("changes");
             Toggle("version");
             Toggle("friends");
@@ -188,6 +279,41 @@ internal static class HomeBoardChecks
             Press(SavedToggle());
             CheckOrder("shortcuts","news","tips","changes","version","friends","custom");
             require(Has(Board(),"记得带指南针。") && !Has(Board(),note),"restore updated card body");
+            Settle();
+            var custom = Named<MyCard>(w,"HomeCard_custom");
+            click(Named<Button>(custom,"EditHomeCard"));
+            Wait(() => Visible<TextBox>(picker).Any(b => b.Name == "HomeCardTitle"),"reopen editor");
+            Title().Text = "夜间远行";
+            PreviewChange(() => Save().IsEnabled && Has(Preview(),"夜间远行"),"live draft");
+            CloseCard(custom,Visible<TextBlock>(custom).Single(t => t.Text == "记得带指南针。"));
+            require(Title().Text == "夜间远行" && Saved()[^1] == expected,
+                "closing a custom card keeps the saved markup and open editor draft");
+            Press(Save());
+            expected = expected with { Title = "夜间远行" };
+            require(Saved().Length == savedBeforeCustom+1 && Saved()[^1] == expected && !Has(Board(),expected.Title),
+                "subsequent edits update the same hidden slot");
+            Press(SavedToggle());
+            foreach (var kind in new[] { "shortcuts","news","tips","changes","version","friends" }) Toggle(kind);
+            CheckOrder("custom");
+            picker.Close();
+            Wait(() => Palette() == null,"close picker before recovery");
+            Settle();
+            CloseCard(Named<MyCard>(w,"HomeAddCard"),Add());
+            require(LocalState.Load(ctx.Data).HiddenPages.Contains("home-add"),"add card can also be closed by menu");
+            CloseCard(Named<MyCard>(w,"HomeCard_custom"));
+            CheckOrder();
+            require(Saved()[^1] == expected,"closing the last card preserves all custom data");
+            var restore = RightClick(Named<ScrollViewer>(w,"HomeDashboard"));
+            capture("home-card-restore");
+            Choose(restore,"添加卡片");
+            Wait(() => Palette() is { IsVisible:true },"recover the picker from an empty home");
+            picker = Palette()!;
+            picker.SetRenderScaling(scale);
+            Settle();
+            Press(SavedToggle());
+            CheckOrder("custom");
+            require(Has(Board(),"记得带指南针。") && !Visible<Button>(w).Any(b => b.Name == "BtnAddHomeCard") &&
+                Saved()[^1] == expected with { Hidden = false },"reopening preserves content, order, and the add-button preference");
         }
         finally
         {
@@ -195,6 +321,7 @@ internal static class HomeBoardChecks
             Wait(() => Palette() == null,"close the owned window");
             var old = Board();
             ctx.Settings.HomeCards.Clear();
+            ctx.Settings.HiddenPages.Remove("home-add");
             ctx.Save();
             w.ShowHome();
             Wait(() => !old.IsAttachedToVisualTree() && Visible<Button>(w).Any(b => b.Name == "BtnAddHomeCard"),

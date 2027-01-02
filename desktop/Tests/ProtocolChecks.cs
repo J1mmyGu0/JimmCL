@@ -15,7 +15,7 @@ internal static class ProtocolChecks
 {
     const BindingFlags Instance = BindingFlags.Instance | BindingFlags.NonPublic;
 
-    public static void Run(Action<bool, string> require)
+    public static void Run(Action<bool, string> require, bool skipRegistration = false)
     {
         void Valid(string uri, bool openOnly, string? page, string? search)
         {
@@ -95,28 +95,8 @@ internal static class ProtocolChecks
                 !JimmProtocolParser.IsSearchPage("settings"), "JimmCL protocol search whitelist is limited to resource search pages");
 
         if (!OperatingSystem.IsWindows()) return;
-        string testKey = @"Software\Classes\JimmCL.ProtocolChecks." + Guid.NewGuid().ToString("N");
-        string exe = @"C:\Program Files\JimmCL Protocol Test\JimmCL.exe";
-        try
-        {
-            require(JimmProtocolRegistration.EnsureRegistered(exe, testKey), "JimmCL protocol registers under the current user");
-            require(JimmProtocolRegistration.RegisteredCommand(testKey) == JimmProtocolRegistration.BuildCommand(exe),
-                "JimmCL protocol command quotes the EXE path and forwards %1");
-            require(JimmProtocolRegistration.ReadValue(testKey, null, null) == "URL:JimmCL Protocol" &&
-                    JimmProtocolRegistration.ReadValue(testKey, null, "URL Protocol") == "",
-                "JimmCL protocol declares a URL Protocol handler");
-            require(JimmProtocolRegistration.ReadValue(testKey, "DefaultIcon", null) == JimmProtocolRegistration.BuildIcon(exe),
-                "JimmCL protocol points its icon at the packaged EXE");
-            require(!JimmProtocolRegistration.Unregister(@"C:\Different\JimmCL.exe", testKey) &&
-                    JimmProtocolRegistration.RegisteredCommand(testKey) is not null,
-                "unregistering a different launcher copy leaves this registration untouched");
-            require(JimmProtocolRegistration.Unregister(exe, testKey) &&
-                    JimmProtocolRegistration.RegisteredCommand(testKey) is null,
-                "JimmCL protocol unregisters only its own registration");
-            require(JimmProtocolRegistration.ReadValue(testKey, null, null) is null,
-                "JimmCL protocol test key is gone after unregister");
-        }
-        finally { JimmProtocolRegistration.Unregister(exe, testKey); }
+        if (skipRegistration) Console.WriteLine("SKIP temporary Windows URL protocol registry integration (--no-registry)");
+        else CheckRegistration(require);
 
         string pipeName = "JimmCL.Protocol.Checks." + Guid.NewGuid().ToString("N");
         using var received = new SemaphoreSlim(0);
@@ -162,6 +142,32 @@ internal static class ProtocolChecks
     }
 
     /// <summary>Exercise startup, UI dispatch and the search field without a registered browser protocol.</summary>
+    private static void CheckRegistration(Action<bool, string> require)
+    {
+        string testKey = @"Software\Classes\JimmCL.ProtocolChecks." + Guid.NewGuid().ToString("N");
+        string exe = @"C:\Program Files\JimmCL Protocol Test\JimmCL.exe";
+        try
+        {
+            require(JimmProtocolRegistration.EnsureRegistered(exe, testKey), "JimmCL protocol registers under the current user");
+            require(JimmProtocolRegistration.RegisteredCommand(testKey) == JimmProtocolRegistration.BuildCommand(exe),
+                "JimmCL protocol command quotes the EXE path and forwards %1");
+            require(JimmProtocolRegistration.ReadValue(testKey, null, null) == "URL:JimmCL Protocol" &&
+                    JimmProtocolRegistration.ReadValue(testKey, null, "URL Protocol") == "",
+                "JimmCL protocol declares a URL Protocol handler");
+            require(JimmProtocolRegistration.ReadValue(testKey, "DefaultIcon", null) == JimmProtocolRegistration.BuildIcon(exe),
+                "JimmCL protocol points its icon at the packaged EXE");
+            require(!JimmProtocolRegistration.Unregister(@"C:\Different\JimmCL.exe", testKey) &&
+                    JimmProtocolRegistration.RegisteredCommand(testKey) is not null,
+                "unregistering a different launcher copy leaves this registration untouched");
+            require(JimmProtocolRegistration.Unregister(exe, testKey) &&
+                    JimmProtocolRegistration.RegisteredCommand(testKey) is null,
+                "JimmCL protocol unregisters only its own registration");
+            require(JimmProtocolRegistration.ReadValue(testKey, null, null) is null,
+                "JimmCL protocol test key is gone after unregister");
+        }
+        finally { JimmProtocolRegistration.Unregister(exe, testKey); }
+    }
+
     public static void RunWindow(Action<bool, string> require)
     {
         var dir = Directory.CreateTempSubdirectory("jimmcl-protocol-window-");

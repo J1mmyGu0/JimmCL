@@ -119,14 +119,24 @@ internal static class ProfilePageChecks
         }
         try
         {
-            window.SetRenderScaling(frames == null ? scale : 1); window.Show(); Pump(sample ? 900 : 185);
+            window.SetRenderScaling(frames == null ? scale : 1); window.Show(); Pump(185);
+            if (sample)
+            {
+                // The first cold render can delay the window slide. Aim only at its final position.
+                Task entrance = window.WaitForWindowEntranceAsync(default);
+                var timer = Stopwatch.StartNew();
+                while (!entrance.IsCompleted && timer.ElapsedMilliseconds < 3500) Pump(16);
+                require(entrance.IsCompletedSuccessfully && window.Content is Grid { RenderTransform: null },
+                    "window settles before measuring the title hover");
+                Pump(50);
+            }
             var button = Tab(title);
             var home = Visible<Button>().Single(b => b.Classes.Contains("chrome") && b.Classes.Contains("current"));
             var options = Tab(language switch { "en-US" => "Settings", "zh-TW" => "設定", _ => "设置" });
             var extra = Tab(more);
-            require((hideSocial || Center(Tab(social)).X < Center(extra).X) &&
-                Center(extra).X < Center(button).X && Center(button).X < Center(options).X,
-                "top-level order is Social, More, Me, Settings");
+            require((hideSocial || Center(Tab(social)).X < Center(button).X) &&
+                Center(button).X < Center(extra).X && Center(extra).X < Center(options).X,
+                "top-level order is Social, Me, More, Settings");
             var homeWeek = Find<TextBlock>("WeeklyPlaytimeTotal").Text;
             var text = button.GetVisualDescendants().OfType<TextBlock>().Single(t => t.Text == title);
             require(button.Bounds.Width == 32 && text.Opacity == 0,"profile uses collapsed title style at rest");
@@ -179,9 +189,20 @@ internal static class ProfilePageChecks
                 button.Bounds.Width == 32 && text.Opacity == 0,"selected Me tab retracts on pointer exit");
             require(Math.Abs(Center(face).X - Center(page).X) < 1.5 && page.Bounds.Width >= window.Width - 22 &&
                 !Visible<HomeCardPanel>().Any(),"profile replaces the whole content area and centres the portrait");
-            require(cards.Length == 4 && !page.GetVisualDescendants().OfType<Button>().Any(b => b.IsEffectivelyVisible) &&
+            var galleryEntry = page.GetVisualDescendants().OfType<Button>().SingleOrDefault(b => b.Name == "GlobalGalleryEntry");
+            var pageButtons = page.GetVisualDescendants().OfType<Button>()
+                .Where(b => !(b.Name ?? "").StartsWith("PART_", StringComparison.Ordinal)).ToList();
+            require(cards.Length == 4 && galleryEntry != null &&
+                pageButtons.Count == 1 && pageButtons[0].Name == "GlobalGalleryEntry" &&
                 cards.All(c => Center(c).Y+c.Bounds.Height/2 < window.Bounds.Height-8 && c.Opacity == 1),
-                "all four fixed cards fit at minimum window size");
+                $"all four fixed cards fit at minimum window size with the Global gallery entry " +
+                $"({string.Join("; ", cards.Select(c => $"{c.Name}:{Center(c).Y + c.Bounds.Height / 2:0.0}"))}; window={window.Bounds}; " +
+                $"entry={galleryEntry != null}; buttons={string.Join(",", pageButtons.Select(b => b.Name))})");
+            string subtitle = language switch { "en-US" => "View my screenshots", "zh-TW" => "查看我的截圖", _ => "查看我的截图" };
+            require(galleryEntry != null && ToolTip.GetTip(galleryEntry) as string == subtitle &&
+                galleryEntry.GetVisualDescendants().OfType<TextBlock>().Any(t => t.Text == subtitle) &&
+                galleryEntry.Classes.Contains("surface") && !Visible<Control>().Any(c => c.Name == "ProfileGalleryGlass"),
+                "plain profile keeps its gallery button and matching localized caption and tooltip");
             require(Find<TextBlock>("ProfilePlayerName").Text == (sample ? "Alex" : "Player") &&
                 Matches(face,sample ? "Alex" : "Steve"),"local account portrait and name");
             require(Find<TextBlock>("ProfileJimmCLStarts").Text == (sample ? "88" : "1") &&
@@ -229,24 +250,64 @@ internal static class ProfilePageChecks
             Click(Center(options)); Pump(360);
             require(options.Classes.Contains("current") && !Visible<ScrollViewer>().Any(v => v.Name == "MyProfilePage"),
                 "Settings still owns its page after visiting Me");
-            if (hideSocial)
+            if (!sample)
             {
                 window.OpenPage("appearance"); Pump(180);
-                var toggle = Find<CheckBox>("Hide-top-profile");
-                toggle.BringIntoView(); Pump();
-                Click(Center(toggle)); Pump(100);
-                require(settings.HiddenPages.Contains("top-profile") && !Visible<Button>().Any(b =>
-                    b.Classes.Contains("chrome") && AutomationProperties.GetName(b) == title),"Me can be hidden independently");
+                var gallery = Find<CheckBox>("Hide-global-gallery");
+                var row = gallery.GetVisualAncestors().OfType<WrapPanel>().First();
+                require(row.Children.OfType<TextBlock>().Any(label => label.Text == ctx.T("我的 子页面","Me","我的 子頁面")) &&
+                    gallery.Content as string == ctx.T("全局图库","Global gallery","全域圖庫") && gallery.IsChecked == false,
+                    "Global gallery has a separate localized Me row, visible by default");
+                gallery.GetVisualAncestors().OfType<MyCard>().First().BringIntoView(); Pump(100);
+                Capture("feature-hiding-"+language);
+            }
+            if (hideSocial)
+            {
+                void ToggleSetting(string id)
+                {
+                    var toggle = Find<CheckBox>("Hide-"+id);
+                    toggle.BringIntoView(); Pump();
+                    Click(Center(toggle)); Pump(100);
+                }
                 void ToggleHidden()
                 {
                     window.KeyPressQwerty(PhysicalKey.F12,RawInputModifiers.None);
                     window.KeyReleaseQwerty(PhysicalKey.F12,RawInputModifiers.None); Pump(150);
                 }
+                ToggleSetting("global-gallery");
+                require(LocalState.Load(ctx.Data).HiddenPages.Contains("global-gallery") &&
+                    Find<CheckBox>("Hide-top-profile").IsChecked == false, "Gallery preference saves separately from Me");
+                Click(Center(Tab(title)));
+                bool GalleryVisible() => Visible<Button>().Any(b => b.Name == "GlobalGalleryEntry");
+                var hiddenPage = Find<ScrollViewer>("MyProfilePage");
+                require(!GalleryVisible() && hiddenPage.Content is Grid layout &&
+                    layout.RowDefinitions.Count == layout.Children.Max(child => Grid.GetRow(child)) + 1 &&
+                    Visible<MyCard>().Any(card => card.Name == "ProfileCardWeek"),
+                    "Hiding the gallery keeps the profile and statistics without trailing empty rows");
+                ToggleHidden();
+                require(GalleryVisible() && settings.HiddenPages.Contains("global-gallery"),"F12 reveals the hidden gallery");
+                ToggleHidden();
+                require(!GalleryVisible() && Tab(title).Classes.Contains("current") && settings.HiddenPages.Contains("global-gallery"),
+                    "Ending the temporary reveal hides only the gallery");
+                window.OpenPage("appearance"); Pump(180);
+                require(Find<CheckBox>("Hide-global-gallery").IsChecked == true,"Gallery checkbox restores the saved choice");
+                ToggleSetting("global-gallery");
+                ToggleSetting("top-help");
+                require(Tab(title).IsEffectivelyVisible && !Visible<Button>().Any(b => b.Name == "NavigationTab_help"),
+                    "hiding More leaves Me accessible");
+                ToggleSetting("top-help");
+                require(Center(Tab(title)).X < Center(Tab(more)).X, "restoring More keeps it after Me");
+                ToggleSetting("top-profile");
+                require(settings.HiddenPages.Contains("top-profile") && !Visible<Button>().Any(b =>
+                    b.Classes.Contains("chrome") && AutomationProperties.GetName(b) == title) &&
+                    window.Hidden("global-gallery") && Find<CheckBox>("Hide-global-gallery").IsChecked == false,
+                    "Hiding Me preserves the independent gallery setting");
                 ToggleHidden();
                 Click(Center(Tab(title)));
-                require(Find<ScrollViewer>("MyProfilePage").IsEffectivelyVisible,"F12 reveals Me");
+                require(Find<ScrollViewer>("MyProfilePage").IsEffectivelyVisible && GalleryVisible(),"F12 reveals Me and gallery");
                 ToggleHidden();
-                require(Visible<HomeCardPanel>().Any() && settings.HiddenPages.Contains("top-profile"),
+                require(Visible<HomeCardPanel>().Any() && settings.HiddenPages.Contains("top-profile") &&
+                    !LocalState.Load(ctx.Data).HiddenPages.Contains("global-gallery"),
                     "leaving temporary reveal returns from hidden Me to home");
             }
         }

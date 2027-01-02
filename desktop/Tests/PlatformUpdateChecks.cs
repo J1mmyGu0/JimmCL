@@ -93,5 +93,18 @@ internal static class PlatformUpdateChecks
         Reject(() => UpdateReleaseParser.ParseChecksum(hash + "  " + intel, linux), "Mac checksum used on Linux");
         Reject(() => UpdateInstaller.ValidateWindowsExecutable(typeof(PlatformUpdateChecks).Assembly.Location,
             "win-x64"), "managed library accepted as native launcher");
+        const string localized = "English summary.\n\n" +
+            "简体：\n简体更新内容\n共两行\n\n" +
+            "繁體：\n繁體更新內容\n共兩行\n\nRemoved Herobrine.";
+        check(UpdateReleaseParser.SelectReleaseNotes(localized, "en-US") == "English summary.",
+            "English release notes exclude the Chinese sections");
+        check(UpdateReleaseParser.SelectReleaseNotes(localized, "zh-CN") == "简体更新内容\n共两行",
+            "Simplified release notes select the colon-headed section");
+        check(UpdateReleaseParser.SelectReleaseNotes(localized, "zh-TW") == "繁體更新內容\n共兩行",
+            "Traditional release notes select the colon-headed section");
+        const string asciiColon = "English.\n\n简体:\n简体内容\n\n繁體:\n繁體內容";
+        check(UpdateReleaseParser.SelectReleaseNotes(asciiColon, "zh-CN") == "简体内容" &&
+              UpdateReleaseParser.SelectReleaseNotes(asciiColon, "zh-TW") == "繁體內容",
+            "ASCII-colon release note headers also localize");
     }
 }

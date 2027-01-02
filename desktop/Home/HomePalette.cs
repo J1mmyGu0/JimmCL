@@ -19,6 +19,7 @@ public sealed partial class MainWindow
         TextBlock? heading;
         Border? pageHost;
         bool editing;
+        HomeCardSpec? editedItem;
         string AddTitle => T("添加卡片","Add cards","新增卡片");
         double HomeCornerRadius => owner.RoundedLayout ? owner.LayoutRadius : owner.S.CommunityTheme?.Material.CornerRadius ?? 5;
 
@@ -79,7 +80,7 @@ public sealed partial class MainWindow
                 }
                 win.Classes.Set("motion",owner.S.Animations);
                 var bar = new Grid { Background = owner.header.Background };
-                if (owner.S.Theme == 42) bar.Children.Add(new TitleSnow(owner.S.Animations && !owner.StaticGlass));
+                if (owner.S.Theme == 42) bar.Children.Add(new TitleSnow());
                 var icon = Glyph("BtnTitleSelect4",16);
                 icon.Foreground = Brushes.White;
                 heading = CardHeading(AddTitle,15);
@@ -111,7 +112,7 @@ public sealed partial class MainWindow
                     if (editing) ShowList(); else win.Close();
                     e.Handled = true;
                 };
-                win.Closed += (_,_) => { palette = null; heading = null; pageHost = null; editing = false; };
+                win.Closed += (_,_) => { palette = null; heading = null; pageHost = null; editing = false; editedItem = null; };
                 if (edit == null) ShowList(); else Editor(edit);
                 win.Show(owner);
                 return;
@@ -142,6 +143,7 @@ public sealed partial class MainWindow
             if (pageHost == null) return;
             var offset = (pageHost.Child as ScrollViewer)?.Offset ?? default;
             editing = false;
+            editedItem = null;
             heading!.Text = AddTitle;
             var description = Text(T("用开关显示或隐藏卡片，也可拖到主页添加。",
                 "Show or hide cards with the switches, or drag a card onto the home page.",

@@ -141,7 +141,9 @@ internal static class CatalogChecks
                 var input = Shown<TextBox>().Single(t => !t.GetVisualAncestors().OfType<ComboBox>().Any());
                 input.Text = " Clear ";
                 click(Command("搜索"));
-                Wait(() => queries.Count == 3 && loader.Running, "explicit search");
+                Wait(() => queries.Count >= 3, "manual or automatic search");
+                pump(400);
+                require(queries.Count == 3 && loader.Running, $"single active search ({queries.Count} requests, running {loader.Running})");
                 require(queries.Last().Text == "Clear", "catalog trimmed search");
             }
             results.SetResult(new(plugin ? [project] : [project, project with { Id = "other", Name = "Clear Water" }], !plugin, []));

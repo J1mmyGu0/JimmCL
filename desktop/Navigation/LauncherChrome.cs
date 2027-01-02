@@ -14,6 +14,8 @@ internal static class LauncherChrome
     const int CornerSize = 13;
     internal static readonly AttachedProperty<double> RadiusProperty =
         AvaloniaProperty.RegisterAttached<MainWindow,Window,double>("LauncherRadius",6);
+    internal static readonly AttachedProperty<double> TitleBarHeightProperty =
+        AvaloniaProperty.RegisterAttached<MainWindow,Window,double>("TitleBarHeight");
     sealed class GlassFrame(Action<bool,double> update)
     {
         internal void Update(bool enabled,double radius) => update(enabled,radius);
@@ -137,8 +139,17 @@ internal static class LauncherChrome
         return clip;
     }
 
-    public static void AttachTitleBar(Window window, Control header) =>
+    public static void AttachTitleBar(Window window, Control header)
+    {
         header.PointerPressed += (_, e) => DragTitleBar(window, e);
+        // A companion can replace its header or grow it in place when a
+        // contact is pinned. Publish its measured height in logical units.
+        header.SizeChanged += (_, e) =>
+        {
+            if (e.HeightChanged && TopLevel.GetTopLevel(header) == window)
+                window.SetCurrentValue(TitleBarHeightProperty,e.NewSize.Height);
+        };
+    }
 
     internal static void DragTitleBar(Window window, PointerPressedEventArgs e)
     {

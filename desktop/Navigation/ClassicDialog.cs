@@ -8,6 +8,7 @@ using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.VisualTree;
 using JimmCL.Desktop.Motion;
+using JimmCL.Desktop.Themes;
 
 namespace JimmCL.Desktop;
 
@@ -137,17 +138,32 @@ public sealed partial class MainWindow
 
             dimmer = new Border { Background = Ink(warning ? "#8C500000" : "#5A000000") };
             var shadow = NavigationColor("ColorObject1",Color.Parse("#2F323B"));
+            // Clip only the contents so the frame's outer shadow remains visible.
+            var viewport = new Border { ClipToBounds = true, Child = rows };
             card = new Border
             {
                 Name = "PanBorder", MinWidth = 400, Margin = new Thickness(25),
                 HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
-                CornerRadius = new CornerRadius(7), Background = Ink("#FBFBFB"),
+                Background = Ink("#FBFBFB"),
                 BoxShadow = new BoxShadows(new BoxShadow { OffsetX = 2, OffsetY = 2, Blur = 22,
                     Color = Color.FromArgb(204,shadow.R,shadow.G,shadow.B) }),
                 RenderTransformOrigin = new RelativePoint(0,.5,RelativeUnit.Relative),
                 RenderTransform = new TransformGroup { Children = { rotate,slide } },
-                Child = rows
+                Child = viewport
             };
+            void RefreshCorners()
+            {
+                // MyCard uses the theme material first, then the window's layout radius.
+                // Keep the original classic dialog shape for an unstyled window.
+                var radius = new CornerRadius(7);
+                if (owner.TryFindResource("JimmCommunityMaterial",out var resource) && resource is MaterialOptions material)
+                    radius = new CornerRadius(double.IsFinite(material.CornerRadius) ? Math.Clamp(material.CornerRadius,0,32) : 6);
+                else if (owner.RoundedLayout && owner.TryFindResource("JimmCardRadius",out var value) && value is CornerRadius corners)
+                    radius = corners;
+                card.CornerRadius = viewport.CornerRadius = radius;
+            }
+            card.ResourcesChanged += (_,_) => RefreshCorners();
+            RefreshCorners();
             TextOptions.SetTextHintingMode(card,TextHintingMode.Strong);
             card.PointerPressed += (_,e) =>
             {

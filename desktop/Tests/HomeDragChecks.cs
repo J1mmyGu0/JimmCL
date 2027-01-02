@@ -13,56 +13,137 @@ internal static class HomeDragChecks
 {
     internal static void CheckColumns(Action<bool,string> require)
     {
+        CheckColumns(false,require);
+        CheckColumns(true,require);
+    }
+
+    static void CheckColumns(bool motion,Action<bool,string> require)
+    {
         var root = Directory.CreateTempSubdirectory("jimmcl-column-drag-");
         var settings = new DesktopSettings { Language = "en-US", TwoColumnHome = true, UpdateMode = 2, Animations = false,
             ShowStartupLogo = false, Root = Path.Combine(root.FullName,"game"),
             HomeCards = [new("custom","A","<TextBlock Text=\"First\"/>"),
                 new("custom","B","<TextBlock Text=\"Second\"/>"), new("custom","C","<TextBlock Text=\"Third\"/>")] };
+        if (motion)
+        {
+            settings.Language = "zh-CN";
+            settings.Theme = 42;
+            settings.RoundedLayout = true;
+            settings.CommunityTheme = MainWindow.BuiltInAppearance(true,true,18);
+            settings.WindowShape = settings.CommunityTheme.WindowShape!;
+            settings.HomeCards.Add(new("simple-home"));
+        }
+        LocalState.Save(root.FullName,settings);
         Directory.CreateDirectory(settings.Root);
         File.WriteAllText(Path.Combine(root.FullName,"launcher-consent.v1"),"ok");
         var window = new MainWindow(root.FullName,settings) { Width = 1150, Height = 695 };
-        void Pump()
+        void Pump(int ms = 90)
         {
             var timer = Stopwatch.StartNew();
             do { Dispatcher.UIThread.RunJobs(); window.UpdateLayout(); AvaloniaHeadlessPlatform.ForceRenderTimerTick(); Thread.Sleep(3); }
-            while (timer.ElapsedMilliseconds < 90);
+            while (timer.ElapsedMilliseconds < ms);
         }
         HomeCardPanel Board() => window.GetVisualDescendants().OfType<HomeCardPanel>().Single(c => c.Name == "HomeCards");
-        Border Marker() => window.GetVisualDescendants().OfType<Border>().Single(c => c.Name == "HomeCardDropMarker");
+        Button Grip(Control card) => card.GetVisualDescendants().OfType<Button>().Single(b => b.Name == "MoveHomeCard");
+        void Capture(string stage)
+        {
+            if (Environment.GetEnvironmentVariable("JIMMCL_CAPTURE_DIR") is not { Length: > 0 } dir) return;
+            Directory.CreateDirectory(dir);
+            using var frame = window.CaptureRenderedFrame()!;
+            using var output = File.Create(Path.Combine(dir,$"home-drag-{(motion ? 150 : 100)}-{stage}.png"));
+            frame.Save(output,new Avalonia.Media.Imaging.PngBitmapEncoderOptions());
+        }
         MyCard Card(string title) => Board().Children.OfType<MyCard>().Single(c => c.Tag is HomeCardSpec item && item.Title == title);
         Point At(Control control,double x=.25,double y=.4) => control.TranslatePoint(new Point(control.Bounds.Width*x,control.Bounds.Height*y),window)!.Value;
-        void Begin(string title)
+        void Begin(MyCard card)
         {
-            var grip = Card(title).GetVisualDescendants().OfType<Button>().Single(b => b.Name == "MoveHomeCard");
+            var grip = Grip(card);
             var start = At(grip,.5,.5); window.MouseMove(start); window.MouseDown(start,MouseButton.Left);
         }
         void Move(Point point) { window.MouseMove(point,RawInputModifiers.LeftMouseButton); Pump(); }
         try
         {
-            window.Show(); Pump();
+            window.SetRenderScaling(motion ? 1.5 : 1);
+            window.Show(); Pump(220);
+            settings.Animations = motion;
+            MainWindow.GlassReducedMotionFixture = () => false;
+            var a = Card("A"); var b = Card("B"); var c = Card("C");
+            void Order(string names) => require(
+                string.Concat(settings.HomeCards.Select(t => t.Title)) == names &&
+                settings.HomeCards.SequenceEqual(LocalState.Load(root.FullName).HomeCards),
+                "saved order is " + names);
+            void Follow(MyCard card,Point cursor)
+            {
+                var at = At(Grip(card),.5,.5);
+                require(Math.Abs(at.X-cursor.X) < 1.5 && Math.Abs(at.Y-cursor.Y) < 1.5 &&
+                    card.ZIndex > 0 && Board().Reordering && card.IsAttachedToVisualTree(),
+                    $"the original card follows the pointer at {cursor}, grip at {at} Z={card.ZIndex}");
+            }
+            void Finish(Point point)
+            {
+                window.MouseUp(point,MouseButton.Left); Pump(motion ? 350 : 75);
+                require(!Board().Reordering && Board().Children.All(x => x.ZIndex == 0 &&
+                    (x.RenderTransform == null || x.RenderTransform.Value.IsIdentity)),
+                    "release clears all drag transforms and elevation");
+            }
             require(Board().ColumnCount == 2,"wide home uses two columns for pointer drag verification");
-            Begin("C"); Move(At(Card("A")));
-            require(Marker().IsVisible,"drag exposes the insertion indicator");
-            var left = Marker().TranslatePoint(default,window)!.Value;
-            Move(At(Card("B")));
-            var right = Marker().TranslatePoint(default,window)!.Value;
-            require(right.X > left.X + Marker().Bounds.Width && Math.Abs(left.Y-right.Y) < 1 &&
-                Math.Abs(Marker().Bounds.Width-Card("B").Bounds.Width) < 1,
-                "same-row insertion slots have distinct column-width indicators");
-            window.MouseUp(At(Card("B")),MouseButton.Left); Pump();
-            require(settings.HomeCards.Select(c => c.Title).SequenceEqual(["A","C","B"]),
-                "dropping at the right-column indicator inserts before that card");
-            Begin("A");
-            var end = At(Card("B"),1.5,.4); Move(end);
-            require(Marker().TranslatePoint(default,window)!.Value.X > At(Card("B"),0,0).X + Card("B").Bounds.Width,
-                "appending to an odd card count marks the empty right-hand slot");
-            window.MouseUp(end,MouseButton.Left); Pump();
-            require(settings.HomeCards.Select(c => c.Title).SequenceEqual(["C","B","A"]),"empty-slot drop appends to the saved order");
-            window.Width = 810; Pump();
+            var first = At(a,.91,.48); var second = At(b,.9,.45);
+            Begin(c); Move(first); Follow(c,first);
+            require(a.Bounds.X > b.Bounds.X && a.Bounds.Top == c.Bounds.Top && b.Bounds.Top > a.Bounds.Top,
+                "neighbours make space in the live two-column layout before release");
+            Order("ABC");
+            Capture("first");
+            Move(second); Follow(c,second);
+            require(c.Bounds.X > a.Bounds.X && c.Bounds.Top == a.Bounds.Top,
+                "moving again retargets the actual same-row slot");
+            Capture("second");
+            Finish(second); Order("ACB");
+            var end = At(b,1.91,.4);
+            Begin(a); Move(end); Follow(a,end);
+            Finish(end); Order("CBA");
+            var cancel = At(c,.93,.3);
+            Begin(a); Move(cancel); Follow(a,cancel);
+            window.KeyPressQwerty(PhysicalKey.Escape,RawInputModifiers.None);
+            window.KeyReleaseQwerty(PhysicalKey.Escape,RawInputModifiers.None); Pump(60);
+            require(!Board().Reordering,"Escape cancels a live reorder");
+            Finish(cancel); Order("CBA");
+            Begin(a); Move(cancel); Move(new Point(70,135)); Finish(new Point(70,135)); Order("CBA");
+            if (motion)
+            {
+                var wide = Board().Children.OfType<MyCard>().Single(HomeCardPanel.FullRow);
+                var point = At(b,.94,.4);
+                Begin(wide); Move(point); Follow(wide,point);
+                require(Math.Abs(wide.Bounds.Width-Board().Bounds.Width) < 1 && wide.Bounds.Top < a.Bounds.Top &&
+                    ReferenceEquals(Board().Children[^1],wide),"wide card reflows without committing the order");
+                Capture("wide");
+                Finish(point);
+                require(settings.HomeCards[1].Kind == "simple-home" && b.Bounds.Top > wide.Bounds.Top &&
+                    b.Bounds.Top == a.Bounds.Top,"a wide card breaks the row and the next two cards pair again");
+                Capture("settled");
+            }
+            window.Width = 810; window.Height = 555; Pump(240);
             require(Board().ColumnCount == 1,"narrow home returns to one drag column");
-            Begin("A"); Move(At(Card("C")));
-            require(Math.Abs(Marker().Bounds.Width-Board().Bounds.Width) < 1,"single-column indicator spans the actual card area");
-            window.MouseUp(At(Card("C")),MouseButton.Left); Pump();
+            if (motion)
+            {
+                var view = window.GetVisualDescendants().OfType<ScrollViewer>().Single(s => s.Name == "HomeDashboard");
+                view.ScrollToEnd(); Pump(150);
+                var bottomOffset = view.Offset.Y;
+                var edge = At(view,.92,.02);
+                Begin(a); Move(edge);
+                using var stop = new CancellationTokenSource(420);
+                Dispatcher.UIThread.MainLoop(stop.Token);
+                Pump(40);
+                require(view.Offset.Y < bottomOffset && Board().Reordering,
+                    "holding a card at the upper edge scrolls the dashboard without releasing it");
+                view.ScrollToHome(); Pump(80);
+            }
+            else Begin(a);
+            var top = Board().TranslatePoint(new Point(Board().Bounds.Width * .93,24),window)!.Value;
+            Move(top); Follow(a,top);
+            Capture("single");
+            require(Math.Abs(a.Bounds.Width-Board().Bounds.Width) < 1 && a.Bounds.Y < c.Bounds.Y,
+                $"one-column live layout: {a.Bounds} vs {c.Bounds}, panel={Board().Bounds}, point={top}");
+            Finish(top); Order("ACB");
             var motionSurfaces = window.GetVisualDescendants().OfType<Control>().Where(window.IsThemeMotionSurface).ToArray();
             foreach (var surface in motionSurfaces) surface.Opacity = .2;
             Themes.ThemeStyles.Apply(window,new Themes.CommunityTheme { Styles = [new() { Selector = "Control", Setters = new() { ["Opacity"] = ".8" } }] });
@@ -71,7 +152,7 @@ internal static class HomeDragChecks
                 "live root, page and sidebar motion wrappers retain their opacity under a broad theme style");
             Themes.ThemeStyles.Apply(window,null);
         }
-        finally { window.Close(); Pump(); root.Delete(true); }
+        finally { MainWindow.GlassReducedMotionFixture = null; window.Close(); Pump(); root.Delete(true); }
     }
 
     static void CheckImages(DirectoryInfo root,Action<bool,string> require)

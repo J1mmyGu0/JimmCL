@@ -19,15 +19,33 @@ internal static class HorizonChecks
         // opening the resources consent flow, or requesting any package.
         var sideIcon = typeof(MainWindow).GetMethod("SideIcon", BindingFlags.NonPublic | BindingFlags.Instance)!
             .CreateDelegate<Func<string, Control>>(w);
-        var horizonIcon = (PathIcon)sideIcon("horizon-mod");
+        var horizon = (PathIcon)sideIcon("horizon");
+        var version = (PathIcon)w.VersionIcon("Horizon",23);
+        var home = (PathIcon)w.VersionIcon("Horizon");
+        var horizonMod = (PathIcon)sideIcon("horizon-mod");
         var modIcon = (PathIcon)sideIcon("browse");
-        require(horizonIcon.Foreground is ISolidColorBrush ink && ink.Color == Colors.Black &&
-            horizonIcon.IsSet(PathIcon.ForegroundProperty) && !modIcon.IsSet(PathIcon.ForegroundProperty),
-            "Only the Horizon Mod sidebar glyph overrides the selection color with black");
-        require(horizonIcon.Data is { } solid && modIcon.Data is { } outline &&
-            solid.Bounds == outline.Bounds && solid.FillContains(solid.Bounds.Center) &&
-            !outline.FillContains(outline.Bounds.Center),
-            "Horizon Mod fills the puzzle center while the regular Mod glyph stays hollow at the same size");
+        require(horizon.Width == 20 && version.Width == 23 && home.Width == 32 &&
+            horizon.Data is { } logo && version.Data == logo && home.Data == logo &&
+            logo.FillContains(new Point(12,1)) && !logo.FillContains(new Point(1,1)) &&
+            logo.FillContains(new Point(6,6)) && logo.FillContains(new Point(18,18)) &&
+            logo.FillContains(new Point(12,13)) && logo.FillContains(new Point(12,9)) &&
+            !logo.FillContains(new Point(12,5)) && !logo.FillContains(new Point(12,11.25)) &&
+            !logo.FillContains(new Point(12,18)),
+            "Horizon uses the same open rounded frame, H and rising sun on download, version and home surfaces");
+        require(w.VersionIcon(Path.Combine(AppContext.BaseDirectory,"Images","Icons","Horizon.png")) is Image { Source: not null },
+            "An absolute custom icon path still displays its original bitmap even when named Horizon.png");
+        require(horizonMod.Data is { } puzzle && modIcon.Data is { } outline &&
+            puzzle.Bounds == outline.Bounds && !puzzle.FillContains(new Point(564,440)) &&
+            !puzzle.FillContains(new Point(564,609)) && puzzle.FillContains(new Point(480,440)) &&
+            puzzle.FillContains(new Point(564,544)) && !outline.FillContains(new Point(564,544)),
+            "Horizon Mod preserves the hollow Mod outline and adds a small H");
+        PathIcon[] glyphs = [horizon,version,horizonMod,modIcon];
+        var row = new StackPanel();
+        foreach (var glyph in glyphs) row.Children.Add(glyph);
+        var parent = new Button { Content = row, Foreground = Brushes.DimGray };
+        require(glyphs.All(glyph => glyph.Foreground == parent.Foreground), "Sidebar glyphs inherit the resting ink");
+        parent.Foreground = Brushes.DodgerBlue;
+        require(glyphs.All(glyph => glyph.Foreground == parent.Foreground), "Sidebar glyphs follow the selected ink");
 
         const string chosen = "Nightly 2026-12-24 · ee172b7";
         HorizonRelease[] releases =
@@ -50,6 +68,8 @@ internal static class HorizonChecks
         require(Math.Abs(Named(chosen).Bounds.Height - 46) < 1, "Horizon catalog row height");
         capture("horizon-catalog");
         var entry = Named(chosen);
+        require(entry.GetVisualDescendants().OfType<PathIcon>().Any(icon => icon.Data == horizon.Data && icon.Width == 31),
+            "Horizon catalog rows use the vector mark");
         var highlight = ((Grid)entry.Content!).Children.OfType<Border>().Single();
         var hoverSamples = new HashSet<double>();
         highlight.PropertyChanged += (_, change) =>
@@ -96,6 +116,8 @@ internal static class HorizonChecks
             "Horizon selection suggested name and action");
         var cards = Shown<MyCard>().OrderBy(c => c.TranslatePoint(default,view)!.Value.Y).ToArray();
         require(cards.Length == 3, "Horizon name / Minecraft / Horizon card count");
+        require(Shown<PathIcon>().Where(icon => icon.Data == horizon.Data).Select(icon => icon.Width)
+            .Order().SequenceEqual(new double[] { 18, 32 }), "Horizon selection header and build row use the vector mark");
         CheckRect(cards[0], 25, 25, 598, 62);
         CheckRect(name, 118, 41, 489, 30);
         CheckRect(cards[1], 25, 114, 598, 40);

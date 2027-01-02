@@ -97,6 +97,9 @@ public sealed partial class MainWindow
         AboutPerson(authors,"Branding/Developer.jpg",Branding.Developer,
             T("JimmCL 的开发者","Developer of JimmCL","JimmCL 的開發者"),
             AboutLink(T("GitHub 仓库","GitHub repository","GitHub 儲存庫"),Branding.RepositoryUrl));
+        AboutPerson(authors,"Heads/leaf-CatLin.jpg","leaf-CatLin",
+            T("JimmCL协力开发者喵","JimmCL co-developer","JimmCL協力開發者喵"),
+            AboutLink(T("GitHub 主页","GitHub profile","GitHub 首頁"),"https://github.com/leaf-CatLin"));
         AboutPerson(authors,"Heads/LTCat.jpg",Branding.OriginalAuthor,
             T("PCL 原作者","Original author of PCL","PCL 原作者"),AboutLink(T("PCL 仓库","PCL repository","PCL 儲存庫"),AboutPcl));
         var about = Card(Text(T("关于","About","關於"),17),authors);

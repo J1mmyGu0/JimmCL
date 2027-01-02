@@ -124,11 +124,10 @@ public sealed partial class MainWindow
     sealed partial class HomeBoard
     {
         readonly MainWindow owner;
-        readonly HomeCardPanel cards = new() { Name = "HomeCards" };
+        // A lifted card can extend over the Add cards row.
+        readonly HomeCardPanel cards = new() { Name = "HomeCards", ZIndex = 1 };
         readonly ScrollViewer View;
         public Grid Root { get; } = new();
-        readonly Border marker = new() { Name = "HomeCardDropMarker", IsVisible = false, Height = 3, CornerRadius = new(1.5),
-            IsHitTestVisible = false, VerticalAlignment = VerticalAlignment.Top, HorizontalAlignment = HorizontalAlignment.Left };
         List<HomeCardSpec> Items => owner.S.HomeCards;
         string T(string zh,string en,string tw) => owner.T(zh,en,tw);
 
@@ -149,14 +148,57 @@ public sealed partial class MainWindow
             }
             body.Margin = new Thickness(25);
             View = new ScrollViewer { Name = "HomeDashboard", Content = body };
-            marker.Background = owner.Blue;
             Root.Children.Add(View);
-            Root.Children.Add(marker);
             View.DetachedFromVisualTree += (_,_) => palette?.Close();
             foreach (var item in Items.Where(Shown)) cards.Children.Add(MakeCard(item));
             body.Children.Add(cards);
+            EnablePickerShortcut();
             if (!owner.Hidden("home-add")) AddCardButton(body);
             UpdateControls();
+        }
+
+        // Let Avalonia route ContextRequested from the innermost control.
+        // A child with its own menu keeps it, and left-button drags are untouched.
+        void CloseMenu(MyCard card,Action close)
+        {
+            var command = new MenuItem { Name = "CloseHomeCard", Header = T("关闭卡片","Close card","關閉卡片") };
+            command.Click += async (_,_) =>
+            {
+                if (!card.IsAttachedToVisualTree() || !card.IsHitTestVisible) return;
+                if (owner.S.Animations)
+                {
+                    card.IsHitTestVisible = false;
+                    PageMotion.Exit(card,false);
+                    await Task.Delay(90);
+                    card.IsHitTestVisible = true;
+                    if (!card.IsAttachedToVisualTree()) return;
+                }
+                close();
+            };
+            card.ContextMenu = new ContextMenu { Items = { command } };
+        }
+
+        void EnablePickerShortcut()
+        {
+            // A transparent hit surface includes the gaps between cards and
+            // the empty dashboard. Card and child menus handle their own requests.
+            var add = new MenuItem { Name = "OpenHomeCardPicker", Header = AddTitle };
+            add.Click += (_,_) => ShowPalette();
+            View.Background = Brushes.Transparent;
+            View.ContextMenu = new ContextMenu { Items = { add } };
+        }
+
+        void CloseCard(HomeCardSpec item)
+        {
+            if (Index(item) < 0) return;
+            var hidden = item with { Hidden = true };
+            if (ReferenceEquals(editedItem,item)) editedItem = hidden;
+            Put(hidden,item);
+            if (!editing) ShowList();
+            if (owner.Hidden("home-add"))
+                owner.EnqueueHint(T("右键主页空白处，选择「添加卡片」即可恢复。",
+                    "Right-click an empty part of Home and choose Add cards to restore it.",
+                    "在首頁空白處按右鍵，選擇「新增卡片」即可恢復。"),HintKind.Blue);
         }
 
         void AddCardButton(StackPanel body)
@@ -183,7 +225,7 @@ public sealed partial class MainWindow
             var card = D.Card(row,new Thickness(0));
             card.Name = "HomeAddCard";
             ApplyHomeCardAppearance(card);
-            var hide = D.Surface(D.Glyph("M1 1 L9 9 M9 1 L1 9",10,10),() =>
+            void Hide()
             {
                 owner.SetHomeAddHidden(true);
                 body.Children.Remove(card);
@@ -192,7 +234,9 @@ public sealed partial class MainWindow
                 owner.EnqueueHint(T($"已隐藏「添加卡片」，{first}到「设置 → 个性化 → 主页」取消勾选即可恢复喵",
                     $"{first}Restore “Add cards” in Settings → Personalization → Home.",
                     $"已隱藏「新增卡片」，{first}到「設定 → 個人化 → 首頁」取消勾選即可恢復喵"),HintKind.Blue);
-            });
+            }
+            CloseMenu(card,Hide);
+            var hide = D.Surface(D.Glyph("M1 1 L9 9 M9 1 L1 9",10,10),Hide);
             hide.Name = "BtnHideAddHomeCard";
             hide.Width = hide.Height = 24;
             hide.HorizontalAlignment = HorizontalAlignment.Right;
@@ -238,6 +282,7 @@ public sealed partial class MainWindow
             ApplyHomeCardAppearance(card);
             card.Tag = item;
             card.Name = "HomeCard_" + item.Kind;
+            CloseMenu(card,() => CloseCard(item));
             Button Tool(string name, string path, string text, Action click)
             {
                 var b = D.Surface(D.Glyph(path,13,name == "MoveHomeCard" ? 9 : 13),click);
@@ -341,7 +386,7 @@ public sealed partial class MainWindow
             Commit(card);
         }
 
-        void Move(MyCard card,int to)
+        void Move(MyCard card,int to,bool dragged = false)
         {
             int index = cards.Children.IndexOf(card);
             if (index < 0 || to < 0 || to >= cards.Children.Count || index == to) return;
@@ -350,7 +395,7 @@ public sealed partial class MainWindow
             Items.RemoveAt(Index(item));
             Items.Insert(saved,item);
             cards.Children.Move(index,to);
-            Commit(card);
+            Commit(dragged ? null : card);
         }
     }
 }

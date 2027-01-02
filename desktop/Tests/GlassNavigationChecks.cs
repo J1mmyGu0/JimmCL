@@ -3,7 +3,6 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Headless;
 using Avalonia.Input;
-using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using Avalonia.Threading;
@@ -14,16 +13,19 @@ using JimmCL.Desktop.Themes;
 
 internal static class GlassNavigationChecks
 {
+    static double animationClock;
     internal static void Run(Action<bool,string> require)
     {
         try
         {
             MainWindow.GlassReducedMotionFixture = () => false;
+            // Keep time monotonic across windows, including outstanding close callbacks.
+            MainWindow.NavigationClockFixture = () => animationClock;
+            Check(1,"en-US",false,require);
             foreach (double scale in new[] { 1.5d,1d })
                 foreach (string language in new[] { "en-US","zh-CN" }) Check(scale,language,true,require);
-            Check(1,"en-US",false,require);
         }
-        finally { MainWindow.GlassReducedMotionFixture = null; MainWindow.GlassAnimationClockFixture=null; }
+        finally { MainWindow.GlassReducedMotionFixture = null; MainWindow.NavigationClockFixture=null; }
     }
     static void Check(double scale,string language,bool glass,Action<bool,string> require)
     {
@@ -43,8 +45,6 @@ internal static class GlassNavigationChecks
         }
         var window=new MainWindow(root.FullName,settings);
         window.SetRenderScaling(scale);
-        double animationClock=0;
-        MainWindow.GlassAnimationClockFixture=()=>animationClock;
         void Pump(int milliseconds=40)
         {
             var timer=Stopwatch.StartNew();
@@ -62,19 +62,51 @@ internal static class GlassNavigationChecks
             require(ready(),$"{scale}/{language}: {label}");
         }
         void Settle() => Wait(()=>Page().Opacity==1 && Page().RenderTransform==null,"page animation completes");
+        Point Center(Button button) => button.TranslatePoint(new Point(button.Bounds.Width/2,button.Bounds.Height/2),window)!.Value;
         void Click(string name)
         {
             var button=Named<Button>(name);
-            var p=button.TranslatePoint(new Point(button.Bounds.Width/2,button.Bounds.Height/2),window)!.Value;
+            var p=Center(button);
             window.MouseMove(p);
-            if (button.Classes.Contains("chrome"))
-            {
-                Pump(280);
-                p=button.TranslatePoint(new Point(button.Bounds.Width/2,button.Bounds.Height/2),window)!.Value;
-                window.MouseMove(p);
-            }
             window.MouseDown(p,MouseButton.Left);
             window.MouseUp(p,MouseButton.Left);
+        }
+        void CheckHover()
+        {
+            var home=Named<Button>("NavigationTab_home");
+            var other=Named<Button>("NavigationTab_settings");
+            double closed=home.Bounds.Width;
+            double Sample(double advance=32)
+            {
+                // Deliver the pointer event before advancing the shared clock.
+                Dispatcher.UIThread.RunJobs();
+                AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+                animationClock+=advance;
+                home.InvalidateVisual();
+                Dispatcher.UIThread.RunJobs();
+                AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+                window.UpdateLayout();
+                if (glass)
+                {
+                    var lens=Lens(true);
+                    require(Math.Abs(lens.Marker.Width-home.Bounds.Width)<.1 &&
+                        Math.Abs(lens.Marker.X-home.TranslatePoint(default,lens)!.Value.X)<.1,
+                        "the selected lens tracks the actual hit area during hover");
+                }
+                return home.Bounds.Width;
+            }
+            window.MouseMove(Center(home));
+            double first=Sample(), second=Sample();
+            double opened=Sample(200);
+            require(closed<first && first<second && second<opened,
+                $"{scale}/{language} glass={glass}: title expands progressively ({closed}, {first}, {second}, {opened})");
+            window.MouseMove(Center(other));
+            first=Sample(); second=Sample();
+            require(opened>first && first>second && second>closed && other.Bounds.Width>closed,
+                "moving to another tab does not instantly clip the old label");
+            window.MouseMove(Center(home));
+            require(Sample()>second,"a reversal continues expanding from the current width");
+            Sample(200);
         }
         void Capture(string state)
         {
@@ -95,6 +127,7 @@ internal static class GlassNavigationChecks
         {
             window.Show(); Pump(150);
             settings.Animations=true;
+            CheckHover();
             if (!glass)
             {
                 require(!window.GetVisualDescendants().OfType<MainWindow.GlassMenuIndicator>().Any(),"stock navigation creates no glass capsules");
@@ -105,11 +138,7 @@ internal static class GlassNavigationChecks
             }
             Aligned(true,"NavigationTab_home");
             var from=Lens(true).Marker;
-            int hoverWidthChanges=0;
-            var settingsTab=Named<Button>("NavigationTab_settings");
-            settingsTab.PropertyChanged+=(_,e)=> { if (e.Property==Layoutable.WidthProperty) hoverWidthChanges++; };
             Click("NavigationTab_settings");
-            require(hoverWidthChanges is >0 and <=2,"glass hover performs a bounded width layout instead of resizing on every animation frame");
             Wait(()=>Lens(true).Marker!=from && Page().Opacity<1,"top capsule and outgoing page have an intermediate frame");
             require(Lens(true).Marker!=from && Lens(true).Marker.Center.X<Named<Button>("NavigationTab_settings").TranslatePoint(
                 new Point(Named<Button>("NavigationTab_settings").Bounds.Width/2,13.5),Lens(true))!.Value.X,
