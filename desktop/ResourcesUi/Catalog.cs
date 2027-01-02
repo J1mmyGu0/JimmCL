@@ -30,12 +30,13 @@ internal sealed record Query(Kind Kind, Source Source, string Text)
     public string Game => Games.Length == 1 ? Games[0] : "";
     public string Loader => Loaders.Length == 1 ? Loaders[0] : "";
     public string Category => Categories.Length == 1 ? Categories[0] : "";
+    public bool StrictLoader { get; init; }
 
     public bool Equals(Query? other) => other != null && Kind == other.Kind && Source == other.Source &&
         Text == other.Text && Games.SequenceEqual(other.Games) && Loaders.SequenceEqual(other.Loaders) &&
-        Categories.SequenceEqual(other.Categories);
+        Categories.SequenceEqual(other.Categories) && StrictLoader == other.StrictLoader;
     public override int GetHashCode() => HashCode.Combine(Kind, Source, Text, string.Join(',', Games),
-        string.Join(',', Loaders), string.Join(',', Categories));
+        string.Join(',', Loaders), string.Join(',', Categories), StrictLoader);
 }
 
 internal sealed record Project(Kind Kind, Source Source, string Id, string Name, string Author, string Description,
@@ -64,7 +65,8 @@ internal sealed record ResourceFile(string Id, string Version, string Name, stri
     internal (string ProjectId, string VersionId)[] RequiredVersions { get; init; } = [];
     public bool Supports(string game, string loader) =>
         (game.Length == 0 || Games.Contains(game, StringComparer.OrdinalIgnoreCase)) &&
-        (loader.Length == 0 || Loaders.Contains(loader, StringComparer.OrdinalIgnoreCase));
+        (loader.Length == 0 || Loaders.Any(value =>
+            LoaderOptions.Category(value).Equals(LoaderOptions.Category(loader), StringComparison.OrdinalIgnoreCase)));
 }
 
 internal static class JsonValues

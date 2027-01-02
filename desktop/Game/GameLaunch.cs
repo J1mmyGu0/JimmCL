@@ -75,6 +75,7 @@ public sealed partial class GameEngine
             if (options.OptimizeMemory)
                 await Task.Run(Utility.UtilityPages.OptimizeManagedMemory, ct).ConfigureAwait(false);
             var (minecraft, loader) = Describe(id);
+            if (loader == "Cleanroom") DisableCleanroomSplash(folder);
             if (options.AutoMemory)
             {
                 int mods = loader is "" or "OptiFine" ? 0 : LaunchMemory.ModCount(folder);
@@ -206,8 +207,9 @@ public sealed partial class GameEngine
     private List<string> BuildArguments(Prepared game, string id, string folder, string natives,
         GameAccount account, GameOptions options)
     {
-        string classpath = string.Join(Path.PathSeparator.ToString(), game.Libraries.Where(l => !l.Extract)
-            .Select(l => l.File.Path).Append(game.Client));
+        var ordered = OrderClasspath(game.Libraries.Select(library =>
+            (library.Coordinate, library.Extract, library.File.Path)));
+        string classpath = string.Join(Path.PathSeparator.ToString(), ordered.Append(game.Client));
         var (server, port) = ServerAddress(options.Server, options.ServerPort);
         string address = server.Contains(':') ? $"[{server}]:{port}" : $"{server}:{port}";
         string token = account.Type == "legacy" && account.AccessToken.Length == 0 ? "0" : account.AccessToken;
@@ -252,6 +254,8 @@ public sealed partial class GameEngine
             for (int i = args.Count - 2; i >= 0; i--)
                 if (args[i] == "--versionType" && args[i + 1] == "${version_type}") args.RemoveRange(i,2);
         if (!jvm.Any(x => x.StartsWith("-Djava.library.path="))) jvm.Add("-Djava.library.path=" + natives);
+        if (game.Libraries.Any(library => library.Coordinate.StartsWith("org.lwjgl:", StringComparison.OrdinalIgnoreCase)))
+            jvm.Add("-Dorg.lwjgl.system.SharedLibraryExtractPath=" + Path.Combine(natives, "lwjgl3"));
         if (OperatingSystem.IsMacOS() && !jvm.Contains("-XstartOnFirstThread")) jvm.Add("-XstartOnFirstThread");
         if (!jvm.Any(x => x is "-cp" or "-classpath" or "--class-path"))
         {
@@ -275,6 +279,59 @@ public sealed partial class GameEngine
         args.AddRange(SplitArguments(options.ExtraGame));
         if (options.World is { Length: > 0 } world) SelectLocalWorld(args,folder,world);
         return jvm.Append(main).Concat(args).Select(Expand).ToList();
+    }
+
+    /// <summary>
+    /// Classpath precedence for Cleanroom: LWJGL3 main/native jars, then its lwjgly compatibility
+    /// layer, then the remaining libraries (including legacy LWJGL2). Other instances keep their
+    /// original library order.
+    /// </summary>
+    internal static List<string> OrderClasspath(IEnumerable<(string Coordinate, bool Extract, string Path)> libraries)
+    {
+        var original = libraries.ToList();
+        bool lwjgl3 = original.Any(library => library.Coordinate.StartsWith("org.lwjgl:", StringComparison.OrdinalIgnoreCase));
+        if (!lwjgl3)
+            return original.Where(library => !library.Extract).Select(library => library.Path).ToList();
+        var lwjgl = new List<string>();
+        var compat = new List<string>();
+        string? optifine = null;
+        var other = new List<string>();
+        foreach (var library in original)
+        {
+            bool isLwjgl3 = library.Coordinate.StartsWith("org.lwjgl:", StringComparison.OrdinalIgnoreCase);
+            bool isLwjgly = library.Coordinate.StartsWith("com.cleanroommc:lwjgly:", StringComparison.OrdinalIgnoreCase);
+            if (library.Extract)
+            {
+                if (isLwjgl3) lwjgl.Add(library.Path);
+                continue;
+            }
+            if (library.Coordinate.StartsWith("optifine:OptiFine", StringComparison.OrdinalIgnoreCase))
+                optifine = library.Path;
+            else if (isLwjgl3) lwjgl.Add(library.Path);
+            else if (isLwjgly) compat.Add(library.Path);
+            else other.Add(library.Path);
+        }
+        if (optifine is not null) other.Insert(Math.Max(0, other.Count - 2), optifine);
+        return lwjgl.Concat(compat).Concat(other).ToList();
+    }
+
+    /// <summary>Cleanroom's LWJGL3 runtime crashes with Forge 1.12.2's SplashProgress thread.</summary>
+    internal static void DisableCleanroomSplash(string folder)
+    {
+        try
+        {
+            string path = Path.Combine(folder, "config", "splash.properties");
+            string text = File.Exists(path) ? File.ReadAllText(path) : "";
+            string updated;
+            if (text.Length == 0) updated = "enabled=false" + Environment.NewLine;
+            else if (Regex.IsMatch(text, @"(?m)^\s*enabled\s*=\s*true\s*$"))
+                updated = Regex.Replace(text, @"(?m)^\s*enabled\s*=\s*true\s*$", "enabled=false");
+            else if (Regex.IsMatch(text, @"(?m)^\s*enabled\s*=")) return;
+            else updated = text.TrimEnd() + Environment.NewLine + "enabled=false" + Environment.NewLine;
+            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+            File.WriteAllText(path, updated);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
     }
 
     internal static void SelectLocalWorld(List<string> args, string folder, string world)

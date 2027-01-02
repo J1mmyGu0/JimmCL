@@ -123,17 +123,22 @@ public sealed partial class ResourcePages
         }).ToArray());
         if (kind == Kind.World) { source.SelectedIndex = 1; source.IsEnabled = false; }
         string[] versions = ["26.4.1","26.4","26.3","26.2","26.1.2","1.21.11","1.21.1","1.20.1","1.19.2","1.16.5","1.12.2","1.7.10"];
-        string[] loaders = ["Forge","NeoForge","Fabric","Quilt","LiteLoader"];
+        (string Label, string Key)[] loaderChoices =
+        [
+            ("Forge", "Forge"), ("NeoForge", "NeoForge"), ("Fabric", "Fabric"), ("Quilt", "Quilt"),
+            ("Legacy Fabric", "LegacyFabric"), ("Cleanroom", "Cleanroom"), ("LiteLoader", "LiteLoader")
+        ];
         string clear = T("清空选择","Clear","清除選擇");
         Action? changed = null;
         void Schedule() => changed?.Invoke();
         var game = new FilterGroup("ResourceVersions",T("游戏版本","Game version","遊戲版本"),versions.Select(v => (v,v)),clear,Schedule);
         game.AllowManualVersion(T("输入其他版本","Enter another version","輸入其他版本"),T("添加","Add","新增"));
-        var loader = new FilterGroup("ResourceLoaders",T("加载器","Loader","載入器"),loaders.Select(v => (v,v)),clear,Schedule);
+        var loader = new FilterGroup("ResourceLoaders",T("加载器","Loader","載入器"),
+            loaderChoices.Select(choice => (choice.Label, choice.Key)),clear,Schedule);
         var category = new FilterGroup("ResourceTags",T("标签","Tags","標籤"),Categories(kind),clear,Schedule);
-        bool mod = kind == Kind.Mod;
+        bool loaderKind = kind is Kind.Mod or Kind.Modpack;
         var picker = FilterMenu(game,loader,category);
-        var filterRow = mod ? D.Line("*,*,*",game.Toggle,loader.Toggle,category.Toggle)
+        var filterRow = loaderKind ? D.Line("*,*,*",game.Toggle,loader.Toggle,category.Toggle)
             : D.Line("*,*",game.Toggle,category.Toggle);
         filterRow.ColumnSpacing = 10;
         search.Name = "ResourceKeyword";
@@ -157,6 +162,15 @@ public sealed partial class ResourcePages
         int failedPage = 0;
         bool failedReuse = false;
         var buttons = new WrapPanel { Margin = new Thickness(0, 4, 0, 6) };
+        var strict = new CheckBox
+        {
+            Content = T("使用严格校验", "Strict loader validation", "使用嚴格驗證"),
+            IsVisible = loaderKind,
+            Margin = new Thickness(0, 0, 14, 0)
+        };
+        ToolTip.SetTip(strict, T("只显示加载器完全属于所选加载器的 Mod，不会展示其他来源的兼容 Mod。",
+            "Show only mods whose loader set consists entirely of the selected loaders; compatibility tags from other loaders are excluded.",
+            "只顯示載入器完全屬於所選載入器的 Mod，不會展示其他來源的相容 Mod。"));
         work.Message.IsVisible = false;
         work.Message.FontSize = 13;
         work.Message.PropertyChanged += (_, e) =>
@@ -195,11 +209,15 @@ public sealed partial class ResourcePages
         {
             var profile = ResourceFiles.Profile(context);
             game.Set(profile.Game);
-            if (mod) loader.Set(loaders.FirstOrDefault(x => x.Equals(profile.Loader,StringComparison.OrdinalIgnoreCase)));
+            if (loaderKind) loader.Set(LoaderOptions.AutoFilter(profile.Loader));
         }
 
-        Query ReadQuery() => new(kind, sources[Math.Max(0, source.SelectedIndex)], search.Text?.Trim() ?? "",
-            game.Values,mod ? loader.Values : [], category.Values);
+        Query ReadQuery()
+        {
+            var query = new Query(kind, sources[Math.Max(0, source.SelectedIndex)], search.Text?.Trim() ?? "",
+                game.Values,loaderKind ? loader.Values : [], category.Values);
+            return strict.IsChecked == true && query.Loaders.Length > 0 ? query with { StrictLoader = true } : query;
+        }
 
         async void Changed()
         {
@@ -313,6 +331,7 @@ public sealed partial class ResourcePages
             }
         }
         changed = Changed;
+        strict.IsCheckedChanged += (_, _) => Changed();
         search.PropertyChanged += (_,e) => { if (e.Property == TextBox.TextProperty) Changed(); };
         source.SelectionChanged += (_,_) => Changed();
 
@@ -329,8 +348,10 @@ public sealed partial class ResourcePages
             game.Set();
             loader.Set();
             category.Set();
+            strict.IsChecked = false;
             Search(0);
         }
+        buttons.Children.Add(strict);
         buttons.Children.Add(Command(T("搜索", "Search", "搜尋"), () => Search(0), true));
         buttons.Children.Add(Command(T("重置条件", "Reset filters", "重設條件"), Reset));
         if (kind == Kind.Modpack)

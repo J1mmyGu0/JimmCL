@@ -47,6 +47,13 @@ internal static class LayoutTests
         {
             UseHeadlessDrawing = false, OverlayPopups = true, ShouldRenderOnUIThread = true
         }).SetupWithoutStarting();
+        if (args.Contains("--extra-loaders-only"))
+        {
+            ExtraLoaderChecks.Run(Require);
+            ExtraLoaderChecks.RunWindow(Require);
+            Console.WriteLine($"PASS {checks} extra loader assertions");
+            return;
+        }
         if (args is ["--installer-download-live", ..])
         {
             Environment.ExitCode = Task.Run(() => InstallerPageChecks.Live(args.Skip(1).ToArray())).GetAwaiter().GetResult();
@@ -597,6 +604,9 @@ internal static class LayoutTests
             return;
         }
         StartupSettingsChecks.Run(Require);
+        ExtraLoaderChecks.Run(Require);
+        ExtraLoaderChecks.RunWindow(Require);
+        if (args.Contains("--extra-loaders-only")) { Console.WriteLine("Extra loader checks passed."); return; }
         var diagnostic = StartupTrace.Describe(new Exception("outer-private",new IOException("path-private")));
         Require(diagnostic.Contains(nameof(IOException)) && !diagnostic.Contains("private"),"startup log must omit messages");
         var defaults = new DesktopSettings();

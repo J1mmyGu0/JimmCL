@@ -8,7 +8,7 @@ namespace JimmCL.Desktop.Game;
 
 public sealed partial class GameEngine
 {
-    private sealed record Library(Artifact File, bool Extract, string[] Excludes);
+    private sealed record Library(Artifact File, bool Extract, string[] Excludes, string Coordinate);
 
     // Mojang evaluates rules in order. An unmatched rule list defaults to disallow.
     private static bool Allowed(JsonNode? rules, GameOptions? options = null)
@@ -85,7 +85,7 @@ public sealed partial class GameEngine
                         repository.TrimEnd('/') + "/" + relative);
                     string[] excludes = item["extract"]?["exclude"]?.AsArray()
                         .Select(n => n!.ToString()).ToArray() ?? [];
-                    result.TryAdd(identity, new Library(file, extract, excludes));
+                    result.TryAdd(identity, new Library(file, extract, excludes, coordinate));
                 }
 
                 if (item["natives"] is JsonObject platforms)
@@ -116,6 +116,11 @@ public sealed partial class GameEngine
                 }
             }
         }
+        // Cleanroom ships a modern ICU4J; the legacy Forge 1.12.2 ICU overlay clashes with it.
+        if (result.Values.Any(library => library.Coordinate.StartsWith("com.ibm.icu:icu4j:", StringComparison.OrdinalIgnoreCase)) ||
+            result.ContainsKey("com.ibm.icu:icu4j"))
+            foreach (string key in result.Keys.Where(key => key.StartsWith("com.ibm.icu:icu4j-core-mojang", StringComparison.OrdinalIgnoreCase)).ToList())
+                result.Remove(key);
         return result.Values.ToList();
     }
 

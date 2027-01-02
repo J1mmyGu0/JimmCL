@@ -72,7 +72,8 @@ public sealed partial class ResourcePages
             {
                 var profile = ResourceFiles.Profile(context);
                 bool compatible = project.Kind != Kind.Mod || (file.Games.Length == 0 || file.Games.Contains(profile.Game))
-                    && (file.Loaders.Length == 0 || file.Loaders.Contains(profile.Loader, StringComparer.OrdinalIgnoreCase));
+                    && (file.Loaders.Length == 0 || file.Loaders.Any(value =>
+                        LoaderOptions.Category(value).Equals(LoaderOptions.Category(profile.Loader), StringComparison.OrdinalIgnoreCase)));
                 folder = compatible && context.Version.Length > 0
                     ? ResourceFiles.Resolve(context.Instance, project.Kind switch
                         { Kind.Mod => "mods", Kind.Shader => "shaderpacks", _ => "resourcepacks" })
@@ -312,7 +313,7 @@ public sealed partial class ResourcePages
                     Version.TryParse(pair.Key.Name, out var v) ? v : new Version()).ThenBy(pair => pair.Key.Loader))
                 {
                     bool targetLoader = !split || query.Loader.Length > 0 &&
-                        key.Loader.Equals(query.Loader, StringComparison.OrdinalIgnoreCase);
+                        LoaderOptions.Category(key.Loader).Equals(LoaderOptions.Category(query.Loader), StringComparison.OrdinalIgnoreCase);
                     if (pinned.Length > 0 && key.Name == query.Game && targetLoader && versions.SequenceEqual(pinned)) continue;
                     Add($"{key.Loader} {key.Name}".Trim(), versions, releases.Children.Count == 0 && groups.Count <= 2);
                 }

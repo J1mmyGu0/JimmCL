@@ -166,6 +166,7 @@ internal sealed class LoaderCards
     private string? OptiFineStaticError()
     {
         if (!Version.TryParse(game, out var version) || version < new Version(1, 7)) return Empty;
+        if (loader is "Quilt" or "LegacyFabric" or "Cleanroom") return Incompatible(loader == "LegacyFabric" ? "Legacy Fabric" : loader);
         if (loader == "Forge" && D.IsForgeOptiFineBlocked(game)) return Incompatible("Forge");
         if (loader == "Fabric" && D.IsFabricOptiFineBlocked(game)) return Incompatible("Fabric");
         if (StandaloneOptiFineNote())

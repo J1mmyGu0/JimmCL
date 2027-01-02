@@ -28,8 +28,9 @@ internal sealed class CatalogSearch(Query query, Source[] sources, string langua
     internal static Source[] Sources(Query q, bool curseForge, bool builder)
     {
         bool HasTag(Source source) => q.Categories.Length == 0 || q.Categories.Any(t => Tag(source, t).Length != 0);
+        bool curseLoaders = q.Loaders.Length == 0 || q.Loaders.All(loader => LoaderOptions.CurseForgeId(loader) is not null);
         var available = new List<Source>();
-        if (HasTag(Source.CurseForge) && (curseForge || q.Source == Source.CurseForge ||
+        if (curseLoaders && HasTag(Source.CurseForge) && (curseForge || q.Source == Source.CurseForge ||
             q.Kind == Kind.World || !HasTag(Source.Modrinth))) available.Add(Source.CurseForge);
         if (q.Kind != Kind.World && HasTag(Source.Modrinth))
         {
@@ -45,10 +46,6 @@ internal sealed class CatalogSearch(Query query, Source[] sources, string langua
         query.Loader.Equals("forge", StringComparison.OrdinalIgnoreCase) &&
         Version.TryParse(query.Game, out var version) && version < new Version(1, 14);
 
-    private static readonly Dictionary<int, string> Loaders = new()
-    {
-        [1] = "forge", [3] = "liteloader", [4] = "fabric", [5] = "quilt", [6] = "neoforge"
-    };
     private static readonly string[] Plugins = ["paper", "spigot", "bukkit", "purpur", "folia"];
     private static int ClassId(Kind kind) => kind switch
     {
@@ -62,10 +59,12 @@ internal sealed class CatalogSearch(Query query, Source[] sources, string langua
         string text = Uri.EscapeDataString(WikiAliases.Search(source, query));
         var categories = query.Categories.Select(t => Tag(source, t)).Where(s => s.Length > 0).Distinct().ToArray();
         string[] loaders = !legacyForge && query.Kind is Kind.Mod or Kind.Modpack or Kind.Plugin
-            ? query.Loaders.Select(s => s.ToLowerInvariant()).ToArray() : [];
+            ? query.Loaders.Select(LoaderOptions.Category).Where(s => s.Length > 0)
+                .Distinct(StringComparer.OrdinalIgnoreCase).ToArray() : [];
         if (source == Source.CurseForge)
         {
-            var ids = Loaders.Where(l => loaders.Contains(l.Value)).Select(l => l.Key).ToArray();
+            var ids = loaders.Select(LoaderOptions.CurseForgeId).Where(id => id is not null)
+                .Select(id => id!.Value).Distinct().ToArray();
             string path = $"mods/search?gameId=432&sortField=2&sortOrder=desc&classId={ClassId(query.Kind)}&pageSize={PageSize}";
             if (text.Length > 0) path += "&searchFilter=" + text;
             if (ids.Length > 0) path += "&modLoaderTypes=" + Encode(ids);
@@ -125,6 +124,8 @@ internal sealed class CatalogSearch(Query query, Source[] sources, string langua
                     foreach (var project in batch.Projects)
                     {
                         if (legacyForge && project.Loaders.Length > 0 && !project.Loaders.Contains("forge")) continue;
+                        if (query.StrictLoader && query.Loaders.Length > 0 &&
+                            !LoaderOptions.MatchesStrict(project.Loaders, query.Loaders)) continue;
                         if (pending.Any(p => CatalogRanking.Same(p, project)) ||
                             loaded.Any(p => CatalogRanking.Same(p, project))) continue;
                         pending.Add(project);
@@ -201,16 +202,16 @@ internal sealed class CatalogSearch(Query query, Source[] sources, string langua
             {
                 if (!byId.Contains(project.Id)) continue;
                 var loaders = ModLoaders(byId[project.Id].SelectMany(v => v["loaders"].Strings()));
-                if (!legacyForge && query.Loaders.Length > 0 &&
-                    !loaders.Intersect(query.Loaders, StringComparer.OrdinalIgnoreCase).Any()) continue;
+                var wanted = query.Loaders.Select(LoaderOptions.Category).ToHashSet(StringComparer.OrdinalIgnoreCase);
+                if (!legacyForge && wanted.Count > 0 &&
+                    !loaders.Intersect(wanted, StringComparer.OrdinalIgnoreCase).Any()) continue;
                 filtered.Add(project with { Loaders = loaders });
             }
         }
         return filtered;
     }
 
-    private static string[] ModLoaders(IEnumerable<string> labels) =>
-        labels.Select(s => s.ToLowerInvariant()).Where(Loaders.ContainsValue).Distinct().ToArray();
+    private static string[] ModLoaders(IEnumerable<string> labels) => LoaderOptions.LoaderTags(labels);
 
     private Project? CurseProject(JsonNode row)
     {
@@ -221,7 +222,8 @@ internal sealed class CatalogSearch(Query query, Source[] sources, string langua
         var labels = row["latestFiles"].Rows().SelectMany(v => v["gameVersions"].Strings()).ToArray();
         var games = indexes.Select(v => v.Field("gameVersion")).Concat(labels)
             .Where(s => s.Length > 0 && char.IsDigit(s[0])).Distinct().ToArray();
-        var loaders = ModLoaders(labels.Concat(indexes.Select(v => Loaders.GetValueOrDefault((int)v.Number("modLoader"), ""))));
+        var loaders = ModLoaders(labels.Concat(indexes.Select(v =>
+            LoaderOptions.FromCurseForgeId((int)v.Number("modLoader")) ?? "")));
         return new Project(query.Kind, Source.CurseForge, Catalog.Id(row.Field("id")), row.Field("name"),
             string.Join(", ", row["authors"].Rows().Select(a => a.Field("name"))), row.Field("summary"),
             row.Number("downloadCount"), row["links"].Field("websiteUrl"), row["logo"].Field("thumbnailUrl"))
