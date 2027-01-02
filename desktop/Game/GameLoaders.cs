@@ -31,13 +31,30 @@ public sealed partial class GameEngine
         return game + ".";
     }
 
-    public async Task<IReadOnlyList<string>> LoadersAsync(string mcId, string loader, CancellationToken ct)
+    public Task<IReadOnlyList<string>> LoadersAsync(string mcId, string loader, CancellationToken ct) =>
+        LoadersAsync(mcId, loader, JsonFromAsync, ct);
+
+    internal async Task<IReadOnlyList<string>> LoadersAsync(string mcId, string loader,
+        Func<string, CancellationToken, Task<JsonNode>> readJson, CancellationToken ct)
     {
         string kind = loader.ToLowerInvariant();
         if (kind is "fabric" or "quilt" or "legacyfabric")
         {
             string url = LoaderApi(loader) + "/" + Uri.EscapeDataString(FileName(mcId));
-            var list = (await JsonFromAsync(url, ct).ConfigureAwait(false)).AsArray();
+            JsonNode document;
+            try
+            {
+                document = await readJson(url, ct).ConfigureAwait(false);
+            }
+            catch (HttpRequestException ex) when (kind == "legacyfabric" &&
+                ex.StatusCode == System.Net.HttpStatusCode.BadRequest)
+            {
+                // Legacy Fabric answers 400 for game versions it does not carry.
+                // Return an empty build list so the version picker can explain
+                // the incompatibility instead of exposing the raw HTTP error.
+                return [];
+            }
+            var list = document.AsArray();
             var entries = list.Select(entry =>
             {
                 var loaderInfo = entry?["loader"];

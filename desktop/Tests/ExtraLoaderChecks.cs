@@ -90,6 +90,29 @@ internal static class ExtraLoaderChecks
                 "Avalonia still detects plain Fabric and Forge");
             require(engine.LoadersAsync("1.20.1", "Cleanroom", CancellationToken.None).GetAwaiter().GetResult().Count == 0,
                 "Cleanroom loader list is empty outside Minecraft 1.12.2");
+            string legacyFabricUrl = "";
+            var noLegacyBuilds = engine.LoadersAsync("26.2", "LegacyFabric", (url, _) =>
+            {
+                legacyFabricUrl = url;
+                return Task.FromException<JsonNode>(
+                    new HttpRequestException("400", null, System.Net.HttpStatusCode.BadRequest));
+            }, CancellationToken.None).GetAwaiter().GetResult();
+            require(noLegacyBuilds.Count == 0 && legacyFabricUrl ==
+                    "https://meta.legacyfabric.net/v2/versions/loader/26.2",
+                "an unsupported Minecraft version from Legacy Fabric becomes an empty build list, not a raw HTTP 400");
+            bool badRequestStillFails = false;
+            try
+            {
+                engine.LoadersAsync("26.2", "Fabric", (_, _) => Task.FromException<JsonNode>(
+                    new HttpRequestException("400", null, System.Net.HttpStatusCode.BadRequest)),
+                    CancellationToken.None).GetAwaiter().GetResult();
+            }
+            catch (HttpRequestException ex) when (ex.StatusCode == System.Net.HttpStatusCode.BadRequest)
+            {
+                badRequestStillFails = true;
+            }
+            require(badRequestStillFails,
+                "Legacy Fabric's unsupported-version mapping must not swallow HTTP 400 from other loaders");
             bool rejected = false;
             try { engine.InstallLoaderAsync("1.20.1", "Cleanroom", "0.7.21-alpha", new Progress<string>(), CancellationToken.None).GetAwaiter().GetResult(); }
             catch (InvalidDataException ex) { rejected = ex.Message.Contains("1.12.2"); }

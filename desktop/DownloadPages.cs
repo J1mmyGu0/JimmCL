@@ -669,7 +669,10 @@ public sealed partial class MainWindow
                 if (components?.Opt != null) return Incompatible("OptiFine");
                 if (selectedLoader != null && selectedLoader != kind) return Incompatible(Label(selectedLoader));
                 if (loaderLoaded.Contains(kind) && loaderItems.TryGetValue(kind, out var items) && items.Count == 0)
-                    return empty;
+                    return kind == "LegacyFabric"
+                        ? T($"Legacy Fabric 不支持 Minecraft {mc}", $"Legacy Fabric does not support Minecraft {mc}",
+                            $"Legacy Fabric 不支援 Minecraft {mc}")
+                        : empty;
                 return null;
             }
             if (kind == "Cleanroom")
