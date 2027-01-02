@@ -18,6 +18,9 @@ public sealed partial class MainWindow
 {
     InstancePresentation? display;
     readonly GameEngine.InstalledVersions installedVersions = new();
+#if SOCIAL_HEADLESS_TESTS
+    internal Func<string, CancellationToken, Task<string>>? VersionRepairFixture { get; set; }
+#endif
     InstancePresentation VersionDisplay => display ??= new(ctx);
     IBrush InstanceAccent => Application.Current?.Resources["JimmBlue"] as IBrush ?? UiKit.Accent;
 
@@ -112,6 +115,25 @@ public sealed partial class MainWindow
         b.HorizontalContentAlignment = HorizontalAlignment.Stretch;
     }
 
+    Button VersionRepairTool(string title, Func<Task> click)
+    {
+        var b = ActionButton(title, click);
+        FlatButton(b);
+        AutomationProperties.SetName(b,title);
+        b.Width = b.Height = 25;
+        b.MinHeight = b.MinWidth = 0;
+        var colors = Application.Current!.Resources;
+        var normal = (IBrush)colors["ColorBrush4"]!;
+        b.Background = Brushes.Transparent;
+        b.Foreground = normal;
+        b.Content = ResourceGlyph.Create("wrench",16.5);
+        b.UseLayoutRounding = false;
+        b.PointerEntered += (_,_) => b.Foreground = (IBrush)colors["ColorBrush2"]!;
+        b.PointerExited += (_,_) => b.Foreground = normal;
+        ToolTip.SetTip(b,title);
+        return b;
+    }
+
     Button VersionTool(string title, string path, Func<Task> click, bool inline = false)
     {
         var b = ActionButton(title, click);
@@ -135,6 +157,66 @@ public sealed partial class MainWindow
         ToolTip.SetTip(b, title);
         return b;
     }
+
+    async Task RepairVersion(GameEngine.InstalledVersion source, string id, Action refresh)
+    {
+        if (runningGames != 0)
+        {
+            Report(T("请先关闭游戏并等待任务完成。", "Close the game and finish active tasks first.",
+                "請先關閉遊戲並等候工作完成。"), HintKind.Red);
+            return;
+        }
+        await Run(async ct =>
+        {
+            if (!await ctx.WarnAsync(
+                    T("我们将按照预设错误类型进行修复，建议修复前先备份，以防是未知的需要特殊修复步骤的版本，若要继续进行修复请点击继续按钮，若要退出修复请点击取消",
+                        "We will repair this version according to the preset error type. Back up the files first in case this is an unknown error that needs special repair steps. To continue repairing, click Continue; to exit, click Cancel.",
+                        "我們將依照預設錯誤類型進行修復，建議修復前先備份，以防是未知且需要特殊修復步驟的版本，若要繼續進行修復請點擊繼續按鈕，若要退出修復請點擊取消"),
+                    T("修复版本", "Repair version", "修復版本"), T("继续", "Continue", "繼續"))) return;
+            VersionRepairResult result;
+#if SOCIAL_HEADLESS_TESTS
+            if (VersionRepairFixture != null)
+                result = new(VersionRepairStatus.Repaired, await VersionRepairFixture(id, ct));
+            else
+#endif
+                result = await ctx.RepairVersionAsync(source, ct);
+            if (result.Status != VersionRepairStatus.Repaired)
+            {
+                ctx.Status(RepairFailureText(result), HintKind.Red);
+                return;
+            }
+            refresh();
+            ctx.Status(string.Format(T("已修复版本元数据。原文件已备份到：{0}",
+                "Version metadata repaired. The original file is backed up at: {0}",
+                "已修復版本中繼資料。原檔案已備份到：{0}"), result.BackupPath), HintKind.Green);
+        });
+    }
+
+    string RepairFailureText(VersionRepairResult result) => result.Status switch
+    {
+        VersionRepairStatus.SourceUnavailable => T(
+            "无法获取 Mojang 官方修复文件，请检查网络后重试。",
+            "Could not fetch Mojang's official repair file. Check the network and try again.",
+            "無法取得 Mojang 官方修復檔案，請檢查網路後重試。"),
+        VersionRepairStatus.SourceInvalid => T(
+            "Mojang 官方版本清单没有可用的该版本数据，未修改版本文件。",
+            "Mojang's official version manifest has no usable data for this version. The version file was not changed.",
+            "Mojang 官方版本清單沒有可用的該版本資料，未修改版本檔案。"),
+        VersionRepairStatus.FileChanged => T(
+            "版本文件在修复前发生了变化，请刷新后重试。",
+            "The version file changed before the repair completed. Refresh and try again.",
+            "版本檔案在修復前發生了變化，請重新整理後重試。"),
+        VersionRepairStatus.Failed when !string.IsNullOrWhiteSpace(result.BackupPath) => string.Format(T(
+            "修复版本时写入失败。原文件已备份到：{0}",
+            "Could not write the repaired version file. The original file is backed up at: {0}",
+            "修復版本時寫入失敗。原檔案已備份到：{0}"), result.BackupPath),
+        VersionRepairStatus.Failed => T("修复版本时写入失败，原文件未更改。",
+            "Could not write the repaired version file. The original file was not changed.",
+            "修復版本時寫入失敗，原檔案未變更。"),
+        _ => T("该版本不再符合可自动修复的条件，未修改版本文件。",
+            "This version no longer matches a repair this launcher can perform. The version file was not changed.",
+            "此版本不再符合可自動修復的條件，未修改版本檔案。")
+    };
 
     Button VersionNav(string name, Func<Task> activate, List<SideEntry>? entries = null,
         string? key = null, string sub = "", Control? icon = null, int height = 36, GlassMenuPresenter? glass = null)
@@ -241,7 +323,7 @@ public sealed partial class MainWindow
 
     sealed record VersionChoice(string Title, string Info, string Image, string Category, bool Favorite,
         Action Activate, Func<Task> Settings, Action Star, Action? Folder = null, Func<Task>? Delete = null,
-        string Loader = "", bool Invalid = false);
+        string Loader = "", bool Invalid = false, Func<Task>? Repair = null);
 
     Task OpenVersionDetails()
     {
@@ -356,6 +438,11 @@ public sealed partial class MainWindow
         }
         else if (entry.Delete != null)
             AddTool(T("删除版本","Delete version","刪除版本"),Icons.Delete,entry.Delete);
+        if (entry.Repair != null)
+        {
+            var repair = VersionRepairTool(T("修复", "Repair", "修復"), entry.Repair);
+            tools.Children.Add(repair);
+        }
         grid.Children.Add(tools);
         VersionTools(grid,tools,back,strip);
         return grid;
@@ -708,7 +795,8 @@ public sealed partial class MainWindow
                                 return OpenVersionDetails();
                             },
                             () => { settings.Favorite = !settings.Favorite; ctx.Save(); },() => ctx.Open(path),
-                            () => ArchiveVersion(path,id,fromList:true),entry.Loader,entry.Invalid));
+                            () => ArchiveVersion(path,id,fromList:true),entry.Loader,entry.Invalid,
+                            entry.RepairKey is null ? null : (Func<Task>)(() => RepairVersion(entry,id,Render))));
                     }
                     if (items.Count == 0)
                     {

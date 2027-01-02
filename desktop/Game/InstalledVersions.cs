@@ -2,7 +2,8 @@ namespace JimmCL.Desktop.Game;
 
 public sealed partial class GameEngine
 {
-    internal sealed record InstalledVersion(string Id, string Minecraft, string Loader, string Type, bool HasMainClass, string? Error)
+    internal sealed record InstalledVersion(string Id, string Minecraft, string Loader, string Type,
+        bool HasMainClass, string? Error, string? RepairKey = null)
     {
         internal bool Invalid => Error != null || !HasMainClass;
     }
@@ -14,9 +15,13 @@ public sealed partial class GameEngine
     {
         private sealed record Entry(long Length, DateTime Written, LocalProfile Profile);
         private readonly object gate = new();
+        private readonly VersionRepairRegistry repairs;
         private Dictionary<string,Entry> previous = new();
         private IReadOnlyList<InstalledVersion> snapshot = [];
         private string? root;
+
+        internal InstalledVersions(VersionRepairRegistry? repairs = null) =>
+            this.repairs = repairs ?? VersionRepairRegistry.Default;
 
         internal IReadOnlyList<InstalledVersion> Scan(string folder, bool force, CancellationToken ct)
         {
@@ -51,7 +56,9 @@ public sealed partial class GameEngine
                 {
                     ct.ThrowIfCancellationRequested();
                     var (minecraft, loader) = Describe(id, Lookup, out bool hasMainClass);
-                    rows.Add(new(id, minecraft, loader, entry.Profile.Type, hasMainClass, entry.Profile.Error));
+                    var row = new InstalledVersion(id, minecraft, loader, entry.Profile.Type, hasMainClass,
+                        entry.Profile.Error);
+                    rows.Add(row with { RepairKey = repairs.Identify(folder, row) });
                 }
                 ct.ThrowIfCancellationRequested();
                 previous = files;
