@@ -207,7 +207,7 @@ public sealed partial class MainWindow
             track.Run(button,animate,TabDuration,ms =>
             {
                 button.Width = TitleMix(width,target,TabWidthEase.Ease(ms/TabDuration));
-                offset.X = TitleMix(x,open ? 0 : 5,TabSlideEase.Ease(ms/200));
+                offset.X = TitleMix(x,open ? 0 : 5,TabSlideEase.Ease(ms/TabDuration));
                 label.Opacity = TitleMix(alpha,open ? 1 : 0,
                     open ? TabFadeEase.Ease((ms-92)/125) : TitleSoftOut.Ease(ms/86));
             });
@@ -563,7 +563,10 @@ public sealed partial class MainWindow
         }
         void Paint()
         {
-            bool hovered = button.IsPointerOver && button.RenderTransform is not TranslateTransform;
+            // The glass capsule already owns the selected fill and edge; a second
+            // RectBack on that row scales separately and its border splits off.
+            bool hovered = button.IsPointerOver && button.RenderTransform is not TranslateTransform &&
+                !(glass != null && button.Classes.Contains("current"));
             bool pressed = button.IsPressed && !button.Classes.Contains("current");
             double duration = hovered ? 120 : 180;
             back.BorderThickness = new Thickness(1/(TopLevel.GetTopLevel(button)?.RenderScaling ?? 1));
@@ -582,6 +585,7 @@ public sealed partial class MainWindow
         {
             bool selected = id == current;
             if (selected) glass?.Select(button,animate);
+            if (glass != null && selected && back.Opacity > 0) { hoverTrack.Run(button,false,0,_ => {}); back.Opacity = 0; }
             if (button.Classes.Contains("current") == selected) return;
             button.Classes.Set("current",selected);
             SelectionChanged?.Invoke();

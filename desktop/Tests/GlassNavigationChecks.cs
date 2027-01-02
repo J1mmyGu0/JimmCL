@@ -24,14 +24,17 @@ internal static class GlassNavigationChecks
             Check(1,"en-US",false,require);
             foreach (double scale in new[] { 1.5d,1d })
                 foreach (string language in new[] { "en-US","zh-CN" }) Check(scale,language,true,require);
+            Check(1,"zh-CN",true,require,true);
         }
         finally { MainWindow.GlassReducedMotionFixture = null; MainWindow.NavigationClockFixture=null; }
     }
-    static void Check(double scale,string language,bool glass,Action<bool,string> require)
+    static void Check(double scale,string language,bool glass,Action<bool,string> require,bool floating=false)
     {
         var root=Directory.CreateTempSubdirectory("jimmcl-glass-navigation-");
         var settings=new DesktopSettings { Language=language, Root=Path.Combine(root.FullName,"game"),
-            Animations=false, ShowStartupLogo=false, UpdateMode=2, UpdateRelease=false, UpdateSnapshot=false };
+            Animations=false, ShowStartupLogo=false, UpdateMode=2, UpdateRelease=false, UpdateSnapshot=false,
+            WindowShape=new WindowShapeOptions { RoundedLayout=floating, FloatingSidebar=floating, CornerRadius=floating ? 27 : 18 },
+            LayoutRadius=floating ? 27 : 18 };
         Directory.CreateDirectory(settings.Root);
         File.WriteAllBytes(Path.Combine(root.FullName,"launcher-consent.v1"),[1]);
         if (glass)
@@ -40,7 +43,7 @@ internal static class GlassNavigationChecks
             var theme=store.Save(new(new CommunityTheme { Name="Navigation fixture",
                 WindowMaterial=new() { Kind="glass",Opacity=.3,Blur=12,CornerRadius=18 },
                 Material=new() { Kind="glass",Opacity=.55,Blur=8,CornerRadius=14 },
-                Cards=[new("custom","Navigation","<TextBlock Text=\"Local navigation fixture\"/>")] },[]));
+                Cards=[new("custom","Navigation","<TextBlock Text=\"Local navigation fixture\" />")"] },[]));
             store.Apply(settings,theme);
         }
         var window=new MainWindow(root.FullName,settings);
@@ -146,20 +149,43 @@ internal static class GlassNavigationChecks
             require(Page().Opacity<1 && Page().RenderTransform!=null,"glass page switch has a visible native-wrapper fade and glide");
             Capture("top-flight");
             Settle(); Aligned(true,"NavigationTab_settings"); Aligned(false,"NavigationItem_settings");
+            Border RowBack(Button b)=>b.GetVisualDescendants().OfType<Border>().First(x=>x.Name=="RectBack");
+            void NoCompetingBack(string stage)
+            {
+                foreach (var current in window.GetVisualDescendants().OfType<Button>()
+                    .Where(x=>x.IsEffectivelyVisible && x.Name?.StartsWith("NavigationItem_")==true && x.Classes.Contains("current")))
+                    require(RowBack(current).Opacity==0,
+                        $"{scale}/{language}/floating={floating}: selected glass row has no separate RectBack border/fill during {stage}");
+            }
             var sideFrom=Lens(false).Marker;
             var languageButton=Named<Button>("NavigationItem_language");
             var point=languageButton.TranslatePoint(new Point(languageButton.Bounds.Width/2,languageButton.Bounds.Height/2),window)!.Value;
             window.MouseMove(point); Pump(120);
             require(languageButton.Content is Control { RenderTransform:ScaleTransform hover } && hover.ScaleX>1,
                 "glass menu hover responds without changing button layout bounds");
+            require(RowBack(languageButton).Opacity>.99 && Math.Abs(RowBack(languageButton).Margin.Left-(window.FloatingSidebar?10:6))<.01,
+                "unselected glass row hover keeps its own highlight aligned with the capsule inset");
+            NoCompetingBack("previous selection hover");
             window.MouseDown(point,MouseButton.Left);
             Wait(()=>languageButton.Content is Control { RenderTransform:ScaleTransform value } && value.ScaleX<1,"pressed feedback reaches its compressed state");
             require(languageButton.Content is Control { RenderTransform:ScaleTransform press } && press.ScaleX<1,"glass menu press compresses its content");
+            NoCompetingBack("press");
             window.MouseUp(point,MouseButton.Left);
-            Wait(()=>Lens(false).Marker!=sideFrom,"side capsule leaves its previous row");
-            require(Lens(false).Marker!=sideFrom && Lens(false).Marker.Height>sideFrom.Height,"sidebar capsule stretches during its glide");
+            double maxHeight=Lens(false).Marker.Height; bool leftRow=false;
+            for (int step=0;step<26;step++)
+            {
+                Pump(24);
+                maxHeight=Math.Max(maxHeight,Lens(false).Marker.Height);
+                leftRow|=Lens(false).Marker!=sideFrom;
+                NoCompetingBack($"glide/release frame {step}");
+            }
+            require(leftRow && maxHeight>sideFrom.Height,"sidebar capsule stretches during its glide");
             Capture("side-flight");
             Settle(); Aligned(false,"NavigationItem_language");
+            window.MouseMove(new Point(500,400)); Pump(220);
+            NoCompetingBack("settled after pointer leave");
+            window.MouseMove(point); Pump(220);
+            NoCompetingBack("re-hovering selected row");
             require(Page().Opacity==1 && Page().RenderTransform==null && Page().IsHitTestVisible,"page returns to crisp interactive resting state");
             Capture("settled");
             window.OpenPage("system"); Pump(20); window.OpenPage("appearance"); Pump(20); window.OpenPage("language"); Settle(); Pump(420);
