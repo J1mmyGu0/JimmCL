@@ -40,7 +40,7 @@ internal static class SimpleHomeLayoutChecks
             settings.WindowShape = settings.CommunityTheme.WindowShape!;
         }
         Directory.CreateDirectory(settings.Root);
-        File.WriteAllBytes(Path.Combine(dir.FullName,"launcher-consent.v1"),[1]);
+        File.WriteAllBytes(Path.Combine(dir.FullName,MainWindow.LauncherConsentFileName),[1]);
         var window = new MainWindow(dir.FullName,settings,new Offline()) { Width = 1330,Height = 820 };
         void Pump(int ms = 60)
         {

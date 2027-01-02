@@ -44,7 +44,7 @@ internal static class SidebarScrollChecks
             settings.CommunityTheme = theme;
             settings.WindowShape = theme.WindowShape!;
         }
-        foreach (var consent in new[] { "launcher-consent.v1","resources-consent.v1" })
+        foreach (var consent in new[] { MainWindow.LauncherConsentFileName,"resources-consent.v1" })
             File.WriteAllBytes(Path.Combine(data.FullName,consent),[1]);
         var window = new MainWindow(data.FullName,settings,new Offline());
         window.Width = window.MinWidth;

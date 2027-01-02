@@ -21,7 +21,7 @@ internal static class LayoutOptionsChecks
         File.WriteAllText(Path.Combine(version,"Fabric.json"),
             """{"id":"Fabric","clientVersion":"1.20.1","mainClass":"net.fabricmc.loader.impl.launch.knot.KnotClient","libraries":[{"name":"net.fabricmc:fabric-loader:0.16.0"}]}""");
         settings.Instances[version] = new() { Isolate = true };
-        File.WriteAllBytes(Path.Combine(temp.FullName,"launcher-consent.v1"),[1]);
+        File.WriteAllBytes(Path.Combine(temp.FullName,MainWindow.LauncherConsentFileName),[1]);
         var w = new MainWindow(temp.FullName,settings) { Width = 1000, Height = 640 };
         void Pump()
         {

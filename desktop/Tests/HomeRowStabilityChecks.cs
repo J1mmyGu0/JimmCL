@@ -40,7 +40,7 @@ internal static class HomeRowStabilityChecks
                 TwoColumnHome = true, CollapsedSidebars = ["home"],
                 HomeCards = [new("shortcuts"),new("friends"),new("version"),new("playtime")]
             };
-            File.WriteAllBytes(Path.Combine(dir.FullName,"launcher-consent.v1"),[1]);
+            File.WriteAllBytes(Path.Combine(dir.FullName,MainWindow.LauncherConsentFileName),[1]);
             var marker = Path.Combine(dir.FullName,"lunarclient.fixture");
             File.WriteAllBytes(marker,[]);
             File.WriteAllBytes(Path.Combine(dir.FullName,"clients-settings.json"),JsonSerializer.SerializeToUtf8Bytes(new { lunarLauncher = marker }));

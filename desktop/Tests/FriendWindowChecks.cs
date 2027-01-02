@@ -68,7 +68,7 @@ internal static class FriendWindowChecks
         config.Language = "zh-CN";
         config.OfflineName = "OakPlayer";
         config.UpdateMode = 2;
-        File.WriteAllText(Path.Combine(home,"launcher-consent.v1"),"1");
+        File.WriteAllText(Path.Combine(home,MainWindow.LauncherConsentFileName),"1");
         var window = new MainWindow(home,config);
         var peers = new List<(DesktopContext Context,SocialService Friends)>();
         var capture = Environment.GetEnvironmentVariable("JIMMCL_SOCIAL_CAPTURE");
@@ -746,7 +746,7 @@ internal static class FriendWindowChecks
             guestConfig.Animations = false;
             guestConfig.UpdateMode = 2;
             guestConfig.OfflineName = "小山";
-            File.WriteAllText(Path.Combine(guestHome,"launcher-consent.v1"),"1");
+            File.WriteAllText(Path.Combine(guestHome,MainWindow.LauncherConsentFileName),"1");
             void StartGuestWindow()
             {
                 window = new MainWindow(guestHome,guestConfig);
@@ -891,7 +891,7 @@ internal static class FriendWindowChecks
         config.UpdateMode = 2;
         config.Theme = 0;
         config.Animations = true;
-        File.WriteAllText(Path.Combine(folder.FullName,"launcher-consent.v1"),"1");
+        File.WriteAllText(Path.Combine(folder.FullName,MainWindow.LauncherConsentFileName),"1");
         var window = new MainWindow(folder.FullName,config);
         void Pump(int duration,Func<bool>? until = null)
         {

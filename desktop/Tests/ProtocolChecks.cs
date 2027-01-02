@@ -177,7 +177,7 @@ internal static class ProtocolChecks
             var config = new DesktopSettings { Root = dir.FullName, Language = "zh-CN", Animations = false,
                 RoundedLayout = true, LayoutRadius = 22,
                 UpdateMode = 2, ShowStartupLogo = false, UpdateRelease = false, UpdateSnapshot = false, HomeCards = [] };
-            foreach (var file in new[] { "launcher-consent.v1", "resources-consent.v1", "friends-beta-notice.v1" })
+            foreach (var file in new[] { MainWindow.LauncherConsentFileName, "resources-consent.v1", "friends-beta-notice.v1" })
                 File.WriteAllBytes(Path.Combine(dir.FullName, file), [1]);
             var enqueue = typeof(JimmProtocolRuntime).GetMethod("Enqueue", BindingFlags.Static | BindingFlags.NonPublic)!;
             require((bool)enqueue.Invoke(null, ["JimmCL://setting"])!, "cold start accepts a settings link before the window exists");

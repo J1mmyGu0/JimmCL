@@ -23,7 +23,7 @@ internal static class FloatingSidebarChecks
             ShowStartupLogo=false,UpdateMode=2,WindowShape=new(){FloatingSidebar=true},
             HomeCards=[new("custom","Content","<TextBlock Text=\"Native page content\"/>")] };
         Directory.CreateDirectory(settings.Root);
-        File.WriteAllBytes(Path.Combine(folder.FullName,"launcher-consent.v1"),[1]);
+        File.WriteAllBytes(Path.Combine(folder.FullName,MainWindow.LauncherConsentFileName),[1]);
         var window=new MainWindow(folder.FullName,settings);
         window.SetRenderScaling(scale);
         void Pump(int milliseconds=80)

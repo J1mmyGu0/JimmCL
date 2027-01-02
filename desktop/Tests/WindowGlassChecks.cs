@@ -43,7 +43,7 @@ internal static class WindowGlassChecks
             HomeCards = [new("custom","Original card","<TextBlock Text=\"Original appearance\"/>")]
         };
         Directory.CreateDirectory(settings.Root);
-        File.WriteAllBytes(Path.Combine(root.FullName,"launcher-consent.v1"),[1]);
+        File.WriteAllBytes(Path.Combine(root.FullName,MainWindow.LauncherConsentFileName),[1]);
         var store = new CommunityThemeStore(root.FullName);
         var theme = store.Save(new(new CommunityTheme
         {

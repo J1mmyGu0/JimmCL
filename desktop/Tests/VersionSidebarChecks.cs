@@ -40,7 +40,7 @@ internal static class VersionSidebarChecks
             }
             const string first = "日常生存", second = "建筑世界";
             string a = MakeGame(first,"1.21.4"), b = MakeGame(second,"1.21.8");
-            File.WriteAllBytes(Path.Combine(data.FullName,"launcher-consent.v1"),[1]);
+            File.WriteAllBytes(Path.Combine(data.FullName,MainWindow.LauncherConsentFileName),[1]);
             // A local, non-executable marker satisfies FindLauncher before the
             // platform registry or the user's application folders are consulted.
             string marker = Path.Combine(data.FullName,"lunarclient.fixture");

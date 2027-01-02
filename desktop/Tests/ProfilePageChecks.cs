@@ -67,7 +67,7 @@ internal static class ProfilePageChecks
                 TotalTicks = TimeSpan.FromMinutes(8042).Ticks, Year = today.Year, YearTicks = TimeSpan.FromMinutes(2238).Ticks };
             File.WriteAllBytes(Path.Combine(dir.FullName,"play-statistics.json"), JsonSerializer.SerializeToUtf8Bytes(sampleStats));
         }
-        File.WriteAllBytes(Path.Combine(dir.FullName,"launcher-consent.v1"),[1]);
+        File.WriteAllBytes(Path.Combine(dir.FullName,MainWindow.LauncherConsentFileName),[1]);
         var network = new OfflineHandler();
         var window = new MainWindow(dir.FullName,settings,network) { Width = sample ? 831 : 810, Height = sample ? 555 : 470 };
         var ctx = (DesktopContext)typeof(MainWindow).GetField("ctx",BindingFlags.Instance|BindingFlags.NonPublic)!.GetValue(window)!;

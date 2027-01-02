@@ -60,7 +60,7 @@ internal static class ProfileGlassChecks
             Ticks = minutes.Select(m => TimeSpan.FromMinutes(m).Ticks).ToArray(),
             TotalTicks = TimeSpan.FromMinutes(8042).Ticks, Year = today.Year, YearTicks = TimeSpan.FromMinutes(2238).Ticks
         }));
-        File.WriteAllBytes(Path.Combine(dir.FullName,"launcher-consent.v1"),[1]);
+        File.WriteAllBytes(Path.Combine(dir.FullName,MainWindow.LauncherConsentFileName),[1]);
         var window = new MainWindow(dir.FullName,settings,new OfflineHandler())
         {
             Width = palette == 42 ? 831 : 810, Height = palette == 42 ? 555 : 470

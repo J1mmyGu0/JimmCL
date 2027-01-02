@@ -43,7 +43,7 @@ internal static class DroppedArchiveUiChecks
                 File.WriteAllText(Path.Combine(folder,id+".json"),$$"""{"id":"{{id}}","clientVersion":"{{game}}","libraries":[]}""");
                 settings.Instances[folder] = new() { Isolate = id == "Fabric" };
             }
-            File.WriteAllText(Path.Combine(temp.FullName,"launcher-consent.v1"),"ok");
+            File.WriteAllText(Path.Combine(temp.FullName,MainWindow.LauncherConsentFileName),"ok");
             File.WriteAllText(Path.Combine(temp.FullName,"resources-consent.v1"),"ok");
             string Zip(string name, params (string Path, byte[] Content)[] entries)
             {

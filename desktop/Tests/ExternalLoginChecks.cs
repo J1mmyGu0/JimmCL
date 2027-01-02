@@ -109,7 +109,7 @@ internal static class ExternalLoginChecks
             CommunityTheme = glass, WindowShape = glass.WindowShape!, HomeCards = [new("playtime"),new("launches")] };
         var path = Directory.CreateDirectory(Path.Combine(settings.Root,"versions","Test-1")).FullName;
         File.WriteAllText(Path.Combine(path,"Test-1.json"),"""{"id":"Test-1","type":"release","libraries":[]}""");
-        File.WriteAllBytes(Path.Combine(dir.FullName,"launcher-consent.v1"),[1]);
+        File.WriteAllBytes(Path.Combine(dir.FullName,MainWindow.LauncherConsentFileName),[1]);
         var handler = new Provider();
         var window = new MainWindow(dir.FullName,settings,handler) { Width = 831, Height = 555 };
         var context = (DesktopContext)typeof(MainWindow).GetField("ctx",BindingFlags.NonPublic|BindingFlags.Instance)!.GetValue(window)!;

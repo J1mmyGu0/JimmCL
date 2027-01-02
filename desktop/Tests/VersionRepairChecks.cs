@@ -289,7 +289,7 @@ internal static class VersionRepairChecks
                 Animations = false, ShowStartupLogo = false,
                 UpdateMode = 2, UpdateRelease = false, UpdateSnapshot = false
             };
-            File.WriteAllBytes(Path.Combine(temp.FullName, "launcher-consent.v1"), [1]);
+            File.WriteAllBytes(Path.Combine(temp.FullName, MainWindow.LauncherConsentFileName), [1]);
             window = new MainWindow(temp.FullName, settings);
             window.SetRenderScaling(1);
 

@@ -1,4 +1,4 @@
-JimmCL terms of use · Revision 1
+JimmCL terms of use · Revision 2
 
 1. Identity and support
 JimmCL is a third-party modification of the public Plain Craft Launcher (PCL) source, independently modified, maintained and distributed by 叶满径. It is not an official PCL release. JimmCL's maintainer handles this modification, its packages and support. Original PCL author 龙腾猫跃 did not develop or endorse this modification. Report JimmCL problems at https://github.com/J1mmyGu0/JimmCL/issues, not in the upstream PCL repository.
@@ -15,4 +15,18 @@ JimmCL uses its own local settings and account cache. Online login, downloads, r
 5. Reliability and user rights
 The software is provided as available and can contain errors or compatibility problems. Back up important saves and settings. To the extent permitted by applicable law, continuous availability or error-free operation is not promised. These terms do not exclude rights that cannot lawfully be excluded. You may stop using the software and remove its local program and data.
 
-Choose Accept and continue only if you have read and accept this notice and the original terms applicable to the components, services and resources you use. Otherwise choose Decline and exit. Material changes to these terms require renewed confirmation. Acceptance is stored only on this computer and is not transferred to other users in exported packs.
+6. Release builds and service identifiers
+Service IDs, application IDs, OAuth client IDs, API keys, tokens, and other service credentials issued or authorized specifically for JimmCL may be used only within the scope of that authorization.
+
+Do not extract such identifiers or credentials from a JimmCL release without authorization, or copy, use, disclose, or transfer them for unauthorized purposes. No other launcher, application, script, or service may configure or use them or impersonate JimmCL in requests to a service without authorization.
+
+Authorization must come from a party entitled to grant it and is subject to the service provider's terms. A publicly visible client ID does not authorize another program to use it to impersonate JimmCL.
+
+JimmCL's maintainer will pursue confirmed violations of Section 6 or 7 through lawful means, which may include seeking cessation of the violation, notifying the relevant service provider, or pursuing other legal remedies.
+
+7. Reverse engineering and unpacking release builds
+To the extent restrictions are permitted by applicable law, reverse engineering, decompiling, disassembling, or unpacking the compiled programs and their internals in an official JimmCL Release is prohibited unless separately authorized.
+
+You may extract the outer ZIP or other distribution archive as directed to install and run the launcher normally. Rights granted under the applicable source or third-party licenses, and rights that cannot be restricted under applicable law, continue to apply.
+
+Choose “I have read and agree” only if you accept this notice and the original terms applicable to the components, services and resources you use. Choose “Cancel” to exit the launcher. Material changes to these terms require renewed confirmation. Acceptance is stored only on this computer and is not transferred to other users in exported packs.

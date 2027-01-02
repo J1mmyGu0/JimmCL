@@ -136,7 +136,7 @@ internal static class SaveDataPackChecks
                 SaveDataPackStore.Export(all, false).Contains("河流生物.zip.disabled"), "TXT and spreadsheet-safe CSV inventory");
 
             File.WriteAllText(Path.Combine(root, "desktop.json"), """{"LegacyFoldersScanned":true}""");
-            File.WriteAllBytes(Path.Combine(root, "launcher-consent.v1"), [1]);
+            File.WriteAllBytes(Path.Combine(root, MainWindow.LauncherConsentFileName), [1]);
             File.WriteAllBytes(Path.Combine(root, "resources-consent.v1"), [1]);
             string lunar = Path.Combine(root, "lunarclient.fixture");
             File.WriteAllBytes(lunar, []);

@@ -15,7 +15,7 @@ JimmCL is unofficial and is neither approved by nor affiliated with Mojang or Mi
 
 ## 简体中文
 
-**JimmCL 源码许可 1.0。** [许可原文](LICENSES/LicenseRef-JimmCL-Source-1.0.txt)适用于明确标有 `LicenseRef-JimmCL-Source-1.0`、且叶满径有权授予相关著作权权限的原创内容。目前已标注[游玩统计](https://github.com/J1mmyGu0/JimmCL/blob/main/desktop/PlayStatistics.cs)和[对应测试](https://github.com/J1mmyGu0/JimmCL/blob/main/desktop/Tests/PlayStatisticsChecks.cs)。符合条件的使用者可以运行、修改和重新分发其源码或编译版本，包括商业使用，但须保留声明并遵守有关 Anthropic 的条款。这是源码可见许可。此前依据 [MIT + NO CLAUDE（MITNC-1.0）](LICENSES/MITNC-1.0.txt)取得的权限在原范围内继续有效。仓库另有 [Claude 使用规则](https://github.com/J1mmyGu0/JimmCL/blob/main/CLAUDE.md)。
+**JimmCL 源码许可 1.0。** [英文许可原文](LICENSES/LicenseRef-JimmCL-Source-1.0.txt)附有[完整中文版](LICENSE.md#简体中文版)。它适用于明确标有 `LicenseRef-JimmCL-Source-1.0`、且叶满径有权授予相关著作权权限的原创内容。目前已标注[游玩统计](https://github.com/J1mmyGu0/JimmCL/blob/main/desktop/PlayStatistics.cs)和[对应测试](https://github.com/J1mmyGu0/JimmCL/blob/main/desktop/Tests/PlayStatisticsChecks.cs)。符合条件的使用者可以运行、修改和重新分发其源码或编译版本，包括商业使用，但须保留声明并遵守有关 Anthropic 的条款。这是源码可见许可。此前依据 [MIT + NO CLAUDE（MITNC-1.0）](LICENSES/MITNC-1.0.txt)取得的权限在原范围内继续有效。仓库另有 [Claude 使用规则](https://github.com/J1mmyGu0/JimmCL/blob/main/CLAUDE.md)。
 
 Jimm Craft Launcher（PCL-JimmCL）由叶满径独立维护，部分代码和资源来自龙腾猫跃开发的 [Plain Craft Launcher](https://github.com/Meloong-Git/PCL)。[赞助原作者](https://meloong.com/afd/a/LTCat)。
 

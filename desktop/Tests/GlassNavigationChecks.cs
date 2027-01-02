@@ -36,7 +36,7 @@ internal static class GlassNavigationChecks
             WindowShape=new WindowShapeOptions { RoundedLayout=floating, FloatingSidebar=floating, CornerRadius=floating ? 27 : 18 },
             LayoutRadius=floating ? 27 : 18 };
         Directory.CreateDirectory(settings.Root);
-        File.WriteAllBytes(Path.Combine(root.FullName,"launcher-consent.v1"),[1]);
+        File.WriteAllBytes(Path.Combine(root.FullName,MainWindow.LauncherConsentFileName),[1]);
         if (glass)
         {
             var store=new CommunityThemeStore(root.FullName);

@@ -58,7 +58,7 @@ internal static class LoginStripChecks
             }
             var version = Directory.CreateDirectory(Path.Combine(settings.Root,"versions","Test-1")).FullName;
             File.WriteAllText(Path.Combine(version,"Test-1.json"),"""{"id":"Test-1","type":"release","libraries":[]}""");
-            File.WriteAllBytes(Path.Combine(dir.FullName,"launcher-consent.v1"),[1]);
+            File.WriteAllBytes(Path.Combine(dir.FullName,MainWindow.LauncherConsentFileName),[1]);
             var w = new MainWindow(dir.FullName,settings,new Offline()) { Width = 831, Height = 555 };
             w.SetRenderScaling(scale);
             T Find<T>(string id) where T:Control => w.GetVisualDescendants().OfType<T>().Single(c => c.IsEffectivelyVisible && c.Name == id);

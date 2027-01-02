@@ -20,6 +20,8 @@ namespace JimmCL.Desktop;
 
 public sealed partial class MainWindow : Window
 {
+    internal const string LauncherConsentFileName = "launcher-consent.v2";
+
     readonly DesktopContext ctx;
     readonly ResourcePages resources;
     readonly MultiplayerPages network;
@@ -51,7 +53,7 @@ public sealed partial class MainWindow : Window
     // first-time install must still pass consent before any home content runs.
     internal void PrepareFirstPage()
     {
-        if (!File.Exists(Path.Combine(ctx.Data,"launcher-consent.v1"))) return;
+        if (!File.Exists(Path.Combine(ctx.Data,LauncherConsentFileName))) return;
         accepted = true;
         firstPage = Navigate("home");
         if (Content is Grid root) root.Measure(new Size(Width,Height));
@@ -127,7 +129,7 @@ public sealed partial class MainWindow : Window
 
     async Task<bool> AcceptTerms(bool resource)
     {
-        var path = Path.Combine(ctx.Data,resource ? "resources-consent.v1" : "launcher-consent.v1");
+        var path = Path.Combine(ctx.Data,resource ? "resources-consent.v1" : LauncherConsentFileName);
         if (File.Exists(path)) return true;
         var message = resource
             ? T("资源由各来源及创作者提供。使用前请阅读来源条款并遵守相应许可证。",

@@ -150,7 +150,7 @@ internal static class WardrobeChecks
         var settings = new DesktopSettings { Root = Path.Combine(directory.FullName,"game"), Language = "zh-CN",
             Theme = 42, Animations = animate, RoundedLayout = scale > 1, ShowStartupLogo = false, UpdateMode = 2, HomeCards = [],
             Microsoft = true, PreferMicrosoft = true, ProfileIssuer = Accounts.Client, ProfileUuid = Profile, ProfileName = "Demo" };
-        File.WriteAllBytes(Path.Combine(directory.FullName,"launcher-consent.v1"), [1]);
+        File.WriteAllBytes(Path.Combine(directory.FullName,MainWindow.LauncherConsentFileName), [1]);
         var service = new Service();
         var window = new MainWindow(directory.FullName,settings,service) { Width = 831, Height = 555 };
         window.SetRenderScaling(scale);
