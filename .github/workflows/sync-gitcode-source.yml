@@ -1,0 +1,33 @@
+name: Synchronize source to GitCode
+
+on:
+  workflow_dispatch:
+    inputs:
+      sourceCommit:
+        description: Reviewed GitHub main commit SHA
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: gitcode-release-mirror
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    if: github.repository_id == '1495679693' && github.ref == 'refs/heads/main' && inputs.sourceCommit == github.sha
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Check out the reviewed source
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Synchronize public source refs
+        env:
+          EXPECTED_SOURCE_COMMIT: ${{ inputs.sourceCommit }}
+          GITCODE_TOKEN: ${{ secrets.GITCODE_TOKEN }}
+        run: python3 .github/release/sync-gitcode-source.py

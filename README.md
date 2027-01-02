@@ -6,8 +6,11 @@
 
 <p align="center"><strong>A few things I wanted in PCL, one small change at a time.</strong></p>
 <p align="center"><a href="https://github.com/J1mmyGu0/JimmCL/releases/latest">Download on GitHub</a> · <a href="https://gitcode.com/J1mmyGu0/JimmCL/releases">GitCode mirror</a> · <a href="https://github.com/J1mmyGu0/JimmCL/issues">Report an issue</a></p>
+<p align="center"><a href="https://jimmcl.yjlt.top/">Official website</a> · QQ group <strong>1135741043</strong></p>
 
-JimmCL is a Minecraft Java Edition launcher for Windows, macOS and Linux. **叶满径** maintains this independent fork of [Plain Craft Launcher](https://github.com/Meloong-Git/PCL) by **龙腾猫跃**. **Version 2.0 moves the desktop interface to Avalonia** and keeps support for existing Minecraft folders, saves and per-instance isolation.
+Jimm Craft Launcher (JimmCL) is a Minecraft Java Edition launcher for Windows, macOS and Linux. **叶满径** independently maintains JimmCL, which includes code and assets from [Plain Craft Launcher](https://github.com/Meloong-Git/PCL) by **龙腾猫跃**. **Version 2.0 moves the desktop interface to Avalonia** and keeps support for existing Minecraft folders, saves and per-instance isolation.
+
+JimmCL is unofficial and is neither approved by nor affiliated with Mojang or Microsoft.
 
 **[v2.0.006](https://github.com/J1mmyGu0/JimmCL/releases/latest) · Windows x64 (EXE, .NET 10) · macOS (Apple silicon and Intel) · Linux x64 & ARM64**
 
@@ -84,4 +87,4 @@ Screenshots use sample players, messages and game data. Community cards depend o
 
 Original author **龙腾猫跃** · [Support PCL](https://meloong.com/afd/a/LTCat) · Contributing developer **HerobrineXia**
 
-Thanks to MeloongCore, Terracotta (Burning_TNT), EasyTier, BMCLAPI, MC 百科 and all contributors. Patrick’s PCL hexagon icon inspired the J logo. Original credits and [licenses](LICENCE) are preserved. Please report JimmCL issues in this repository.
+Thanks to MeloongCore, Terracotta (Burning_TNT), EasyTier, BMCLAPI, MC 百科 and all contributors. Patrick’s PCL hexagon icon inspired the J logo. See the [licensing and third-party notices](LICENSING.md) for the scope of MIT + NO CLAUDE (MITNC-1.0). Please report JimmCL issues in this repository.

@@ -12,6 +12,8 @@ After verifying the GitHub release, request the mirror in `.github/release/gitco
 
 ## Optional source sync
 
+Run **Synchronize source to GitCode** from GitHub Actions with the reviewed GitHub main commit SHA for a source-only sync. The workflow fast-forwards GitCode main and jimmcl-legacy and adds missing GitHub tags. Existing GitCode tags retain their original commits. Development branches are excluded. Releases and attachments stay in their separate publishing workflow.
+
 For an explicitly requested source update, also set `sourceCommit` to the exact commit in `release-manifest.json`. This requires GitCode repository write access. A push to GitHub main with this request fast-forwards GitCode main, copies the release tag and verifies both references before mirroring the packages. A divergent branch or a conflicting tag stops the sync. Never force-push to resolve a mismatch.
 
 Omit `sourceCommit` for a release-only request. GitCode then reuses its local tag or creates one on its default branch. The GitHub tag always identifies the source for the binaries.
