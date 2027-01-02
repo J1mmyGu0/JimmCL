@@ -7,6 +7,7 @@
 <p align="center"><strong>把自己想用的小功能塞進 PCL，慢慢改成順手的樣子喵</strong></p>
 <p align="center"><a href="https://github.com/J1mmyGu0/JimmCL/releases/latest">GitHub 下載</a>　·　<a href="https://gitcode.com/J1mmyGu0/JimmCL/releases">GitCode 下載</a>　·　<a href="https://github.com/J1mmyGu0/JimmCL/issues">回報問題</a></p>
 <p align="center"><a href="https://jimmcl.yjlt.top/">官方網站</a> · QQ 群 <strong>1135741043</strong></p>
+<p align="center"><a href="LICENSE.md#简体中文版">JimmCL 原始碼授權 1.0</a> · <a href="docs/PCL-LICENSE">PCL 分發有限許可</a> · <a href="LICENSE.md">各元件適用哪份授權？</a></p>
 
 Jimm Craft Launcher (JimmCL) 是由 **叶满径** 獨立維護的 Minecraft Java 版啟動器，部分程式碼和資源來自 **龙腾猫跃** 開發的 [Plain Craft Launcher](https://github.com/Meloong-Git/PCL)。**2.0 已將桌面介面移植到 Avalonia**，可以繼續使用原有的遊戲資料夾、存檔和版本隔離設定。
 

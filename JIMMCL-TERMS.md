@@ -6,7 +6,7 @@ JimmCL 使用条款 · 第 2 版
 JimmCL 是叶满径基于 Plain Craft Launcher（PCL）公开源码独立修改、维护和发布的第三方改版，不是 PCL 官方发行版。本项目的修改、打包、发布和支持由 JimmCL 维护者负责；PCL 原作者龙腾猫跃未参与或为本改版背书。遇到本改版的问题，请前往 https://github.com/J1mmyGu0/JimmCL/issues，不要提交到 PCL 上游仓库。
 
 2. 原协议与第三方内容
-使用所含 PCL 组件时，应遵守原 PCL 用户协议、免责声明、PCL 分发有限许可及适用的第三方许可，具体适用范围以各原文为准。PCL 协议原文：https://shimo.im/docs/rGrd8pY8xWkt6ryW 。源码仓库保留 PCL 原始 LICENCE，并在 https://github.com/J1mmyGu0/JimmCL/blob/main/LICENSING.md 列出第三方许可与声明。本说明不替代上游条款，不代表原作者授权或认可本改版，也不授予超出原许可的权利。重新分发前应自行确认适用许可要求。
+使用所含 PCL 组件时，应遵守原 PCL 用户协议、免责声明、PCL 分发有限许可及适用的第三方许可，具体适用范围以各原文为准。PCL 协议原文：https://shimo.im/docs/rGrd8pY8xWkt6ryW 。源码仓库在 docs/PCL-LICENSE 保留 PCL 原始许可声明，并在 https://github.com/J1mmyGu0/JimmCL/blob/main/LICENSING.md 列出第三方许可与声明。本说明不替代上游条款，不代表原作者授权或认可本改版，也不授予超出原许可的权利。重新分发前应自行确认适用许可要求。
 
 3. 合法使用与资源分发
 请遵守适用法律、Minecraft/Microsoft 账号与服务规则，以及 Mod、整合包、资源包、音乐和图片等内容的许可。请支持并使用合法取得的游戏，不利用本软件侵害他人权益。导出、上传或分享整合包前，应确认其中资源允许相应分发；打包功能本身不授予资源分发权。
@@ -42,7 +42,7 @@ JimmCL terms of use · Revision 2
 JimmCL is a third-party modification of the public Plain Craft Launcher (PCL) source, independently modified, maintained and distributed by 叶满径. It is not an official PCL release. JimmCL's maintainer handles this modification, its packages and support. Original PCL author 龙腾猫跃 did not develop or endorse this modification. Report JimmCL problems at https://github.com/J1mmyGu0/JimmCL/issues, not in the upstream PCL repository.
 
 2. Upstream agreements and third-party components
-Use of included PCL components remains subject to the original PCL user agreement, disclaimer, limited distribution license and applicable third-party licenses. Each original document determines its scope. PCL's agreement is at https://shimo.im/docs/rGrd8pY8xWkt6ryW . The source repository preserves the original PCL LICENCE and indexes the applicable third-party notices at https://github.com/J1mmyGu0/JimmCL/blob/main/LICENSING.md . These additional terms do not replace upstream terms, imply upstream authorization or endorsement, or grant rights beyond the original licenses. Check the applicable requirements before redistributing.
+Use of included PCL components remains subject to the original PCL user agreement, disclaimer, limited distribution license and applicable third-party licenses. Each original document determines its scope. PCL's agreement is at https://shimo.im/docs/rGrd8pY8xWkt6ryW . The source repository preserves the original PCL notice at docs/PCL-LICENSE and indexes the applicable third-party notices at https://github.com/J1mmyGu0/JimmCL/blob/main/LICENSING.md . These additional terms do not replace upstream terms, imply upstream authorization or endorsement, or grant rights beyond the original licenses. Check the applicable requirements before redistributing.
 
 3. Lawful use and resource distribution
 Follow applicable law, Minecraft/Microsoft account and service rules, and the licenses of mods, modpacks, resource packs, music and images. Support legitimately acquired games and respect others' rights. Before exporting or sharing a pack, check that its contents permit the intended distribution. The export feature does not grant distribution rights.
