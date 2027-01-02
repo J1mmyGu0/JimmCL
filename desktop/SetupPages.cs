@@ -785,7 +785,63 @@ public sealed partial class MainWindow
             Click(T("导入设置", "Import settings", "匯入設定"),Pending)),new Thickness(25,40,25,20));
         var animations = SetupCombo([T("正常","Normal","正常"), T("关闭","Off","關閉")],
             S.Animations ? 0 : 1, i => { S.Animations = i == 0; ReloadSetup(); });
-        var pane = SetupRows((T("动画速度", "Animation speed", "動畫速度"), animations));
+        var storageLabels = new[]
+        {
+            T("可执行文件旁（便携）", "Beside executable (portable)", "可執行檔旁（可攜）"),
+            T("当前用户共享", "Shared by this user", "目前使用者共享"),
+            T("本机所有用户共享", "Shared by all users on this device", "本機所有使用者共享"),
+        };
+        int StorageIndex(ConfigStorageMode value) => value switch
+        {
+            ConfigStorageMode.Portable => 0,
+            ConfigStorageMode.Machine => 2,
+            _ => 1,
+        };
+        ConfigStorageMode StorageModeAt(int value) => value switch
+        {
+            0 => ConfigStorageMode.Portable,
+            2 => ConfigStorageMode.Machine,
+            _ => ConfigStorageMode.User,
+        };
+        var storageLocation = SetupCombo(storageLabels, StorageIndex(ctx.StorageMode));
+        int appliedStorage = storageLocation.SelectedIndex;
+        bool selectingStorage = false;
+        storageLocation.SelectionChanged += (_, _) =>
+        {
+            if (selectingStorage || storageLocation.SelectedIndex < 0 ||
+                storageLocation.SelectedIndex == appliedStorage) return;
+            int chosen = storageLocation.SelectedIndex;
+            ConfigStorageMode mode = StorageModeAt(chosen);
+            try
+            {
+                var change = ConfigStorage.SwitchMode(mode, ctx.Data, S);
+                appliedStorage = chosen;
+                string message = change.Copied
+                    ? T($"已切换为「{storageLabels[chosen]}」，并复制了当前配置和凭据。请重启 JimmCL 使新目录生效。",
+                        $"Switched to \"{storageLabels[chosen]}\" and copied the current settings and credentials. Restart JimmCL to use the new directory.",
+                        $"已切換為「{storageLabels[chosen]}」，並複製目前設定和憑據。請重新啟動 JimmCL 使新目錄生效。")
+                    : change.DestinationHadSettings
+                        ? T($"已选择「{storageLabels[chosen]}」；目标目录已有配置，未覆盖它。请重启 JimmCL 使新目录生效。",
+                            $"Selected \"{storageLabels[chosen]}\". That directory already has settings; they were not overwritten. Restart JimmCL to use it.",
+                            $"已選擇「{storageLabels[chosen]}」；目標目錄已有設定，未覆寫它。請重新啟動 JimmCL 使新目錄生效。")
+                        : T($"已选择「{storageLabels[chosen]}」。请重启 JimmCL 使新目录生效。",
+                            $"Selected \"{storageLabels[chosen]}\". Restart JimmCL to use the new directory.",
+                            $"已選擇「{storageLabels[chosen]}」。請重新啟動 JimmCL 使新目錄生效。");
+                Report(message, HintKind.Green);
+            }
+            catch (Exception ex)
+            {
+                selectingStorage = true;
+                try { storageLocation.SelectedIndex = appliedStorage; }
+                finally { selectingStorage = false; }
+                Report(T($"无法使用此配置目录：{ex.Message}",
+                    $"This configuration directory cannot be used: {ex.Message}",
+                    $"無法使用此設定目錄：{ex.Message}"), HintKind.Red);
+            }
+        };
+        var pane = SetupRows(
+            (T("配置目录位置", "Configuration directory", "設定目錄位置"), storageLocation),
+            (T("动画速度", "Animation speed", "動畫速度"), animations));
         pane.Margin = new Thickness(25,0,25,15);
         return SetupScroll(25, DownloadSettings(), CommunitySettings(), NotificationSettings(), launcher, MyCard.Collapsible(T("调试选项","Debug options","偵錯選項"),pane));
     }

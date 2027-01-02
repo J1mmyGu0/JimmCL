@@ -38,6 +38,12 @@ internal static class LayoutTests
         {
             UseHeadlessDrawing = false, OverlayPopups = true, ShouldRenderOnUIThread = true
         }).SetupWithoutStarting();
+        if (args.Contains("--config-storage-only"))
+        {
+            ConfigStorageChecks.Run(Require);
+            Console.WriteLine($"PASS {checks} config storage assertions");
+            return;
+        }
         if (args.Contains("--profile-glass-only"))
         {
             ProfileGlassChecks.Run(Require);
@@ -322,6 +328,7 @@ internal static class LayoutTests
             Console.WriteLine($"PASS {checks} social assertions");
             return;
         }
+        ConfigStorageChecks.Run(Require);
         StartupSettingsChecks.Run(Require);
         var diagnostic = StartupTrace.Describe(new Exception("outer-private",new IOException("path-private")));
         Require(diagnostic.Contains(nameof(IOException)) && !diagnostic.Contains("private"),"startup log must omit messages");

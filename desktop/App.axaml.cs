@@ -15,11 +15,39 @@ namespace JimmCL.Desktop;
 
 internal static class Program
 {
+    internal static string? StartupDataOverride;
+
     [STAThread]
     public static int Main(string[] args)
     {
         if (args.Length == 1 && args[0].Equals("--unregister-protocol", StringComparison.OrdinalIgnoreCase))
             return JimmProtocolRegistration.Unregister() ? 0 : 1;
+        string? isolatedData = ConfigStorage.ExplicitIsolationDirectory();
+        var forwardedArgs = new List<string>();
+        for (int i = 0; i < args.Length; i++)
+        {
+            if (args[i].Equals("--data-dir", StringComparison.OrdinalIgnoreCase) && i + 1 < args.Length)
+            {
+                isolatedData = args[++i];
+                continue;
+            }
+            if (args[i].StartsWith("--data-dir=", StringComparison.OrdinalIgnoreCase))
+            {
+                isolatedData = args[i]["--data-dir=".Length..];
+                continue;
+            }
+            forwardedArgs.Add(args[i]);
+        }
+        if (!string.IsNullOrWhiteSpace(isolatedData))
+        {
+            try { StartupDataOverride = Path.GetFullPath(isolatedData); }
+            catch (Exception ex) when (ex is ArgumentException or NotSupportedException or PathTooLongException)
+            {
+                Console.Error.WriteLine("Invalid --data-dir path: " + ex.Message);
+                return 2;
+            }
+        }
+        string[] forwarded = forwardedArgs.ToArray();
         using var instance = new Mutex(true, "JimmCL.Desktop." + Environment.UserName, out bool first);
         if (!first)
         {
@@ -47,10 +75,10 @@ internal static class Program
             app.With(new MacOSPlatformOptions { ShowInDock = true });
 #endif
         StartupTrace.Step("platform");
-        JimmProtocolRuntime.StartHosting(args);
+        JimmProtocolRuntime.StartHosting(forwarded);
         try
         {
-            int status = app.StartWithClassicDesktopLifetime(args);
+            int status = app.StartWithClassicDesktopLifetime(forwarded);
             StartupTrace.Step("exit " + status);
             return status;
         }
@@ -104,9 +132,17 @@ public partial class App : Application
     internal static void StartDesktop(IClassicDesktopStyleApplicationLifetime desktop,string? data = null)
     {
         StartupTrace.Step("data-folder");
+        data ??= Program.StartupDataOverride;
+        ConfigStorageMode storageMode = ConfigStorageMode.User;
         try
         {
-            data = data == null ? LocalState.DataFolder() : Directory.CreateDirectory(data).FullName;
+            if (data == null)
+            {
+                storageMode = ConfigStorage.ReadBootstrap();
+                data = ConfigStorage.Layout(storageMode).DataDirectory;
+            }
+            data = Directory.CreateDirectory(data).FullName;
+            LocalState.ActiveDataDirectory = data;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
@@ -130,13 +166,13 @@ public partial class App : Application
             return;
         }
         StartupTrace.Step("settings");
-        var settings = LocalState.Load(data);
+        var settings = LocalState.Load(data, storageMode);
         StartupTrace.Step("splash");
         var splash = StartupLogo.TryCreate(settings);
         MainWindow CreateMain()
         {
             StartupTrace.Step("main-window");
-            var main = new MainWindow(data,settings);
+            var main = new MainWindow(data, settings, storageMode: storageMode);
             main.PrepareFirstPage();
             main.Opened += (_,_) =>
             {
