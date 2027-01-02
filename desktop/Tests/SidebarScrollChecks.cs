@@ -116,9 +116,14 @@ internal static class SidebarScrollChecks
                 double remaining = menu.Extent.Height - menu.Viewport.Height - menu.Offset.Y;
                 require(gap >= 5 && Math.Abs(remaining) < 1 && last.IsEffectivelyEnabled,
                     $"{tag}-{stage} last item clears frame, gap={gap}, remaining={remaining}, extent={menu.Extent.Height}, viewport={menu.Viewport.Height}");
-                var bar = menu.GetTemplateDescendants().OfType<ScrollBar>().Single(c => c.IsVisible);
-                double right = bar.TranslatePoint(new Point(bar.Bounds.Width,0),frame)!.Value.X;
-                require(right <= frame.Bounds.Width+.5,$"{tag}-{stage} scrollbar stays inside the frame, overhang={right-frame.Bounds.Width}");
+                var bar = menu.GetTemplateDescendants().OfType<ScrollBar>()
+                    .Single(c => c.Orientation == Avalonia.Layout.Orientation.Vertical);
+                require(bar.IsEffectivelyVisible == !glass, $"{tag}-{stage} vertical scrollbar visibility");
+                if (!glass)
+                {
+                    double right = bar.TranslatePoint(new Point(bar.Bounds.Width,0),frame)!.Value.X;
+                    require(right <= frame.Bounds.Width+.5,$"{tag}-{stage} scrollbar stays inside the frame, overhang={right-frame.Bounds.Width}");
+                }
             }
             foreach (bool compact in new[] { false,true })
             {

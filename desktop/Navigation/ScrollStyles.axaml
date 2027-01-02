@@ -244,4 +244,8 @@
             </Transitions>
         </Setter>
     </Style>
+    <!-- Keep the ScrollViewer's extent and scrolling behavior in Liquid Glass. -->
+    <Style Selector="Window.liquid ScrollBar:vertical">
+        <Setter Property="IsVisible" Value="False" />
+    </Style>
 </Styles>
