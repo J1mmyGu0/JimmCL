@@ -202,6 +202,9 @@ public sealed class DesktopContext : IDisposable
         new GameEngine(Root).InstallAsync(version,owner.TaskProgress(),ct);
     public Task<string> InstallLoaderAsync(string mcId, string loader, string loaderVersion, CancellationToken ct) =>
         new GameEngine(Root).InstallLoaderAsync(mcId,loader,loaderVersion,owner.TaskProgress(),ct);
+    internal Task<VersionRepairResult> RepairVersionAsync(GameEngine.InstalledVersion version, CancellationToken ct) =>
+        VersionRepairRegistry.Default.RunAsync(version.RepairKey,
+            VersionRepairRegistry.Context(Root, version), owner.TaskProgress(), ct);
 
     public async Task<string?> ChooseFileAsync() =>
         (await owner.StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions { AllowMultiple = false })).FirstOrDefault()?.TryGetLocalPath();

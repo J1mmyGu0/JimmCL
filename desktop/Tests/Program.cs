@@ -47,6 +47,13 @@ internal static class LayoutTests
         {
             UseHeadlessDrawing = false, OverlayPopups = true, ShouldRenderOnUIThread = true
         }).SetupWithoutStarting();
+        if (args.Contains("--version-repair-only"))
+        {
+            VersionRepairChecks.Run(Require);
+            VersionRepairChecks.RunWindow(Require);
+            Console.WriteLine($"PASS {checks} version repair assertions");
+            return;
+        }
         if (args.Contains("--extra-loaders-only"))
         {
             ExtraLoaderChecks.Run(Require);
@@ -606,6 +613,8 @@ internal static class LayoutTests
         StartupSettingsChecks.Run(Require);
         ExtraLoaderChecks.Run(Require);
         ExtraLoaderChecks.RunWindow(Require);
+        VersionRepairChecks.Run(Require);
+        VersionRepairChecks.RunWindow(Require);
         if (args.Contains("--extra-loaders-only")) { Console.WriteLine("Extra loader checks passed."); return; }
         var diagnostic = StartupTrace.Describe(new Exception("outer-private",new IOException("path-private")));
         Require(diagnostic.Contains(nameof(IOException)) && !diagnostic.Contains("private"),"startup log must omit messages");
