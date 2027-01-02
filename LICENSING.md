@@ -2,6 +2,8 @@
 
 ## English
 
+- **JimmCL original material.** [MIT + NO CLAUDE (MITNC-1.0)](LICENSES/MITNC-1.0.txt) applies to original JimmCL code, documentation and assets only to the extent of the copyrights held by 叶满径. Existing grants and file-specific terms continue to apply. In a mixed file, the MITNC grant covers only 叶满径's original contributions. The project marks confirmed files such as [PlayStatistics.cs](desktop/PlayStatistics.cs) and [its tests](desktop/Tests/PlayStatisticsChecks.cs). MITNC-1.0 is a source-available license. See the [repository policy on Claude](CLAUDE.md).
+
 Jimm Craft Launcher (PCL-JimmCL) is independently maintained by 叶满径 and includes code and assets from [Plain Craft Launcher](https://github.com/Meloong-Git/PCL), created by 龙腾猫跃. [Support the original author](https://meloong.com/afd/a/LTCat).
 
 - **PCL source and assets.** The original [`LICENCE`](LICENCE) links to the [PCL Limited Distribution License](https://shimo.im/docs/rGrd8pY8xWkt6ryW#anchor-X0bo) and the upstream guidance for using its repository. The copy within the imported tree is at [`upstream/LICENCE`](upstream/LICENCE).
@@ -11,6 +13,8 @@ Jimm Craft Launcher (PCL-JimmCL) is independently maintained by 叶满径 and in
 JimmCL is unofficial and is neither approved by nor affiliated with Mojang or Microsoft. Refer to the [Minecraft Usage Guidelines](https://www.minecraft.net/en-us/usage-guidelines) for use of the Minecraft name and assets.
 
 ## 简体中文
+
+- **JimmCL 原创内容。** [MIT + NO CLAUDE（MITNC-1.0）](LICENSES/MITNC-1.0.txt) 仅适用于叶满径拥有著作权的 JimmCL 原创代码、文档及资源。既有授权和文件单独标注的条款继续有效。混合文件中的 MITNC 授权仅覆盖叶满径的原创贡献。已核对并标注的文件包括[游玩统计](desktop/PlayStatistics.cs)和[相应测试](desktop/Tests/PlayStatisticsChecks.cs)。MITNC-1.0 是源码可见许可。仓库另有 [Claude 使用规则](CLAUDE.md)。
 
 Jimm Craft Launcher（PCL-JimmCL）由叶满径独立维护，部分代码和资源来自龙腾猫跃开发的 [Plain Craft Launcher](https://github.com/Meloong-Git/PCL)。[赞助原作者](https://meloong.com/afd/a/LTCat)。
 

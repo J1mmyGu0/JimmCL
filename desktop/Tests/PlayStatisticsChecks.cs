@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 叶满径
+// SPDX-License-Identifier: LicenseRef-MITNC-1.0
+
 using System.Diagnostics;
 using System.Text.Json;
 using JimmCL.Desktop;

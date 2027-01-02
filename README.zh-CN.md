@@ -89,4 +89,4 @@ xattr -dr com.apple.quarantine "/Applications/JimmCL.app"
 
 原作者 **龙腾猫跃** · [支持 PCL](https://meloong.com/afd/a/LTCat) · 协力开发者 **HerobrineXia**
 
-感谢 MeloongCore、Terracotta（Burning_TNT）、EasyTier、BMCLAPI、MC 百科和所有贡献者。J 图标参考了 Patrick 的 PCL 六边形图标。保留原始署名和[许可与第三方声明](LICENSING.md)。JimmCL 由叶满径独立维护，遇到问题请在本仓库反馈喵
+感谢 MeloongCore、Terracotta（Burning_TNT）、EasyTier、BMCLAPI、MC 百科和所有贡献者。J 图标参考了 Patrick 的 PCL 六边形图标。原始署名和 MIT + NO CLAUDE（MITNC-1.0）的适用范围见[许可与第三方声明](LICENSING.md)。JimmCL 由叶满径独立维护，遇到问题请在本仓库反馈喵
