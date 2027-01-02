@@ -60,8 +60,8 @@
     <Content Include="../upstream/Plain Craft Launcher 2/Images/Skins/*.*" Link="Images/Skins/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="../upstream/Plain Craft Launcher 2/Images/Branding/*.*" Exclude="$(ApplicationIcon)" Link="Images/Branding/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="../LICENCE;../JIMMCL-TERMS.md" Link="%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
-    <Content Include="../LICENSING.md" Link="LICENSING.md" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
-    <Content Include="../LICENSES/MITNC-1.0.txt" Link="LICENSES/MITNC-1.0.txt" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="../LICENSE.md;../LICENSING.md" Link="%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="../LICENSES/MITNC-1.0.txt;../LICENSES/LicenseRef-JimmCL-Source-1.0.txt" Link="LICENSES/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <EmbeddedResource Include="../upstream/PCLCS/Resource/WikiEntries.txt" LogicalName="JimmCL.Resources.WikiEntries.txt" />
     <EmbeddedResource Include="../upstream/Plain Craft Launcher 2/Resources/Toolbox.Cave.json" LogicalName="JimmCL.Toolbox.Cave.json" />
     <Content Include="ThirdParty/Community/Blocks/*.png" Link="Images/Blocks/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />

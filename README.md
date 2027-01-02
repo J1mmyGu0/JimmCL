@@ -87,4 +87,4 @@ Screenshots use sample players, messages and game data. Community cards depend o
 
 Original author **龙腾猫跃** · [Support PCL](https://meloong.com/afd/a/LTCat) · Contributing developer **HerobrineXia**
 
-Thanks to MeloongCore, Terracotta (Burning_TNT), EasyTier, BMCLAPI, MC 百科 and all contributors. Patrick’s PCL hexagon icon inspired the J logo. See the [licensing and third-party notices](LICENSING.md) for the scope of MIT + NO CLAUDE (MITNC-1.0). Please report JimmCL issues in this repository.
+Thanks to MeloongCore, Terracotta (Burning_TNT), EasyTier, BMCLAPI, MC 百科 and all contributors. Patrick’s PCL hexagon icon inspired the J logo. See the [JimmCL Source License 1.0](LICENSE.md) and [licensing and third-party notices](LICENSING.md). Please report JimmCL issues in this repository.

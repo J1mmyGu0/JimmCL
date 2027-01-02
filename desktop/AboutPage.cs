@@ -242,6 +242,9 @@ public sealed partial class MainWindow
         Add(new("Plain Craft Launcher",T("原作者龙腾猫跃。适用《PCL 分发有限许可》。",
             "Original author 龙腾猫跃. PCL Limited Distribution License.","原作者龙腾猫跃。適用《PCL 分發有限許可》。"),
             AboutPcl,"https://shimo.im/docs/rGrd8pY8xWkt6ryW"));
+        Add(new("JimmCL",T("JimmCL 源码许可 1.0 适用于明确标注的原创内容。",
+            "JimmCL Source License 1.0 covers explicitly marked original material.","JimmCL 原始碼授權 1.0 適用於明確標註的原創內容。"),
+            "https://github.com/J1mmyGu0/JimmCL","https://github.com/J1mmyGu0/JimmCL/blob/main/LICENSE.md"));
         Add(new("PCL Community Edition","Copyright © PCL Community Edition contributors\nApache License, Version 2.0.",AboutCommunity,AboutApache));
         host.Children.Add(Text(T("原版 PCL 的第三方声明","Third-party notices from the original PCL","原版 PCL 的第三方聲明"),17));
         foreach (var entry in OriginalAboutCredits) Add(entry);
