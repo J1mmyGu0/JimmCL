@@ -133,6 +133,7 @@ public partial class App : Application
     {
         StartupTrace.Step("data-folder");
         data ??= Program.StartupDataOverride;
+        bool storageModeLocked = data is not null;
         ConfigStorageMode storageMode = ConfigStorageMode.User;
         try
         {
@@ -172,7 +173,7 @@ public partial class App : Application
         MainWindow CreateMain()
         {
             StartupTrace.Step("main-window");
-            var main = new MainWindow(data, settings, storageMode: storageMode);
+            var main = new MainWindow(data, settings, storageMode: storageMode, storageModeLocked: storageModeLocked);
             main.PrepareFirstPage();
             main.Opened += (_,_) =>
             {

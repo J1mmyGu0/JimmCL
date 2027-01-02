@@ -805,6 +805,11 @@ public sealed partial class MainWindow
         };
         var storageLocation = SetupCombo(storageLabels, StorageIndex(ctx.PendingStorageMode ?? ctx.StorageMode));
         storageLocation.Name = "ComboStorageMode";
+        storageLocation.IsEnabled = !ctx.StorageModeLocked;
+        if (ctx.StorageModeLocked)
+            ToolTip.SetTip(storageLocation, T("当前通过 --data-dir 或 JIMMCL_DATA_DIR 使用隔离目录，不能在这里切换配置位置。",
+                "This session uses an isolated directory via --data-dir or JIMMCL_DATA_DIR, so its storage location cannot be changed here.",
+                "目前透過 --data-dir 或 JIMMCL_DATA_DIR 使用隔離目錄，不能在這裡切換設定位置。"));
         int appliedStorage = storageLocation.SelectedIndex;
         bool selectingStorage = false;
         storageLocation.SelectionChanged += (_, _) =>

@@ -23,6 +23,7 @@ public sealed class DesktopContext : IDisposable
     public DesktopSettings Settings { get; }
     public string Data { get; }
     internal ConfigStorageMode StorageMode { get; }
+    internal bool StorageModeLocked { get; }
     internal ConfigStorageMode? PendingStorageMode { get; set; }
     internal PlayStatistics Statistics { get; }
     public CredentialVault Vault { get; }
@@ -122,10 +123,11 @@ public sealed class DesktopContext : IDisposable
         : this(window, dataDirectory, initial, null, ConfigStorageMode.User) { }
 
     internal DesktopContext(MainWindow window, string? dataDirectory, DesktopSettings? initial, HttpMessageHandler? handler,
-        ConfigStorageMode storageMode = ConfigStorageMode.User)
+        ConfigStorageMode storageMode = ConfigStorageMode.User, bool storageModeLocked = false)
     {
         owner = window;
         StorageMode = storageMode;
+        StorageModeLocked = storageModeLocked;
         Http = new(handler ?? new SocketsHttpHandler
         {
             AutomaticDecompression = System.Net.DecompressionMethods.All,

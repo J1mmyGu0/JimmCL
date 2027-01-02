@@ -467,7 +467,6 @@ internal static class LocalState
         if (!MergeFile(path, settings.LoadedSettingsJson, ours, out var merged, conflicts, backups, ref unsupported))
             return;
         var next = JsonSerializer.Deserialize<DesktopSettings>(SerializeNode(merged), Options) ?? new DesktopSettings();
-        next.RepairLoadedValues();
         next.Normalize(data);
         settings.CopyFrom(next);
         settings.Normalize(data);
@@ -488,7 +487,6 @@ internal static class LocalState
         var full = SettingsNode(settings);
         foreach (var pair in merged) full[pair.Key] = pair.Value?.DeepClone();
         var next = JsonSerializer.Deserialize<DesktopSettings>(SerializeNode(full), Options) ?? new DesktopSettings();
-        next.RepairLoadedValues();
         next.Normalize(data);
         settings.CopyFrom(next);
         settings.Normalize(data);
@@ -508,7 +506,6 @@ internal static class LocalState
         var full = SettingsNode(settings);
         foreach (var pair in merged) full[pair.Key] = pair.Value?.DeepClone();
         var next = JsonSerializer.Deserialize<DesktopSettings>(SerializeNode(full), Options) ?? new DesktopSettings();
-        next.RepairLoadedValues();
         next.Normalize(data);
         settings.CopyFrom(next);
         settings.Normalize(data);

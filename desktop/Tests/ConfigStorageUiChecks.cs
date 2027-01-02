@@ -19,7 +19,8 @@ internal static class ConfigStorageUiChecks
                 Language = "zh-CN", Theme = 42, UpdateMode = 2, Animations = false,
                 ShowStartupLogo = false, Root = Path.Combine(root.FullName, "game"),
             };
-            window = new MainWindow(root.FullName, settings) { Width = 1000, Height = 700 };
+            window = new MainWindow(root.FullName, settings, storageMode: ConfigStorageMode.User,
+                storageModeLocked: true) { Width = 1000, Height = 700 };
             window.Show();
             void Pump()
             {
@@ -41,6 +42,8 @@ internal static class ConfigStorageUiChecks
             require(storage != null, "Settings → Other must expose the config directory selector");
             require(storage!.ItemCount == 3 && storage.SelectedIndex == 1,
                 "the config directory selector must list three modes and select current-user mode by default");
+            require(!storage.IsEnabled,
+                "an explicit --data-dir/isolation session must lock the storage-location selector");
             require(storage.Items[0]?.ToString() == "可执行文件旁（便携）" &&
                 storage.Items[1]?.ToString() == "当前用户共享" &&
                 storage.Items[2]?.ToString() == "本机所有用户共享",
