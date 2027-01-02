@@ -169,7 +169,8 @@ internal static class ProfilePageChecks
             });
             var page = Find<ScrollViewer>("MyProfilePage");
             var face = Find<Image>("MyProfileFace");
-            var cards = page.GetVisualDescendants().OfType<MyCard>().ToArray();
+            var cards = page.GetVisualDescendants().OfType<MyCard>()
+                .Where(card => card.Name?.StartsWith("ProfileCard",StringComparison.Ordinal) == true).ToArray();
             if (frames == null) Capture(sample ? "sample" : "offline-"+language);
             window.MouseMove(new Point(window.Width/2,100)); Pump(sample ? 500 : 50);
             clock.Stop();
@@ -203,6 +204,28 @@ internal static class ProfilePageChecks
                 galleryEntry.GetVisualDescendants().OfType<TextBlock>().Any(t => t.Text == subtitle) &&
                 galleryEntry.Classes.Contains("surface") && !Visible<Control>().Any(c => c.Name == "ProfileGalleryGlass"),
                 "plain profile keeps its gallery button and matching localized caption and tooltip");
+            var galleryCard = Find<MyCard>("ProfileGalleryCard");
+            require(galleryEntry?.Parent is Border { Background: ISolidColorBrush { Color.A: > 0 } } surface &&
+                galleryCard.Child == galleryEntry && galleryCard.Bounds.Size == galleryEntry.Bounds.Size &&
+                galleryEntry.Bounds.Height > 0 && galleryEntry.Bounds.Width == Find<MyCard>("ProfileCardWeek").Bounds.Width &&
+                surface.CornerRadius == galleryEntry.CornerRadius,
+                "the gallery button fills a visible, full-width card with matching corners at rest");
+            if (sample)
+            {
+                var entry = galleryEntry!;
+                var point = Center(entry);
+                window.MouseMove(point); Pump(200);
+                var hover = entry.Presenter?.Background as ISolidColorBrush;
+                require(entry.IsPointerOver && hover is { Color.A: > 0 },"hover highlights the gallery card");
+                Capture("gallery-hover");
+                window.MouseDown(point,MouseButton.Left); Pump(200);
+                require(entry.IsPressed && entry.Presenter?.Background is ISolidColorBrush pressed &&
+                    pressed.Color != hover!.Color && entry.Bounds.Size == galleryCard.Bounds.Size,
+                    "pressing the gallery changes the highlight without resizing the card");
+                Capture("gallery-pressed");
+                var away = new Point(12,70);
+                window.MouseMove(away); window.MouseUp(away,MouseButton.Left); Pump(220);
+            }
             require(Find<TextBlock>("ProfilePlayerName").Text == (sample ? "Alex" : "Player") &&
                 Matches(face,sample ? "Alex" : "Steve"),"local account portrait and name");
             require(Find<TextBlock>("ProfileJimmCLStarts").Text == (sample ? "88" : "1") &&

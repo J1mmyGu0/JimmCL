@@ -148,7 +148,14 @@ public sealed partial class MainWindow
         ToolTip.SetPlacement(globalGallery,PlacementMode.Top);
         ToolTip.SetVerticalOffset(globalGallery,-6);
         ToolTip.SetTip(globalGallery,gallerySubtitle);
-        if (!GlassFinish || S.CommunityTheme?.Material is not { } material) return globalGallery;
+        if (!GlassFinish || S.CommunityTheme?.Material is not { } material)
+        {
+            var card = new MyCard { Name = "ProfileGalleryCard", Margin = new Thickness(0,0,0,12), Child = globalGallery };
+            // The hover and pressed fills should follow the card, including custom material corners.
+            if (globalGallery.Parent is Border surface)
+                globalGallery.Bind(Button.CornerRadiusProperty,surface.GetObservable(Border.CornerRadiusProperty));
+            return card;
+        }
         // Keep the same card material behind the button in every pointer state.
         var pane = new MaterialSurface(material,NavigationColor("ColorObject2",((ISolidColorBrush)Blue).Color))
             { Name = "ProfileGalleryGlass" };
