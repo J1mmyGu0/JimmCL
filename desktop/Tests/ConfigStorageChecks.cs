@@ -115,6 +115,20 @@ internal static class ConfigStorageChecks
             }
             require(LocalState.Save(mergeDir, locked).Saved, "saving must work again once the lock is released");
 
+            string legacyDir = Path.Combine(root.FullName, "legacy-home");
+            Directory.CreateDirectory(legacyDir);
+            File.WriteAllText(Path.Combine(legacyDir, "desktop.json"),
+                """{"HomeMode":3,"HomePreset":2,"HomeCards":[{"Kind":"version"}]}""");
+            var legacy = LocalState.Load(legacyDir);
+            require(legacy.HomeMode == 0 && legacy.HomeCards.Count == 2,
+                "loading an old home preset must migrate it into an ordinary card");
+            legacy.HomeCards[1] = legacy.HomeCards[1] with { Hidden = true };
+            LocalState.Save(legacyDir, legacy);
+            var legacyAgain = LocalState.Load(legacyDir);
+            require(legacyAgain.HomeMode == 0 && legacyAgain.HomePreset == 0 &&
+                legacyAgain.HomeCards.Count == 2 && legacyAgain.HomeCards[1].Hidden,
+                "saving after migration must not resurrect legacy fields or unhide the migrated preset");
+
             string userA = Path.Combine(root.FullName, "user-a");
             string userB = Path.Combine(root.FullName, "user-b");
             Directory.CreateDirectory(userA);

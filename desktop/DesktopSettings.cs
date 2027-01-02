@@ -246,12 +246,14 @@ internal static class LocalState
     internal static DesktopSettings Load(string data, ConfigStorageMode mode, string? sharedDirectory = null) =>
         mode == ConfigStorageMode.Machine ? LoadMachine(data, sharedDirectory) : LoadFull(data);
 
-    static bool TryReadSettings(string path, bool archiveInvalid, out DesktopSettings settings, out bool fresh)
+    static bool TryReadSettings(string path, bool archiveInvalid, out DesktopSettings settings, out bool fresh,
+        out string? loadedJson)
     {
         // Earlier desktop builds only supported a manual heap. Missing AutoMemory
         // on an existing profile must keep that value, even when it was 4096.
         settings = new() { AutoMemory = true };
         fresh = false;
+        loadedJson = null;
         if (Directory.Exists(path))
         {
             settings.UnreadableProfile = true;
@@ -279,6 +281,7 @@ internal static class LocalState
             if (parsed.RootElement.TryGetProperty("SchemaVersion", out var version) &&
                 version.TryGetInt32(out int number) && number > DesktopSettings.CurrentSchemaVersion)
                 settings.UnreadableProfile = true;
+            loadedJson = ConfigDocument.ParseObject(raw).ToJsonString();
             return true;
         }
         catch (JsonException)
@@ -303,12 +306,12 @@ internal static class LocalState
     static DesktopSettings LoadFull(string data)
     {
         string path = Path.Combine(data, "desktop.json");
-        TryReadSettings(path, archiveInvalid: true, out var settings, out bool fresh);
+        TryReadSettings(path, archiveInvalid: true, out var settings, out bool fresh, out string? loadedJson);
         settings.RepairLoadedValues();
         if (!settings.UnreadableProfile && !settings.LegacyFoldersScanned && ProgramFolder(data) is { } program)
             Maintenance.LegacyGameFolders.Upgrade(settings, data, program, fresh);
         settings.Normalize(data);
-        settings.LoadedSettingsJson = Snapshot(settings);
+        settings.LoadedSettingsJson = loadedJson ?? Snapshot(settings);
         settings.LoadedSharedJson = null;
         settings.LoadedUserJson = null;
         return settings;
@@ -331,13 +334,14 @@ internal static class LocalState
         bool sharedLoaded = false;
         if (File.Exists(sharedPath))
         {
-            TryReadSettings(sharedPath, archiveInvalid: false, out settings, out _);
+            TryReadSettings(sharedPath, archiveInvalid: false, out settings, out _, out string? sharedRaw);
             baseFromShared = !settings.UnreadableProfile;
             sharedLoaded = baseFromShared;
+            if (sharedLoaded) settings.LoadedSharedJson = sharedRaw;
         }
         else if (File.Exists(privatePath))
         {
-            TryReadSettings(privatePath, archiveInvalid: false, out settings, out fresh);
+            TryReadSettings(privatePath, archiveInvalid: false, out settings, out fresh, out _);
         }
         else fresh = true;
         bool userLoaded = false;
@@ -345,17 +349,18 @@ internal static class LocalState
         {
             if (File.Exists(overlayPath))
             {
-                if (TryReadSettings(overlayPath, archiveInvalid: false, out var overlay, out _) &&
+                if (TryReadSettings(overlayPath, archiveInvalid: false, out var overlay, out _, out string? overlayRaw) &&
                     !overlay.UnreadableProfile)
                 {
                     CopyFields(settings, overlay, ConfigStorage.IsUserField);
                     MergeAdditionalData(settings, overlay);
                     userLoaded = true;
+                    settings.LoadedUserJson = overlayRaw;
                 }
                 else settings.UnreadableProfile = true;
             }
             else if (baseFromShared && File.Exists(privatePath) &&
-                     TryReadSettings(privatePath, archiveInvalid: false, out var legacyProfile, out _) &&
+                     TryReadSettings(privatePath, archiveInvalid: false, out var legacyProfile, out _, out _) &&
                      !legacyProfile.UnreadableProfile)
             {
                 // First entry into machine mode: migrate only this user's
@@ -369,8 +374,8 @@ internal static class LocalState
             Maintenance.LegacyGameFolders.Upgrade(settings, data, program, fresh);
         settings.Normalize(data);
         settings.LoadedSettingsJson = null;
-        settings.LoadedSharedJson = sharedLoaded ? SnapshotShared(settings) : null;
-        settings.LoadedUserJson = userLoaded ? SnapshotUser(settings) : null;
+        if (!sharedLoaded) settings.LoadedSharedJson = null;
+        if (!userLoaded) settings.LoadedUserJson = null;
         return settings;
     }
 
