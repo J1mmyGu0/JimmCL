@@ -541,6 +541,15 @@ internal static class LocalState
                 invalid = true;
             }
         }
+        // A caller that constructed a fresh settings object without loading
+        // this document has no base to merge with. Preserve the established
+        // API semantics (the newly supplied settings replace the document)
+        // rather than treating old values as concurrent additions.
+        if (baselineJson is null && disk is not null && !invalid)
+        {
+            merged = ours;
+            return true;
+        }
         JsonObject baseline = string.IsNullOrEmpty(baselineJson)
             ? new JsonObject() : ConfigDocument.ParseObject(Encoding.UTF8.GetBytes(baselineJson));
         if (theirs is null)

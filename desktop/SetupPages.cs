@@ -803,7 +803,8 @@ public sealed partial class MainWindow
             2 => ConfigStorageMode.Machine,
             _ => ConfigStorageMode.User,
         };
-        var storageLocation = SetupCombo(storageLabels, StorageIndex(ctx.StorageMode));
+        var storageLocation = SetupCombo(storageLabels, StorageIndex(ctx.PendingStorageMode ?? ctx.StorageMode));
+        storageLocation.Name = "ComboStorageMode";
         int appliedStorage = storageLocation.SelectedIndex;
         bool selectingStorage = false;
         storageLocation.SelectionChanged += (_, _) =>
@@ -816,6 +817,7 @@ public sealed partial class MainWindow
             {
                 var change = ConfigStorage.SwitchMode(mode, ctx.Data, S);
                 appliedStorage = chosen;
+                ctx.PendingStorageMode = mode;
                 string message = change.Copied
                     ? T($"已切换为「{storageLabels[chosen]}」，并复制了当前配置和凭据。请重启 JimmCL 使新目录生效。",
                         $"Switched to \"{storageLabels[chosen]}\" and copied the current settings and credentials. Restart JimmCL to use the new directory.",

@@ -220,10 +220,14 @@ internal static class ConfigStorageChecks
                 machineDirectory: switchMachine, bootstrapDirectory: switchBootstrap);
             var machineChange = ConfigStorage.SwitchMode(ConfigStorageMode.Machine,
                 switchPortable.DataDirectory, source, switchMachineLayout);
+            string switchOverlay = Path.Combine(switchMachineLayout.DataDirectory, "desktop.user.json");
             require(machineChange.Copied && File.Exists(Path.Combine(switchMachine, "desktop.json")) &&
                 !File.ReadAllText(Path.Combine(switchMachine, "desktop.json")).Contains("PortableUser") &&
+                File.Exists(switchOverlay) && File.ReadAllText(switchOverlay).Contains("PortableUser") &&
+                File.Exists(Path.Combine(switchMachineLayout.DataDirectory, "vault-msa-test.bin")) &&
                 ConfigStorage.ReadBootstrapMode(switchMachineLayout.BootstrapPath) == ConfigStorageMode.Machine,
-                "switching to machine mode must seed only shared preferences, not the user's account or nickname");
+                "switching to machine mode must keep identity/vault per-user and shared preferences in the machine document");
+            ConfigStorageUiChecks.Run(require);
         }
         finally
         {

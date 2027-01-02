@@ -177,6 +177,20 @@ internal static class ConfigStorage
         }
     }
 
+    static bool CopyMissingVaults(string from, string to)
+    {
+        if (!Directory.Exists(from)) return false;
+        bool copied = false;
+        foreach (string credential in Directory.EnumerateFiles(from, "vault-*.bin", SearchOption.TopDirectoryOnly))
+        {
+            string destination = Path.Combine(to, Path.GetFileName(credential));
+            if (File.Exists(destination)) continue;
+            File.Copy(credential, destination, overwrite: false);
+            copied = true;
+        }
+        return copied;
+    }
+
     internal static StorageModeChange SwitchMode(ConfigStorageMode mode, string sourceDirectory,
         DesktopSettings settings, ConfigStorageLayout? targetLayout = null)
     {
@@ -188,12 +202,22 @@ internal static class ConfigStorage
         if (mode == ConfigStorageMode.Machine)
         {
             EnsureWritableDirectory(target.SharedDirectory);
+            EnsureWritableDirectory(target.DataDirectory);
+            bool sameData = string.Equals(Path.GetFullPath(sourceDirectory), Path.GetFullPath(target.DataDirectory),
+                OperatingSystem.IsLinux() ? StringComparison.Ordinal : StringComparison.OrdinalIgnoreCase);
+            if (!sameData && CopyMissingVaults(sourceDirectory, target.DataDirectory)) copied = true;
+            var full = JsonSerializer.SerializeToNode(settings, LocalState.Options) as JsonObject
+                ?? throw new JsonException("The settings root is not an object.");
             if (!File.Exists(target.SharedSettingsPath))
             {
-                var full = JsonSerializer.SerializeToNode(settings, LocalState.Options) as JsonObject
-                    ?? throw new JsonException("The settings root is not an object.");
                 var shared = SharedSettings(full);
                 LocalState.Write(target.SharedSettingsPath, JsonSerializer.SerializeToUtf8Bytes(shared, LocalState.Options));
+                copied = true;
+            }
+            string overlay = Path.Combine(target.DataDirectory, "desktop.user.json");
+            if (!File.Exists(overlay))
+            {
+                LocalState.Write(overlay, JsonSerializer.SerializeToUtf8Bytes(UserSettings(full), LocalState.Options));
                 copied = true;
             }
         }
@@ -213,15 +237,7 @@ internal static class ConfigStorage
                 {
                     LocalState.Write(targetSettings,
                         JsonSerializer.SerializeToUtf8Bytes(settings, LocalState.Options));
-                    if (Directory.Exists(sourceDirectory))
-                    {
-                        foreach (string credential in Directory.EnumerateFiles(sourceDirectory, "vault-*.bin",
-                                     SearchOption.TopDirectoryOnly))
-                        {
-                            string destination = Path.Combine(target.DataDirectory, Path.GetFileName(credential));
-                            if (!File.Exists(destination)) File.Copy(credential, destination, overwrite: false);
-                        }
-                    }
+                    CopyMissingVaults(sourceDirectory, target.DataDirectory);
                     copied = true;
                 }
             }

@@ -23,6 +23,7 @@ public sealed class DesktopContext : IDisposable
     public DesktopSettings Settings { get; }
     public string Data { get; }
     internal ConfigStorageMode StorageMode { get; }
+    internal ConfigStorageMode? PendingStorageMode { get; set; }
     internal PlayStatistics Statistics { get; }
     public CredentialVault Vault { get; }
     public HttpClient Http { get; }
