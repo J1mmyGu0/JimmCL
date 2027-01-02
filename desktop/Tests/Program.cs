@@ -47,6 +47,12 @@ internal static class LayoutTests
         {
             UseHeadlessDrawing = false, OverlayPopups = true, ShouldRenderOnUIThread = true
         }).SetupWithoutStarting();
+        if (args.Contains("--tooltip-only"))
+        {
+            TooltipChecks.Run(Require);
+            Console.WriteLine($"PASS {checks} tooltip assertions");
+            return;
+        }
         if (args.Contains("--extra-loaders-only"))
         {
             ExtraLoaderChecks.Run(Require);
@@ -606,6 +612,7 @@ internal static class LayoutTests
         StartupSettingsChecks.Run(Require);
         ExtraLoaderChecks.Run(Require);
         ExtraLoaderChecks.RunWindow(Require);
+        TooltipChecks.Run(Require);
         if (args.Contains("--extra-loaders-only")) { Console.WriteLine("Extra loader checks passed."); return; }
         var diagnostic = StartupTrace.Describe(new Exception("outer-private",new IOException("path-private")));
         Require(diagnostic.Contains(nameof(IOException)) && !diagnostic.Contains("private"),"startup log must omit messages");
