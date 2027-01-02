@@ -57,8 +57,11 @@ internal static class ConfigDocument
             }
             if (theirsEqualsBase)
             {
-                result[key] = ourValue?.DeepClone();
-                if (!hasOurs && hasBase) result[key] = baseValue?.DeepClone();
+                // Our serializer omits some default/null properties. If that
+                // omission is the only difference from the unchanged disk
+                // document, the loaded normalization intentionally removed
+                // it; do not resurrect the old value.
+                if (hasOurs) result[key] = ourValue?.DeepClone();
                 continue;
             }
             if (hasOurs == hasTheirs && Same(ourValue, theirValue))
