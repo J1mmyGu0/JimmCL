@@ -43,7 +43,7 @@ internal static class GlassNavigationChecks
             var theme=store.Save(new(new CommunityTheme { Name="Navigation fixture",
                 WindowMaterial=new() { Kind="glass",Opacity=.3,Blur=12,CornerRadius=18 },
                 Material=new() { Kind="glass",Opacity=.55,Blur=8,CornerRadius=14 },
-                Cards=[new("custom","Navigation","<TextBlock Text=\"Local navigation fixture\"/>")"] },[]));
+                Cards=[new("custom","Navigation","<TextBlock Text='Local navigation fixture'/>")] },[]));
             store.Apply(settings,theme);
         }
         var window=new MainWindow(root.FullName,settings);
