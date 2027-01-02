@@ -15,6 +15,7 @@ public sealed partial class MainWindow
         {
             if (pageHost == null) return;
             editing = true;
+            editedItem = previous;
             heading!.Text = owner.CardName("custom");
             var name = Field(previous?.Title ?? "",T("卡片标题","Card title","卡片標題"));
             name.Name = "HomeCardTitle";
@@ -53,7 +54,7 @@ public sealed partial class MainWindow
                         { D.Line("18,9,*",owner.CardSymbol(chosen,16),new Border(),title),body } };
                     preview.Child = D.Card(content);
                     if (caption.Length > 0)
-                        draft = new("custom",caption,code.Text!,chosen,previous?.Hidden ?? false);
+                        draft = new("custom",caption,code.Text!,chosen,editedItem?.Hidden ?? false);
                 }
                 save.IsEnabled = draft != null;
             }
@@ -95,7 +96,7 @@ public sealed partial class MainWindow
             {
                 Refresh();
                 if (draft == null) return;
-                Put(draft,previous);
+                Put(draft,editedItem);
                 ShowList();
             };
             cancel.Click += (_,_) => ShowList();
@@ -127,9 +128,10 @@ public sealed partial class MainWindow
                         delete.Content = T("确认删除","Confirm","確認刪除");
                         return;
                     }
-                    int index = Index(previous);
+                    if (editedItem == null) return;
+                    int index = Index(editedItem);
                     if (index < 0) return;
-                    var existing = cards.Children.FirstOrDefault(x => ReferenceEquals(x.Tag,previous));
+                    var existing = cards.Children.FirstOrDefault(x => ReferenceEquals(x.Tag,editedItem));
                     if (existing != null) cards.Children.Remove(existing);
                     Items.RemoveAt(index);
                     Commit(null);

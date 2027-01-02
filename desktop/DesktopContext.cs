@@ -37,7 +37,7 @@ public sealed class DesktopContext : IDisposable
     string builderOverride = Environment.GetEnvironmentVariable("JIMMCL_BUILDER_MOD_API_KEY") ?? "";
     public string CurseForgeKey => string.IsNullOrWhiteSpace(curseForgeOverride) ? packaged.CurseForge.Value : curseForgeOverride;
     internal string BuilderKey => string.IsNullOrWhiteSpace(builderOverride) ? packaged.Builder.Value : builderOverride;
-    // Only the redistributable catalogue token can be used on Builder's HTTP endpoint.
+    // Only the redistributable catalogue token is sent to Builder's public API.
     internal static string PublicBuilderKey => packaged.Builder.Value;
     internal static (Lazy<string> CurseForge, Lazy<string> Builder) PackagedCatalogKeys(Func<string, Stream?> open)
     {
@@ -95,7 +95,7 @@ public sealed class DesktopContext : IDisposable
     public GameAccount Account => Accounts.Current;
     // The uploaded PNG is authoritative while the skin CDN/profile catches up.
     // Scope it to the selected account slot; never repaint another account.
-    private (string Uuid, string Credential, string TextureUrl, byte[] Png)? appliedSkin;
+    private (string Uuid, string Credential, string TextureUrl, byte[] Png, bool Slim, long UploadedAt)? appliedSkin;
     internal event Action? SkinChanged;
     internal byte[]? CurrentAppliedSkin => appliedSkin is { } skin &&
         Accounts.HasProfile && Account is { Type: "msa", AuthServer: null } &&
@@ -103,12 +103,18 @@ public sealed class DesktopContext : IDisposable
         string.Equals(Skins.MinecraftSkinClient.NormalizeUuid(Account.Uuid), skin.Uuid,
             StringComparison.OrdinalIgnoreCase) ? skin.Png : null;
     internal void ClearAppliedSkin() => appliedSkin = null;
-    internal async Task NotifySkinAppliedAsync(byte[] png, string uuid, string textureUrl, Func<bool> stillSelected)
+    // A profile read immediately after a successful upload can still return the
+    // previous texture. Never post that older PNG as a model-only change.
+    internal (byte[] Png, bool Slim)? RecentSkinUpload => appliedSkin is { } skin &&
+        Stopwatch.GetElapsedTime(skin.UploadedAt) < TimeSpan.FromSeconds(30) && CurrentAppliedSkin is { } png
+        ? (png, skin.Slim) : null;
+    internal async Task NotifySkinAppliedAsync(byte[] png, string uuid, string textureUrl, Func<bool> stillSelected, bool slim)
     {
         await Dispatcher.UIThread.InvokeAsync(() =>
         {
             if (!stillSelected()) return;
-            appliedSkin = (Skins.MinecraftSkinClient.NormalizeUuid(uuid), Settings.ProfileCredential, textureUrl, png.ToArray());
+            appliedSkin = (Skins.MinecraftSkinClient.NormalizeUuid(uuid), Settings.ProfileCredential, textureUrl, png.ToArray(),
+                slim, Stopwatch.GetTimestamp());
             Settings.ProfileSkin = textureUrl;
             Save();
             SkinChanged?.Invoke();
@@ -122,11 +128,11 @@ public sealed class DesktopContext : IDisposable
     internal DesktopContext(MainWindow window, string? dataDirectory, DesktopSettings? initial, HttpMessageHandler? handler)
     {
         owner = window;
-        Http = new(handler ?? new SocketsHttpHandler
+        Http = new(new WebPolicy.HttpsOnly(handler ?? new SocketsHttpHandler
         {
             AutomaticDecompression = System.Net.DecompressionMethods.All,
             PooledConnectionLifetime = TimeSpan.FromMinutes(8), UseCookies = false
-        }) { Timeout = TimeSpan.FromMinutes(10) };
+        })) { Timeout = TimeSpan.FromMinutes(10) };
         Data = dataDirectory == null ? LocalState.DataFolder() : Directory.CreateDirectory(dataDirectory).FullName;
         Statistics = new(Data);
         Settings = initial ?? LocalState.Load(Data);
@@ -187,6 +193,7 @@ public sealed class DesktopContext : IDisposable
         if (!Dispatcher.UIThread.CheckAccess()) { Dispatcher.UIThread.Post(() => SelectVersion(id, isolate)); return; }
         if (id is "." or ".." || id.IndexOfAny(['/','\\',':','\0']) >= 0) throw new ArgumentException(nameof(id));
         Clients.ClientPreferences.For(this).Select();
+        Accounts.IndependentClient = false;
         Settings.Version = id;
         if (isolate.HasValue) For(id).Isolate = isolate;
         Save();
@@ -248,8 +255,7 @@ public sealed class DesktopContext : IDisposable
                 using var folder = Process.Start(FolderCommand(value, reveal));
                 return;
             }
-            if (!reveal && Uri.TryCreate(value,UriKind.Absolute,out var uri) &&
-                (uri.Scheme == Uri.UriSchemeHttps || value == ResourcesUi.BuilderEndpoint.Home))
+            if (!reveal && Uri.TryCreate(value,UriKind.Absolute,out var uri) && WebPolicy.IsHttps(uri))
             {
                 using var browser = Process.Start(new ProcessStartInfo(uri.AbsoluteUri) { UseShellExecute = true });
                 return;
@@ -264,6 +270,7 @@ public sealed class DesktopContext : IDisposable
     }
     public void Dispose()
     {
+        Accounts.ClearProviderSession();
         Statistics.Dispose();
         Http.Dispose();
     }

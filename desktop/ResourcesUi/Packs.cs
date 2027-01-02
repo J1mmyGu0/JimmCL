@@ -1,7 +1,12 @@
 using System.IO.Compression;
+using System.Net.Http;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
+using Avalonia.Controls;
+using Avalonia.Controls.Templates;
+using Avalonia.Media;
+using Avalonia.Threading;
 using static JimmCL.Desktop.ResourcesUi.ResourceFiles;
 
 namespace JimmCL.Desktop.ResourcesUi;
@@ -92,13 +97,20 @@ internal sealed class Packs(DesktopContext context, Catalog catalog)
     }
 
     internal const int MaxManifestBytes = 32 * 1024 * 1024;
-    internal static ZipArchiveEntry? FindManifest(ZipArchive zip)
+    static readonly string[] ManifestNames = ["mcbbs.packmeta", "mmc-pack.json", "modrinth.index.json", "manifest.json",
+        "modpack.json", "modpack.zip", "modpack.mrpack"];
+    internal static bool IsManifestEntry(ZipArchiveEntry entry)
     {
-        string[] types = ["mcbbs.packmeta", "mmc-pack.json", "modrinth.index.json", "manifest.json",
-            "modpack.json", "modpack.zip", "modpack.mrpack"];
-        return zip.Entries.Where(e => e.FullName.Count(ch => ch == '/') <= 1 && types.Contains(e.Name))
-            .OrderBy(e => e.FullName != e.Name).ThenBy(e => Array.IndexOf(types, e.Name)).FirstOrDefault();
+        if (!ManifestNames.Contains(entry.Name)) return false;
+        int slash = entry.FullName.IndexOf('/');
+        if (slash < 0) return true;
+        // A manifest inside a content directory belongs to that content.
+        // It must never outrank the actual archive descriptor.
+        return entry.FullName.LastIndexOf('/') == slash && entry.FullName[..slash].ToLowerInvariant() is not
+            ("assets" or "data" or "shaders" or "overrides" or "client-overrides" or "server-overrides" or "__macosx");
     }
+    internal static ZipArchiveEntry? FindManifest(ZipArchive zip) => zip.Entries.Where(IsManifestEntry)
+        .OrderBy(e => e.FullName != e.Name).ThenBy(e => Array.IndexOf(ManifestNames, e.Name)).FirstOrDefault();
 
     public Task<bool> Install(string archive, CancellationToken ct) => Install(archive, false, ct);
 
@@ -200,45 +212,30 @@ internal sealed class Packs(DesktopContext context, Catalog catalog)
             throw new InvalidDataException("Invalid Minecraft dependencies");
         string versions = DirectoryFor(context.Root, "versions");
         string name = UnusedName(versions, title.Length == 0 ? Path.GetFileNameWithoutExtension(archive) : title);
-        JsonNode[] items = modrinth || curse ? raw["files"].Rows().ToArray() : [];
-        if (items.Length > 10000) throw new InvalidDataException(manifest.Name);
+        JsonNode[] items = modrinth || curse ? ClientFiles(raw["files"]) : [];
         string description = context.T("仅安装可信来源的整合包。将创建独立实例", "Install packs from trusted sources only. Create isolated instance",
             "只安裝可信來源的整合包。將建立獨立實例");
         string fileCount = context.T($"{items.Length} 个文件", $"{items.Length} files", $"{items.Length} 個檔案");
         if (!await context.ConfirmAsync($"{description}\n{name} · Minecraft {mc}  {loader} {version}\n{fileCount}")) return false;
         ct.ThrowIfCancellationRequested();
         if (curse && items.Length > 0) await context.LoadCatalogKeysAsync();
+        var downloads = await SelectFiles(items,modrinth,catalog.CurseFileAsync,ChooseOptional,ct);
+        if (downloads == null) return false;
+        ct.ThrowIfCancellationRequested();
         var staging = TempIn(versions);
         Directory.CreateDirectory(staging);
         try
         {
             int i = 0;
             long downloadSize = 0;
-            var downloads = items.Where(item => modrinth
-                ? item["env"].Field("client") is not ("unsupported" or "optional")
-                : !item.Field("required").Equals("false", IgnoreCase)).ToArray();
             var transfer = context.Window.TaskProgress();
-            transfer.BeginBatch(downloads.Length);
+            transfer.BeginBatch(downloads.Count);
             foreach (var item in downloads)
             {
                 ct.ThrowIfCancellationRequested();
-                transfer.Report($"{name} · {++i}/{downloads.Length}");
-                ResourceFile file;
-                string relative;
-                if (modrinth)
-                {
-                    relative = item.Field("path");
-                    string hash = item["hashes"].Field("sha512");
-                    if (hash.Length == 0) hash = item["hashes"].Field("sha1");
-                    string url = item["downloads"].Strings().FirstOrDefault(IsPackSource) ?? throw new InvalidDataException(relative);
-                    file = new("", "", Path.GetFileName(relative), url, item.Number("fileSize"), hash, [], [], "", "", []);
-                }
-                else
-                {
-                    file = await catalog.CurseFileAsync(item.Field("projectID"), item.Field("fileID"), ct);
-                    string assetFolder = IsMod(file.Name) && !file.Name.EndsWith(".zip", IgnoreCase) ? "mods" : "resourcepacks";
-                    relative = assetFolder + "/" + Leaf(file.Name);
-                }
+                transfer.Report($"{name} · {++i}/{downloads.Count}");
+                string relative = item.Relative;
+                var file = item.File;
                 if (file.Size > MaxUnpacked - downloadSize) throw new InvalidDataException(relative);
                 string dest = PackPath(staging, relative);
                 Directory.CreateDirectory(Path.GetDirectoryName(dest)!);
@@ -266,6 +263,108 @@ internal sealed class Packs(DesktopContext context, Catalog catalog)
             return true;
         }
         finally { if (Directory.Exists(staging)) Directory.Delete(staging, true); }
+    }
+
+    internal static JsonNode[] ClientFiles(JsonNode? manifestFiles)
+    {
+        var entries = manifestFiles.Rows().ToArray();
+        if (entries.Length > 10000) throw new InvalidDataException("Too many pack files");
+        return entries.Where(item => !item["env"].Field("client").Trim().Equals("unsupported",IgnoreCase)).ToArray();
+    }
+
+    internal sealed record PackDownload(string Relative,ResourceFile File)
+    {
+        internal bool Selected { get; set; }
+        internal bool Available => Uri.TryCreate(File.Url,UriKind.Absolute,out var link) && WebPolicy.IsHttps(link) &&
+            link.IsDefaultPort && !link.IsLoopback && File.Hash.Length is 40 or 128 && File.Hash.All(Uri.IsHexDigit);
+    }
+
+    internal static async Task<List<PackDownload>?> SelectFiles(JsonNode[] items,bool modrinth,
+        Func<string,string,CancellationToken,Task<ResourceFile>> curseFile,
+        Func<IReadOnlyList<PackDownload>,Task<bool>> choose,CancellationToken ct)
+    {
+        // CurseForge manifests only contain IDs. Resolve optional entries once,
+        // before showing the list, and keep exactly that file for installation.
+        async Task<PackDownload> ResolveFile(JsonNode item)
+        {
+            ct.ThrowIfCancellationRequested();
+            if (modrinth)
+            {
+                string relative = item.Field("path").Replace('\\','/');
+                string hash = item["hashes"].Field("sha512");
+                if (hash.Length == 0) hash = item["hashes"].Field("sha1");
+                string url = item["downloads"].Strings().FirstOrDefault(IsPackSource) ?? "";
+                return new(relative,new("", "", Leaf(Path.GetFileName(relative)),url,item.Number("fileSize"),hash,[],[],"","",[]));
+            }
+            var file = await curseFile(item.Field("projectID"),item.Field("fileID"),ct);
+            string assetFolder = IsMod(file.Name) && !file.Name.EndsWith(".zip",IgnoreCase) ? "mods" : "resourcepacks";
+            return new(assetFolder + "/" + Leaf(file.Name),file);
+        }
+        var optional = new Dictionary<JsonNode,PackDownload>();
+        foreach (var item in items)
+        {
+            bool extra = modrinth ? item["env"].Field("client").Trim().Equals("optional",IgnoreCase)
+                : item.Field("required").Equals("false",IgnoreCase);
+            if (!extra) continue;
+            try { optional.Add(item,await ResolveFile(item)); }
+            catch (Exception ex) when (!modrinth && !ct.IsCancellationRequested && ex is HttpRequestException
+                or OperationCanceledException or InvalidDataException or JsonException)
+            {
+                // A deleted CurseForge extra must not break the rest of the pack.
+                // Never substitute an unverified filename or URL from the manifest.
+                string id = item.Number("fileID").ToString();
+                optional.Add(item,new("CurseForge #" + id,new(id,"","","",0,"",[],[],"","",[])));
+            }
+        }
+        ct.ThrowIfCancellationRequested();
+        if (optional.Count > 0 && !await choose(optional.Values.ToArray())) return null;
+        var result = new List<PackDownload>();
+        foreach (var item in items)
+        {
+            ct.ThrowIfCancellationRequested();
+            if (optional.TryGetValue(item,out var option))
+            {
+                if (option.Selected && option.Available) result.Add(option);
+                continue;
+            }
+            var required = await ResolveFile(item);
+            if (!required.Available) throw new InvalidDataException("No secure download or checksum: " + required.File.Name);
+            result.Add(required);
+        }
+        return result;
+    }
+
+    private async Task<bool> ChooseOptional(IReadOnlyList<PackDownload> files)
+    {
+        if (!Dispatcher.UIThread.CheckAccess())
+            return await Dispatcher.UIThread.InvokeAsync(() => ChooseOptional(files));
+        var list = new ItemsControl
+        {
+            Name = "OptionalPackFiles", ItemsSource = files,
+            ItemsPanel = new FuncTemplate<Panel?>(static () => new VirtualizingStackPanel()),
+            ItemTemplate = new FuncDataTemplate<PackDownload>((entry,_) =>
+            {
+                if (entry == null) return null;
+                var box = new CheckBox
+                {
+                    IsChecked = entry.Selected, IsEnabled = entry.Available,
+                    Content = new TextBlock { Text = entry.Relative, TextWrapping = TextWrapping.Wrap }
+                };
+                box.IsCheckedChanged += (_,_) => entry.Selected = box.IsChecked == true;
+                return box;
+            })
+        };
+        var body = new StackPanel { Spacing = 8 };
+        body.Children.Add(new TextBlock { TextWrapping = TextWrapping.Wrap, Text = context.T(
+            "勾选想要的文件。全部留空将只安装必需文件。", "Select any extras, or leave all unchecked to install only required files.",
+            "勾選想要的檔案。全部留空將只安裝必要檔案。") });
+        if (files.Any(f => !f.Available))
+            body.Children.Add(new TextBlock { TextWrapping = TextWrapping.Wrap, Text = context.T(
+                "无法取得文件信息、缺少安全下载地址或校验值的文件已禁用。", "Files without metadata, a secure download or a checksum are disabled.",
+                "無法取得檔案資訊、缺少安全下載位址或校驗值的檔案已停用。") });
+        body.Children.Add(list);
+        return await context.Window.PromptAsync("",context.T("可选文件","Optional files","可選檔案"),
+            context.T("继续安装","Continue installation","繼續安裝"),[],content:body);
     }
 
     private static bool IsPackSource(string url) => Uri.TryCreate(url, UriKind.Absolute, out var uri) &&

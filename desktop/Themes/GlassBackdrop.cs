@@ -137,7 +137,11 @@ namespace JimmCL.Desktop.Themes
         }
         internal static ISolidColorBrush Frost(Color blue,double opacity,double surface,double tint)
         {
+            // A light frost keeps the desktop visible but limits how dark the
+            // reading surface gets over a black application. Keep the opacity
+            // slider continuous and the unblurred fallback opaque.
             double a = Math.Clamp(surface+(1-surface)*opacity,0,1);
+            a += .28 * (1-a);
             double mix = a == 0 ? 0 : (surface*tint+(1-surface)*opacity*.18)/a;
             byte Channel(byte channel) => (byte)Math.Round(255-(255-channel)*mix);
             return new SolidColorBrush(Color.FromArgb((byte)Math.Round(a*255),Channel(blue.R),Channel(blue.G),Channel(blue.B)));

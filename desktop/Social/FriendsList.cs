@@ -133,17 +133,22 @@ public sealed partial class MainWindow
         groups.Foreground = Blue;
         var arrow = new PathIcon { Width = 9,Height = 6,Foreground = Blue,
             Data = Geometry.Parse("M0 1.5L1.5 0L6 4.5L10.5 0L12 1.5L6 7.5Z") };
-        var networkLabel = D.Surface(Words(networkName,D.Line("Auto,*",Line(4,groups,arrow),members)),
-            () => ShowFriends(FriendScreen.Groups));
+        // The picker sits directly on the panel. Use the translucent flat-button
+        // states and keep both lines inside the corners even at the minimum width.
+        var networkLabel = Bare("flat",MyGroupsTitle,Words(networkName,D.Line("Auto,*",Line(4,groups,arrow),members)));
+        networkLabel.Click += (_,_) => ShowFriends(FriendScreen.Groups);
         members.Margin = new Thickness(8,0,0,0);
+        networkLabel.Padding = new Thickness(9,5);
+        networkLabel.CornerRadius = new(Math.Min(8,SocialRadius));
         networkLabel.Margin = new Thickness(0,0,8,0);
         networkLabel.HorizontalAlignment = HorizontalAlignment.Left;
-        AutomationProperties.SetName(networkLabel,MyGroupsTitle);
+        networkLabel.HorizontalContentAlignment = HorizontalAlignment.Stretch;
         ToolTip.SetTip(networkLabel,MyGroupsTitle);
         var manage = Click(ManageGroupsTitle,() => ShowFriends(FriendScreen.Networks));
         manage.Name = "ManageNetworks";
+        manage.Margin = new Thickness(0,5);
         var toolbar = D.Line("*,Auto",networkLabel,manage);
-        toolbar.Margin = new Thickness(17,12,16,6);
+        toolbar.Margin = new Thickness(8,7,16,1);
         var rows = new StackPanel { Margin = new Thickness(8,0,8,13) };
         var scroll = new ScrollViewer { Content = rows };
         var connection = D.Caption("",12,true);

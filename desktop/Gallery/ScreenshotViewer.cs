@@ -3,7 +3,7 @@ using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Input;
-using Avalonia.Interactivity;
+using Avalonia.Input.Platform;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
@@ -28,11 +28,15 @@ public sealed partial class MainWindow
         readonly Button next;
         readonly Button close;
         readonly Button folder;
+        readonly Button copy;
+        bool copying;
+        int copyFeedback;
         readonly Control? previousFocus;
         readonly string label;
         CancellationTokenSource? loadCts;
         int index;
         int revision;
+        readonly ImageEntrance entrance = new();
         bool closed;
 
         string T(string zh, string en, string tw) => owner.T(zh, en, tw);
@@ -54,59 +58,55 @@ public sealed partial class MainWindow
             KeyboardNavigation.SetTabNavigation(this, KeyboardNavigationMode.Cycle);
             KeyDown += OnKeyDown;
 
-            var dimmer = new Border { Background = new SolidColorBrush(Color.Parse("#E6000000")) };
+            // Mask the window chrome completely, including its own close glyph.
+            var dimmer = new Border { Background = Ink("#0B0F18") };
             dimmer.PointerPressed += (_, e) =>
             {
                 if (e.GetCurrentPoint(this).Properties.IsLeftButtonPressed) Close();
             };
             Children.Add(dimmer);
 
-            previous = DarkButton("‹", () => Step(-1));
-            next = DarkButton("›", () => Step(1));
-            AutomationProperties.SetName(previous, T("上一张", "Previous", "上一張"));
-            AutomationProperties.SetName(next, T("下一张", "Next", "下一張"));
-            ToolTip.SetTip(previous, T("上一张", "Previous", "上一張"));
-            ToolTip.SetTip(next, T("下一张", "Next", "下一張"));
-            previous.Width = next.Width = 46;
-            previous.Height = next.Height = 46;
-            previous.CornerRadius = next.CornerRadius = new CornerRadius(23);
-            previous.FontSize = next.FontSize = 30;
-            previous.Padding = next.Padding = default;
+            previous = IconButton("GalleryViewerPrevious", T("上一张", "Previous", "上一張"),
+                "M13.5,3 L6.5,10 13.5,17", () => Step(-1));
+            next = IconButton("GalleryViewerNext", T("下一张", "Next", "下一張"),
+                "M6.5,3 L13.5,10 6.5,17", () => Step(1));
+            ToolTip.SetPlacement(previous, PlacementMode.Right);
+            ToolTip.SetPlacement(next, PlacementMode.Left);
             previous.HorizontalAlignment = HorizontalAlignment.Left;
             next.HorizontalAlignment = HorizontalAlignment.Right;
-            previous.VerticalAlignment = next.VerticalAlignment = VerticalAlignment.Center;
-            previous.Margin = new Thickness(10, 0, 0, 0);
-            next.Margin = new Thickness(0, 0, 10, 0);
 
             var stage = new Grid { Margin = new Thickness(0, 8, 0, 8) };
             stage.Children.Add(image);
             stage.Children.Add(loading);
             stage.Children.Add(error);
-            stage.Children.Add(previous);
-            stage.Children.Add(next);
 
-            close = DarkButton(T("关闭", "Close", "關閉"), Close);
-            close.Padding = new Thickness(14, 0);
+            close = IconButton("GalleryViewerClose", T("关闭", "Close", "關閉"),
+                "M4,4 L16,16 M16,4 L4,16", Close, 36);
+            ToolTip.SetPlacement(close, PlacementMode.Left);
             var top = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto") };
             top.Children.Add(counter);
             Grid.SetColumn(close, 1);
             top.Children.Add(close);
 
-            folder = DarkButton(T("在文件夹中显示", "Show in folder", "在資料夾中顯示"), ShowInFolder);
+            copy = ViewerButton("GalleryViewerCopy", T("复制", "Copy", "複製"), () => _ = CopyAsync(), 34);
+            copy.MinWidth = 78;
+            copy.Padding = new Thickness(12, 0);
+            folder = ViewerButton("GalleryViewerFolder", T("在文件夹中显示", "Show in folder", "在資料夾中顯示"), ShowInFolder, 34);
             folder.Padding = new Thickness(14, 0);
             folder.HorizontalAlignment = HorizontalAlignment.Right;
-            var info = new StackPanel { Spacing = 3 };
+            var info = new StackPanel { Spacing = 3, Margin = new Thickness(0, 0, 12, 0), VerticalAlignment = VerticalAlignment.Center };
             info.Children.Add(filename);
             info.Children.Add(details);
             var footer = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto") };
             footer.Children.Add(info);
-            Grid.SetColumn(folder, 1);
-            footer.Children.Add(folder);
+            var actions = Line(8,copy,folder);
+            Grid.SetColumn(actions, 1);
+            footer.Children.Add(actions);
 
             var content = new Grid
             {
-                RowDefinitions = new RowDefinitions("Auto,*,Auto"),
-                Margin = new Thickness(24, 16, 24, 18)
+                RowDefinitions = new RowDefinitions("40,*,40"),
+                Margin = new Thickness(20, 12)
             };
             content.Children.Add(top);
             Grid.SetRow(stage, 1);
@@ -114,17 +114,37 @@ public sealed partial class MainWindow
             Grid.SetRow(footer, 2);
             content.Children.Add(footer);
             Children.Add(content);
+            // Center against the entire viewer regardless of filename or footer height.
+            previous.Margin = next.Margin = new Thickness(20, 0);
+            Children.Add(previous);
+            Children.Add(next);
         }
 
-        static Button DarkButton(string label, Action click)
+        static Button IconButton(string name, string label, string path, Action click, int size = 42)
+        {
+            var button = ViewerButton(name, label, click, size);
+            button.Width = size;
+            button.Content = new Avalonia.Controls.Shapes.Path
+            {
+                Data = Geometry.Parse(path), Width = 20, Height = 20, Stretch = Stretch.None,
+                Stroke = Brushes.White, StrokeThickness = 2, StrokeLineCap = PenLineCap.Round,
+                StrokeJoin = PenLineJoin.Round, IsHitTestVisible = false, UseLayoutRounding = false
+            };
+            ToolTip.SetShowDelay(button, 550);
+            ToolTip.SetTip(button, label);
+            return button;
+        }
+
+        static Button ViewerButton(string name, string label, Action click, int size)
         {
             var button = new Button
             {
-                Content = label, MinHeight = 32, Foreground = Brushes.White,
-                Background = new SolidColorBrush(Color.Parse("#33FFFFFF")), BorderThickness = new Thickness(0),
-                CornerRadius = new CornerRadius(5), HorizontalContentAlignment = HorizontalAlignment.Center,
-                VerticalContentAlignment = VerticalAlignment.Center
+                Name = name, Content = label, Classes = { "galleryViewerAction" },
+                Height = size, CornerRadius = new CornerRadius(size / 2.0), Padding = default,
+                Foreground = Brushes.White, VerticalAlignment = VerticalAlignment.Center,
+                HorizontalContentAlignment = HorizontalAlignment.Center, VerticalContentAlignment = VerticalAlignment.Center
             };
+            AutomationProperties.SetName(button, label);
             button.Click += (_, _) => click();
             return button;
         }
@@ -138,13 +158,15 @@ public sealed partial class MainWindow
             ShowCurrent();
         }
 
-        void ShowCurrent()
+        void ShowCurrent(int direction = 1)
         {
             loadCts?.Cancel();
             loadCts?.Dispose();
             loadCts = null;
-            DisposeImage();
+            entrance.Clear(image);
             var item = items[index];
+            copy.IsEnabled = false;
+            copy.Content = T("复制", "Copy", "複製");
             counter.Text = string.Format(CultureInfo.CurrentCulture, "{0} / {1}", index + 1, items.Count);
             filename.Text = item.FileName;
             NumericText.UseLegibleBoldFace(filename);
@@ -158,10 +180,10 @@ public sealed partial class MainWindow
             var cts = CancellationTokenSource.CreateLinkedTokenSource(owner.closing.Token);
             loadCts = cts;
             int wanted = ++revision;
-            _ = LoadAsync(item, wanted, cts.Token);
+            _ = LoadAsync(item, wanted, direction, cts.Token);
         }
 
-        async Task LoadAsync(ScreenshotItem item, int wanted, CancellationToken ct)
+        async Task LoadAsync(ScreenshotItem item, int wanted, int direction, CancellationToken ct)
         {
             try
             {
@@ -179,8 +201,8 @@ public sealed partial class MainWindow
                     error.IsVisible = true;
                     return;
                 }
-                image.Source = bitmap;
-                image.IsVisible = true;
+                entrance.Show(image, bitmap, 32 * direction, replay: true);
+                copy.IsEnabled = !copying;
             }
             catch (OperationCanceledException) { }
             catch (Exception)
@@ -192,27 +214,58 @@ public sealed partial class MainWindow
             }
         }
 
-        void DisposeImage()
-        {
-            var old = image.Source as Bitmap;
-            image.Source = null;
-            image.IsVisible = false;
-            old?.Dispose();
-        }
-
         void Step(int delta)
         {
             if (items.Count <= 1) return;
             index = (index + delta + items.Count) % items.Count;
-            ShowCurrent();
+            ShowCurrent(delta);
         }
 
         void OnKeyDown(object? sender, KeyEventArgs e)
         {
             if (closed) return;
-            if (e.Key == Key.Escape) { e.Handled = true; Close(); }
+            if (e.Key == Key.C && e.KeyModifiers == (OperatingSystem.IsMacOS() ? KeyModifiers.Meta : KeyModifiers.Control))
+            {
+                e.Handled = true;
+                _ = CopyAsync();
+            }
+            else if (e.Key == Key.Escape) { e.Handled = true; Close(); }
             else if (e.Key == Key.Left) { e.Handled = true; Step(-1); }
             else if (e.Key == Key.Right) { e.Handled = true; Step(1); }
+        }
+
+        async Task CopyAsync()
+        {
+            if (closed || copying || !copy.IsEnabled || loadCts == null) return;
+            var token = loadCts.Token;
+            var path = items[index].Path;
+            int ticket = ++copyFeedback;
+            copy.IsEnabled = false;
+            copying = true;
+            try
+            {
+                var clipboard = owner.Clipboard ?? throw new InvalidOperationException();
+                // Keep a separate, full-resolution bitmap for delayed clipboard reads.
+                // The scaled viewer image is disposed immediately on navigation.
+                var bitmap = await Task.Run(() => ScreenshotImages.Decode(path, int.MaxValue, token), token);
+                if (bitmap == null) throw new InvalidDataException();
+                if (token.IsCancellationRequested) { bitmap.Dispose(); return; }
+                await clipboard.SetBitmapAsync(bitmap);
+                if (!token.IsCancellationRequested) copy.Content = T("已复制", "Copied", "已複製");
+            }
+            catch (OperationCanceledException) when (token.IsCancellationRequested) { return; }
+            catch (Exception)
+            {
+                if (!token.IsCancellationRequested) copy.Content = T("复制失败", "Failed", "複製失敗");
+            }
+            finally
+            {
+                copying = false;
+                copy.IsEnabled = !closed && image.IsVisible;
+            }
+            if (token.IsCancellationRequested) return;
+            await Task.Delay(1700);
+            if (ticket == copyFeedback && !token.IsCancellationRequested) copy.Content = T("复制", "Copy", "複製");
         }
 
         void ShowInFolder()
@@ -228,7 +281,7 @@ public sealed partial class MainWindow
             loadCts?.Cancel();
             loadCts?.Dispose();
             loadCts = null;
-            DisposeImage();
+            entrance.Clear(image);
             var layers = owner.OverlayHost.Children;
             bool top = layers.Count > 0 && ReferenceEquals(layers[^1], this);
             if (!layers.Remove(this)) return;

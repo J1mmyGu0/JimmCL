@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Media;
@@ -49,19 +48,9 @@ internal sealed class StartupLogo : Window
         if (IsVisible) Close();
     }
 
-    internal void FadeOut(bool animate)
+    // Both windows follow the same frame clock, including delayed frames.
+    internal void SetElapsed(double ms)
     {
-        if (!animate) { Dismiss(); return; }
-        long? start = null;
-        RequestAnimationFrame(Frame);
-        void Frame(TimeSpan _)
-        {
-            if (!IsVisible) return;
-            start ??= Stopwatch.GetTimestamp();
-            double t = Stopwatch.GetElapsedTime(start.Value).TotalMilliseconds / 400;
-            if (t >= 1) { Dismiss(); return; }
-            ((Image)Content!).Opacity = 1 - t;
-            RequestAnimationFrame(Frame);
-        }
+        if (Content is Image image) image.Opacity = Math.Clamp(1 - ms / 400,0,1);
     }
 }

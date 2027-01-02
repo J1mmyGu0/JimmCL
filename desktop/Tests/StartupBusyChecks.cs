@@ -109,16 +109,19 @@ internal static class StartupBusyChecks
             window.PrepareFirstPage();
             window.Show();
             var surface = (Grid)window.Content!;
-            require(surface.Opacity > 0 && surface.Opacity < .01,"cold tree participates in rendering before fade");
+            require(surface.Opacity > 0 && surface.Opacity < .01 && surface.CacheMode is Avalonia.Media.BitmapCache,"cold tree participates in rendering before fade");
             bool stalled = false, beganDuringWarmup = false;
             // Model the cold compositor/font draw that used to consume most of
             // the fade. The entrance clock must begin after this warm-up work.
-            window.RequestAnimationFrame(_ => window.RequestAnimationFrame(_ =>
+            int frame = 0;
+            void ColdDraw(TimeSpan time)
             {
+                if (++frame < 4) { window.RequestAnimationFrame(ColdDraw); return; }
                 beganDuringWarmup = window.WindowEntranceStarted.IsCompleted;
                 Thread.Sleep(180);
                 stalled = true;
-            }));
+            }
+            window.RequestAnimationFrame(ColdDraw);
             var stages = new HashSet<int>();
             int requestsBeforeFinish = 0;
             var clock = Stopwatch.StartNew();

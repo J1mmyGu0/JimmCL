@@ -32,6 +32,11 @@ public sealed partial class MainWindow
 
     void ClearHints() => hints.Children.Clear();
 
+    // A pack transfer owns one transient hint while the normal status line
+    // belongs to the task manager. Remove it before Run shows the outcome.
+    internal void ShowPackHint(string message) => EnqueueHint(message, HintKind.Blue);
+    internal void ClearPackHint(string message) => RemoveHint(message);
+
     void ShowHint()
     {
         if (disposed || isLaunching || operation != null || string.IsNullOrWhiteSpace(status.Text)) return;

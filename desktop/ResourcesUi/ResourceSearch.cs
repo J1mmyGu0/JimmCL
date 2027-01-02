@@ -53,18 +53,27 @@ public sealed partial class ResourcePages
         HorizontalAlignment = HorizontalAlignment.Stretch, Padding = new Thickness(7, 2)
     };
 
-    private Control ProjectSummary(Project project, bool full)
+    private readonly ResourceDescriptions descriptions = new();
+    private bool Translate => context.Language != "en-US" && context.Settings.TranslateDescriptions;
+    private Control ProjectSummary(Project project, bool full, Dictionary<Project,TextBlock>? descriptionsOnPage = null)
     {
         var body = new StackPanel { Spacing = 1, VerticalAlignment = VerticalAlignment.Center };
         var title = D.Caption(project.Name, 14);
         var count = project.Downloads >= 10000 && context.Language != "en-US"
             ? (project.Downloads / 10000d).ToString("0.#") + T(" 万", "", " 萬") : project.Downloads.ToString("N0");
-        var meta = D.Caption($"↓ {count}             {project.Source}             {project.Author}", 12, true);
+        string update = DateTimeOffset.TryParse(project.Updated,out var when) ? when.ToLocalTime().ToString("yyyy-MM-dd") : "";
+        var tags = ProjectTags(project).Where(t => !string.IsNullOrWhiteSpace(t));
+        string info = string.Join("   ·   ", new[] { "↓ " + count, update, project.Author, string.Join("  ",tags) }
+            .Where(x => x.Length > 0));
+        var meta = D.Caption(info,12,true);
+        ToolTip.SetTip(meta,info);
         var description = Label(project.Description, 12);
         description.Foreground = D.Grey;
         description.TextTrimming = TextTrimming.CharacterEllipsis;
         if (!full) description.MaxLines = 1;
-        if (!string.IsNullOrWhiteSpace(project.Description)) ToolTip.SetTip(description, project.Description);
+        if (descriptionsOnPage != null) descriptionsOnPage[project] = description;
+        if (Translate && descriptions.Get(project) is { } translated) ShowTranslation(description,project,translated);
+        else if (!string.IsNullOrWhiteSpace(project.Description)) ToolTip.SetTip(description, project.Description);
         body.Children.Add(title);
         body.Children.Add(description);
         body.Children.Add(meta);
@@ -81,9 +90,21 @@ public sealed partial class ResourcePages
         return new Border { Padding = full ? default : new Thickness(7, 0), MinHeight = 64, Child = content };
     }
 
+    private static void ShowTranslation(TextBlock field,Project project,string text)
+    {
+        field.Text = text;
+        ToolTip.SetTip(field,new TextBlock { Text = text + "\n\n" + project.Description,MaxWidth = 395,TextWrapping = TextWrapping.Wrap });
+    }
+
     private Control Browse(Kind kind)
     {
         var work = new Work(context);
+        var installs = new Work(context);
+        CancellationTokenSource? pending = null;
+        bool attached = false;
+        Query? requested = null;
+        int requestedPage = -1;
+        CancellationTokenSource? debounce = null;
         var sheet = D.Sheet();
         sheet.Margin = new Thickness(25);
         var view = new ScrollViewer { Content = sheet };
@@ -101,59 +122,27 @@ public sealed partial class ResourcePages
             Source.All => all, Source.Builder => T("构筑者", "Builder", "構築者"), _ => x.ToString()
         }).ToArray());
         if (kind == Kind.World) { source.SelectedIndex = 1; source.IsEnabled = false; }
-        string anyVersion = T("全部 (也可自行输入)", "All (or enter a version)", "全部 (也可自行輸入)");
-        var game = Options([anyVersion, "26.2", "26.1", "1.21.11", "1.21.8", "1.21.4", "1.21.1", "1.20.1",
-            "1.19.2", "1.18.2", "1.16.5", "1.12.2", "1.7.10"], true);
-        string[] loaders = [T("任意 Mod 加载器", "Any mod loader", "任意 Mod 載入器"), "Forge", "NeoForge", "Fabric", "LiteLoader"];
-        var loader = Options(loaders);
-        loader.IsVisible = false;
-        loader.Margin = new Thickness(10, 0, 0, 0);
-        var categories = Categories(kind);
-        var category = Options([all, .. categories.Select(c => c.Name)]);
-        var filters = new Grid
-        {
-            ColumnDefinitions = new ColumnDefinitions("Auto,1.3*,1.2*,50,Auto,*"),
-            RowDefinitions = new RowDefinitions("28,9,28"),
-            Margin = new Thickness(0, 0, 0, 11)
-        };
-        void Field(Control control, int col, int row, int span = 1)
-        {
-            if (control is TextBlock)
-            {
-                control.Margin = new Thickness(0, 0, 18, 0);
-                control.HorizontalAlignment = HorizontalAlignment.Left;
-            }
-            Grid.SetRow(control, row);
-            Grid.SetColumn(control, col);
-            Grid.SetColumnSpan(control, span);
-            filters.Children.Add(control);
-        }
-        Field(Label(T("名称", "Name", "名稱"), 13), 0, 0);
-        Field(search, 1, 0, 2);
-        Field(Label(T("来源", "Source", "來源"), 13), 4, 0);
-        Field(source, 5, 0);
-        Field(Label(T("版本", "Version", "版本"), 13), 0, 2);
-        Field(game, 1, 2, 2);
-        if (kind == Kind.Mod) Field(loader, 2, 2);
-        string GameVersion()
-        {
-            var version = game.Text?.Trim() ?? "";
-            return version != anyVersion && (version.Contains('.') || version.Contains('w')) ? version : "";
-        }
-        void UpdateLoader()
-        {
-            if (kind != Kind.Mod || game.IsDropDownOpen) return;
-            loader.IsVisible = GameVersion().Length > 0;
-            Grid.SetColumnSpan(game, loader.IsVisible ? 1 : 2);
-            if (!loader.IsVisible) loader.SelectedIndex = 0;
-        }
-        game.PropertyChanged += (_, e) =>
-        {
-            if (e.Property == ComboBox.TextProperty || e.Property == ComboBox.IsDropDownOpenProperty) UpdateLoader();
-        };
-        Field(Label(T("类型", "Type", "類型"), 13), 4, 2);
-        Field(category, 5, 2);
-
+        string[] versions = ["26.4.1","26.4","26.3","26.2","26.1.2","1.21.11","1.21.1","1.20.1","1.19.2","1.16.5","1.12.2","1.7.10"];
+        string[] loaders = ["Forge","NeoForge","Fabric","Quilt","LiteLoader"];
+        string clear = T("清空选择","Clear","清除選擇");
+        Action? changed = null;
+        void Schedule() => changed?.Invoke();
+        var game = new FilterGroup("ResourceVersions",T("游戏版本","Game version","遊戲版本"),versions.Select(v => (v,v)),clear,Schedule);
+        game.AllowManualVersion(T("输入其他版本","Enter another version","輸入其他版本"),T("添加","Add","新增"));
+        var loader = new FilterGroup("ResourceLoaders",T("加载器","Loader","載入器"),loaders.Select(v => (v,v)),clear,Schedule);
+        var category = new FilterGroup("ResourceTags",T("标签","Tags","標籤"),Categories(kind),clear,Schedule);
+        bool mod = kind == Kind.Mod;
+        var picker = FilterMenu(game,loader,category);
+        var filterRow = mod ? D.Line("*,*,*",game.Toggle,loader.Toggle,category.Toggle)
+            : D.Line("*,*",game.Toggle,category.Toggle);
+        filterRow.ColumnSpacing = 10;
+        search.Name = "ResourceKeyword";
+        search.PlaceholderText = T("输入名称，自动搜索","Type a name to search","輸入名稱，自動搜尋");
+        source.Name = "ResourceSource";
+        var queryRow = D.Line("2*,Auto,*",search,Label(T("来源","Source","來源"),13),source);
+        queryRow.ColumnDefinitions = new ColumnDefinitions("2*,Auto,*");
+        queryRow.ColumnSpacing = 12;
+        var filters = new StackPanel { Spacing = 9, Margin = new Thickness(0,0,0,6), Children = {queryRow,filterRow} };
         var results = new StackPanel();
         var projects = D.Card(results, new Thickness(12));
         var pager = new StackPanel
@@ -194,7 +183,7 @@ public sealed partial class ResourcePages
         var form = new StackPanel
         {
             Margin = new Thickness(25, 40, 25, 15),
-            Children = { filters, buttons }
+            Children = { filters, picker, buttons }
         };
         sheet.Children.Add(D.Card(new Grid { Children = { header, form } }, new Thickness(0)));
         sheet.Children.Add(work.Message);
@@ -205,21 +194,43 @@ public sealed partial class ResourcePages
         void Match()
         {
             var profile = ResourceFiles.Profile(context);
-            game.Text = profile.Game;
-            UpdateLoader();
-            loader.SelectedIndex = Math.Max(0, Array.FindIndex(loaders, x => x.Equals(profile.Loader, StringComparison.OrdinalIgnoreCase)));
+            game.Set(profile.Game);
+            if (mod) loader.Set(loaders.FirstOrDefault(x => x.Equals(profile.Loader,StringComparison.OrdinalIgnoreCase)));
         }
 
-        Query ReadQuery()
-        {
-            return new Query(kind, sources[Math.Max(0, source.SelectedIndex)], search.Text?.Trim() ?? "",
-                GameVersion(), loader.IsVisible && loader.SelectedIndex > 0 ? loaders[loader.SelectedIndex] : "",
-                category.SelectedIndex > 0 ? categories[category.SelectedIndex - 1].Tag : "");
-        }
+        Query ReadQuery() => new(kind, sources[Math.Max(0, source.SelectedIndex)], search.Text?.Trim() ?? "",
+            game.Values,mod ? loader.Values : [], category.Values);
 
-        void Search(int page, bool reuse = false) => work.Run(async ct =>
+        async void Changed()
         {
-            var query = reuse && previous != null ? previous : ReadQuery();
+            if (!attached) return;
+            debounce?.Cancel();
+            if (requestedPage == 0 && requested == ReadQuery() && pending?.IsCancellationRequested != true && !loadingView.IsError && !loadingView.Running) return;
+            pending?.Cancel();
+            using var delay = new CancellationTokenSource();
+            debounce = delay;
+            try
+            {
+                await Task.Delay(350,delay.Token);
+                if (attached && !delay.IsCancellationRequested) Search(0);
+            }
+            catch (OperationCanceledException) when (delay.IsCancellationRequested) { }
+            finally { if (debounce == delay) debounce = null; }
+        }
+        async void Search(int page, bool reuse = false)
+        {
+            debounce?.Cancel();
+            if (!attached) return;
+            var next = reuse && previous != null ? previous : ReadQuery();
+            if (pending is { IsCancellationRequested:false } && next == requested && page == requestedPage && loadingView.Running) return;
+            requested = next;
+            requestedPage = page;
+            pending?.Cancel();
+            using var request = new CancellationTokenSource();
+            pending = request;
+            var ct = request.Token;
+            var query = next;
+            work.Message.Text = "";
             loadingView.IsError = false;
             loadingView.Text = loadingText;
             loadingView.Running = true;
@@ -229,17 +240,23 @@ public sealed partial class ResourcePages
             {
                 var found = await (searchProvider ?? catalog.SearchAsync)(query, page, ct);
                 ct.ThrowIfCancellationRequested();
+                page = found.ActualPage ?? page;
                 previous = query;
+                var displayed = new Dictionary<Project,TextBlock>();
                 results.Children.Clear();
                 pager.Children.Clear();
-                work.Message.Text = string.Join("\n", found.Errors);
                 foreach (var project in found.Projects)
                 {
-                    var row = D.Surface(ProjectSummary(project, false), () => ShowProject(project, query));
-                    results.Children.Add(row);
+                    var row = D.Surface(ProjectSummary(project,false,displayed), () => ShowProject(project,query));
+                    var quick = QuickAction(project,installs);
+                    results.Children.Add(quick == null ? row : D.Line("*,Auto",row,quick));
                 }
                 if (found.Projects.Count == 0)
-                    results.Children.Add(Label(T("未找到匹配的项目", "No matching projects", "沒有符合的專案"), 13));
+                {
+                    results.Children.Add(Label(T("未找到匹配的项目", "No matching projects", "沒有符合的專案"), 14,true));
+                    results.Children.Add(D.Caption(T("试试更短的名称、减少筛选条件或切换来源。",
+                        "Try a shorter name, fewer filters or another source.", "試試較短的名稱、減少篩選條件或切換來源。"),13,true));
+                }
                 void PageButton(string path, string text, bool enabled, int destination, double size, Thickness margin)
                 {
                     var iconSize = size - 10;
@@ -273,13 +290,14 @@ public sealed partial class ResourcePages
                 loadingView.Running = false;
                 loadingCard.IsVisible = false;
                 Navigation.PageMotion.Enter(projects, false);
+                if (Translate && searchProvider == null)
+                    await descriptions.Translate(found.Projects,(p,text) =>
+                    {
+                        if (!ct.IsCancellationRequested && Translate && displayed.TryGetValue(p,out var field))
+                            ShowTranslation(field,p,text);
+                    },ct);
             }
-            catch (OperationCanceledException) when (ct.IsCancellationRequested)
-            {
-                loadingView.Running = false;
-                loadingCard.IsVisible = false;
-                throw;
-            }
+            catch (Exception) when (ct.IsCancellationRequested) { }
             catch (Exception ex)
             {
                 failedPage = page;
@@ -289,7 +307,15 @@ public sealed partial class ResourcePages
                 loadingView.IsError = true;
                 loadingView.TextError = message;
             }
-        });
+            finally
+            {
+                if (pending == request) pending = null;
+            }
+        }
+        changed = Changed;
+        search.PropertyChanged += (_,e) => { if (e.Property == TextBox.TextProperty) Changed(); };
+        source.SelectionChanged += (_,_) => Changed();
+
         loadingCard.PointerReleased += (_, e) =>
         {
             if (loadingView.IsError && e.InitialPressMouseButton == MouseButton.Left)
@@ -300,9 +326,10 @@ public sealed partial class ResourcePages
         {
             search.Text = "";
             source.SelectedIndex = kind == Kind.World ? 1 : 0;
-            game.SelectedIndex = loader.SelectedIndex = category.SelectedIndex = 0;
-            game.Text = anyVersion;
-            UpdateLoader();
+            game.Set();
+            loader.Set();
+            category.Set();
+            Search(0);
         }
         buttons.Children.Add(Command(T("搜索", "Search", "搜尋"), () => Search(0), true));
         buttons.Children.Add(Command(T("重置条件", "Reset filters", "重設條件"), Reset));
@@ -321,20 +348,26 @@ public sealed partial class ResourcePages
         }
         void Submit(object? sender, KeyEventArgs e)
         {
+            if (e.Key == Key.Tab && e.KeyModifiers == KeyModifiers.None)
+            {
+                e.Handled = game.Toggle.Focus(NavigationMethod.Tab);
+                return;
+            }
             if (e.Key != Key.Enter) return;
             e.Handled = true;
             Search(0);
         }
         search.KeyDown += Submit;
-        game.KeyDown += Submit;
         string? lastServer = null;
         view.Loaded += (_, _) =>
         {
-            bool fresh = previous == null;
+            attached = true;
+            bool fresh = previous == null || previous != ReadQuery() || loadingView.Running;
             if (pendingSearches.Remove(kind, out string? keyword))
             {
                 search.Text = keyword;
-                source.SelectedIndex = category.SelectedIndex = 0;
+                source.SelectedIndex = kind == Kind.World ? 1 : 0;
+                category.Set();
                 Match();
                 fresh = true;
             }
@@ -345,13 +378,20 @@ public sealed partial class ResourcePages
                 if (profile != null)
                 {
                     lastServer = preferred;
-                    game.Text = profile.Version;
+                    game.Set(profile.Version);
                     fresh = true;
                 }
             }
             if (fresh) Search(0);
         };
-        view.DetachedFromVisualTree += (_, _) => work.Cancel();
+        view.DetachedFromVisualTree += (_, _) =>
+        {
+            attached = false;
+            debounce?.Cancel();
+            pending?.Cancel();
+            work.Cancel();
+            installs.Cancel();
+        };
         return view;
     }
 }

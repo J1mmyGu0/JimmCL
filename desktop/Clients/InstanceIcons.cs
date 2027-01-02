@@ -3,6 +3,14 @@ namespace JimmCL.Desktop.Clients;
 // Geometry from JimmCL WPF PageInstanceLeft, PageSelectLeft, ModBase.Logo and PageDownloadLunar.
 internal static class InstanceIcons
 {
+    // Trace the frame, H and rising sun from Icons/Horizon.png. The gaps are
+    // transparent so the same mark works on a card or a selected sidebar row.
+    public static readonly Avalonia.Media.Geometry Horizon = Avalonia.Media.Geometry.Parse(
+        "F0 M5 0 H19 A5 5 0 0 1 24 5 V19 A5 5 0 0 1 19 24 H5 A5 5 0 0 1 0 19 V5 A5 5 0 0 1 5 0 Z " +
+        "M5 1.75 H19 A3.25 3.25 0 0 1 22.25 5 V19 A3.25 3.25 0 0 1 19 22.25 H5 A3.25 3.25 0 0 1 1.75 19 V5 A3.25 3.25 0 0 1 5 1.75 Z " +
+        "M5 4 H8 V12 H16 V4 H19 V12 H20.5 V14.5 H19 V20 H16 V14.5 H8 V20 H5 V14.5 H3.5 V12 H5 Z " +
+        "M9 10.5 A3 3 0 0 1 15 10.5 Z");
+
     public const string Gallery = "M21 19V5c0-1.1-.9-2-2-2H5C3.9 3 3 3.9 3 5v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2zM8.5 13.5l2.5 3 3-4.5 4.5 6H5l3.5-4.5z";
     public const string Lunar = "F1 M12,2 L22,8 L22,19 L14,22 L14,20 L20,17.6 L20,9.2 L12,4.3 L4,9.2 L4,18 L2,19 L2,8 Z M11,6 C6,7 4,11 4,15 C4,17 3,19 1,20 C6,23 14,23 21,19 C17,19 13,17 11,14 C9,11 9.5,8 11,6 Z";
     public const string Overview = "M12 0l-11 6v12.131l11 5.869 11-5.869v-12.066l-11-6.065zm-1 21.2l-6.664-3.555 4.201-2.801c1.08-.719-.066-2.359-1.243-1.575l-4.294 2.862v-7.901l8 4.363v8.607zm-6.867-14.63l6.867-3.746v4.426c0 1.323 2 1.324 2 0v-4.415l6.91 3.811-7.905 4.218-7.872-4.294zm8.867 6.03l8-4.269v7.8l-4.263-2.842c-1.181-.785-2.323.855-1.245 1.574l4.172 2.781-6.664 3.556v-8.6z";

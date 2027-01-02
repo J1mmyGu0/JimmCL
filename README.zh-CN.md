@@ -11,14 +11,11 @@ JimmCL 是 **叶满径** 基于 **龙腾猫跃** 的 [Plain Craft Launcher](http
 
 **[v2.0.005](https://github.com/J1mmyGu0/JimmCL/releases/latest) · Windows x64（EXE，.NET 10）· macOS（Apple 芯片和 Intel）· Linux x64 和 ARM64**
 
-## v2.0.005 更新了什么？
+## v2.0.006 更新了什么？
 
-- **更多和设置之间多了「我的」**。看看这周、今年和累计玩了多久，也能把本周图表和启动次数加到首页。记录只存在本机，彻底退出 JimmCL 后停止计时喵
-- 在**设置 → 个性化**里，液态玻璃（Beta）、悬浮圆角和首页双列卡片可以分别开关。试试[官方玻璃预设](docs/themes/jimmcl-glass.json)，原版蓝、星空蓝和卡片顺序都能保留。
-- 整合包、Mod 和皮肤可以直接拖进窗口。衣柜里能并排预览披风和鞘翅，换肤后头像会自动更新。下载期间点登录，也会提示何时可以重试。
-- Windows 首次运行后，可用 `JimmCL://network`、`JimmCL://setting`、`JimmCL://me` 等[页面链接](desktop/Protocol.md)直达对应界面。
+在**我的**里查看截图，在版本设置里管理存档。游戏崩溃时，启动器会给出简短分析。外置登录支持选择角色，拖进来的材质包会显示包内格式喵
 
-构筑者使用未加密的 HTTP。如果无法核实下载文件，请选择其他下载来源。
+构筑者已改用 [HTTPS](https://ddmine.qd.je/)。
 
 <details>
 <summary>Linux 应该下载哪个文件？</summary>

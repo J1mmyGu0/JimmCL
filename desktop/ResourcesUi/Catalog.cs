@@ -1,6 +1,5 @@
 using System.Net.Http;
 using System.Net.Http.Json;
-using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 
@@ -9,10 +8,52 @@ namespace JimmCL.Desktop.ResourcesUi;
 internal enum Kind { Mod, Modpack, Resourcepack, Shader, Datapack, World, Plugin }
 internal enum Source { All, Modrinth, CurseForge, Builder }
 
-internal sealed record Query(Kind Kind, Source Source, string Text, string Game, string Loader, string Category);
+internal sealed record Query(Kind Kind, Source Source, string Text)
+{
+    public Query(Kind Kind, Source Source, string Text, string Game, string Loader, string Category)
+        : this(Kind, Source, Text, [Game], [Loader], [Category]) { }
+
+    public Query(Kind kind, Source source, string text, IEnumerable<string> games, IEnumerable<string> loaders,
+        IEnumerable<string> categories) : this(kind, source, text)
+    {
+        Games = Values(games);
+        Loaders = Values(loaders);
+        Categories = Values(categories);
+    }
+
+    private static string[] Values(IEnumerable<string> items) => items.Select(x => x.Trim())
+        .Where(x => x.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+
+    public string[] Games { get; } = [];
+    public string[] Loaders { get; } = [];
+    public string[] Categories { get; } = [];
+    public string Game => Games.Length == 1 ? Games[0] : "";
+    public string Loader => Loaders.Length == 1 ? Loaders[0] : "";
+    public string Category => Categories.Length == 1 ? Categories[0] : "";
+
+    public bool Equals(Query? other) => other != null && Kind == other.Kind && Source == other.Source &&
+        Text == other.Text && Games.SequenceEqual(other.Games) && Loaders.SequenceEqual(other.Loaders) &&
+        Categories.SequenceEqual(other.Categories);
+    public override int GetHashCode() => HashCode.Combine(Kind, Source, Text, string.Join(',', Games),
+        string.Join(',', Loaders), string.Join(',', Categories));
+}
+
 internal sealed record Project(Kind Kind, Source Source, string Id, string Name, string Author, string Description,
-    long Downloads, string Url, string Icon, int WikiId = 0);
-internal sealed record HitPage(List<Project> Projects, bool HasMore, List<string> Errors);
+    long Downloads, string Url, string Icon, int WikiId = 0)
+{
+    public string RawName { get; init; } = Name;
+    public string Slug { get; init; } = "";
+    public string Updated { get; init; } = "";
+    public string[] Tags { get; init; } = [];
+    public string[] Loaders { get; init; } = [];
+    public string[] Games { get; init; } = [];
+    public bool ShowSource { get; init; }
+    internal bool AllowDistribution { get; init; }
+}
+internal sealed record HitPage(List<Project> Projects, bool HasMore, List<string> Errors)
+{
+    public int? ActualPage { get; init; }
+}
 internal sealed record ResourceFile(string Id, string Version, string Name, string Url, long Size, string Hash,
     string[] Games, string[] Loaders, string Published, string Channel, string[] Required)
 {
@@ -20,6 +61,7 @@ internal sealed record ResourceFile(string Id, string Version, string Name, stri
     // It differs from Version (version_number) and Name (the jar filename).
     public string Display { get; init; } = "";
     internal bool FromBuilder { get; init; }
+    internal (string ProjectId, string VersionId)[] RequiredVersions { get; init; } = [];
     public bool Supports(string game, string loader) =>
         (game.Length == 0 || Games.Contains(game, StringComparer.OrdinalIgnoreCase)) &&
         (loader.Length == 0 || Loaders.Contains(loader, StringComparer.OrdinalIgnoreCase));
@@ -38,16 +80,18 @@ internal static class JsonValues
 // history and download trust boundaries remain independent for each catalogue.
 internal sealed class Catalog(DesktopContext context, HttpClient? builderClient = null, string? publicBuilderKey = null)
 {
-    private const int PageSize = 20;
-    private static readonly HttpClient Api = new(new HttpClientHandler { AllowAutoRedirect = false, UseCookies = false })
+    private CatalogSearch? search;
+    private static readonly HttpClient Api = new(new WebPolicy.HttpsOnly(new HttpClientHandler { AllowAutoRedirect = false, UseCookies = false }))
     {
         Timeout = TimeSpan.FromSeconds(30), MaxResponseContentBufferSize = 32 * 1024 * 1024
     };
 
     private string BuilderKey => (publicBuilderKey ?? DesktopContext.PublicBuilderKey).Trim();
     private static string Escape(string argument) => Uri.EscapeDataString(argument);
+    internal static string Icon(Source source, string url) => source == Source.Builder
+        ? BuilderEndpoint.NormalizeAsset(url)?.AbsoluteUri ?? "" : url;
 
-    private static string Id(string id) => Regex.IsMatch(id, @"\A[A-Za-z0-9_-]{1,100}\z")
+    internal static string Id(string id) => Regex.IsMatch(id, @"\A[A-Za-z0-9_-]{1,100}\z")
         ? id : throw new InvalidDataException("Invalid project ID");
 
     private async Task<JsonNode> Request(Source source, string relative, CancellationToken ct, object? post = null)
@@ -92,96 +136,34 @@ internal sealed class Catalog(DesktopContext context, HttpClient? builderClient 
         return json ?? throw new InvalidDataException("Missing catalog response");
     }
 
-    private IEnumerable<Source> Sources(Query query)
+    public Task<HitPage> SearchAsync(Query query, int page, CancellationToken ct)
     {
-        if (query.Source != Source.All)
-        {
-            yield return query.Source;
-            yield break;
-        }
-        // A missing half of a paired category means that catalogue does not
-        // have an equivalent. Do not mix unrelated results into a filtered page.
-        if (query.Category.EndsWith('/') && query.Category.Length > 1)
-        {
-            yield return Source.CurseForge;
-            yield break;
-        }
-        if (query.Kind != Kind.World) yield return Source.Modrinth;
-        if (query.Kind == Kind.World || !query.Category.StartsWith('/') && !string.IsNullOrWhiteSpace(context.CurseForgeKey))
-            yield return Source.CurseForge;
-        if (query.Kind == Kind.Mod && BuilderKey.Length > 0) yield return Source.Builder;
-    }
-
-    public async Task<HitPage> SearchAsync(Query query, int page, CancellationToken ct)
-    {
-        HitPage[] parts;
-        try
-        {
-            parts = await Task.WhenAll(Sources(query).Select(async source =>
-            {
-                try
-                {
-                    if ((source == Source.Builder && query.Kind != Kind.Mod) || (query.Kind == Kind.World && source != Source.CurseForge))
-                        throw new InvalidOperationException(context.T("此站点不提供该资源", "Resource type not available here", "此網站不提供該資源"));
-                    if (source == Source.CurseForge ? query.Category.StartsWith('/') : query.Category.EndsWith('/'))
-                        throw new InvalidOperationException(context.T("此来源没有对应的类型", "This category is unavailable here", "此來源沒有對應的類型"));
-                    return await SearchOne(source, query, page * PageSize, ct);
-                }
-                catch (Exception ex) when (!ct.IsCancellationRequested)
-                {
-                    return new HitPage([], false, [$"{source} · {ex.Message}"]);
-                }
-            }));
-        }
-        catch (Exception) when (ct.IsCancellationRequested)
-        {
-            throw new OperationCanceledException(ct);
-        }
         ct.ThrowIfCancellationRequested();
-        var errors = parts.SelectMany(p => p.Errors).ToList();
-        if (parts.Length > 0 && parts.All(p => p.Errors.Count > 0))
-            throw new InvalidOperationException(string.Join("\n", errors));
-        var items = parts.SelectMany(p => p.Projects.Select((item, position) => (item, position)))
-            .OrderBy(x => x.position).Select(x => x.item).ToList();
-        return new(items, parts.Any(p => p.HasMore), errors);
+        var session = search;
+        if (session == null || session.Query != query || page == 0 &&
+            (session.CurrentPage == 0 || !ReferenceEquals(session.Query, query)))
+        {
+            // Explicit source requests must not open another service's credentials.
+            bool all = query.Source == Source.All;
+            var sources = CatalogSearch.Sources(query, all && !string.IsNullOrWhiteSpace(context.CurseForgeKey),
+                all && query.Kind == Kind.Mod && BuilderKey.Length > 0);
+            if (sources.Length == 0)
+                throw new InvalidOperationException(context.T("所选来源不支持这些筛选条件",
+                    "The selected source does not support these filters", "所選來源不支援這些篩選條件"));
+            search = session = new CatalogSearch(query, sources, context.Language,
+                (source, path, token) => Request(source, path, token));
+        }
+        // Alias lookup, filtering and sorting can also be expensive with cached responses.
+        return Task.Run(() => session.ReadAsync(page, ct), ct);
     }
 
-    private async Task<HitPage> SearchOne(Source source, Query q, int offset, CancellationToken ct)
+    internal async Task<string> ProjectForVersion(Source source, string versionId, CancellationToken ct)
     {
-        string language = context.Language;
-        string search = await Task.Run(() => WikiAliases.Search(source, q), ct);
-        if (source == Source.CurseForge)
-        {
-            int classId = q.Kind switch
-            {
-                Kind.Mod => 6, Kind.Modpack => 4471, Kind.Datapack => 6945, Kind.Shader => 6552,
-                Kind.Resourcepack => 12, Kind.World => 17, Kind.Plugin => 5, _ => throw new ArgumentOutOfRangeException()
-            };
-            int loaderId = q.Loader.ToLowerInvariant() switch { "forge" => 1, "liteloader" => 3, "fabric" => 4, "quilt" => 5, "neoforge" => 6, _ => 0 };
-            string uri = $"mods/search?gameId=432&sortField=2&sortOrder=desc&classId={classId}&pageSize={PageSize}&index={offset}&searchFilter={Escape(search)}";
-            if (loaderId > 0 && q.Kind is Kind.Mod or Kind.Modpack) uri += "&modLoaderType=" + loaderId;
-            if (q.Game.Length > 0) uri += "&gameVersion=" + Escape(q.Game);
-            if (int.TryParse(q.Category.Split('/')[0], out int category)) uri += "&categoryId=" + category;
-            var root = await Request(source, uri, ct).ConfigureAwait(false);
-            var rows = root["data"].Rows().Select(row => WikiAliases.Identify(new Project(q.Kind, source, Id(row.Field("id")),
-                row.Field("name"), string.Join(", ", row["authors"].Rows().Select(a => a.Field("name"))), row.Field("summary"),
-                row.Number("downloadCount"), row["links"].Field("websiteUrl"), row["logo"].Field("thumbnailUrl")), row.Field("slug"), language)).ToList();
-            return new(rows, rows.Count > 0 && offset + rows.Count < root["pagination"].Number("totalCount"), []);
-        }
-        string type = q.Kind == Kind.Plugin ? "mod" : q.Kind.ToString().ToLowerInvariant();
-        List<string[]> facets = [["project_type:" + type]];
-        if (q.Kind == Kind.Plugin) facets.Add(["categories:paper", "categories:spigot", "categories:bukkit", "categories:purpur", "categories:folia"]);
-        if (q.Game.Length > 0) facets.Add(["versions:" + q.Game]);
-        if (q.Loader.Length > 0 && q.Kind is Kind.Mod or Kind.Modpack or Kind.Plugin)
-            facets.Add(["categories:" + q.Loader.ToLowerInvariant()]);
-        string tag = q.Category.Split('/')[^1];
-        if (tag.Length > 0 && !int.TryParse(tag, out _)) facets.Add(["categories:" + tag]);
-        var result = await Request(source, $"search?limit={PageSize}&offset={offset}&query={Escape(search)}&facets={Escape(JsonSerializer.Serialize(facets))}", ct).ConfigureAwait(false);
-        var projects = result["hits"].Rows().Select(hit => WikiAliases.Identify(new Project(q.Kind, source,
-            Id(hit.Field("project_id").Length == 0 ? hit.Field("id") : hit.Field("project_id")), hit.Field("title"),
-            hit.Field("author"), hit.Field("description"), hit.Number("downloads"),
-            source == Source.Builder ? BuilderEndpoint.Home : $"https://modrinth.com/{type}/{Escape(hit.Field("slug"))}", hit.Field("icon_url")), hit.Field("slug"), language)).ToList();
-        return new(projects, projects.Count > 0 && offset + projects.Count < result.Number("total_hits"), []);
+        if (source is not (Source.Modrinth or Source.Builder)) throw new ArgumentOutOfRangeException(nameof(source));
+        var data = await Request(source, "version/" + Id(versionId), ct).ConfigureAwait(false);
+        if (data.Field("id") is { Length: > 0 } returned && returned != versionId)
+            throw new InvalidDataException("Version ID mismatch");
+        return Id(data.Field("project_id"));
     }
 
     public async Task<Project> GetProject(Source source, string id, CancellationToken ct)
@@ -191,10 +173,12 @@ internal sealed class Catalog(DesktopContext context, HttpClient? builderClient 
         {
             var row = data["data"]!;
             return new(Kind.Mod, source, id, row.Field("name"), string.Join(", ", row["authors"].Rows().Select(a => a.Field("name"))),
-                row.Field("summary"), row.Number("downloadCount"), row["links"].Field("websiteUrl"), row["logo"].Field("thumbnailUrl"));
+                row.Field("summary"), row.Number("downloadCount"), row["links"].Field("websiteUrl"), row["logo"].Field("thumbnailUrl"))
+                { AllowDistribution = row["allowModDistribution"]?.GetValue<bool>() == true };
         }
         return new(Kind.Mod, source, id, data.Field("title"), data.Field("author"), data.Field("description"),
-            data.Number("downloads"), source == Source.Builder ? BuilderEndpoint.Home : $"https://modrinth.com/mod/{id}", data.Field("icon_url"));
+            data.Number("downloads"), source == Source.Builder ? BuilderEndpoint.Home : $"https://modrinth.com/mod/{id}",
+            Icon(source, data.Field("icon_url")));
     }
 
     public async Task<List<ResourceFile>> Versions(Project p, CancellationToken ct)
@@ -210,7 +194,7 @@ internal sealed class Catalog(DesktopContext context, HttpClient? builderClient 
                 var rows = json["data"].Rows().ToArray();
                 int before = ids.Count;
                 foreach (var row in rows)
-                    if (ids.Add(row.Field("id"))) versions.Add(CurseFile(row));
+                    if (ids.Add(row.Field("id"))) versions.Add(CurseFile(row, p.AllowDistribution));
                 offset += rows.Length;
                 if (before == ids.Count || offset >= json["pagination"].Number("totalCount")) break;
             }
@@ -243,18 +227,24 @@ internal sealed class Catalog(DesktopContext context, HttpClient? builderClient 
         return CurseFile(json["data"] ?? throw new InvalidDataException(fileId));
     }
 
-    private static ResourceFile CurseFile(JsonNode row)
+    internal static ResourceFile CurseFile(JsonNode row, bool allowDistribution = false)
     {
         var versions = row["gameVersions"].Strings();
         string sha1 = row["hashes"].Rows().FirstOrDefault(x => x.Number("algo") == 1).Field("value");
-        return new(row.Field("id"), row.Field("displayName"), row.Field("fileName"), row.Field("downloadUrl"), row.Number("fileLength"),
+        string url = row.Field("downloadUrl");
+        // Only use the public CDN fallback when the project explicitly permits
+        // distribution. The last three digits form the second path component.
+        if (url.Length == 0 && allowDistribution && row["isAvailable"]?.GetValue<bool>() == true &&
+            row.Number("id") is > 0 and var id && sha1.Length == 40 && sha1.All(Uri.IsHexDigit))
+            url = $"https://edge.forgecdn.net/files/{id / 1000}/{id % 1000}/{Escape(ResourceFiles.Leaf(row.Field("fileName")))}";
+        return new(row.Field("id"), row.Field("displayName"), row.Field("fileName"), url, row.Number("fileLength"),
             sha1, versions.Where(g => g.Length > 0 && char.IsDigit(g[0])).ToArray(),
             versions.Where(g => g.Length > 0 && !char.IsDigit(g[0])).ToArray(), row.Field("fileDate"),
             row.Number("releaseType") switch { 1 => "release", 2 => "beta", _ => "alpha" },
             row["dependencies"].Rows().Where(x => x.Number("relationType") == 3).Select(x => x.Field("modId")).ToArray());
     }
 
-    private static ResourceFile? ModrinthFile(JsonNode row, bool builder = false)
+    internal static ResourceFile? ModrinthFile(JsonNode row, bool builder = false)
     {
         var file = row["files"].Rows().OrderByDescending(f => f.Field("primary").Equals("true", StringComparison.OrdinalIgnoreCase))
             .FirstOrDefault(f => !builder || f.Field("filename").EndsWith(".jar", StringComparison.OrdinalIgnoreCase));
@@ -264,15 +254,20 @@ internal sealed class Catalog(DesktopContext context, HttpClient? builderClient 
         string url = file.Field("url");
         if (builder)
         {
-            if (!Uri.TryCreate(url, UriKind.Absolute, out var address) || !BuilderEndpoint.IsJar(address) ||
+            if (BuilderEndpoint.NormalizeAsset(url) is not { } address || !BuilderEndpoint.IsJar(address) ||
                 file.Number("size") <= 0 || sha.Length is not (40 or 128) || !sha.All(Uri.IsHexDigit))
                 return null;
-            url = BuilderEndpoint.Http(address).AbsoluteUri;
+            url = address.AbsoluteUri;
         }
+        var required = row["dependencies"].Rows().Where(d => d.Field("dependency_type") == "required")
+            .Select(d => (ProjectId: d.Field("project_id"), VersionId: d.Field("version_id"))).Distinct().ToArray();
         return new(row.Field("id"), row.Field("version_number"), file.Field("filename"), url, file.Number("size"), sha,
             row["game_versions"].Strings(), row["loaders"].Strings(), row.Field("date_published"), row.Field("version_type"),
-            row["dependencies"].Rows().Where(d => d.Field("dependency_type") == "required").Select(d => d.Field("project_id"))
-                .Where(id => id.Length > 0).ToArray()) { Display = row.Field("name"), FromBuilder = builder };
+            required.Select(d => d.ProjectId).Where(id => id.Length > 0).Distinct().ToArray())
+        {
+            Display = row.Field("name"), FromBuilder = builder,
+            RequiredVersions = required.Where(d => d.VersionId.Length > 0).ToArray()
+        };
     }
 
     private static bool IsNewer(ResourceFile old, ResourceFile next, string game, string loader) =>

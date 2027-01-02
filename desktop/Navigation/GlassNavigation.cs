@@ -1,12 +1,8 @@
 using System.Runtime.InteropServices;
-using System.Diagnostics;
 using System.Collections.Specialized;
 using Avalonia;
 using Avalonia.Controls;
-using Avalonia.Layout;
 using Avalonia.Media;
-using Avalonia.Threading;
-using Avalonia.VisualTree;
 using JimmCL.Desktop.Navigation;
 
 namespace JimmCL.Desktop;
@@ -17,7 +13,6 @@ public sealed partial class MainWindow
     bool GlassNavigation => GlassFinish;
     double NavigationRoundScale => Math.Clamp(LayoutRadius/18,0,1);
     internal static Func<bool>? GlassReducedMotionFixture;
-    internal static Func<double>? GlassAnimationClockFixture;
     bool GlassMotion => S.Animations && !(GlassReducedMotionFixture?.Invoke() ?? ReducedWindowMotion());
     [DllImport("user32.dll", EntryPoint = "SystemParametersInfoW", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
@@ -59,8 +54,14 @@ public sealed partial class MainWindow
             void Frame(TimeSpan _)
             {
                 if (ticket!=generation || TopLevel.GetTopLevel(owner)!=window) { Finish(); return; }
-                double now=GlassAnimationClockFixture?.Invoke() ?? Stopwatch.GetTimestamp()*1000d/Stopwatch.Frequency;
-                if (last is { } previous) elapsed+=Math.Max(0,now-previous);
+                double now=NavigationTime;
+                if (last is { } previous)
+                {
+                    // A slow first layout may take longer than the entire
+                    // glide. Still present a moving frame before settling.
+                    double step = Math.Max(0,now-previous);
+                    elapsed += elapsed == 0 && owner is GlassMenuIndicator ? Math.Min(step,duration * .35) : step;
+                }
                 last=now;
                 draw(Math.Min(elapsed,duration));
                 if (elapsed<duration)
@@ -96,89 +97,76 @@ public sealed partial class MainWindow
 
     // The overlay has no layout footprint and never intercepts a pointer. It
     // follows the real buttons, including localized labels and collapsed rows.
-    sealed class GlassMenuPresenter : Grid
+    internal sealed class GlassMenuPresenter : Grid
     {
         readonly MainWindow owner;
         readonly Control content;
-        readonly bool horizontal;
+        readonly bool horizontal, login;
         readonly GlassMenuIndicator indicator;
         readonly GlassTrack glide = new();
-        readonly GlassTrack reflow = new();
-        readonly Dictionary<Button,TranslateTransform> offsets=[];
-        Dictionary<Button,Point>? beforeReflow;
-        bool animateReflow;
+        Rect origin;
+        double progress = 1;
         Button? selected;
-        bool moving, initialized;
+        bool initialized;
         internal double RoundScale => owner.NavigationRoundScale;
-        public GlassMenuPresenter(MainWindow owner,Control content,bool horizontal)
+        internal double SideInset => owner.FloatingSidebar ? 10 : 6;
+        public GlassMenuPresenter(MainWindow owner,Control content,bool horizontal,bool login = false,string? prefix = null)
         {
             this.owner = owner; this.content = content; this.horizontal = horizontal;
-            Name = horizontal ? "GlassTopMenu" : "GlassSideMenu";
-            indicator = new GlassMenuIndicator(horizontal,()=>owner.GlassFinish,()=>owner.NavigationRoundScale) { Name = horizontal ? "GlassTopCapsule" : "GlassSideCapsule", IsHitTestVisible = false };
+            this.login = login;
+            prefix ??= login ? (horizontal ? "GlassLogin" : "GlassCompactLogin") : (horizontal ? "GlassTop" : "GlassSide");
+            Name = prefix + "Menu";
+            indicator = new GlassMenuIndicator(horizontal,()=>owner.GlassFinish,()=>owner.NavigationRoundScale)
+                { Name = prefix + "Capsule", IsHitTestVisible = false };
             Children.Add(indicator); Children.Add(content);
             AttachedToVisualTree+=(_,_)=>owner.Classes.CollectionChanged+=FinishChanged;
-            LayoutUpdated += (_,_) => { if (!moving && Target() is { } target) Draw(target); };
-            DetachedFromVisualTree += (_,_) => { owner.Classes.CollectionChanged-=FinishChanged; glide.Run(this,false,0,_ => {}); moving = false; initialized = false; };
+            LayoutUpdated += (_,_) => Align();
+            DetachedFromVisualTree += (_,_) => { owner.Classes.CollectionChanged-=FinishChanged; glide.Run(this,false,0,_ => {}); progress = 1; initialized = false; };
         }
         void FinishChanged(object? sender,NotifyCollectionChangedEventArgs e)=>indicator.InvalidateVisual();
-        internal void Release() { Children.Remove(content); selected = null; }
-        internal void ResizeTab(Button button,double width,bool animate)
+        internal void Align() { if (Target() is { } target) Draw(target); }
+        // A refreshed folder list replaces its rows while the presenter stays
+        // attached. Discard the old target before the new list is measured.
+        internal void ResetSelection()
         {
-            if (button.Width==width || content is not Panel panel) return;
-            bool queued=beforeReflow!=null;
-            beforeReflow ??= panel.Children.OfType<Button>().Where(b=>b.IsVisible)
-                .ToDictionary(b=>b,b=>b.TranslatePoint(default,this) ?? default);
-            animateReflow|=animate;
-            button.Width=width; // One layout per hover, not one layout per frame.
-            if (queued) return;
-            Dispatcher.UIThread.Post(() =>
-            {
-                var previous=beforeReflow; beforeReflow=null;
-                bool motion=animateReflow && owner.GlassMotion; animateReflow=false;
-                if (previous==null || !this.IsAttachedToVisualTree()) return;
-                UpdateLayout();
-                var starts=new Dictionary<TranslateTransform,double>();
-                foreach (var (tab,point) in previous)
-                {
-                    if (!offsets.TryGetValue(tab,out var shift))
-                    { shift=new TranslateTransform(); offsets[tab]=shift; tab.RenderTransform=shift; }
-                    var placed=tab.TranslatePoint(default,this) ?? point;
-                    starts[shift]=point.X-(placed.X-shift.X);
-                }
-                reflow.Run(indicator,motion,220,ms =>
-                {
-                    double progress=1-Math.Pow(1-ms/220,3);
-                    foreach (var (shift,start) in starts) shift.X=start*(1-progress);
-                    if (!moving && Target() is { } target) Draw(target);
-                });
-            },DispatcherPriority.Loaded);
+            selected = null;
+            glide.Run(this,false,0,_ => {});
+            progress = 1;
+            initialized = false;
+            indicator.Move(default);
         }
+        internal void Release() { Children.Remove(content); selected = null; }
         Rect? Target()
         {
             if (selected is not { IsVisible: true } || selected.Bounds.Width <= 0 || selected.TranslatePoint(default,this) is not { } p) return null;
-            double insetX = horizontal ? 0 : owner.FloatingSidebar ? 10 : 6, insetY = horizontal ? 0 : 2;
+            double insetX = horizontal || login ? 0 : SideInset, insetY = horizontal || login ? 0 : 2;
             return new Rect(p.X+insetX,p.Y+insetY,Math.Max(1,selected.Bounds.Width-2*insetX),Math.Max(1,selected.Bounds.Height-2*insetY));
         }
-        void Draw(Rect rect) { indicator.Move(rect); initialized = true; }
+        // Layout can finish after the animation callback. Track the new bounds
+        // at the same progress so the lens never follows a stale tab rectangle.
+        void Draw(Rect to)
+        {
+            initialized = true;
+            if (progress >= 1) { indicator.Move(to); return; }
+            double ease = horizontal || login ? TabWidthEase.Ease(progress) : 1-Math.Pow(1-progress,4);
+            double distance = horizontal ? Math.Abs(to.Center.X-origin.Center.X) : Math.Abs(to.Center.Y-origin.Center.Y);
+            double stretch = Math.Sin(Math.PI*progress) * Math.Min(26,distance*.22);
+            double width = TitleMix(origin.Width,to.Width,ease) + (horizontal ? stretch : -Math.Min(2,stretch*.12));
+            double height = TitleMix(origin.Height,to.Height,ease) + (horizontal ? -Math.Min(1.5,stretch*.1) : stretch);
+            var center = new Point(TitleMix(origin.Center.X,to.Center.X,ease),TitleMix(origin.Center.Y,to.Center.Y,ease));
+            indicator.Move(new Rect(center.X-width/2,center.Y-height/2,width,height));
+        }
         internal void Select(Button button,bool animate)
         {
             if (ReferenceEquals(selected,button)) return;
             selected = button;
             if (Target() is not { } target) return;
-            var from = indicator.Marker;
-            bool motion = animate && owner.GlassMotion && initialized;
-            moving = motion;
-            glide.Run(indicator,motion,380,ms =>
+            origin = indicator.Marker;
+            double duration = horizontal || login ? TabDuration : 380;
+            glide.Run(indicator,animate && owner.GlassMotion && initialized,duration,ms =>
             {
-                var to = Target() ?? target;
-                double t = ms/380, ease = 1-Math.Pow(1-t,4);
-                double distance = horizontal ? Math.Abs(to.Center.X-from.Center.X) : Math.Abs(to.Center.Y-from.Center.Y);
-                double stretch = Math.Sin(Math.PI*t) * Math.Min(26,distance*.22);
-                double width = TitleMix(from.Width,to.Width,ease) + (horizontal ? stretch : -Math.Min(2,stretch*.12));
-                double height = TitleMix(from.Height,to.Height,ease) + (horizontal ? -Math.Min(1.5,stretch*.1) : stretch);
-                var center = new Point(TitleMix(from.Center.X,to.Center.X,ease),TitleMix(from.Center.Y,to.Center.Y,ease));
-                Draw(new Rect(center.X-width/2,center.Y-height/2,width,height));
-                if (ms >= 380) { moving = false; Draw(to); }
+                progress = ms/duration;
+                Draw(Target() ?? target);
             });
         }
     }

@@ -19,14 +19,14 @@ public sealed partial class MainWindow
         b.Padding = new Thickness(primary ? 17 : 12,0);
         b.CornerRadius = new CornerRadius(RoundedLayout ? Math.Min(16.5,LayoutRadius) : 6);
         b.BorderThickness = new Thickness(primary ? 0 : 1);
-        if (!GlassFinish) b.BorderBrush = Ink("#26637AAA");
         b.FontWeight = primary ? FontWeight.SemiBold : FontWeight.Normal;
-        void Paint(bool hover)
+        b.Foreground = primary ? Brushes.White : Blue;
+        if (!primary)
         {
-            b.Foreground = primary ? Brushes.White : Blue;
-            b.Background = primary ? hover ? (IBrush)Application.Current!.Resources["ColorBrush4"]! : Blue
-                : hover ? Brushes.White : Ink("#B6FFFFFF");
+            b.Classes.Add("studioSecondary");
+            return;
         }
+        void Paint(bool hover) => b.Background = hover ? (IBrush)Application.Current!.Resources["ColorBrush4"]! : Blue;
         Paint(false);
         b.PointerEntered += (_,_) => Paint(true);
         b.PointerExited += (_,_) => Paint(false);

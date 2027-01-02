@@ -20,6 +20,7 @@ public sealed partial class DesktopSettings
     public int HomePreset { get; set; }
     public string HomeUrl { get; set; } = "";
     public int CommunitySource { get; set; } = 2;
+    public bool TranslateDescriptions { get; set; } = true;
     public int DownloadNameFormat { get; set; } = 1;
     public int ModNameStyle { get; set; }
     public bool UpdateRelease { get; set; }
@@ -40,7 +41,8 @@ public sealed partial class MainWindow
         _ => S.HiddenPages?.Contains(key) == true
     };
     internal bool Hidden(string key) => (key == "mail" || !revealHidden) &&
-        (ConfiguredHidden(key) || IsSocialPage(key) && ConfiguredHidden("top-rooms"));
+        (ConfiguredHidden(key) || IsSocialPage(key) && ConfiguredHidden("top-rooms") ||
+         key == "global-gallery" && ConfiguredHidden("top-profile"));
     string InstanceTitle(string name) => T("版本设置","Version settings","版本設定") +
         (string.IsNullOrWhiteSpace(name) ? "" : " - " + name);
 
@@ -136,7 +138,7 @@ public sealed partial class MainWindow
             case "system":
                 S.DownloadSource = S.VersionSource = S.DownloadNameFormat = 1;
                 S.DownloadSpeed = 42; S.DownloadThreads = 64;
-                S.CommunitySource = 2; S.ModNameStyle = 0;
+                S.CommunitySource = 2; S.ModNameStyle = 0; S.TranslateDescriptions = true;
                 S.UpdateSnapshot = S.UpdateRelease = false;
                 S.Animations = true;
                 ApplyDownloadSettings();
@@ -162,7 +164,11 @@ public sealed partial class MainWindow
             T("标题显示文件名，详情显示译名","File name first, title below","標題顯示檔名，詳情顯示譯名")],
             S.ModNameStyle,i => S.ModNameStyle = i);
         style.Name = "ComboModLocalNameStyle";
+        var translate = Check(T("自动翻译资源简介，悬停查看原文", "Translate summaries into Chinese and show originals on hover", "自動翻譯資源簡介，懸停查看原文"),S.TranslateDescriptions);
+        translate.Name = "TranslateResourceDescriptions";
+        translate.Click += (_,_) => { S.TranslateDescriptions = translate.IsChecked == true; ctx.Save(); };
         return SetupCard(T("社区资源","Community","社群資源"),SetupRows((T("来源","Source","來源"),source),
+            (T("中文简介","Chinese text","中文簡介"),translate),
             (T("文件名格式","File name format","檔名格式"),format),(T("Mod 管理样式","Mod list style","Mod 管理樣式"),style)));
     }
 
@@ -320,9 +326,10 @@ public sealed partial class MainWindow
             body.Children.Add(row);
         }
         Add(T("主页面","Pages","主頁面"),("top-install",T("下载","Download","下載")),("top-rooms",T("社交","Social","社交")),
-            ("top-help",T("更多","More","更多")),("top-profile",T("我的","Me","我的")),("top-settings",T("设置","Settings","設定")));
+            ("top-profile",T("我的","Me","我的")),("top-help",T("更多","More","更多")),("top-settings",T("设置","Settings","設定")));
         Add(T("社交 子页面","Social","社交 子頁面"),("friends",FriendsTitle),("rooms",T("联机","Multiplayer","連線")),
             ("servers",T("服务器","Servers","伺服器")));
+        Add(T("我的 子页面","Me","我的 子頁面"),("global-gallery",T("全局图库","Global gallery","全域圖庫")));
         Add(T("更多 子页面","More","更多 子頁面"),("about",T("关于与鸣谢","About","關於與鳴謝")),("help",T("帮助","Help","說明")),("tools",T("百宝箱","Toolbox","百寶箱")));
         Add(T("设置 子页面","Settings","設定 子頁面"),("settings",T("启动","Launch","啟動")),("link-settings",T("联机","Multiplayer","連線")),
             ("appearance",T("个性化","Appearance","個人化")),("system",T("其他","Other","其他")));

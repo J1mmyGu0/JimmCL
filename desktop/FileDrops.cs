@@ -11,60 +11,126 @@ using JimmCL.Desktop.Skins;
 
 namespace JimmCL.Desktop;
 
-internal sealed record DropResult(string File, bool Installed, string Message);
+internal sealed record DropResult(string File, bool Installed, string Message, bool Skipped = false);
 
 public sealed partial class MainWindow
 {
     Border? fileDropOverlay;
     bool importingDroppedFiles;
 
+    enum DropTarget { None, Files, Provider, Shortcut }
+
+    static DropTarget ClassifyDrop(IDataTransfer transfer, out IStorageItem[] files)
+    {
+        files = transfer.TryGetFiles() ?? [];
+        // Explorer files keep their normal route. Chrome also advertises its
+        // draggable links as synthetic files that have no local path.
+        bool shortcut = files is [IStorageFile file] && file.Path is { IsAbsoluteUri: true, Scheme: "virtual-file" } &&
+            file.Name.EndsWith(".url", StringComparison.OrdinalIgnoreCase);
+#if !JIMMCL_ONLINE_ONLY
+        if (files.Length == 0 || shortcut)
+        {
+            if (IsLittleSkinDrop(transfer)) return DropTarget.Provider;
+            if (shortcut) return DropTarget.Shortcut;
+        }
+#endif
+        return !shortcut && files.Length > 0 ? DropTarget.Files : DropTarget.None;
+    }
+
     void InitializeFileDrops()
     {
         if (Content is not Grid root) return;
+        var install = T("松开以识别并安装文件\n支持整合包、资源包、光影包、世界存档、数据包、Mod 和皮肤",
+            "Drop modpacks, resources, shaders, worlds, data packs, mods or skins\nFiles are identified by their contents",
+            "放開以辨識並安裝檔案\n支援整合包、資源包、光影包、世界存檔、資料包、Mod 和皮膚");
+        var label = new TextBlock
+        {
+            Text = install, FontSize = 20, TextAlignment = TextAlignment.Center, TextWrapping = TextWrapping.Wrap,
+            HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
+            Margin = new Thickness(30), Foreground = Blue
+        };
         fileDropOverlay = new Border
         {
-            Name = "FileDropOverlay", IsVisible = false, IsHitTestVisible = false,
+            Name = "FileDropOverlay", IsVisible = false, IsHitTestVisible = false, Child = label,
             Background = Ink("#DCECF2FF"), BorderBrush = Blue, BorderThickness = new Thickness(2),
-            CornerRadius = new CornerRadius(8), Margin = new Thickness(8),
-            Child = new TextBlock
-            {
-                Text = T("松开以安装整合包、Mod 或皮肤\n支持同时拖入多个文件",
-                    "Drop modpacks, mods or skins to install\nYou can drop several files at once",
-                    "放開以安裝整合包、Mod 或皮膚\n支援同時拖入多個檔案"),
-                FontSize = 20, TextAlignment = TextAlignment.Center, TextWrapping = TextWrapping.Wrap,
-                HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
-                Margin = new Thickness(30), Foreground = Blue
-            }
+            CornerRadius = new CornerRadius(8), Margin = new Thickness(8)
         };
         Grid.SetRowSpan(fileDropOverlay, 20);
         Grid.SetColumnSpan(fileDropOverlay, 20);
         root.Children.Add(fileDropOverlay);
         DragDrop.SetAllowDrop(this, true);
+
+        // Use one route per event, even when the child receiving the drag is a text editor.
+        IDataTransfer? hovering = null;
+        IStorageFile? previewShortcut = null;
+        DropTarget target = DropTarget.None;
+        void Clear(IDataTransfer? dropping = null)
+        {
+            // Win32 virtual files own their drag operation. A reused transfer
+            // hands the same stream to Drop, otherwise release the preview here.
+            if (!ReferenceEquals(hovering, dropping)) previewShortcut?.Dispose();
+            previewShortcut = null;
+            hovering = null;
+            fileDropOverlay.IsVisible = false;
+        }
         void Over(object? sender, DragEventArgs e)
         {
-            if (e.DataTransfer.TryGetFiles() is not { Length: > 0 }) return;
-            if (fileDropOverlay.Child is TextBlock label)
-                label.Text = T("松开以安装整合包、Mod 或皮肤\n支持同时拖入多个文件",
-                    "Drop modpacks, mods or skins to install\nYou can drop several files at once",
-                    "放開以安裝整合包、Mod 或皮膚\n支援同時拖入多個檔案");
+            if (!ReferenceEquals(hovering, e.DataTransfer))
+            {
+                Clear();
+                target = ClassifyDrop(e.DataTransfer, out var files);
+                if (target is DropTarget.Provider or DropTarget.Shortcut)
+                    previewShortcut = files.SingleOrDefault() as IStorageFile;
+                hovering = e.DataTransfer;
+            }
+            if (target == DropTarget.None) { fileDropOverlay.IsVisible = false; return; }
             bool allow = accepted && !disposed && OverlayHost.Children.Count == 1 && !importingDroppedFiles && operation is null;
+            string message = importDataPackDrop != null ? T("松开以安装数据包 ZIP","Drop data pack ZIP files to install","放開以安裝資料包 ZIP") :
+                importSaveDrop == null ? install :
+                T("松开以导入存档文件夹或 ZIP", "Drop a save folder or ZIP to import", "放開以匯入存檔資料夾或 ZIP");
+#if !JIMMCL_ONLINE_ONLY
+            if (target is DropTarget.Provider or DropTarget.Shortcut)
+            {
+                allow = CanDropProvider;
+                message = target == DropTarget.Provider
+                    ? T("松开以设置外置登录","Drop to set up external sign-in","放開以設定外部登入") + "\n" + ExternalLogin.LittleSkin.Server
+                    : T("松开以检查外置登录地址","Drop to check the sign-in URL","放開以檢查外部登入網址");
+            }
+#endif
+            label.Text = message;
             fileDropOverlay.IsVisible = allow;
-            e.DragEffects = allow ? DragDropEffects.Copy : DragDropEffects.None;
+            e.DragEffects = allow ? Effect(e, target) : DragDropEffects.None;
             e.Handled = true;
         }
+        static DragDropEffects Effect(DragEventArgs e, DropTarget target) =>
+            target != DropTarget.Files && e.DragEffects.HasFlag(DragDropEffects.Link) &&
+            !e.DragEffects.HasFlag(DragDropEffects.Copy) ? DragDropEffects.Link : DragDropEffects.Copy;
+
         AddHandler(DragDrop.DragEnterEvent, Over, RoutingStrategies.Bubble, handledEventsToo: true);
         AddHandler(DragDrop.DragOverEvent, Over, RoutingStrategies.Bubble, handledEventsToo: true);
-        AddHandler(DragDrop.DragLeaveEvent, (_, _) => fileDropOverlay.IsVisible = false,
-            RoutingStrategies.Bubble, handledEventsToo: true);
+        AddHandler(DragDrop.DragLeaveEvent, (_, _) => Clear(), RoutingStrategies.Bubble, handledEventsToo: true);
         AddHandler(DragDrop.DropEvent, async (_, e) =>
         {
-            fileDropOverlay.IsVisible = false;
-            if (e.DataTransfer.TryGetFiles() is not { Length: > 0 } files) return;
+            Clear(e.DataTransfer);
+            // Recheck the actual drop and read its data before yielding.
+            var dropped = ClassifyDrop(e.DataTransfer, out var files);
+            if (dropped == DropTarget.None) return;
             e.Handled = true;
-            var paths = files.Select(file => file.TryGetLocalPath() ?? file.Name).ToArray();
-            await ImportDroppedPathsAsync(paths);
+            e.DragEffects = Effect(e, dropped);
+#if !JIMMCL_ONLINE_ONLY
+            if (dropped is DropTarget.Provider or DropTarget.Shortcut)
+            {
+                using var shortcut = files.SingleOrDefault() as IStorageFile;
+                if (!CanDropProvider) { e.DragEffects = DragDropEffects.None; return; }
+                await DropProviderAsync(dropped == DropTarget.Shortcut ? shortcut : null);
+                return;
+            }
+#endif
+            var paths = files.Select(file => file.TryGetLocalPath()).OfType<string>().ToArray();
+            if (paths.Length > 0) await ImportDroppedPathsAsync(paths);
         }, RoutingStrategies.Bubble, handledEventsToo: true);
-        Deactivated += (_, _) => fileDropOverlay.IsVisible = false;
+        Deactivated += (_, _) => Clear();
+        Closed += (_, _) => Clear();
     }
 
     internal async Task<IReadOnlyList<DropResult>> ImportDroppedPathsAsync(IEnumerable<string> paths)
@@ -86,10 +152,27 @@ public sealed partial class MainWindow
         importingDroppedFiles = true;
         try
         {
+            // Preserve the selected world's or instance's importer only for
+            // matching content. A texture pack dropped here is still a texture pack.
+            if (importDataPackDrop != null || importSaveDrop != null)
+            {
+                bool dataPage = importDataPackDrop != null;
+                var page = importDataPackDrop ?? importSaveDrop;
+                var matches = await Task.Run(() => files.Where(f => MatchesDropPage(f, dataPage)).ToArray());
+                if (disposed || page != (importDataPackDrop ?? importSaveDrop)) return results;
+                if (matches.Length > 0)
+                {
+                    await page!(matches);
+                    files = files.Except(matches).ToArray();
+                    if (files.Length == 0 || disposed) return results;
+                }
+            }
             await Run(async ct =>
             {
                 if (!await AcceptTerms(true)) return;
+                var selection = ctx.CaptureInstance();
                 var recognized = new List<DroppedFile>();
+                TaskProgress().Report(T("正在识别文件…", "Identifying files…", "正在辨識檔案…"));
                 foreach (string path in files)
                 {
                     ct.ThrowIfCancellationRequested();
@@ -100,6 +183,12 @@ public sealed partial class MainWindow
                     }
                 }
                 bool singlePack = files.Length == 1 && recognized is [{ Kind: DroppedFileKind.Pack }];
+                var archives = recognized.Where(IsLocalArchive).ToArray();
+                if (archives.Length != 0)
+                {
+                    await InstallDroppedArchives(archives, selection, results, ct);
+                    recognized.RemoveAll(IsLocalArchive);
+                }
                 // Capture the mod destination once. A pack in the same batch
                 // changes the selected version, but must not redirect these mods.
                 string? modVersion = null, modFolder = null;
@@ -142,9 +231,11 @@ public sealed partial class MainWindow
                                     ? await ImportGameArchive(item.Path, ct)
                                     : await new Packs(ctx, new Catalog(ctx)).Install(item.Path, ct);
                                 break;
-                            default:
+                            case DroppedFileKind.Skin:
                                 done = await ApplyDroppedSkinAsync(item.Path, ct);
                                 break;
+                            default:
+                                throw new InvalidDataException();
                         }
                         results.Add(new(Path.GetFileName(item.Path), done, done ? T("已安装", "Installed", "已安裝") :
                             T("已取消或跳过", "Canceled or skipped", "已取消或略過")));
@@ -159,13 +250,20 @@ public sealed partial class MainWindow
                 // The regular pack installer owns the result hint and cancellation.
                 // A second modal here would obscure it and keep the task running.
                 if (singlePack) return;
+                if (files.Length == 1 && files[0].EndsWith(".zip", StringComparison.OrdinalIgnoreCase) &&
+                    results is [var result])
+                {
+                    if (!result.Skipped || result.Message != DropSkipped)
+                        Report(result.Message, result.Installed ? HintKind.Green : result.Skipped ? HintKind.Blue : HintKind.Red);
+                    return;
+                }
                 int count = results.Count(r => r.Installed);
                 string summary = string.Format(T("已安装 {0} 个文件；跳过或失败 {1} 个。", "Installed {0} files; skipped or failed: {1}.",
                     "已安裝 {0} 個檔案；略過或失敗 {1} 個。"), count, results.Count - count);
                 Report(summary, results.All(r => r.Installed) ? HintKind.Green : HintKind.Blue);
                 if (current == "mods") RefreshPage();
                 var details = new TextBlock { Name = "FileDropResults", Text = summary + "\n\n" +
-                    string.Join("\n", results.Select(r => $"{r.File} — {r.Message}")), TextWrapping = TextWrapping.Wrap };
+                    string.Join("\n", results.Select(r => $"{DropLabel(r.File)} — {r.Message}")), TextWrapping = TextWrapping.Wrap };
                 await PromptAsync("", T("文件安装结果", "File installation results", "檔案安裝結果"), T("完成", "Done", "完成"), [],
                     singleButton: true, content: new ScrollViewer { MaxHeight = 330, Content = details });
             });
@@ -182,9 +280,9 @@ public sealed partial class MainWindow
         return Path.GetExtension(path).ToLowerInvariant() switch
         {
             ".jar" => T("不是可识别的 Minecraft Mod，或文件已损坏", "Not a recognized Minecraft mod, or the file is damaged.", "不是可辨識的 Minecraft Mod，或檔案已損毀"),
-            ".zip" or ".mrpack" => T("找不到受支持的有效整合包清单，或压缩包过大", "No supported valid modpack manifest, or the archive is too large.", "找不到受支援的有效整合包清單，或壓縮包過大"),
+            ".zip" or ".mrpack" => ArchiveErrorMessage(error),
             ".png" => T("需要有效的 64 × 64 或 64 × 32 皮肤 PNG（不超过 2 MB）", "Use a valid 64 × 64 or 64 × 32 skin PNG, at most 2 MB.", "需要有效的 64 × 64 或 64 × 32 皮膚 PNG（不超過 2 MB）"),
-            _ => T("仅支持整合包 ZIP/MRPACK、Mod JAR 和皮肤 PNG", "Only modpack ZIP/MRPACK, mod JAR and skin PNG files are supported.", "僅支援整合包 ZIP/MRPACK、Mod JAR 和皮膚 PNG")
+            _ => T("请拖入 Minecraft 资源 ZIP、MRPACK、Mod JAR 或皮肤 PNG", "Drop a Minecraft ZIP, MRPACK, mod JAR or skin PNG.", "請拖入 Minecraft 資源 ZIP、MRPACK、Mod JAR 或皮膚 PNG")
         };
     }
 

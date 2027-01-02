@@ -198,18 +198,16 @@ public sealed class UtilityPages
         return raw;
     }
 
+    private string DownloadAddressError => T("请输入有效的 HTTPS 下载地址。", "Enter a valid HTTPS download URL.",
+        "請輸入有效的 HTTPS 下載網址。");
+
     public string? ValidateDownloadInputs(string? url, string? fileName, string? folder, out Uri? parsedUri, out string targetPath)
     {
         parsedUri = null;
         targetPath = string.Empty;
 
-        if (string.IsNullOrWhiteSpace(url) ||
-            !Uri.TryCreate(url.Trim(), UriKind.Absolute, out var uri) ||
-            (uri.Scheme != Uri.UriSchemeHttp && uri.Scheme != Uri.UriSchemeHttps) ||
-            string.IsNullOrWhiteSpace(uri.Host) || uri.UserInfo.Length > 0)
-        {
-            return T("下载地址必须是有效的 HTTP 或 HTTPS 链接。", "Download URL must be a valid HTTP or HTTPS link.", "下載位址必須是有效的 HTTP 或 HTTPS 連結。");
-        }
+        if (!Uri.TryCreate(url?.Trim(), UriKind.Absolute, out var uri) || !WebPolicy.IsHttps(uri))
+            return DownloadAddressError;
 
         if (string.IsNullOrWhiteSpace(fileName))
             return T("文件名不能为空。", "File name cannot be empty.", "檔案名稱不能為空。");
@@ -264,6 +262,7 @@ public sealed class UtilityPages
         IProgress<(long Received, long? Total, double BytesPerSecond)>? progress,
         CancellationToken cancellationToken)
     {
+        if (!WebPolicy.IsHttps(uri)) throw new ArgumentException(DownloadAddressError, nameof(uri));
         var fullTarget = Path.GetFullPath(targetPath);
         var folder = Path.GetDirectoryName(fullTarget)
             ?? throw new ArgumentException(T("目标路径无效。", "Target path is invalid.", "目標路徑無效。"));
@@ -1095,9 +1094,9 @@ public sealed class UtilityPages
         }
         body.Children.Add(new TextBlock
         {
-            Text = T("使用 JimmCL 下载任意文件。请注意，部分网站（例如百度网盘）可能会报错 (403) 已禁止，无法正常下载。",
-                "Download a file using JimmCL. Some websites may reject the request with (403) Forbidden.",
-                "使用 JimmCL 下載任意檔案。請注意，部分網站（例如百度網盤）可能會報錯 (403) 已禁止，無法正常下載。"),
+            Text = T("使用 HTTPS 链接下载文件。部分网站（例如百度网盘）可能会拒绝下载并返回 403 错误。",
+                "Use an HTTPS link to download a file. Some websites may reject the request with a 403 Forbidden error.",
+                "使用 HTTPS 連結下載檔案。部分網站（例如百度網盤）可能會拒絕下載並傳回 403 錯誤。"),
             TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 2)
         });
         Field(T("下载地址", "Download URL", "下載位址"), urlBox);

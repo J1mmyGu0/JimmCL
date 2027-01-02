@@ -10,14 +10,18 @@ namespace JimmCL.Desktop.Themes;
 // A curved transparent lip around the pane. Trace light through a rounded
 // cross-section once, then reuse just its corners and sides. The centre is
 // untouched. No screen reads, per-frame shaders, pointer handlers or timers.
-internal sealed class GlassRim : Control
+internal class GlassRim : Control
 {
     const int Scale = 3;
     readonly record struct Key(int Radius,int Light,bool Window);
     static readonly Dictionary<Key,WeakReference<Bitmap>> tiles = new();
     Bitmap? tile;
     Key key;
-    double topInset;
+    internal static readonly StyledProperty<double> HeaderHeightProperty =
+        AvaloniaProperty.Register<GlassRim,double>(nameof(HeaderHeight));
+    internal double HeaderHeight => GetValue(HeaderHeightProperty);
+
+    static GlassRim() => AffectsRender<GlassRim>(HeaderHeightProperty);
 
     internal GlassRim()
     {
@@ -25,11 +29,10 @@ internal sealed class GlassRim : Control
         RenderOptions.SetBitmapInterpolationMode(this,BitmapInterpolationMode.LowQuality);
     }
 
-    internal void Configure(double radius,double light,bool window,double topInset = 0)
+    internal void Configure(double radius,double light,bool window)
     {
         var next = new Key((int)Math.Round(Math.Clamp(radius,0,32)),(int)Math.Round(Math.Clamp(light,0,1)*12),window);
-        if (next == key && tile != null && this.topInset == topInset) return;
-        this.topInset = topInset;
+        if (next == key && tile != null) return;
         key = next;
         IsVisible = next.Light > 0;
         if (!IsVisible) { tile = null; return; }
@@ -95,6 +98,7 @@ internal sealed class GlassRim : Control
     {
         if (tile == null || Bounds.Width <= 0 || Bounds.Height <= 0) return;
         double width=Bounds.Width,height=Bounds.Height;
+        double topInset = HeaderHeight;
         if (height <= topInset) return;
         using var body = context.PushClip(new Rect(0,topInset,width,height-topInset));
         double size=tile.Size.Width, source=(size-4*Scale)/2;
@@ -115,5 +119,33 @@ internal sealed class GlassRim : Control
             Draw(source,s,middle,source,cap,y,width-2*cap,cap);
             Draw(s,source,source,middle,x,cap,cap,height-2*cap);
         }
+    }
+}
+
+// The button has its own shape (including the taller launch capsule). Reuse
+// the card optics and their cached tiles without adding a blur per button.
+internal sealed class ButtonRim : GlassRim
+{
+    public static readonly StyledProperty<CornerRadius> RadiusProperty =
+        AvaloniaProperty.Register<ButtonRim,CornerRadius>(nameof(Radius));
+    public static readonly StyledProperty<MaterialOptions?> MaterialProperty =
+        AvaloniaProperty.Register<ButtonRim,MaterialOptions?>(nameof(Material));
+
+    public ButtonRim() => SizeChanged += (_,_) => Refresh();
+    public CornerRadius Radius { get => GetValue(RadiusProperty); set => SetValue(RadiusProperty,value); }
+    public MaterialOptions? Material { get => GetValue(MaterialProperty); set => SetValue(MaterialProperty,value); }
+
+    protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
+    {
+        base.OnPropertyChanged(change);
+        if (change.Property == RadiusProperty || change.Property == MaterialProperty) Refresh();
+    }
+
+    void Refresh()
+    {
+        if (Bounds.Width <= 0 || Bounds.Height <= 0) return;
+        var radius = Math.Min(Radius.TopLeft,Math.Min(Bounds.Width,Bounds.Height)/2);
+        var light = Material is { Kind: "glass" } m ? m.Highlight * Math.Min(1,m.BorderWidth) : .75;
+        Configure(radius,light,false);
     }
 }

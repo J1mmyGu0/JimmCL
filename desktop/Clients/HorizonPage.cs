@@ -315,9 +315,8 @@ internal sealed class HorizonPage
         back.Margin = new Thickness(13, 0, 13, 0);
         back.Opacity = .6;
         AutomationProperties.SetName(back, context.T("返回", "Back", "返回"));
-        var logo = D.Icon("Icons/Horizon", 32);
+        var logo = context.Window.VersionIcon("Horizon", 32);
         logo.HorizontalAlignment = HorizontalAlignment.Left;
-        RenderOptions.SetBitmapInterpolationMode(logo, BitmapInterpolationMode.HighQuality);
         var name = new TextBox
         {
             FontSize = 15, Height = 30, MaxLength = 70,
@@ -351,7 +350,7 @@ internal sealed class HorizonPage
             Width = 10, Height = 6, RenderTransformOrigin = RelativePoint.Center,
             RenderTransform = new RotateTransform(270), Margin = new Thickness(0, 0, 16, 0)
         };
-        var row = D.Line("100,25,*,26", title, D.Icon("Icons/Horizon", 18), nightly, arrow);
+        var row = D.Line("100,25,*,26", title, context.Window.VersionIcon("Horizon", 18), nightly, arrow);
         row.Children[1].HorizontalAlignment = HorizontalAlignment.Left;
         var changeBuild = D.Surface(row, ExitSelection);
         changeBuild.Height = 40;
@@ -555,12 +554,12 @@ internal sealed class HorizonPage
 
     private Control VersionItem(string title, string info, Action? onClick, HorizonBuild? installed = null)
     {
-        var icon = D.Icon("Icons/Horizon", 31);
+        var icon = context.Window.VersionIcon("Horizon", 31);
         icon.HorizontalAlignment = HorizontalAlignment.Center;
         var text = new StackPanel { Spacing = 2, VerticalAlignment = VerticalAlignment.Center };
         text.Children.Add(D.Caption(title, 14));
         var sub = D.Caption(info, 12);
-        sub.Opacity = .6;
+        sub.Classes.Add("secondary");
         text.Children.Add(sub);
         text.Margin = new Thickness(4, 0, installed == null ? 4 : 55, 0);
         var line = D.Line("40,*", icon, text);
@@ -911,6 +910,7 @@ internal sealed class HorizonPage
             run?.Start(LaunchStepId.StartProcess);
             operation.SetMessage(context.T("正在启动 Horizon 客户端……", "Starting Horizon client...",
                 "正在啟動 Horizon 用戶端……"));
+            var startedUtc = DateTime.UtcNow;
             HorizonLaunchPlan plan = await store.LaunchAsync(build, session, resources, cts.Token,
                 startProcess: true, progress: progress);
             if (plan.StartedProcess is null)
@@ -921,7 +921,17 @@ internal sealed class HorizonPage
             run?.Start(LaunchStepId.WaitWindow);
             operation.SetMessage(context.T("正在等待游戏窗口出现……", "Waiting for the game window...",
                 "正在等待遊戲視窗出現……"));
-            await WaitForHorizonWindowAsync(plan.StartedProcess, cts.Token);
+            var diagnostics = new CrashSession(plan.WorkingDirectory,startedUtc,plan.StartedProcess.Id,null,
+                Task.CompletedTask,build.MinecraftVersion,"Horizon").Track();
+            try { await WaitForHorizonWindowAsync(plan.StartedProcess, cts.Token); }
+            catch (GameWindowExit ex) when (!cts.IsCancellationRequested)
+            {
+                run?.Fail();
+                if (!await context.Window.InspectGameExitAsync(diagnostics,ex.ExitCode,true)) throw;
+                return;
+            }
+            catch { diagnostics.Untrack(); throw; }
+            _ = context.Window.ObserveHorizonAsync(plan.StartedProcess,diagnostics);
             cts.Token.ThrowIfCancellationRequested();
             if (!plan.StartedProcess.HasExited) context.Statistics.Track(plan.StartedProcess);
             run?.Complete(LaunchStepId.WaitWindow);
@@ -961,16 +971,13 @@ internal sealed class HorizonPage
                 {
                     int code = process.ExitCode;
                     if (code != 0)
-                        throw new Exception(string.Format(CultureInfo.InvariantCulture, context.T(
-                            "Horizon 在游戏窗口出现前退出，退出码 {0}。",
-                            "Horizon exited before the game window appeared (exit code {0}).",
-                            "Horizon 在遊戲視窗出現前結束，結束碼 {0}。"), code));
+                        throw new GameWindowExit(code);
                     return;
                 }
                 process.Refresh();
                 if (process.MainWindowHandle != IntPtr.Zero) return;
             }
-            catch (InvalidOperationException)
+            catch (InvalidOperationException ex) when (ex is not GameWindowExit)
             {
                 return;
             }
@@ -1398,7 +1405,7 @@ internal sealed class HorizonPage
         {
             TextBlock subtitle = D.Caption("  |  " + authors, 12, true);
             subtitle.VerticalAlignment = VerticalAlignment.Bottom;
-            subtitle.Opacity = .4;
+            subtitle.Classes.Add("versionNote");
             titleLine.Children.Add(subtitle);
         }
         info.Children.Add(titleLine);
@@ -1410,7 +1417,7 @@ internal sealed class HorizonPage
             {
                 Child = new TextBlock
                 {
-                    Text = UiKit.Category(context, category), FontSize = 11, Foreground = Brush.Parse("#868686")
+                    Text = UiKit.Category(context, category), FontSize = 11, Foreground = D.Grey
                 },
                 Background = new SolidColorBrush(Color.Parse("#11000000")),
                 Padding = new Thickness(3, 1),
@@ -1533,7 +1540,7 @@ internal sealed class HorizonPage
         foreach (string category in project.Categories)
             tags.Children.Add(new Border
             {
-                Child = new TextBlock { Text = UiKit.Category(context, category), FontSize = 11, Foreground = Brush.Parse("#868686") },
+                Child = new TextBlock { Text = UiKit.Category(context, category), FontSize = 11, Foreground = D.Grey },
                 Padding = new Thickness(4, 1), Margin = new Thickness(0, 0, 4, 4),
                 Background = Brush.Parse("#11000000"), CornerRadius = new CornerRadius(3)
             });

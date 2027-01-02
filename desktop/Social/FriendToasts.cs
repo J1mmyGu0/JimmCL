@@ -150,7 +150,7 @@ public sealed partial class MainWindow
             if (root.Parent != desktopCards) return;
             if (S.Animations)
             {
-                PlayWindowExit(root,track);
+                track.Run(root,true,180,WindowExit(root));
                 await Task.Delay(210,closing.Token);
             }
         }

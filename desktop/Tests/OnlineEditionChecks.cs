@@ -100,7 +100,7 @@ internal static class OnlineEditionChecks
 
     internal static void Run(Action<bool,string> check)
     {
-        check(UpdateReleaseParser.CurrentVersion() == "2.0.005r", "wrong online version");
+        check(UpdateReleaseParser.CurrentVersion() == "2.0.006r", "wrong online version");
         var folder = Directory.CreateTempSubdirectory("jimmcl-online-");
         var root = folder.FullName;
         MainWindow? window = null;
@@ -115,7 +115,8 @@ internal static class OnlineEditionChecks
             var settings = new DesktopSettings
             {
                 Root = root, Language = "zh-CN", Animations = false, PreferMicrosoft = false,
-                OfflineName = "OldPlayer", OfflineNames = ["OldPlayer"], UpdateMode = 2
+                OfflineName = "OldPlayer", OfflineNames = ["OldPlayer"], UpdateMode = 2,
+                PreferProvider = true, LastProvider = ExternalLogin.LittleSkin
             };
             File.WriteAllText(Path.Combine(root, "launcher-consent.v1"), "1");
             window = new MainWindow(root, settings, new OfflineHandler());
@@ -200,7 +201,7 @@ internal static class OnlineEditionChecks
             }
             Wait(() => Visible<Button>().Any(b => b.Name == "BtnLogin"), "Microsoft sign-in missing");
             check(!Visible<ComboBox>().Any(b => b.Name == "ComboName") &&
-                !Visible<Button>().Any(b => b.Name == "BtnProviderLogin") &&
+                !Visible<Button>().Any(b => b.Name is "ExternalLoginTab" or "ProviderSubmit" or "CompactProvider") &&
                 !Visible<TextBlock>().Any(t => t.Text is "离线" or "外置登录" or "第三方登录"),
                 "unexpected sign-in option on the home page");
             window.OpenPage("accounts");

@@ -89,8 +89,10 @@ internal static class SidebarChecks
             double width = Rail().Bounds.Width;
             require((compact ? Math.Abs(width-72) < 1 : width > 100) && Math.Abs(fill.Width-width) < 1,
                 $"left backing follows the sidebar ({width}, {fill.Width})");
+            bool besideAccounts = !compact && Visible<Border>().Any(b => b.Name == "PanLaunchLeft");
             require(toggle.Focusable && ToolTip.GetTip(toggle) as string == label && AutomationProperties.GetName(toggle) == label &&
-                toggle.Bounds.Width == (compact ? 44 : 36) && toggle.CornerRadius == new CornerRadius(6) &&
+                toggle.Bounds.Width == (compact ? 44 : besideAccounts ? 28 : 36) &&
+                toggle.Bounds.Height == (besideAccounts ? 24 : 30) && toggle.CornerRadius == new CornerRadius(6) &&
                 toggle.BorderThickness.Left > 0 && toggle.Content is PathIcon { RenderTransform:RotateTransform turn } &&
                 Math.Abs(turn.Angle-(compact ? 180 : 0)) < .01,"keyboard-accessible outlined sidebar arrow");
         }

@@ -6,19 +6,22 @@ using JimmCL.Desktop.Skins;
 
 namespace JimmCL.Desktop.ResourcesUi;
 
-internal enum DroppedFileKind { Mod, Pack, Skin }
-internal sealed record DroppedFile(string Path, DroppedFileKind Kind, string[] Loaders, string Minecraft = "");
+internal enum DroppedFileKind { Mod, Pack, Skin, ResourcePack, ShaderPack, World, DataPack, MixedPack }
+internal sealed record DroppedFile(string Path, DroppedFileKind Kind, string[] Loaders, string Minecraft = "",
+    string Prefix = "", ResourcePackVersions? Versions = null);
 
-internal static class DroppedFiles
+internal static partial class DroppedFiles
 {
     internal static DroppedFile Inspect(string path, CancellationToken ct = default)
     {
+        ct.ThrowIfCancellationRequested();
         path = System.IO.Path.GetFullPath(path);
         var file = new FileInfo(path);
-        if (!file.Exists || file.Length is <= 0 or > 4L * 1024 * 1024 * 1024)
+        if (!file.Exists || file.Length <= 0)
             throw new InvalidDataException("The file is missing, empty or too large.");
+        if (file.Length > 4L * 1024 * 1024 * 1024) throw ArchiveFailure(DroppedArchiveError.TooLarge);
         if ((file.Attributes & FileAttributes.ReparsePoint) != 0)
-            throw new InvalidDataException("Symbolic links cannot be imported.");
+            throw ArchiveFailure(DroppedArchiveError.Unsafe);
         switch (file.Extension.ToLowerInvariant())
         {
             case ".png":
@@ -29,12 +32,8 @@ internal static class DroppedFiles
                 return InspectMod(path);
             case ".zip":
             case ".mrpack":
-                using (var zip = ZipFile.OpenRead(path))
-                {
-                    InspectPack(zip, false, ct);
-                    return new(path, DroppedFileKind.Pack, []);
-                }
-            default: throw new InvalidDataException("Only modpack ZIP/MRPACK, mod JAR and skin PNG files are supported.");
+                using (var zip = ZipFile.OpenRead(path)) return InspectArchive(path, zip, ct);
+            default: throw new InvalidDataException("Only ZIP/MRPACK, mod JAR and skin PNG files are supported.");
         }
     }
 
@@ -64,6 +63,7 @@ internal static class DroppedFiles
             if (temporary.Length != entry.Length) throw new InvalidDataException("Invalid nested modpack.");
             temporary.Position = 0;
             using var child = new ZipArchive(temporary, ZipArchiveMode.Read, leaveOpen: true);
+            ValidateArchiveEntries(child, ct);
             InspectPack(child, true, ct);
             return;
         }

@@ -86,7 +86,8 @@ internal sealed class NativeWorkers(DesktopContext context)
         {
             if (!Verified(cache, digest))
             {
-                using var client = new HttpClient { MaxResponseContentBufferSize = 64 * 1024 * 1024 };
+                using var client = new HttpClient(new WebPolicy.HttpsOnly(new HttpClientHandler { UseCookies = false }))
+                    { MaxResponseContentBufferSize = 64 * 1024 * 1024 };
                 byte[] package = await client.GetByteArrayAsync(url, ct).ConfigureAwait(false);
                 if (!Convert.ToHexString(SHA256.HashData(package)).Equals(digest, StringComparison.OrdinalIgnoreCase))
                     throw new InvalidDataException(tool + " SHA-256");
