@@ -102,7 +102,7 @@ def build(root, arch, version, output, nfpm):
         "version": version, "version_schema": "none", "release": "1", "section": "games",
         "description": "Jimm Craft Launcher, an independently maintained PCL derivative for Minecraft Java Edition",
         "maintainer": maintainer, "vendor": "叶满径", "homepage": "https://github.com/J1mmyGu0/JimmCL",
-        "license": "LicenseRef-PCL-Distribution-Limited",
+        "license": "Multiple licenses (see bundled license and third-party notices)",
         "archlinux": {"packager": maintainer},
         "rpm": {"buildhost": "jimmcl", "summary": "Jimm Craft Launcher for Minecraft Java Edition"},
         "disable_globbing": True, "contents": list(contents(root, arch)),

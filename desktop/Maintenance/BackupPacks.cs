@@ -408,7 +408,9 @@ internal static class BackupPacks
         }
         if (name == host || name is "JimmCL.deps.json" or "JimmCL.runtimeconfig.json" or "JimmCL.ico" or
             "JimmCL.desktop" or "JimmCL.png" or "install-desktop.sh" or "createdump" or "createdump.exe" or "LICENSE.txt" or
-            "ThirdParty/Community/LICENSE" or "ThirdParty/Community/NOTICE.md" || NoticeFiles.Contains(name)) return true;
+            "LICENSE.md" or "LICENSING.md" or "LICENSES/MITNC-1.0.txt" or "LICENSES/LicenseRef-JimmCL-Source-1.0.txt" or
+            "ThirdParty/Community/LICENSE" or "ThirdParty/Community/NOTICE.md" or "ThirdParty/Lucide/LICENSE" or
+            "ThirdParty/BouncyCastle/LICENSE.md" || NoticeFiles.Contains(name)) return true;
         if (name.StartsWith("Resources/", StringComparison.Ordinal))
             return name[10..] is "Help.en.json" or "Help.Links.json" or "Help.Pages.en.json" or "Presentation.en.json" or
                 "Toolbox.Cave.json" or "JimmCL.Terms.en.txt" or "JimmCL.Terms.zh-CN.txt";

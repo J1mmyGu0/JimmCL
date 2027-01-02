@@ -1,0 +1,86 @@
+JimmCL Source License 1.0
+Identifier: LicenseRef-JimmCL-Source-1.0
+
+1. Licensor and covered material
+
+叶满径 grants the permissions below. “Covered Material” means only original
+code, documentation, or assets expressly designated as covered in the
+applicable file or in LICENSING.md, and only to the extent of the copyrights
+that 叶满径 holds and has the right to license. In a file with mixed authorship
+or provenance, the grant is limited to the identified original contribution.
+The inclusion of a file in the repository, application, or distribution does
+not put that file under this license by itself.
+
+PCL material, other third-party material, and separately licensed contributions
+remain governed by their applicable terms. This license neither expands nor
+limits permissions already granted under those terms, including earlier grants
+by 叶满径. Rights available under applicable law independently of this license
+are preserved.
+
+2. Copyright permissions
+
+Subject to Sections 3 and 4, any individual or entity other than an Excluded
+Party may use, reproduce, modify, merge, publish, distribute, sublicense, and
+sell the Covered Material, in source or compiled form, worldwide, on a
+non-exclusive and royalty-free basis. Both personal and commercial use are
+permitted within this scope. All rights outside this grant are reserved.
+
+This license grants no patent or trademark rights. You may retain required
+notices and use accurate attribution to the extent permitted by applicable law.
+Do not imply that your changes or distribution are endorsed by the licensor.
+
+3. Notices and redistribution
+
+If you distribute a copy or substantial portion of the Covered Material,
+including in modified or compiled form, include its copyright notices and
+this complete license in the accompanying source, documentation, or notices.
+You may choose terms for your own additions. Any sublicense or redistribution
+must preserve the exclusion in Section 4 for the Covered Material and for
+derivative material to the extent that its exploitation requires permission
+under the licensor's copyright in the Covered Material. Distribution of a
+combined work also requires compliance with the terms of each included component.
+
+4. Excluded parties and uses
+
+“Excluded Party” means Anthropic, PBC, its successors and assigns, and any
+entity directly or indirectly controlling, controlled by, or under common
+control with it. Control means ownership of more than half of the voting
+interests or the power to direct management or policies. The exclusion also
+applies to persons, entities, and automated systems when acting for or at the
+direction of one of those organizations. It includes Anthropic-operated tools
+and services such as Claude and Claude Code when operating on its behalf.
+
+No permissions under this license are granted to an Excluded Party. You may
+not sublicense, transfer, sell, or knowingly supply the Covered Material to an
+Excluded Party for its use. This includes provision for indexing, scraping,
+training, fine-tuning, evaluation, benchmarking, distillation, or creating
+synthetic data. Where applicable law permits, the licensor expressly reserves
+text and data mining rights against Excluded Parties, including under Article
+4(3) of Directive (EU) 2019/790. This reservation applies only to rights the
+licensor can reserve under applicable law.
+
+Making the Covered Material publicly available does not by itself breach this
+section. An independent licensee may use a tool acting solely for that
+licensee's own purposes. That use alone does not constitute supply for an
+Excluded Party's own use. It grants the provider no separate rights to retain,
+train on, evaluate with, or otherwise use the Covered Material.
+
+5. Termination and severability
+
+A breach of Section 4 automatically terminates the breaching party's rights
+under this license. Rights of compliant recipients remain in effect. A party
+eligible for the grant who cures an unintentional breach within 30 days after
+receiving written notice has its rights reinstated. If a provision is
+unenforceable, the rest of the license remains effective to the fullest extent
+permitted by applicable law. This clause does not extend the grant to any
+Excluded Party.
+
+6. Warranty and liability
+
+To the extent permitted by applicable law, the Covered Material is provided
+“as is,” without express or implied warranties, including merchantability,
+fitness for a particular purpose, and non-infringement. To the extent
+permitted by applicable law, the licensor is not liable for claims, damages,
+or other liability arising out of the Covered Material or its use, whether in
+contract, tort, or otherwise. Mandatory consumer rights and liability that
+cannot lawfully be excluded or limited continue to apply.
