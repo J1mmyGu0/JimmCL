@@ -1,16 +1,29 @@
-# JimmCL Source License 1.0 / JimmCL 源码许可 1.0
+# JimmCL licenses / JimmCL 许可一览
 
-The [JimmCL Source License 1.0](LICENSES/LicenseRef-JimmCL-Source-1.0.txt) covers explicitly marked original material that 叶满径 has the right to license. The [licensing index](LICENSING.md) identifies the covered files and the terms for PCL and other third-party components. The [original PCL notice](LICENCE) and [JimmCL terms of use](JIMMCL-TERMS.md) are also available here.
+**Which terms apply?** Start with the launcher’s terms of use. For code or artwork, follow the license for each part you reuse.
 
-A complete [Simplified Chinese translation](#简体中文版) follows. The English source license text governs. See the terms of use for the separate rules on [JimmCL service credentials](JIMMCL-TERMS.md#6-release-builds-and-service-identifiers) and [reverse engineering release builds](JIMMCL-TERMS.md#7-reverse-engineering-and-unpacking-release-builds).
+**该看哪份？** 复用代码或图标时，请按来源查看对应许可。用到多种内容时，各自的条款都要遵守。只想用启动器玩游戏的话，看第一行就好喵
+
+| What you use / 你要用的内容 | Applicable terms / 对应条款 |
+| --- | --- |
+| Running the launcher / 使用启动器 | [JimmCL terms of use · JimmCL 使用条款](JIMMCL-TERMS.md) |
+| Marked JimmCL code (play statistics and tests) / 已标注的原创代码（游玩统计及其测试） | [JimmCL Source License 1.0](LICENSES/LicenseRef-JimmCL-Source-1.0.txt) · [JimmCL 源码许可 1.0 中文版](#简体中文版) |
+| Original PCL code, fonts and images / PCL 原有代码、字体和图片 | [PCL Limited Distribution License · PCL 分发有限许可](docs/licenses/PCL-LICENSE) |
+| [PCL Community Edition adaptations](https://github.com/J1mmyGu0/JimmCL/blob/main/desktop/ThirdParty/Community/NOTICE.md) / PCL 社区版改编部分 | [Apache License 2.0](https://github.com/J1mmyGu0/JimmCL/blob/main/desktop/ThirdParty/Community/LICENSE) |
+| MeloongCore | [Apache License 2.0](https://github.com/J1mmyGu0/JimmCL/blob/main/upstream/MeloongCore/LICENSE.txt) |
+| Original Lucide icons / Lucide 原创图标 | [ISC License](https://github.com/J1mmyGu0/JimmCL/blob/main/desktop/ThirdParty/Lucide/LICENSE#L1) |
+| Listed Feather-derived icons / 清单中源自 Feather 的图标 | [MIT License](https://github.com/J1mmyGu0/JimmCL/blob/main/desktop/ThirdParty/Lucide/LICENSE#L19-L23) |
+| [Avalonia, BouncyCastle.Cryptography, Newtonsoft.Json, ProtectedData](LICENSING.md) | [MIT License](https://opensource.org/license/mit) |
+| Transformer Discovery Service (original PCL credits / 原版 PCL 鸣谢中的独立组件) | [GNU GPL 3.0 or later with additional terms · GPL 3.0 或更高版本及附加条款](https://github.com/HMCL-dev/HMCL/blob/main/LICENSE) |
+| Earlier MITNC grants / 此前已按 MITNC 授权的内容 | [MIT + NO CLAUDE License (MITNC-1.0)](LICENSES/MITNC-1.0.txt) |
+
+See the [file and dependency index](LICENSING.md) for individual notices. Separate rules cover [service IDs and API keys](JIMMCL-TERMS.md#6-release-builds-and-service-identifiers) and [reverse engineering release builds](JIMMCL-TERMS.md#7-reverse-engineering-and-unpacking-release-builds).
+
+具体文件和依赖见[许可与第三方声明](LICENSING.md#简体中文)。任何个人、组织或第三方启动器都不得擅自使用 JimmCL 专用的 ID 或 API Key。正式发布版的可执行程序禁止未经授权的逆向和拆解。对查实的违规行为，JimmCL 维护者将依法追究责任。限制的范围及例外见[服务凭据规则](JIMMCL-TERMS.md#6-发布版与服务凭据)和[发布版逆向与解包规则](JIMMCL-TERMS.md#7-发布版的逆向与解包)。
 
 ## 简体中文版
 
-想把 JimmCL 的某段代码用到自己的项目里？先看文件上的许可标记，再对照[许可与第三方声明](LICENSING.md#简体中文)喵
-
-任何个人、组织或第三方启动器都不得擅自使用 JimmCL 专用的 ID 或 API Key。正式发布版的可执行程序禁止未经授权的逆向和拆解。对查实的违规行为，JimmCL 维护者将依法追究责任。限制的范围及例外见[服务凭据规则](JIMMCL-TERMS.md#6-发布版与服务凭据)和[发布版逆向与解包规则](JIMMCL-TERMS.md#7-发布版的逆向与解包)。
-
-以下是《JimmCL 源码许可 1.0》的完整中文译文。如有歧义，以[英文许可原文](LICENSES/LicenseRef-JimmCL-Source-1.0.txt)为准。
+以下是**《JimmCL 源码许可 1.0》**的完整中文译文。如有歧义，以[英文许可原文](LICENSES/LicenseRef-JimmCL-Source-1.0.txt)为准。
 
 ### 1. 哪些内容适用
 

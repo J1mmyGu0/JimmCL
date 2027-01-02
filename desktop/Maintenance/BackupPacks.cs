@@ -74,7 +74,7 @@ internal static class BackupPacks
     };
     private static readonly string[] RootFiles = ["Logo.png", "Custom.xaml", "hints.txt"];
     private static readonly string[] NoticeFiles =
-        ["JimmCL-TERMS.txt", "THIRD-PARTY-NOTICES.txt", "LICENCE", "JIMMCL-TERMS.md",
+        ["JimmCL-TERMS.txt", "THIRD-PARTY-NOTICES.txt", "LICENCE", "docs/licenses/PCL-LICENSE", "JIMMCL-TERMS.md",
          "JimmCL.Terms.en.txt", "JimmCL.Terms.zh-CN.txt"];
     private const string ManifestEntry = "JimmCL-backup.json";
     private const string RuntimeDirectory = "Launcher/";
