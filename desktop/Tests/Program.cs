@@ -1274,10 +1274,13 @@ internal static class LayoutTests
         {
             var host = Visible<StackPanel>().Single(c => c.Name == "PanHint");
             Require(!host.IsHitTestVisible && host.ClipToBounds && Grid.GetRowSpan(host) == 2, "hint host");
+            // Home card actions leave their own notifications in this shared window.
+            host.Children.Clear();
             w.Report("正在添加皮肤到衣柜……");
             var first = (Border)host.Children[^1];
             w.Report("正在添加皮肤到衣柜……");
-            Require(host.Children.Count == 1, "duplicate hint must reuse the same strip");
+            Require(host.Children.Count == 1 && ReferenceEquals(host.Children[0], first),
+                "duplicate hint must reuse the same strip");
             w.Report("皮肤已添加到衣柜", HintKind.Green);
             var second = (Border)host.Children[^1];
             Require(host.Children.Count == 2, "hint queue dropped a message");
