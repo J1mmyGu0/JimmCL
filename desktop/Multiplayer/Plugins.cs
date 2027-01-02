@@ -110,7 +110,7 @@ public sealed partial class MultiplayerPages
             RequireStopped();
             if (selection.Count == 0) return;
             var chosen = selection.ToArray();
-            if (!await context.ConfirmAsync(T("将所选插件移至服务器的 PluginArchive 文件夹？",
+            if (!await context.WarnAsync(T("将所选插件移至服务器的 PluginArchive 文件夹？",
                 "Move selected plugins to this server’s PluginArchive folder?", "將選取的外掛程式移至伺服器的 PluginArchive 資料夾？") +
                 "\n" + string.Join("\n", chosen.Select(p => p.FileName)))) return;
             RequireStopped();

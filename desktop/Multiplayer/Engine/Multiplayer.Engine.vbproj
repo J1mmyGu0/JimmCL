@@ -3,7 +3,6 @@
     <TargetFramework>net10.0</TargetFramework>
     <RootNamespace>JimmCL.Desktop.Multiplayer.Engine</RootNamespace>
     <AssemblyName>JimmCL.Multiplayer</AssemblyName>
-    <DefineConstants>$(DefineConstants),DESKTOP_PORT=True</DefineConstants>
     <OptionStrict>Off</OptionStrict>
     <OptionInfer>On</OptionInfer>
     <ModulesPath>../../../upstream/Plain Craft Launcher 2/Modules</ModulesPath>

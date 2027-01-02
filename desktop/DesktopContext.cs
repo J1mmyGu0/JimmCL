@@ -22,25 +22,42 @@ public sealed class DesktopContext : IDisposable
     internal Accounts Accounts { get; }
     public DesktopSettings Settings { get; }
     public string Data { get; }
+    internal PlayStatistics Statistics { get; }
     public CredentialVault Vault { get; }
-    public HttpClient Http { get; } = new(new SocketsHttpHandler
-    {
-        AutomaticDecompression = System.Net.DecompressionMethods.All,
-        PooledConnectionLifetime = TimeSpan.FromMinutes(8), UseCookies = false
-    }) { Timeout = TimeSpan.FromMinutes(10) };
+    public HttpClient Http { get; }
     public string Root => Settings.Root;
     public string Version => Settings.Version;
     public string JavaPath => Settings.JavaPath;
     public string Language => Settings.LauncherLanguage;
     public string MotdFont => Settings.MotdFont;
-    public string CurseForgeKey { get; private set; } = Environment.GetEnvironmentVariable("JIMMCL_CURSEFORGE_API_KEY") ?? "";
-    internal string BuilderKey { get; private set; } = Environment.GetEnvironmentVariable("JIMMCL_BUILDER_MOD_API_KEY") ?? "";
+    // Importing a pack can access the catalog before the download page has opened.
+    static readonly (Lazy<string> CurseForge, Lazy<string> Builder) packaged =
+        PackagedCatalogKeys(typeof(DesktopContext).Assembly.GetManifestResourceStream);
+    string curseForgeOverride = Environment.GetEnvironmentVariable("JIMMCL_CURSEFORGE_API_KEY") ?? "";
+    string builderOverride = Environment.GetEnvironmentVariable("JIMMCL_BUILDER_MOD_API_KEY") ?? "";
+    public string CurseForgeKey => string.IsNullOrWhiteSpace(curseForgeOverride) ? packaged.CurseForge.Value : curseForgeOverride;
+    internal string BuilderKey => string.IsNullOrWhiteSpace(builderOverride) ? packaged.Builder.Value : builderOverride;
+    // Only the redistributable catalogue token is sent to Builder's public API.
+    internal static string PublicBuilderKey => packaged.Builder.Value;
+    internal static (Lazy<string> CurseForge, Lazy<string> Builder) PackagedCatalogKeys(Func<string, Stream?> open)
+    {
+        return (Key("JimmCL.CurseForge.zlib"), Key("JimmCL.Builder.zlib"));
+
+        Lazy<string> Key(string name) => new(() =>
+        {
+            using var resource = open(name);
+            if (resource == null) return "";
+            using var stream = new System.IO.Compression.ZLibStream(resource, System.IO.Compression.CompressionMode.Decompress);
+            using var reader = new StreamReader(stream, System.Text.Encoding.ASCII);
+            return reader.ReadToEnd();
+        });
+    }
     internal async Task LoadCatalogKeysAsync()
     {
-        if (CurseForgeKey.Length == 0 && File.Exists(Path.Combine(Data,"has-curseforge")))
-            CurseForgeKey = await Vault.ReadAsync("catalog-curseforge") ?? "";
-        if (BuilderKey.Length == 0 && File.Exists(Path.Combine(Data,"has-builder")))
-            BuilderKey = await Vault.ReadAsync("catalog-builder") ?? "";
+        if (string.IsNullOrWhiteSpace(curseForgeOverride) && File.Exists(Path.Combine(Data,"has-curseforge")))
+            curseForgeOverride = await Vault.ReadAsync("catalog-curseforge") ?? "";
+        if (string.IsNullOrWhiteSpace(builderOverride) && File.Exists(Path.Combine(Data,"has-builder")))
+            builderOverride = await Vault.ReadAsync("catalog-builder") ?? "";
     }
     internal async Task StoreSourceAsync(bool builder, string value)
     {
@@ -49,10 +66,19 @@ public sealed class DesktopContext : IDisposable
         if (await Vault.SaveAsync("catalog-" + name, value))
             LocalState.Write(Path.Combine(Data, "has-" + name), [1]);
         else Status(T("系统钥匙串不可用，配置仅在本次启动有效。","Keyring unavailable. Using session settings.","系統鑰匙圈無法使用，設定僅在本次啟動有效。"));
-        if (builder) BuilderKey = value;
-        else CurseForgeKey = value;
+        if (builder) builderOverride = value;
+        else curseForgeOverride = value;
     }
-    public string OfflineSkinPath { get => Settings.OfflineSkinPath; set { Settings.OfflineSkinPath = value; Save(); } }
+    public string OfflineSkinPath
+    {
+        get => Settings.OfflineSkinPath;
+        set
+        {
+            Settings.OfflineSkinPath = value;
+            Save();
+            if (!LaunchPolicy.OnlineOnly && Account.Type == "legacy") SkinChanged?.Invoke();
+        }
+    }
     // Snapshot mutable settings on the UI thread. Automatic isolation can
     // read several inherited profiles and is resolved on the scan thread.
     internal readonly record struct InstanceLocation(string Root, string Version, bool? Custom, int? Mode, bool Isolate)
@@ -63,33 +89,52 @@ public sealed class DesktopContext : IDisposable
     internal InstanceLocation CaptureInstance() =>
         new(Root, Version, Version.Length == 0 ? null : For(Version).Isolate, Settings.IsolationMode, Settings.Isolate);
     internal bool UsesIsolation(string id) => UsesIsolation(Root, id, For(id).Isolate, Settings.IsolationMode, Settings.Isolate);
-    static bool UsesIsolation(string root, string id, bool? local, int? mode, bool isolate)
-    {
-        if (local is bool custom) return custom;
-        if (mode is not (1 or 2 or 3)) return isolate;
-        var description = new GameEngine(root).Describe(id);
-        bool modded = description.Loader.Length != 0;
-        bool preview = false;
-        if (mode != 1)
-        {
-            try
-            {
-                string file = Path.Combine(root,"versions",id,id + ".json");
-                using var metadata = System.Text.Json.JsonDocument.Parse(File.ReadAllBytes(file));
-                preview = metadata.RootElement.TryGetProperty("type",out var type) && type.GetString() is "snapshot" or "old_alpha" or "old_beta";
-            }
-            catch (Exception ex) when (ex is IOException or System.Text.Json.JsonException or UnauthorizedAccessException) { }
-        }
-        return mode switch { 1 => modded, 2 => preview, _ => modded || preview };
-    }
+    static bool UsesIsolation(string root, string id, bool? local, int? mode, bool isolate) =>
+        local ?? new GameEngine(root).UsesIsolation(id, mode, isolate);
     public string Instance => CaptureInstance().Resolve();
     public GameAccount Account => Accounts.Current;
+    // The uploaded PNG is authoritative while the skin CDN/profile catches up.
+    // Scope it to the selected account slot; never repaint another account.
+    private (string Uuid, string Credential, string TextureUrl, byte[] Png, bool Slim, long UploadedAt)? appliedSkin;
+    internal event Action? SkinChanged;
+    internal byte[]? CurrentAppliedSkin => appliedSkin is { } skin &&
+        Accounts.HasProfile && Account is { Type: "msa", AuthServer: null } &&
+        Settings.ProfileCredential == skin.Credential && Settings.ProfileSkin == skin.TextureUrl &&
+        string.Equals(Skins.MinecraftSkinClient.NormalizeUuid(Account.Uuid), skin.Uuid,
+            StringComparison.OrdinalIgnoreCase) ? skin.Png : null;
+    internal void ClearAppliedSkin() => appliedSkin = null;
+    // A profile read immediately after a successful upload can still return the
+    // previous texture. Never post that older PNG as a model-only change.
+    internal (byte[] Png, bool Slim)? RecentSkinUpload => appliedSkin is { } skin &&
+        Stopwatch.GetElapsedTime(skin.UploadedAt) < TimeSpan.FromSeconds(30) && CurrentAppliedSkin is { } png
+        ? (png, skin.Slim) : null;
+    internal async Task NotifySkinAppliedAsync(byte[] png, string uuid, string textureUrl, Func<bool> stillSelected, bool slim)
+    {
+        await Dispatcher.UIThread.InvokeAsync(() =>
+        {
+            if (!stillSelected()) return;
+            appliedSkin = (Skins.MinecraftSkinClient.NormalizeUuid(uuid), Settings.ProfileCredential, textureUrl, png.ToArray(),
+                slim, Stopwatch.GetTimestamp());
+            Settings.ProfileSkin = textureUrl;
+            Save();
+            SkinChanged?.Invoke();
+        });
+    }
     public Task<GameAccount> GetAccountAsync(CancellationToken ct) => Accounts.ResolveAsync(ct);
     public string Loader => Describe(Version).Loader;
     public DesktopContext(MainWindow window, string? dataDirectory = null, DesktopSettings? initial = null)
+        : this(window, dataDirectory, initial, null) { }
+
+    internal DesktopContext(MainWindow window, string? dataDirectory, DesktopSettings? initial, HttpMessageHandler? handler)
     {
         owner = window;
+        Http = new(new WebPolicy.HttpsOnly(handler ?? new SocketsHttpHandler
+        {
+            AutomaticDecompression = System.Net.DecompressionMethods.All,
+            PooledConnectionLifetime = TimeSpan.FromMinutes(8), UseCookies = false
+        })) { Timeout = TimeSpan.FromMinutes(10) };
         Data = dataDirectory == null ? LocalState.DataFolder() : Directory.CreateDirectory(dataDirectory).FullName;
+        Statistics = new(Data);
         Settings = initial ?? LocalState.Load(Data);
         Vault = new(Data);
         Accounts = new(this);
@@ -148,6 +193,7 @@ public sealed class DesktopContext : IDisposable
         if (!Dispatcher.UIThread.CheckAccess()) { Dispatcher.UIThread.Post(() => SelectVersion(id, isolate)); return; }
         if (id is "." or ".." || id.IndexOfAny(['/','\\',':','\0']) >= 0) throw new ArgumentException(nameof(id));
         Clients.ClientPreferences.For(this).Select();
+        Accounts.IndependentClient = false;
         Settings.Version = id;
         if (isolate.HasValue) For(id).Isolate = isolate;
         Save();
@@ -163,11 +209,16 @@ public sealed class DesktopContext : IDisposable
         (await owner.StorageProvider.OpenFolderPickerAsync(new FolderPickerOpenOptions { AllowMultiple = false })).FirstOrDefault()?.TryGetLocalPath();
 
     public Task<bool> ConfirmAsync(string message) => ConfirmAsync(message, "JimmCL",T("确定","OK","確定"));
-    internal async Task<bool> ConfirmAsync(string message, string title, string confirm, params (string Label,string Url)[] links)
+    internal Task<bool> ConfirmAsync(string message, string title, string confirm, params (string Label,string Url)[] links) =>
+        ShowConfirmationAsync(message,title,confirm,links,false);
+    internal Task<bool> WarnAsync(string message,string title = "JimmCL",string? confirm = null) =>
+        ShowConfirmationAsync(message,title,confirm ?? T("确定","OK","確定"),[],true);
+
+    async Task<bool> ShowConfirmationAsync(string message,string title,string confirm,(string Label,string Url)[] links,bool warning)
     {
         if (!Dispatcher.UIThread.CheckAccess())
-            return await Dispatcher.UIThread.InvokeAsync(() => ConfirmAsync(message,title,confirm,links));
-        return await owner.PromptAsync(message,title,confirm,links);
+            return await Dispatcher.UIThread.InvokeAsync(() => ShowConfirmationAsync(message,title,confirm,links,warning));
+        return await owner.PromptAsync(message,title,confirm,links,warning:warning);
     }
     public void Open(string value) => OpenTarget(value, false);
     public void RevealFile(string path) => OpenTarget(path, true);
@@ -204,7 +255,7 @@ public sealed class DesktopContext : IDisposable
                 using var folder = Process.Start(FolderCommand(value, reveal));
                 return;
             }
-            if (!reveal && Uri.TryCreate(value,UriKind.Absolute,out var uri) && uri.Scheme == Uri.UriSchemeHttps)
+            if (!reveal && Uri.TryCreate(value,UriKind.Absolute,out var uri) && WebPolicy.IsHttps(uri))
             {
                 using var browser = Process.Start(new ProcessStartInfo(uri.AbsoluteUri) { UseShellExecute = true });
                 return;
@@ -217,5 +268,10 @@ public sealed class DesktopContext : IDisposable
                 "無法開啟，請檢查存取權限和預設應用程式。"), HintKind.Red);
         }
     }
-    public void Dispose() => Http.Dispose();
+    public void Dispose()
+    {
+        Accounts.ClearProviderSession();
+        Statistics.Dispose();
+        Http.Dispose();
+    }
 }

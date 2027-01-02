@@ -4,7 +4,7 @@ Imports System.Security.Cryptography
 
 <Assembly: InternalsVisibleTo("JimmCL")>
 
-' The original launcher and the Avalonia host share one server and room implementation.
+' The Avalonia host supplies platform services for the multiplayer engine.
 Friend Module DesktopAdapter
     Public Property Data As String
     Public Property Language As Func(Of String)

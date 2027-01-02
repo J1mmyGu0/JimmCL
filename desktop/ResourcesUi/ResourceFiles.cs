@@ -11,11 +11,18 @@ internal static class ResourceFiles
     public static readonly StringComparison IgnoreCase = StringComparison.OrdinalIgnoreCase;
     private const long MaxDownload = 4L * 1024 * 1024 * 1024;
 
-    public static string Leaf(string name)
+    internal static bool ValidateSegmentAndCheckDeviceName(string name)
     {
         if (string.IsNullOrWhiteSpace(name) || name.Length > 240 || name.EndsWith('.') || name.EndsWith(' ') ||
-            name.IndexOfAny(['/', '\\', ':', '"', '<', '>', '?', '*', '|']) >= 0 || name.Any(char.IsControl) ||
-            Regex.IsMatch(name, @"^(CON|PRN|AUX|NUL|COM[0-9]|LPT[0-9])(\.|$)", RegexOptions.IgnoreCase))
+            name.IndexOfAny(['/', '\\', ':', '"', '<', '>', '?', '*', '|']) >= 0 || name.Any(char.IsControl))
+            throw new InvalidDataException("Invalid resource filename: " + name);
+        // A Windows device name can exist inside a ZIP but never on the host.
+        return Regex.IsMatch(name, @"^(CON|PRN|AUX|NUL|COM[0-9]|LPT[0-9])(\.|$)", RegexOptions.IgnoreCase);
+    }
+
+    public static string Leaf(string name)
+    {
+        if (ValidateSegmentAndCheckDeviceName(name))
             throw new InvalidDataException("Invalid resource filename: " + name);
         return name;
     }
@@ -61,15 +68,42 @@ internal static class ResourceFiles
         }
     }
 
-    public static async Task Fetch(HttpClient client, ResourceFile file, string target, CancellationToken ct, Game.TaskTransfer? transfer = null)
+    // Saving a ZIP as a file stays permissive. Only installation requires
+    // the layout Minecraft or the shader loader expects to discover.
+    internal static void VerifyInstallPack(string path, Kind kind, DesktopContext context)
+    {
+        if (kind is not (Kind.Shader or Kind.Resourcepack))
+        {
+            VerifyArchive(path,kind);
+            return;
+        }
+        using var archive = ZipFile.OpenRead(path);
+        if (archive.Entries.Count is 0 or > 100000) throw new InvalidDataException("Invalid archive");
+        if (kind == Kind.Resourcepack && archive.GetEntry("pack.mcmeta") is not { Length: > 0 })
+            throw new InvalidDataException(context.T("资源包根目录缺少 pack.mcmeta。","The resource pack is missing pack.mcmeta at the root.","資源包根目錄缺少 pack.mcmeta。"));
+        if (kind == Kind.Shader && !archive.Entries.Any(entry => entry.Length > 0 &&
+            (entry.FullName.StartsWith("shaders/",StringComparison.Ordinal) || entry.FullName.Contains("/shaders/",StringComparison.Ordinal)) &&
+            !entry.FullName.StartsWith("assets/",StringComparison.Ordinal)))
+            throw new InvalidDataException(context.T("光影包缺少 shaders 文件夹。","The shader pack is missing a shaders folder.","光影包缺少 shaders 資料夾。"));
+    }
+
+    internal static Uri ValidateDownload(ResourceFile file)
     {
         if (!Uri.TryCreate(file.Url, UriKind.Absolute, out var link) || link.Scheme != Uri.UriSchemeHttps ||
-            !link.IsDefaultPort || link.UserInfo.Length > 0 || link.IsLoopback)
+            !link.IsDefaultPort || link.UserInfo.Length > 0 || link.IsLoopback ||
+            (file.FromBuilder ? !BuilderEndpoint.IsJar(link) || file.Size <= 0 : BuilderEndpoint.IsBuilderHost(link)))
             throw new InvalidDataException("No HTTPS download: " + file.Name);
         if (file.Hash.Length is not (40 or 128) || !file.Hash.All(Uri.IsHexDigit))
             throw new InvalidDataException("Missing file checksum: " + file.Name);
         if (file.Size > MaxDownload || file.Size < 0) throw new InvalidDataException(file.Name);
-        using var response = await client.GetAsync(link, HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false);
+        return link;
+    }
+
+    public static async Task Fetch(HttpClient client, ResourceFile file, string target, CancellationToken ct, Game.TaskTransfer? transfer = null)
+    {
+        var link = ValidateDownload(file);
+        var transport = file.FromBuilder ? BuilderEndpoint.Client : client;
+        using var response = await transport.GetAsync(link, HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false);
         response.EnsureSuccessStatusCode();
         if (response.Content.Headers.ContentLength > MaxDownload) throw new InvalidDataException(file.Name);
         using var hash = IncrementalHash.CreateHash(file.Hash.Length == 40 ? HashAlgorithmName.SHA1 : HashAlgorithmName.SHA512);
@@ -246,7 +280,7 @@ internal static class ResourceFiles
         {
             ct.ThrowIfCancellationRequested();
             var (diskFile, name, activeName) = files[i];
-            var item = new LocalMod(name, activeName);
+            var item = new LocalMod(name, activeName) { ArchivePath = diskFile.FullName };
             try
             {
                 using var zip = ZipFile.OpenRead(diskFile.FullName);
@@ -312,7 +346,7 @@ internal static class ResourceFiles
     }
 }
 
-internal sealed class LocalMod(string name, string activeName)
+internal sealed partial class LocalMod(string name, string activeName)
 {
     public string Name => name;
     public string ActiveName => activeName;
@@ -322,6 +356,7 @@ internal sealed class LocalMod(string name, string activeName)
     public string Description { get; set; } = "";
     public string Authors { get; private set; } = "";
     public string ModId { get; private set; } = "";
+    internal string[] IconEntries { get; private set; } = [];
     public string Hash { get; set; } = "";
     public uint Fingerprint { get; set; }
     public ResourceFile? Update { get; set; }
@@ -330,11 +365,12 @@ internal sealed class LocalMod(string name, string activeName)
 
     public void ReadMetadata(ZipArchive zip)
     {
+        JsonNode? icon = null;
+        string? logoFile = null;
         if ((zip.GetEntry("fabric.mod.json") ?? zip.GetEntry("quilt.mod.json") ??
             zip.GetEntry("mcmod.info") ?? zip.GetEntry("litemod.json")) is { } json)
         {
-            var root = JsonNode.Parse(ResourceFiles.ReadText(json), documentOptions: new() {
-                AllowTrailingCommas = true, CommentHandling = System.Text.Json.JsonCommentHandling.Skip });
+            var root = ReadModJson(ResourceFiles.ReadText(json));
             if (root is JsonArray) root = root.Rows().FirstOrDefault();
             if (root?["modList"] is JsonArray items) root = items.Rows().FirstOrDefault();
             var body = root?["quilt_loader"] ?? root;
@@ -347,6 +383,8 @@ internal sealed class LocalMod(string name, string activeName)
                 .Select(a => a is JsonObject ? a.Field("name") : a.ToString()));
             if (Authors.Length == 0 && meta?["contributors"] is JsonObject team)
                 Authors = string.Join(", ", team.Select(x => x.Key));
+            icon = meta?["icon"] ?? meta?["iconFile"] ?? meta?["logo"];
+            logoFile = IconPath(meta?["logoFile"]);
         }
         else if ((zip.GetEntry("META-INF/neoforge.mods.toml") ?? zip.GetEntry("META-INF/mods.toml")) is { } toml)
         {
@@ -357,8 +395,76 @@ internal sealed class LocalMod(string name, string activeName)
             Authors = Value("authors");
             Version = Value("version");
             Description = Value("description");
+            logoFile = Value("logoFile");
             if (Version.Contains("file.jarVersion") && zip.GetEntry("META-INF/MANIFEST.MF") is { } manifest)
                 Version = Regex.Match(ResourceFiles.ReadText(manifest), @"(?m)^Implementation-Version: (.+)$").Groups[1].Value.Trim();
         }
+        IconEntries = FindIconEntries(zip, icon, logoFile);
+    }
+
+    private static JsonNode? ReadModJson(string text)
+    {
+        static JsonNode? Parse(string value) => JsonNode.Parse(value, documentOptions: new() {
+            AllowTrailingCommas = true, CommentHandling = System.Text.Json.JsonCommentHandling.Skip });
+        try { return Parse(text); }
+        catch (System.Text.Json.JsonException)
+        {
+            // Some published Fabric manifests contain literal newlines in descriptions.
+            // Escape whitespace inside strings only, preserving comments and existing escapes.
+            const string tokens = @"//[^\r\n]*|/\*.*?\*/|""(?:[^""\\]|\\.)*""";
+            var repaired = Regex.Replace(text, tokens, m => m.Value[0] == '"'
+                ? m.Value.Replace("\r", "\\r").Replace("\n", "\\n").Replace("\t", "\\t")
+                : m.Value, RegexOptions.Singleline | RegexOptions.NonBacktracking);
+            if (repaired == text) throw;
+            return Parse(repaired);
+        }
+    }
+
+    private static string? IconPath(JsonNode? node)
+    {
+        // JsonElement defers decoding escaped strings until the value is requested.
+        try { return node is JsonValue value && value.TryGetValue<string>(out var path) ? path : null; }
+        catch (InvalidOperationException) { return null; }
+    }
+
+    private string[] FindIconEntries(ZipArchive zip, JsonNode? icon, string? logoFile)
+    {
+        // Keep only exact archive keys. Image decoding is deferred until a row is visible.
+        var found = new List<string>(4);
+        void Add(string? path)
+        {
+            if (found.Count == 4 || string.IsNullOrWhiteSpace(path) || path.Length > 512) return;
+            path = path.Replace('\\', '/');
+            while (path.StartsWith("./", StringComparison.Ordinal)) path = path[2..];
+            if (path.Contains(':') || path.Any(char.IsControl) ||
+                path.Split('/').Any(part => part is "" or "." or "..")) return;
+            if (zip.GetEntry(path) is { } entry && !found.Contains(entry.FullName))
+                found.Add(entry.FullName);
+        }
+
+        if (icon is JsonObject sizes)
+        {
+            try
+            {
+                // Prefer the smallest image that covers 64 px, then the largest smaller image.
+                var variants = sizes.Take(64)
+                    .Select(pair => (Size: int.TryParse(pair.Key, out int n) ? n : 0, pair.Value))
+                    .Where(x => x.Size > 0)
+                    .OrderBy(x => x.Size < 64).ThenBy(x => x.Size >= 64 ? x.Size : -x.Size);
+                foreach (var variant in variants)
+                {
+                    Add(IconPath(variant.Value));
+                    if (found.Count == 4) break;
+                }
+            }
+            // Duplicate or invalid size keys must not invalidate the mod.
+            catch (Exception ex) when (ex is ArgumentException or InvalidOperationException) { }
+        }
+        else Add(IconPath(icon));
+        Add(logoFile);
+        var id = ModId.Length > 0 ? ModId : Path.GetFileNameWithoutExtension(activeName);
+        if (id.Length is > 0 and <= 128 && id.IndexOfAny(['/', '\\']) < 0) Add($"assets/{id}/icon.png");
+        Add("icon.png");
+        return [.. found];
     }
 }

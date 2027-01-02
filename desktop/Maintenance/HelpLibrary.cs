@@ -382,7 +382,7 @@ internal sealed class HelpCatalog
     private void LoadUserHelp(DesktopContext context, List<string> ignores)
     {
         string root;
-        try { root = Path.Combine(context.Data, "Help"); }
+        try { root = LegacyDirectories.Resolve(context.Data, "Help"); }
         catch (ArgumentException) { return; }
         if (!Directory.Exists(root) || IsReparsePoint(root)) return;
         var pending = new Stack<string>();
@@ -533,6 +533,8 @@ internal sealed class HelpCatalog
                          .OrderBy(k => k, StringComparer.OrdinalIgnoreCase))
             {
                 if (IsIgnored(jsonPath, ignores)) continue;
+                if (Game.LaunchPolicy.OnlineOnly && jsonPath is
+                    "启动器/LittleSkin 外置登录使用教程.json" or "启动器/指定登录方式.json") continue;
                 try
                 {
                     if (!TryParseMetadata(texts[jsonPath], out var metadata))
@@ -672,9 +674,9 @@ internal sealed class HelpCatalog
                     context.T("可以用 .helpignore 文件中的正则表达式隐藏内置条目，每行一条规则，# 后面的内容视为注释。",
                         "Hide built-in entries with regular expressions in a .helpignore file, one rule per line; text after # is a comment.",
                         "可以用 .helpignore 檔案中的正規表示式隱藏內建項目，每行一條規則，# 後面的內容視為註解。"),
-                    context.T("桌面版帮助使用安全的受限渲染器：支持卡片、提示、文本和按钮；不会加载任意 .NET 类型，也不会执行打开文件、执行命令、修改设置或启动游戏等事件。网页按钮只打开 http 或 https 地址。",
-                        "Desktop help uses a restricted safe renderer for cards, hints, text and buttons. It never loads arbitrary .NET types or runs file, command, settings or game-launch events. Web buttons open only http or https URLs.",
-                        "桌面版說明使用安全受限的渲染器：支援卡片、提示、文字和按鈕；不會載入任意 .NET 類型，也不會執行開啟檔案、執行命令、修改設定或啟動遊戲等事件。網頁按鈕只開啟 http 或 https 網址。")
+                    context.T("桌面版帮助支持卡片、提示、文本和按钮。它不会加载任意 .NET 类型，也不会打开文件、执行命令、修改设置或启动游戏。网页按钮只打开 HTTPS 链接。",
+                        "Desktop help supports cards, hints, text and buttons. It cannot load arbitrary .NET types, open files, run commands, change settings or launch games. Web buttons only open HTTPS links.",
+                        "桌面版說明支援卡片、提示、文字和按鈕。它不會載入任意 .NET 類型，也不會開啟檔案、執行命令、修改設定或啟動遊戲。網頁按鈕只開啟 HTTPS 連結。")
                 })
             ]);
         AddFallback(context, category, "多人与服务器",

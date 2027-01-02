@@ -11,8 +11,8 @@ public sealed partial class MultiplayerPages
     private const string RoomIcon = "M512 817c-48.601 0-88-39.399-88-88s39.399-88 88-88 88 39.399 88 88-39.399 88-88 88zM237.671 565.74C308.335 474.58 397.369 429 504.774 429c118.433 0 214.225 55.421 287.377 166.264l-53.407 30.369c-13.84 7.87-31.362 4.367-41.114-8.219-50.291-64.911-114.577-97.367-192.856-97.367-86.851 0-156.835 40.318-209.95 120.953l-47.995-28.02c-15.263-8.91-20.412-28.507-11.502-43.77a32 32 0 0 1 2.344-3.47zM107.691 419.47C205.24 278.491 337.805 208 505.379 208c178.77 0 317.694 80.224 416.772 240.672l-56.54 31.73c-13.686 7.68-30.922 4.303-40.697-7.975C735.581 360.213 629.07 303.009 505.38 300.815 373.997 298.485 261.637 362.88 168.3 494l-50.116-28.505c-15.362-8.738-20.732-28.275-11.994-43.637a32 32 0 0 1 1.5-2.387z";
     private const string TunnelIcon = "F1 M12,1 A11,11 0 1 1 12,23 A11,11 0 1 1 12,1 Z M12,3 A9,9 0 1 0 12,21 A9,9 0 1 0 12,3 Z M1,11 H23 V13 H1 Z M12,1 C19,4 19,20 12,23 C5,20 5,4 12,1 Z M12,3 C8,6 8,18 12,21 C16,18 16,6 12,3 Z";
     private readonly Dictionary<string, Profile> runningServers = [];
-    public bool HasTasks => (!context.Settings.HideRooms && (roomActive || entering != null)) ||
-        (!context.Settings.HideServers && (creating != null || preparing.Count > 0 || runningServers.Count > 0 || activeTunnelId != null));
+    public bool HasTasks => (!context.Window.Hidden("rooms") && (roomActive || entering != null)) ||
+        (!context.Window.Hidden("servers") && (creating != null || preparing.Count > 0 || runningServers.Count > 0 || activeTunnelId != null));
 
     public Control Tasks() => context.Window.BuildNetworkTasks(this);
 
@@ -51,8 +51,8 @@ public sealed partial class MultiplayerPages
         }
         (int Rooms, int Servers, int Tunnels) Refresh()
         {
-            bool showServers = !context.Settings.HideServers;
-            bool showRoom = !context.Settings.HideRooms && (roomActive || entering != null);
+            bool showServers = !context.Window.Hidden("servers");
+            bool showRoom = !context.Window.Hidden("rooms") && (roomActive || entering != null);
             var running = runningServers.Values.Where(s => showServers && store.IsRunning(s)).ToArray();
             var mapped = activeTunnelId == null ? null : running.FirstOrDefault(s => s.Id == activeTunnelId);
             int servers = showServers ? running.Length + preparing.Count + (creating != null ? 1 : 0) : 0;

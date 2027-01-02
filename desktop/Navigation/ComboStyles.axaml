@@ -37,6 +37,7 @@
         <ControlTemplate>
           <Border x:Name="ItemBorder"
                   Padding="{TemplateBinding Padding}"
+                  CornerRadius="{DynamicResource JimmControlRadius}"
                   Background="{TemplateBinding Background}">
             <ContentPresenter Background="Transparent" Foreground="#343D4A" Content="{TemplateBinding Content}"
                               ContentTemplate="{TemplateBinding ContentTemplate}"
@@ -63,7 +64,7 @@
     <Setter Property="Foreground" Value="{DynamicResource ColorBrush5}" />
     <Setter Property="Background" Value="#55FFFFFF" />
     <Setter Property="BorderThickness" Value="1" />
-    <Setter Property="CornerRadius" Value="3" />
+    <Setter Property="CornerRadius" Value="{DynamicResource JimmControlRadius}" />
     <Setter Property="FontSize" Value="13" />
     <Setter Property="MinHeight" Value="28" />
     <Setter Property="MaxDropDownHeight" Value="320" />
@@ -80,7 +81,7 @@
                   Background="{TemplateBinding Background}"
                   BorderBrush="{TemplateBinding Foreground}"
                   BorderThickness="{TemplateBinding BorderThickness}"
-                  CornerRadius="{TemplateBinding CornerRadius}" />
+                  CornerRadius="{DynamicResource JimmControlRadius}" />
 
           <ContentPresenter x:Name="PART_ContentPresenter"
                             Content="{TemplateBinding SelectionBoxItem}"
@@ -108,15 +109,16 @@
                    IsVisible="{TemplateBinding IsEditable}" />
 
           <Path x:Name="DropDownGlyph"
-                Width="15"
-                Margin="0,0,1.5,0"
+                Width="9"
+                Height="9"
+                Margin="0,0,7.5,0"
                 HorizontalAlignment="Right"
                 VerticalAlignment="Center"
-                Data="M1,1L4.5,4.5L8,1"
+                Data="M1,3L4.5,6L8,3"
                 Stretch="None"
                 Stroke="{TemplateBinding Foreground}"
                 StrokeThickness="1.5"
-                RenderTransformOrigin="0.3,0.5"
+                RenderTransformOrigin="50%,50%"
                 IsHitTestVisible="False">
             <Path.Transitions>
               <Transitions>
@@ -141,7 +143,7 @@
                     Background="White"
                     BorderBrush="{TemplateBinding Foreground}"
                     BorderThickness="1"
-                    CornerRadius="3">
+                    CornerRadius="{DynamicResource JimmControlRadius}">
               <Border.Transitions>
                 <Transitions>
                   <DoubleTransition Property="Opacity"
@@ -190,7 +192,7 @@
     <Setter Property="Background" Value="#55FFFFFF" />
     <Setter Property="BorderBrush" Value="{DynamicResource ColorBrush5}" />
     <Setter Property="BorderThickness" Value="1" />
-    <Setter Property="CornerRadius" Value="3" />
+    <Setter Property="CornerRadius" Value="{DynamicResource JimmControlRadius}" />
   </Style>
   <Style Selector="ComboBox:pointerover /template/ Border#Background">
     <Setter Property="Background" Value="{DynamicResource ColorBrush7}" />

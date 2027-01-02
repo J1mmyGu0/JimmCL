@@ -1,8 +1,15 @@
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.ApplicationLifetimes;
+using Avalonia.Controls.Primitives;
+using Avalonia.Input;
+using Avalonia.Interactivity;
 using Avalonia.Markup.Xaml;
+using Avalonia.Media;
+using Avalonia.Platform;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
+using JimmCL.Desktop.Platform;
 
 namespace JimmCL.Desktop;
 
@@ -11,15 +18,25 @@ internal static class Program
     [STAThread]
     public static int Main(string[] args)
     {
+        if (args.Length == 1 && args[0].Equals("--unregister-protocol", StringComparison.OrdinalIgnoreCase))
+            return JimmProtocolRegistration.Unregister() ? 0 : 1;
         using var instance = new Mutex(true, "JimmCL.Desktop." + Environment.UserName, out bool first);
         if (!first)
         {
+            if (JimmProtocolRuntime.TryForward(args)) return 0;
             Console.Error.WriteLine("JimmCL is already running.");
             return 0;
         }
         StartupTrace.Begin();
         AppDomain.CurrentDomain.UnhandledException += (_, e) =>
+        {
             StartupTrace.Failure(e.ExceptionObject as Exception);
+            StartupTrace.Finish();
+        };
+#if JIMMCL_WIN32
+        // Same initialization order as Avalonia.Desktop's Windows branch.
+        var app = AppBuilder.Configure<App>().UseHarfBuzz().UseWin32().UseSkia();
+#else
         // As in PCL-CE platform startup, keep X11's retained framebuffer for
         // animated regions; use JimmCL's own .desktop identifier and Dock menu.
         var app = AppBuilder.Configure<App>().UsePlatformDetect();
@@ -31,22 +48,74 @@ internal static class Program
         }
         if (OperatingSystem.IsMacOS())
             app.With(new MacOSPlatformOptions { ShowInDock = true });
+#endif
         StartupTrace.Step("platform");
-        int status = app.StartWithClassicDesktopLifetime(args);
-        StartupTrace.Step("exit " + status);
-        return status;
+        JimmProtocolRuntime.StartHosting(args);
+        try
+        {
+            int status = app.StartWithClassicDesktopLifetime(args);
+            StartupTrace.Step("exit " + status);
+            return status;
+        }
+        catch (Exception ex)
+        {
+            StartupTrace.Failure(ex);
+            throw;
+        }
+        finally
+        {
+            StartupTrace.Finish();
+            JimmProtocolRuntime.StopHosting();
+        }
     }
 }
 public partial class App : Application
 {
-    static App() => ButtonMotion.Install();
+    // Avalonia.Native takes the macOS application menu title from Application.Name.
+    public App() => Name = "Jimm Craft Launcher";
+
+    static App()
+    {
+        ButtonMotion.Install();
+        ResourcesUi.NumericText.Install();
+        Window.PointerPressedEvent.AddClassHandler<Window>(ReleaseTextFocus,RoutingStrategies.Bubble,true);
+    }
+
+    static void ReleaseTextFocus(Window window,PointerPressedEventArgs e)
+    {
+        // Let Avalonia transfer focus to buttons and other editors first. A press
+        // on a non-focusable surface otherwise leaves the previous editor active.
+        if (window.FocusManager?.GetFocusedElement() is not TextBox field ||
+            e.Source is not Visual target || TopLevel.GetTopLevel(field) != window ||
+            e.GetCurrentPoint(window).Properties.PointerUpdateKind != PointerUpdateKind.LeftButtonPressed) return;
+        if (target.GetSelfAndVisualAncestors().Any(v => v is TextBox or ScrollBar or MenuBase or OverlayPopupHost)) return;
+        window.FocusManager.Focus(null,NavigationMethod.Pointer,e.KeyModifiers);
+    }
+
     public override void Initialize() => AvaloniaXamlLoader.Load(this);
     public override void OnFrameworkInitializationCompleted()
     {
+        if (PlatformSettings is { } settings)
+        {
+            SetGlassButtonContrast(settings.GetColorValues().ContrastPreference);
+            settings.ColorValuesChanged += (_,values) => SetGlassButtonContrast(values.ContrastPreference);
+        }
+        else SetGlassButtonContrast(default);
         StartupTrace.Step("desktop");
         if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
             StartDesktop(desktop);
         base.OnFrameworkInitializationCompleted();
+    }
+
+    void SetGlassButtonContrast(ColorContrastPreference contrast)
+    {
+        bool high = contrast == ColorContrastPreference.High;
+        Resources["JimmGlassButtonFace"] = high ? Brushes.White : Resources["GlassButtonRest"];
+        Resources["JimmGlassButtonHover"] = high ? Brushes.White : Resources["GlassButtonHover"];
+        Resources["JimmGlassButtonDown"] = high ? Brushes.LightBlue : Resources["GlassButtonDown"];
+        Resources["JimmGlassButtonLight"] = high ? 0d : 1d;
+        Resources["JimmGlassButtonEdge"] = high ? Brushes.Black : Brush.Parse("#44FFFFFF");
+        Resources["JimmGlassButtonHoverEdge"] = high ? Brushes.Black : Brush.Parse("#88FFFFFF");
     }
 
     internal static void StartDesktop(IClassicDesktopStyleApplicationLifetime desktop,string? data = null)
@@ -79,12 +148,14 @@ public partial class App : Application
         }
         StartupTrace.Step("settings");
         var settings = LocalState.Load(data);
+        StartupTrace.Configure(data,settings.SaveStartupLog);
         StartupTrace.Step("splash");
         var splash = StartupLogo.TryCreate(settings);
         MainWindow CreateMain()
         {
             StartupTrace.Step("main-window");
             var main = new MainWindow(data,settings);
+            main.PrepareFirstPage();
             main.Opened += (_,_) =>
             {
                 StartupTrace.Step("opened");
@@ -105,9 +176,9 @@ public partial class App : Application
                 {
                     var main = CreateMain();
                     desktop.MainWindow = main;
+                    main.OpeningLogo = splash;
                     main.Closed += (_,_) => splash.Dismiss();
                     main.Show();
-                    if (main.IsVisible) splash.FadeOut(settings.Animations);
                 }
                 catch
                 {

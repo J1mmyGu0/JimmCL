@@ -22,3 +22,9 @@ The following files are adapted from the same Apache-2.0 revision. Attribution a
 - Navigation/LoginOverlay, Overlays and TaskView adapt MyMsgLogin, MyExtraButton, TaskManagerHost and PageSpeed UI to local operations. DownloadPages and ResourcesUi adapt DownloadVersionList, InstallLoaderCard, InstallLoaderSelector and PageDownloadInstall to the existing local installer. JimmCL retains separate account and service configuration.
 - Navigation/MyLoading adapts UI/Controls/Feedback/MyLoading.cs (rotation origin, swing, sparks and error transitions) to the local frame clock. Navigation/InstallTransition shares the adapted PageDownloadInstall selection transition across the game and Horizon installers. The two static palettes and floating button geometry follow JimmCL's WPF source.
 - ResourcesUi/Manage adapts the VirtualizedRows layout for the existing JimmCL Mod list. The outer scroll viewer and 44-DIP rows follow the WPF page. JimmCL continues to manage its own files and selection state.
+
+## Download and instance pages
+
+Adapted from [PCL-CE 4deb50b](https://github.com/PCL-Community/PCL-CE/tree/4deb50b70549534392991a32f63cb2aa6743e2d0) under Apache-2.0. Copyright the PCL Community Edition contributors. The download page module, loader presenters, formatters, installer specifications, instance save pages and control layouts use JimmCL navigation, lifecycle, storage and transfer services. The Cleanroom and LabyMod block images are from PCL.Launcher/Assets/Images/Blocks in that revision.
+
+Navigation and action paths are adapted from [Lucide](https://github.com/lucide-icons/lucide/tree/main/icons). The Lucide and Feather license notices are in ThirdParty/Lucide/LICENSE.

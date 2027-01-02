@@ -51,6 +51,13 @@ public sealed class LaunchRun
     private readonly double[] progress = new double[Weights.Length];
     private long downloadedBytes;
 
+    // Set on successful launch and read only after awaiting LaunchAsync. Local
+    // metadata can contain private instance names and must be filtered for sharing.
+    internal (string Minecraft, string Loader) StartedGame { get; set; } = ("", "");
+    internal CrashSession? Diagnostics { get; set; }
+    internal LanWorld? World { get; set; }
+    internal Func<Task>? ValidateFriendConnection { get; init; }
+
     public LaunchRun() : this(false) { }
     internal LaunchRun(bool horizon)
     {

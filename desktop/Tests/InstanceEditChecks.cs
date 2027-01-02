@@ -39,6 +39,11 @@ internal static class InstanceEditChecks
             RunCase("api-changed");
             RunCase("api-added");
             RunCase("duplicate-api");
+            RunCase("duplicate-remove");
+            RunCase("duplicate-replace");
+            RunCase("duplicate-shared");
+            RunCase("duplicate-changed");
+            RunCase("duplicate-rollback");
             RunCase("nested-too-deep");
             RunCase("mod-conflict");
             RunCase("late-conflict");
@@ -49,7 +54,8 @@ internal static class InstanceEditChecks
         void RunCase(string scenario)
         {
             void Check(bool ok, string message) => require(ok, $"Instance edit {scenario}: {message}");
-            bool shared = scenario == "shared";
+            bool shared = scenario is "shared" or "duplicate-shared";
+            bool multiple = scenario.StartsWith("duplicate-", StringComparison.Ordinal);
             var root = temp.CreateSubdirectory(scenario).FullName;
             var versions = Directory.CreateDirectory(Path.Combine(root,"versions")).FullName;
             var old = Directory.CreateDirectory(Path.Combine(versions,Old)).FullName;
@@ -81,7 +87,8 @@ internal static class InstanceEditChecks
             // A matching filename alone must not identify an unrelated mod as Fabric API.
             Jar(Path.Combine(mods,"fabric-api-helper.jar"),"example-helper","2.1");
             Jar(Path.Combine(mods,"unrelated.jar"),"unrelated","1.0");
-            Jar(Path.Combine(mods,"fabric-api-old.jar.disabled"),"fabric-api","0.88");
+            Jar(Path.Combine(mods,"fabric-api-old.jar.disabled"),"fabric-api","9.99");
+            Jar(Path.Combine(mods,"fabric-api.jar.old"),"fabric-api","9.98");
             File.WriteAllBytes(Path.Combine(mods,"fabric-api-corrupt.jar"),[1,2,3,4]);
             var untouchedMods = Contents(mods);
             string apiName = shared ? "custom-name.jar" : Api;
@@ -89,25 +96,64 @@ internal static class InstanceEditChecks
             Jar(previousApi,"fabric-api","0.90+1.20.1");
             var previousApiBytes = File.ReadAllBytes(previousApi);
 
+            const string latest = "custom-current.jar";
+            if (multiple)
+            {
+                Jar(Path.Combine(mods,"fabric-api-999.jar"),"fabric-api","0.99.9+1.21.5");
+                Jar(Path.Combine(mods,"a-preview.jar"),"fabric-api","0.100.0-rc.2+1.20.1");
+                Jar(Path.Combine(mods,"b-preview.jar"),"fabric-api","0.100.0-rc.10+1.20.1");
+                if (scenario == "duplicate-api")
+                    Check(new InstanceEdit(root,Old,old).FabricApi?.Name == "b-preview.jar",
+                        "numeric version segments and preview numbers take precedence over filenames and older releases");
+                // Equal releases are ordered by filename, not install time or Minecraft build metadata.
+                Jar(Path.Combine(mods,"z-copy.jar"),"fabric-api","0.100.0+1.21.5");
+                Jar(Path.Combine(mods,latest),"fabric-api","0.100.0+1.20.1");
+                Jar(Path.Combine(mods,"same-release.jar"),"fabric-api","0.100.0+1.20.1");
+                File.SetLastWriteTimeUtc(Path.Combine(mods,latest),DateTime.UnixEpoch.AddDays(5000));
+            }
+            var before = Contents(root);
+            var installed = Contents(mods);
+            var expectedBackup = installed.Where(pair => !untouchedMods.ContainsKey(pair.Key))
+                .ToDictionary(pair => pair.Key, pair => pair.Value);
+            expectedBackup[Old + ".json"] = original;
+            var edit = new InstanceEdit(root,Old,shared ? root : old);
+            string chosen = multiple ? latest : apiName;
+            Check(edit.FabricApi is { } selected && selected.Version == (multiple ? "0.100.0+1.20.1" : "0.90+1.20.1") &&
+                selected.Name == chosen && selected.Size == installed[chosen].Length,
+                "the newest local API comes from fabric.mod.json, with stable releases first on numeric ties");
+            Check(Matches(root,before), "scanning changed the instance");
+            var metadata = edit.Metadata();
             if (scenario == "duplicate-api")
             {
-                Jar(Path.Combine(mods,Replacement),"fabric-api","0.92+1.20.1");
-                var before = Contents(root);
-                bool rejected = false;
-                try { _ = new InstanceEdit(root,Old,old); }
-                catch (InvalidDataException) { rejected = true; }
-                Check(rejected && Matches(root,before), "ambiguous APIs must remain untouched");
+                edit.Commit(Old,metadata,stage,false,CancellationToken.None);
+                Check(Matches(root,before) && Contents(stage).Count == 0 && Directory.GetDirectories(backups).Length == 1,
+                    "an unchanged edit must not rewrite metadata, stage files or create a backup");
+                metadata["note"] = "updated";
+                edit.Commit(Old,metadata,stage,false,CancellationToken.None);
+                Check(Matches(mods,installed), "metadata-only changes must leave all API copies alone");
+                var reopen = new InstanceEdit(root,Old,old);
+                Check(reopen.FabricApi?.Name == latest && reopen.Metadata()["note"]?.ToString() == "updated",
+                    "reopening after a metadata edit selects the same API");
+                reopen.Commit(New,reopen.Metadata(),stage,false,CancellationToken.None);
+                Check(Matches(Path.Combine(target,"mods"),installed) &&
+                    !Directory.EnumerateFiles(backups,"*.jar",SearchOption.AllDirectories).Any(),
+                    "renaming must not move any API into the backup");
                 return;
             }
-            var edit = new InstanceEdit(root,Old,shared ? root : old);
-            Check(edit.FabricApi is { Version:"0.90+1.20.1" } && edit.FabricApi.Name == apiName &&
-                edit.FabricApi.Size == previousApiBytes.Length, "the local API version must come from fabric.mod.json");
-            var metadata = edit.Metadata();
-            string stagedName = shared ? apiName : scenario == "mod-conflict" ? "unrelated.jar" : Replacement;
+            if (scenario == "duplicate-remove")
+            {
+                edit.Commit(Old,metadata,stage,true,CancellationToken.None);
+                var archive = Directory.GetDirectories(backups).Single(dir => dir != earlier);
+                Check(Matches(mods,untouchedMods) && Matches(archive,expectedBackup) && Matches(earlier,priorBackup),
+                    "explicit removal backs up every active API and preserves unrelated and disabled files");
+                return;
+            }
+            string stagedName = shared ? apiName : multiple ? latest : scenario == "mod-conflict" ? "unrelated.jar" : Replacement;
             string stagedFile = Path.Combine(pending,stagedName);
-            Jar(stagedFile,"fabric-api","0.92+1.20.1");
+            string nextVersion = multiple ? "0.102.0+1.20.1" : "0.92+1.20.1";
+            Jar(stagedFile,"fabric-api",nextVersion);
             byte[] replacement = File.ReadAllBytes(stagedFile);
-            if (scenario is "rename" or "shared")
+            if (scenario is "rename" or "shared" or "duplicate-replace" or "duplicate-shared")
             {
                 // OptComponents stages the LiteLoader/OptiFine combination under mods/<version>.
                 var component = Path.Combine("1.20.1","OptiFine.jar");
@@ -124,14 +170,14 @@ internal static class InstanceEditChecks
                 Check(updated["id"]?.ToString() == New && updated["jar"]?.ToString() == (shared ? "1.20.1" : New) &&
                     updated["inheritsFrom"]?.ToString() == "1.20.1" && updated["custom"]?["name"]?.ToString() == "档案" &&
                     updated["custom"]?["values"]?.ToJsonString() == "[1,2,3]", "metadata or external JAR reference lost");
-                Check(next.FabricApi?.Version == "0.92+1.20.1" && next.FabricApi.Name == stagedName,
+                Check(next.FabricApi is { } replacementApi && replacementApi.Version == nextVersion && replacementApi.Name == stagedName,
                     "replacement API version not visible after reopen");
                 var expectedMods = new Dictionary<string,byte[]>(untouchedMods)
                     { [stagedName] = replacement, [component] = [7,6,5] };
                 Check(Matches(next.Mods,expectedMods) && !Directory.Exists(Path.Combine(shared ? target : root,"mods")),
                     "wrong isolation directory or unrelated mod modified");
                 var backup = Directory.GetDirectories(backups).Single(dir => dir != earlier);
-                Check(Matches(backup,new() { [apiName] = previousApiBytes, [Old + ".json"] = original }),
+                Check(Matches(backup,expectedBackup),
                     "backup must preserve original metadata and API byte for byte");
                 var firstBackup = Contents(backup);
                 next.Commit(New,updated,stage,false,CancellationToken.None);
@@ -157,10 +203,19 @@ internal static class InstanceEditChecks
                 case "metadata-changed": File.AppendAllText(json,"\n"); break;
                 case "api-added": Jar(Path.Combine(mods,"added.jar"),"fabric-api","0.93"); break;
                 case "api-changed": Jar(previousApi,"fabric-api","0.91+1.20.1"); break;
+                case "duplicate-changed":
+                    // Alter a non-selected jar while keeping both inventory stamps identical.
+                    var stamp = File.GetLastWriteTimeUtc(previousApi);
+                    previousApiBytes[10] ^= 1;
+                    File.WriteAllBytes(previousApi,previousApiBytes);
+                    File.SetLastWriteTimeUtc(previousApi,stamp);
+                    Check(File.GetLastWriteTimeUtc(previousApi) == stamp,"test requires matching timestamps");
+                    break;
                 case "nested-too-deep":
                     Directory.CreateDirectory(Path.Combine(pending,"version","extra"));
                     break;
                 case "late-conflict":
+                case "duplicate-rollback":
                     // The target metadata file is already occupied *inside the old folder*.
                     // This fails after the API, JAR and old metadata have been moved.
                     File.WriteAllText(Path.Combine(old,New+".json"),"preserve this file");
@@ -175,9 +230,12 @@ internal static class InstanceEditChecks
             Check(refused, "edit must reject this request");
             Check(Matches(root,snapshot), "rollback lost or overwrote files");
             Check(File.ReadAllBytes(stagedFile).SequenceEqual(replacement), "rollback did not restore the staged API");
-            if (scenario == "cancel")
+            if (scenario is "cancel" or "duplicate-changed")
                 Check(!File.Exists(Path.Combine(stage,New+".json")) && Directory.GetDirectories(backups).Length == 1,
-                    "pre-cancelled edit performed writes");
+                    "a preflight failure performed writes");
+            if (scenario == "duplicate-rollback")
+                Check(File.Exists(Path.Combine(stage,New+".json")) && Directory.GetDirectories(backups).Length == 2,
+                    "the conflict must exercise the move transaction instead of failing preflight");
         }
     }
 }

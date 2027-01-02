@@ -14,16 +14,18 @@ internal sealed class TaskTransfer(Action<string> post) : IProgress<string>
     private long sampledAt = Stopwatch.GetTimestamp();
     private double speed;
     private double? singleProgress;
+    private bool waitForCommit;
 
     public void Report(string message) => messages.Report(message);
 
     // Zero means the next batch is not known yet (metadata, extraction, etc.).
-    internal void BeginBatch(int count)
+    internal void BeginBatch(int count, bool waitForCommit = false)
     {
         ArgumentOutOfRangeException.ThrowIfNegative(count);
         lock (gate)
         {
             total = remaining = count;
+            this.waitForCommit = waitForCommit;
             singleProgress = null;
         }
     }
@@ -33,7 +35,7 @@ internal sealed class TaskTransfer(Action<string> post) : IProgress<string>
         lock (gate)
         {
             if (total == 1 && remaining == 1 && length > 0)
-                singleProgress = Math.Clamp((double)bytes / length, 0, 1);
+                singleProgress = Math.Clamp((double)bytes / length, 0, waitForCommit ? .99 : 1);
         }
     }
 

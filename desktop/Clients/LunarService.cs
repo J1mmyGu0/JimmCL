@@ -5,6 +5,8 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
+using System.Xml;
+using System.Xml.Linq;
 
 namespace JimmCL.Desktop.Clients;
 
@@ -20,6 +22,7 @@ internal sealed class LunarService
     internal static readonly Regex VersionPattern =
         new(@"^\d+\.\d+[0-9A-Za-z._-]{0,45}$", RegexOptions.Compiled);
     private readonly DesktopContext context;
+    private static string? spotlightLauncher;
 
     public LunarService(DesktopContext context)
     {
@@ -28,17 +31,7 @@ internal sealed class LunarService
 
     public string? FindLauncher(string? preferredPath = null)
     {
-        if (!string.IsNullOrWhiteSpace(preferredPath))
-        {
-            try
-            {
-                string full = Path.GetFullPath(Environment.ExpandEnvironmentVariables(preferredPath.Trim().Trim('"')));
-                if (File.Exists(full) && IsLunarLauncherFile(full)) return full;
-            }
-            catch
-            {
-            }
-        }
+        if (ResolveLauncherPath(preferredPath, OperatingSystem.IsMacOS()) is { } preferred) return preferred;
         if (OperatingSystem.IsWindows())
         {
             string? registered = ReadRegisteredLauncher();
@@ -58,13 +51,9 @@ internal sealed class LunarService
             try
             {
                 string profile = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
-                string[] candidates =
-                [
-                    "/Applications/Lunar Client.app/Contents/MacOS/Lunar Client",
-                    Path.Combine(profile, "Applications", "Lunar Client.app", "Contents", "MacOS", "Lunar Client")
-                ];
-                foreach (string candidate in candidates)
-                    if (File.Exists(candidate)) return candidate;
+                if (ResolveLauncherPath("/Applications", true) is { } system) return system;
+                if (ResolveLauncherPath(Path.Combine(profile, "Applications"), true) is { } user) return user;
+                if (spotlightLauncher is { } found && File.Exists(found)) return found;
             }
             catch
             {
@@ -90,6 +79,93 @@ internal sealed class LunarService
             }
         }
         return null;
+    }
+
+    internal static string? ResolveLauncherPath(string? selected, bool mac)
+    {
+        if (string.IsNullOrWhiteSpace(selected)) return null;
+        try
+        {
+            string full = Path.GetFullPath(Environment.ExpandEnvironmentVariables(selected.Trim().Trim('"')));
+            if (IsLunarLauncherFile(full)) return full;
+            if (!Directory.Exists(full)) return null;
+            if (!mac)
+            {
+                string executable = Path.Combine(full, "Lunar Client.exe");
+                return File.Exists(executable) ? executable : null;
+            }
+            string bundle = full.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+            if (!bundle.EndsWith(".app", StringComparison.OrdinalIgnoreCase))
+            {
+                string standard = Path.Combine(bundle, "Lunar Client.app");
+                bundle = Directory.Exists(standard) ? standard : Path.Combine(bundle, "LunarClient.app");
+            }
+            if (!Path.GetFileNameWithoutExtension(bundle).Equals("Lunar Client", StringComparison.OrdinalIgnoreCase) &&
+                !Path.GetFileNameWithoutExtension(bundle).Equals("LunarClient", StringComparison.OrdinalIgnoreCase)) return null;
+
+            string contents = Path.Combine(bundle, "Contents");
+            string executableName = "Lunar Client";
+            var plist = Path.Combine(contents, "Info.plist");
+            if (File.Exists(plist))
+            {
+                // The conventional executable name also works for binary plists.
+                try
+                {
+                    using var reader = XmlReader.Create(plist, new XmlReaderSettings
+                    {
+                        DtdProcessing = DtdProcessing.Ignore, MaxCharactersInDocument = 256 * 1024
+                    });
+                    var keys = XDocument.Load(reader).Root?.Element("dict")?.Elements();
+                    var value = keys?.SkipWhile(element => element.Name != "key" ||
+                        element.Value != "CFBundleExecutable").Skip(1).FirstOrDefault();
+                    if (value?.Name == "string" && value.Value.Length > 0 &&
+                        value.Value == Path.GetFileName(value.Value) && value.Value is not "." and not "..")
+                        executableName = value.Value;
+                }
+                catch (XmlException) { }
+            }
+            string candidate = Path.Combine(contents, "MacOS", executableName);
+            if (!File.Exists(candidate)) candidate = Path.Combine(contents, "MacOS", "lunarclient");
+            return File.Exists(candidate) ? candidate : null;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
+        {
+            return null;
+        }
+    }
+
+    internal async Task<string?> DiscoverLauncherAsync(string? preferredPath, CancellationToken token)
+    {
+        var existing = FindLauncher(preferredPath);
+        if (existing != null || !OperatingSystem.IsMacOS()) return existing;
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
+        timeout.CancelAfter(TimeSpan.FromSeconds(3));
+        var start = new ProcessStartInfo("/usr/bin/mdfind")
+        {
+            UseShellExecute = false, RedirectStandardOutput = true
+        };
+        start.ArgumentList.Add("kMDItemFSName == 'Lunar Client.app'c || kMDItemFSName == 'LunarClient.app'c");
+        try
+        {
+            using var process = Process.Start(start);
+            if (process == null) return null;
+            try
+            {
+                string output = await process.StandardOutput.ReadToEndAsync(timeout.Token).ConfigureAwait(false);
+                await process.WaitForExitAsync(timeout.Token).ConfigureAwait(false);
+                if (process.ExitCode != 0) return null;
+                return spotlightLauncher = output.Split('\n', StringSplitOptions.RemoveEmptyEntries)
+                    .Select(path => ResolveLauncherPath(path.TrimEnd('\r'), true)).FirstOrDefault(path => path != null);
+            }
+            catch (OperationCanceledException)
+            {
+                try { if (!process.HasExited) process.Kill(); }
+                catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception) { }
+                token.ThrowIfCancellationRequested();
+                return null;
+            }
+        }
+        catch (System.ComponentModel.Win32Exception) { return null; }
     }
 
     private static string? ReadRegisteredLauncher()

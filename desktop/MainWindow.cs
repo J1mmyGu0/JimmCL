@@ -43,35 +43,67 @@ public sealed partial class MainWindow : Window
     Bitmap? wallpaper;
     bool navigating;
     internal bool IsGameOrDownloadBusy => runningGames > 0 || operation != null;
+    internal bool IsThemeMotionSurface(Control control) => ReferenceEquals(Content,control) ||
+        ReferenceEquals(page,control) || ReferenceEquals(sidebar,control) || control is InstancePane;
     bool accepted;
+    Task? firstPage;
+    // Returning users see a populated launch page on the first frame. A
+    // first-time install must still pass consent before any home content runs.
+    internal void PrepareFirstPage()
+    {
+        if (!File.Exists(Path.Combine(ctx.Data,"launcher-consent.v1"))) return;
+        accepted = true;
+        firstPage = Navigate("home");
+        if (Content is Grid root) root.Measure(new Size(Width,Height));
+    }
     bool disposed;
     DesktopSettings S => ctx.Settings;
     string T(string zh,string en,string tw) => ctx.T(zh,en,tw);
-    sealed record Group(string Label, List<Section> Pages) { public string Key { get; set; } = ""; }
+    // Visibility preferences and last-page memory use stable keys independent of the first visible item.
+    sealed record Group(string Key, string Label, List<Section> Pages);
     sealed record Section(string Id, string Label, Func<Control> Page, bool Cache = false);
 
     public MainWindow() : this(null) { }
 
-    internal MainWindow(string? dataDirectory, DesktopSettings? initial = null)
+    internal MainWindow(string? dataDirectory, DesktopSettings? initial = null, HttpMessageHandler? handler = null)
     {
         Title = "JimmCL";
         Width = 831; Height = 555; MinWidth = 810; MinHeight = 470;
         WindowStartupLocation = WindowStartupLocation.CenterScreen;
         var icon = Path.Combine(AppContext.BaseDirectory,"JimmCL.ico");
         if (File.Exists(icon)) Icon = new WindowIcon(icon);
-        ctx = new(this, dataDirectory, initial);
+        ctx = new(this, dataDirectory, initial, handler);
+        try { new Themes.CommunityThemeStore(ctx.Data).Restore(S); }
+        catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException or ArgumentException or FormatException or System.Text.Json.JsonException)
+        {
+            // Preserve the invalid package for editing; boot into a usable default layout.
+            new Themes.CommunityThemeStore(ctx.Data).RestorePreviousAppearance(S);
+        }
+        Themes.LegacyGlass.TryUpgrade(S);
+        ReadLayoutShape();
         ApplyDownloadSettings();
         resources = new(ctx); skins = new(ctx); clients = new(ctx); maintenance = new(ctx);
         network = new(ctx); updates = new(ctx); playlist = new(ctx);
+        InitializeFriends();
         InitializeShell();
+        InitializeFileDrops();
         ApplyPresentation();
+        Activated += (_,_) => RefreshBackgroundFiles();
         Opened += async (_,_) =>
         {
             try
             {
-                if (!await AcceptTerms(false)) { Close(); return; }
+                ctx.Statistics.LauncherStarted();
+                if (!accepted && !await AcceptTerms(false)) { Close(); return; }
                 accepted = true;
-                await Navigate("home");
+                await (firstPage ?? Navigate("home"));
+                firstPage = null;
+                if (disposed) return;
+                // Keep optional startup work off the entrance animation.
+                await windowReady.Task.WaitAsync(closing.Token);
+                if (disposed) return;
+                await JimmCL.Desktop.Platform.JimmProtocolRuntime.FlushPendingAsync(this);
+                _ = RestoreFriendsAsync();
                 _ = NotifyGameUpdates(closing.Token);
                 await updates.CheckOnStartupAsync(closing.Token);
             }
@@ -83,6 +115,7 @@ public sealed partial class MainWindow : Window
             disposed = true;
             operation?.Cancel();
             closing.Cancel();
+            CloseFriends();
             network.Dispose();
             playlist.Dispose();
             wallpaper?.Dispose();

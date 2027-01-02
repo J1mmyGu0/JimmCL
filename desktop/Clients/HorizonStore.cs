@@ -11,7 +11,7 @@ namespace JimmCL.Desktop.Clients;
 
 // Isolated Horizon storage, catalog, archive validation, instances and Mod
 // management. This is a C# port of the original JimmCL HorizonIntegration.vb;
-// all files stay under the JimmCL data folder's .horizionminecraft directory.
+// the WPF launcher placed .horizionminecraft alongside its executable.
 internal sealed partial class HorizonStore
 {
     public const string ReleasesAddress = "https://dl.playhorizon.dev/dist/releases.json";
@@ -33,7 +33,7 @@ internal sealed partial class HorizonStore
     {
         this.context = context;
         string data = string.IsNullOrWhiteSpace(context.Data) ? context.Root : context.Data;
-        Root = Path.GetFullPath(Path.Combine(data, ".horizionminecraft"))
+        Root = LegacyDirectories.Resolve(data, ".horizionminecraft")
             .TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
         VersionsDir = Path.Combine(Root, "versions");
         ResourcesDir = Path.Combine(Root, "resources");
@@ -98,10 +98,9 @@ internal sealed partial class HorizonStore
         if (string.IsNullOrWhiteSpace(baseAddress) || !baseAddress.Contains("{tag}") || !baseAddress.Contains("{file}"))
             baseAddress = ReleaseBaseAddress;
         string result = baseAddress.Replace("{tag}", Uri.EscapeDataString(tag)).Replace("{file}", Uri.EscapeDataString(file));
-        if (!Uri.TryCreate(result, UriKind.Absolute, out Uri? address) ||
-            address.Scheme != Uri.UriSchemeHttps ||
+        if (!Uri.TryCreate(result, UriKind.Absolute, out Uri? address) || !WebPolicy.IsHttps(address) ||
             !string.Equals(address.Host, "dl.playhorizon.dev", StringComparison.OrdinalIgnoreCase) ||
-            !address.IsDefaultPort || address.UserInfo.Length != 0)
+            !address.IsDefaultPort)
             throw new InvalidDataException("Horizon list names an untrusted download host.");
         return address.AbsoluteUri;
     }
@@ -123,7 +122,7 @@ internal sealed partial class HorizonStore
 
     private async Task<string> GetTextAsync(string address, int maxBytes, CancellationToken ct)
     {
-        if (!Uri.TryCreate(address, UriKind.Absolute, out Uri? uri) || uri.Scheme != Uri.UriSchemeHttps)
+        if (!Uri.TryCreate(address, UriKind.Absolute, out Uri? uri) || !WebPolicy.IsHttps(uri))
             throw new InvalidDataException("Horizon requests must use HTTPS.");
         using HttpResponseMessage response = await context.Http
             .GetAsync(uri, HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false);
@@ -210,10 +209,9 @@ internal sealed partial class HorizonStore
     public async Task<long> DownloadVerifiedAsync(string address, string destination, long expectedSize,
         string expectedHash, string hashName, IProgress<(long Done, long Total)>? progress, CancellationToken ct)
     {
-        if (!Uri.TryCreate(address, UriKind.Absolute, out Uri? addressUri) ||
-            (addressUri.Scheme != Uri.UriSchemeHttps &&
-             !(addressUri.IsLoopback && addressUri.Scheme == Uri.UriSchemeHttp)))
-            throw new InvalidDataException("Horizon downloads must use HTTPS.");
+        if (!Uri.TryCreate(address, UriKind.Absolute, out Uri? addressUri) || !WebPolicy.IsHttps(addressUri))
+            throw new InvalidDataException(context.T("Horizon 下载必须使用 HTTPS。",
+                "Horizon downloads must use HTTPS.", "Horizon 下載必須使用 HTTPS。"));
         string? folder = Path.GetDirectoryName(destination);
         if (!string.IsNullOrEmpty(folder)) Directory.CreateDirectory(folder);
         string part = destination + "." + Guid.NewGuid().ToString("N") + ".part";
@@ -963,29 +961,18 @@ internal sealed partial class HorizonStore
         return Path.GetFullPath(gameDir);
     }
 
-    private void MigrateLegacyModRegistryIfNeeded()
+    private string InstalledModsPath(string? gameDir = null)
     {
-        try
-        {
-            string legacy = Path.Combine(Root, "installed-mods.json");
-            string current = Path.Combine(GameDir, "installed-mods.json");
-            if (File.Exists(legacy) && !File.Exists(current))
-            {
-                Directory.CreateDirectory(GameDir);
-                File.Move(legacy, current);
-            }
-        }
-        catch
-        {
-        }
+        // Older builds kept the shared game's registry at the root. Read it in
+        // place until a user change writes game/installed-mods.json.
+        string folder = Path.TrimEndingDirectorySeparator(GameDirOf(gameDir));
+        string current = Path.Combine(folder, "installed-mods.json");
+        return string.Equals(folder, GameDir, PathComparison) && !File.Exists(current)
+            ? Path.Combine(Root, "installed-mods.json") : current;
     }
-
-    private string InstalledModsPath(string? gameDir = null) =>
-        Path.Combine(GameDirOf(gameDir), "installed-mods.json");
 
     public Dictionary<string, HorizonInstalledMod> GetInstalledMods(string? gameDir = null)
     {
-        MigrateLegacyModRegistryIfNeeded();
         var result = new Dictionary<string, HorizonInstalledMod>(StringComparer.OrdinalIgnoreCase);
         try
         {
@@ -1238,7 +1225,7 @@ internal sealed partial class HorizonStore
 
     private static void EnsureTrustedModUrl(string address)
     {
-        if (!Uri.TryCreate(address, UriKind.Absolute, out Uri? addressUri) || addressUri.Scheme != Uri.UriSchemeHttps)
+        if (!Uri.TryCreate(address, UriKind.Absolute, out Uri? addressUri) || !WebPolicy.IsHttps(addressUri))
             throw new InvalidDataException("Horizon mod downloads must use HTTPS.");
         switch (addressUri.Host.ToLowerInvariant())
         {

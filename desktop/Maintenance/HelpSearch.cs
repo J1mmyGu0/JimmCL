@@ -28,7 +28,7 @@ internal static class HelpSearch
 
     static string Normalize(string value) => value.ToLowerInvariant().Replace(" ","");
 
-    static double Similarity(string text, string query)
+    internal static double Similarity(string text, string query)
     {
         int length = text.Length;
         double sum = 0;

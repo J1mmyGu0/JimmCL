@@ -1,7 +1,11 @@
 <Application xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:themes="using:JimmCL.Desktop.Themes"
              x:Class="JimmCL.Desktop.App" RequestedThemeVariant="Light">
   <Application.Resources>
+    <CornerRadius x:Key="JimmControlRadius">3</CornerRadius>
+    <CornerRadius x:Key="JimmCardRadius">5</CornerRadius>
+    <CornerRadius x:Key="JimmCheckRadius">3</CornerRadius>
     <SolidColorBrush x:Key="ColorBrushWhite">White</SolidColorBrush>
     <SolidColorBrush x:Key="ColorBrush8">#F3F6FC</SolidColorBrush>
     <Color x:Key="ColorObject3">#2B4BAD</Color>
@@ -9,6 +13,26 @@
     <Color x:Key="SystemAccentColor">#2B4BAD</Color>
     <SolidColorBrush x:Key="SystemControlHighlightAccentBrush" Color="{DynamicResource ColorObject3}"/>
     <SolidColorBrush x:Key="SystemControlForegroundAccentBrush" Color="{DynamicResource ColorObject3}"/>
+    <!-- The centre lets the underlying pane show through. Match the stop
+         positions across states so BrushTransition can interpolate them. -->
+    <LinearGradientBrush x:Key="GlassButtonRest" StartPoint="0%,0%" EndPoint="0%,100%">
+      <GradientStop Offset="0" Color="#76FFFFFF"/>
+      <GradientStop Offset="0.35" Color="#40F7FBFF"/>
+      <GradientStop Offset="0.78" Color="#2DCDDEFB"/>
+      <GradientStop Offset="1" Color="#50F1F8FF"/>
+    </LinearGradientBrush>
+    <LinearGradientBrush x:Key="GlassButtonHover" StartPoint="0%,0%" EndPoint="0%,100%">
+      <GradientStop Offset="0" Color="#99FFFFFF"/>
+      <GradientStop Offset="0.35" Color="#63F7FBFF"/>
+      <GradientStop Offset="0.78" Color="#4CBFD6FF"/>
+      <GradientStop Offset="1" Color="#77F1F8FF"/>
+    </LinearGradientBrush>
+    <LinearGradientBrush x:Key="GlassButtonDown" StartPoint="0%,0%" EndPoint="0%,100%">
+      <GradientStop Offset="0" Color="#517899CF"/>
+      <GradientStop Offset="0.35" Color="#48A5C1FA"/>
+      <GradientStop Offset="0.78" Color="#4AD9E8FF"/>
+      <GradientStop Offset="1" Color="#75F1F8FF"/>
+    </LinearGradientBrush>
   </Application.Resources>
   <Application.Styles>
     <FluentTheme />
@@ -17,7 +41,7 @@
       <Setter Property="Foreground" Value="{DynamicResource ColorBrush1}" />
       <Setter Property="FontSize" Value="13" />
     </Style>
-    <Style Selector="TextBlock.versionHeading">
+    <Style Selector="TextBlock.versionHeading, :is(TextBlock).legibleTwo">
       <Setter Property="FontFamily" Value="{DynamicResource JimmVersionFont}" />
     </Style>
     <Style Selector="Button">
@@ -56,6 +80,17 @@
           <BrushTransition Property="BorderBrush" Duration="0:0:0.10"/>
         </Transitions>
       </Setter>
+    </Style>
+    <Style Selector="Window.rounded Button">
+      <Setter Property="CornerRadius" Value="{DynamicResource JimmControlRadius}"/>
+    </Style>
+    <!-- Keep the stock outlines at style priority so switching finish also
+         updates launch controls already mounted in either sidebar layout. -->
+    <Style Selector="Button.launchAction">
+      <Setter Property="BorderBrush" Value="{DynamicResource ColorBrush2}"/>
+    </Style>
+    <Style Selector="Button.compactVersion">
+      <Setter Property="BorderBrush" Value="#89929F"/>
     </Style>
     <Style Selector="Button.primary, Button.link">
       <Setter Property="Foreground" Value="{DynamicResource JimmBlue}" />
@@ -98,12 +133,98 @@
     <Style Selector="Button:pressed">
       <Setter Property="Background" Value="#302F56BE"/>
     </Style>
+    <Style Selector="Button.studioSecondary">
+      <Setter Property="Background" Value="#B6FFFFFF"/>
+      <Setter Property="BorderBrush" Value="#26637AAA"/>
+    </Style>
+    <Style Selector="Button.studioSecondary:pointerover">
+      <Setter Property="Background" Value="White"/>
+    </Style>
+    <Style Selector="TextBlock.secondary">
+      <Setter Property="Opacity" Value=".6"/>
+    </Style>
+    <Style Selector="TextBlock.versionNote">
+      <Setter Property="Opacity" Value=".4"/>
+    </Style>
+    <Style Selector="Window.liquid TextBlock.secondary, Window.liquid TextBlock.versionNote">
+      <Setter Property="Opacity" Value="1"/>
+      <Setter Property="Foreground" Value="{DynamicResource JimmSecondaryText}"/>
+    </Style>
+    <Style Selector="TextBlock.launchVersion">
+      <Setter Property="Foreground" Value="#909090"/>
+    </Style>
+    <Style Selector="Window.liquid TextBlock.launchVersion">
+      <Setter Property="Foreground" Value="{DynamicResource JimmSecondaryText}"/>
+    </Style>
+    <!-- Shared by ordinary actions, the sidebar toggles, and compact controls.
+         Navigation, links and custom surfaces already draw their own states. -->
+    <Style Selector="Window.liquid Button:not(.flat):not(.link):not(.side):not(.pill):not(.chrome):not(.surface):not(.friendPopOut):not(.galleryViewerAction):not(.dialogLink):not(.install)">
+      <Setter Property="BorderBrush" Value="{DynamicResource JimmGlassButtonEdge}"/>
+      <Setter Property="Background" Value="{DynamicResource JimmGlassButtonFace}"/>
+      <Setter Property="Template">
+        <ControlTemplate>
+          <Grid>
+            <ContentPresenter Name="PART_ContentPresenter"
+                CornerRadius="{TemplateBinding CornerRadius}" BorderThickness="{TemplateBinding BorderThickness}"
+                Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
+                Padding="{TemplateBinding Padding}" Content="{TemplateBinding Content}" ContentTemplate="{TemplateBinding ContentTemplate}"
+                HorizontalContentAlignment="{TemplateBinding HorizontalContentAlignment}" VerticalContentAlignment="{TemplateBinding VerticalContentAlignment}"/>
+            <themes:ButtonRim Name="GlassButtonRim" Radius="{TemplateBinding CornerRadius}"
+                Material="{DynamicResource JimmCommunityMaterial}" Opacity="{DynamicResource JimmGlassButtonLight}"
+                RenderTransform="{Binding #PART_ContentPresenter.RenderTransform}"/>
+          </Grid>
+        </ControlTemplate>
+      </Setter>
+      <Style Selector="^:pointerover">
+        <Setter Property="Background" Value="{DynamicResource JimmGlassButtonHover}"/>
+        <Setter Property="BorderBrush" Value="{DynamicResource JimmGlassButtonHoverEdge}"/>
+      </Style>
+      <Style Selector="^:pressed">
+        <Setter Property="Background" Value="{DynamicResource JimmGlassButtonDown}"/>
+      </Style>
+      <Style Selector="^:focus-visible">
+        <Setter Property="BorderBrush" Value="{DynamicResource JimmBlue}"/>
+      </Style>
+    </Style>
+    <!-- MyButton uses dark ink for single actions and ColorBrush2 for a choice. -->
+    <Style Selector="Button.dialogAction.highlight">
+      <Setter Property="Foreground" Value="{DynamicResource ColorBrush2}"/>
+    </Style>
+    <Style Selector="Button.dialogAction:pointerover">
+      <Setter Property="Foreground" Value="{DynamicResource ColorBrush3}"/>
+      <Setter Property="Background" Value="#80FFFFFF"/>
+    </Style>
+    <Style Selector="Button.dialogAction:pressed">
+      <Setter Property="Background" Value="{DynamicResource ColorBrush7}"/>
+    </Style>
+    <Style Selector="Button.dialogAction.warning">
+      <Setter Property="Foreground" Value="#CE2111"/>
+    </Style>
+    <Style Selector="Button.dialogAction.warning:pointerover">
+      <Setter Property="Foreground" Value="#FF4C4C"/>
+    </Style>
+    <Style Selector="Button.dialogAction.warning:pressed">
+      <Setter Property="Background" Value="#80FBDDDD"/>
+    </Style>
+    <Style Selector="Button.dialogLink">
+      <Setter Property="Foreground" Value="#0066CC"/>
+    </Style>
+    <Style Selector="Button.dialogLink:pointerover">
+      <Setter Property="Foreground" Value="#FF0000"/>
+      <Setter Property="Background" Value="Transparent"/>
+    </Style>
     <Style Selector="Button.surface:pointerover">
       <Setter Property="Background" Value="{DynamicResource ColorBrush8}" />
       <Setter Property="Foreground" Value="{DynamicResource ColorBrush3}" />
     </Style>
     <Style Selector="Button.surface:pressed">
       <Setter Property="Background" Value="{DynamicResource ColorBrush6}" />
+    </Style>
+    <Style Selector="Window.liquid Button#GlobalGalleryEntry:pointerover">
+      <Setter Property="Background" Value="#40FFFFFF" />
+    </Style>
+    <Style Selector="Window.liquid Button#GlobalGalleryEntry:pressed">
+      <Setter Property="Background" Value="#405580CA" />
     </Style>
     <Style Selector="Window.motion Button.surface /template/ ContentPresenter#PART_ContentPresenter">
       <Setter Property="Transitions">
@@ -132,15 +253,50 @@
       <Setter Property="Background" Value="White" />
       <Setter Property="Foreground" Value="{DynamicResource JimmBlue}" />
     </Style>
+    <Style Selector="Button.friendPopOut">
+      <Setter Property="Margin" Value="8,0,0,0" />
+      <Setter Property="Padding" Value="10,3" />
+      <Setter Property="Background" Value="#1FFFFFFF" />
+      <Setter Property="BorderBrush" Value="#CCFFFFFF" />
+      <Setter Property="Foreground" Value="White" />
+    </Style>
+    <Style Selector="Button.friendPopOut:pointerover">
+      <Setter Property="Background" Value="White" />
+      <Setter Property="Foreground" Value="{DynamicResource JimmBlue}" />
+    </Style>
+    <Style Selector="Button.friendPopOut:pressed">
+      <Setter Property="Background" Value="{DynamicResource ColorBrush6}" />
+      <Setter Property="Foreground" Value="{DynamicResource ColorBrush2}" />
+    </Style>
     <Style Selector="Button.pill.current">
       <Setter Property="Background" Value="{DynamicResource JimmBlue}" />
       <Setter Property="Foreground" Value="White" />
+    </Style>
+    <!-- Screenshot controls sit over both very bright and very dark pixels. -->
+    <Style Selector="Button.galleryViewerAction">
+      <Setter Property="Background" Value="#D62A3446"/>
+      <Setter Property="BorderBrush" Value="#3AFFFFFF"/>
+    </Style>
+    <Style Selector="Window.liquid Button.galleryViewerAction">
+      <Setter Property="Background" Value="#AE233046"/>
+      <Setter Property="BorderBrush" Value="#61FFFFFF"/>
+    </Style>
+    <Style Selector="Button.galleryViewerAction /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="BoxShadow" Value="0 2 8 0 #38000000, inset 0 1 2 0 #20FFFFFF"/>
+    </Style>
+    <Style Selector="Button.galleryViewerAction:pointerover, Button.galleryViewerAction:focus-visible">
+      <Setter Property="Background" Value="#EB40577F"/>
+      <Setter Property="BorderBrush" Value="#BAE3EFFF"/>
+    </Style>
+    <Style Selector="Button.galleryViewerAction:pressed">
+      <Setter Property="Background" Value="#F0254171"/>
+      <Setter Property="BorderBrush" Value="#C0D3E6FF"/>
     </Style>
     <Style Selector="Button:disabled">
       <Setter Property="Opacity" Value="0.5" />
     </Style>
     <Style Selector="TextBox, ComboBox, AutoCompleteBox, NumericUpDown">
-      <Setter Property="CornerRadius" Value="3" />
+      <Setter Property="CornerRadius" Value="{DynamicResource JimmControlRadius}" />
       <Setter Property="FontSize" Value="13" />
       <Setter Property="MinHeight" Value="28" />
       <Setter Property="Background" Value="Transparent"/>
@@ -160,6 +316,12 @@
     <StyleInclude Source="avares://JimmCL/Navigation/ComboStyles.axaml"/>
     <StyleInclude Source="avares://JimmCL/Navigation/MenuStyles.axaml"/>
     <StyleInclude Source="avares://JimmCL/Navigation/FieldStyles.axaml"/>
+    <Style Selector="Window.liquid AutoCompleteBox">
+      <Setter Property="PlaceholderForeground" Value="#384A63"/>
+    </Style>
+    <Style Selector="Window.liquid TextBox">
+      <Setter Property="PlaceholderForeground" Value="#384A63"/>
+    </Style>
     <Style Selector="Button.extra, Button.extra:pointerover">
       <Setter Property="Foreground" Value="{DynamicResource ColorBrush8}" />
     </Style>

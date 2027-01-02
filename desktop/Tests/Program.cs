@@ -19,15 +19,590 @@ internal static class LayoutTests
     [STAThread]
     public static void Main(string[] args)
     {
+        bool skipRegistration = args.Contains("--no-registry");
+        if (skipRegistration) args = args.Where(a => a != "--no-registry").ToArray();
+        if (args is ["--crash-fixture"])
+        {
+            Console.Error.WriteLine("PRIVATE_FIXTURE");
+            Console.Error.WriteLine("Caused by: java.lang.OutOfMemoryError: Java heap space");
+            Environment.ExitCode = 23;
+            return;
+        }
+        if (args is ["--playtime-test-process"]) { Console.ReadLine(); return; }
         Environment.SetEnvironmentVariable("PCL_MS_CLIENT_ID","test-client",EnvironmentVariableTarget.Process);
         Require(Accounts.Client == "6c7a72a2-eb07-4179-b567-bff878c9a4cb",
             "a legacy override changed the JimmCL registration");
         Environment.SetEnvironmentVariable("JIMMCL_CURSEFORGE_API_KEY",null,EnvironmentVariableTarget.Process);
         Environment.SetEnvironmentVariable("JIMMCL_BUILDER_MOD_API_KEY",null,EnvironmentVariableTarget.Process);
+        var resources = typeof(DesktopContext).Assembly.GetManifestResourceNames();
+        Require(!resources.Contains("JimmCL.CurseForge.zlib") && !resources.Contains("JimmCL.Builder.zlib"),
+            "ordinary source builds should not contain distribution keys");
+        CatalogChecks.CheckSourceKeys(Require);
+        if (args.Contains("--catalog-keys-only"))
+        {
+            Console.WriteLine($"PASS {checks} offline catalog key assertions");
+            return;
+        }
         AppBuilder.Configure<App>().UseSkia().UseHeadless(new AvaloniaHeadlessPlatformOptions
         {
             UseHeadlessDrawing = false, OverlayPopups = true, ShouldRenderOnUIThread = true
         }).SetupWithoutStarting();
+        if (args.Contains("--extra-loaders-only"))
+        {
+            ExtraLoaderChecks.Run(Require);
+            ExtraLoaderChecks.RunWindow(Require);
+            Console.WriteLine($"PASS {checks} extra loader assertions");
+            return;
+        }
+        if (args is ["--installer-download-live", ..])
+        {
+            Environment.ExitCode = Task.Run(() => InstallerPageChecks.Live(args.Skip(1).ToArray())).GetAwaiter().GetResult();
+            return;
+        }
+        if (args.Contains("--online-only"))
+        {
+            Require(LaunchPolicy.OnlineOnly, "build with -p:JimmCLOnlineOnly=true");
+            OnlineEditionChecks.CheckChannels(Require);
+            PlatformUpdateChecks.Run(Require);
+            ExternalLoginChecks.Run(Require);
+            OnlineEditionChecks.Run(Require);
+            if (OperatingSystem.IsWindows()) MicrosoftLoginChecks.Run(Require);
+            Console.WriteLine($"PASS {checks} online sign-in and channel assertions");
+            return;
+        }
+#if !JIMMCL_ONLINE_ONLY
+        if (args.Length == 0 || args.Contains("--login-tabs-only"))
+        {
+            LoginStripChecks.Run(Require);
+            if (args.Length != 0)
+            {
+                Console.WriteLine($"PASS {checks} login tab assertions");
+                return;
+            }
+        }
+#endif
+        if (args.Length == 0 || args.Contains("--https-login-only"))
+        {
+            WebLinkChecks.Run(Require);
+            ProviderPortraitChecks.Run(Require);
+            ExternalLoginChecks.Run(Require);
+            if (args.Length != 0)
+            {
+                BuilderChecks.Run(Require);
+                Console.WriteLine($"PASS {checks} HTTPS and external sign-in assertions");
+                return;
+            }
+        }
+        if (args.Contains("--profile-glass-only"))
+        {
+            ProfileGlassChecks.Run(Require);
+            Console.WriteLine($"PASS {checks} profile glass assertions");
+            return;
+        }
+        if (args.Contains("--material-only"))
+        {
+            MaterialChecks.Run(Require);
+            Console.WriteLine($"PASS {checks} material assertions");
+            return;
+        }
+        if (args.Contains("--theme-styles-only"))
+        {
+            ThemeStyleChecks.Run(Require);
+            Console.WriteLine($"PASS {checks} theme style assertions");
+            return;
+        }
+        if (args.Contains("--community-theme-only"))
+        {
+            CommunityThemeChecks.Run(Require);
+            Console.WriteLine($"PASS {checks} community theme assertions");
+            return;
+        }
+        if (args.Length == 0 || args.Contains("--simple-home-only"))
+        {
+            SimpleHomeLayoutChecks.Run(Require);
+            if (args.Length != 0)
+            {
+                Console.WriteLine($"PASS {checks} simple home layout assertions");
+                return;
+            }
+        }
+        if (args.Length == 0 || args.Contains("--home-rows-only"))
+        {
+            HomeRowStabilityChecks.Run(Require);
+            if (args.Length != 0)
+            {
+                Console.WriteLine($"PASS {checks} home row stability assertions");
+                return;
+            }
+        }
+        if (args.Contains("--home-drop-only"))
+        {
+            HomeDragChecks.Run(Require);
+            HomeDragChecks.CheckColumns(Require);
+            Console.WriteLine($"PASS {checks} home column drag assertions");
+            return;
+        }
+        if (args.Contains("--window-glass-only"))
+        {
+            WindowGlassChecks.Run(Require);
+            Console.WriteLine($"PASS {checks} window glass assertions");
+            return;
+        }
+        if (args.Length == 0 || args.Contains("--title-snow-only"))
+        {
+            TitleSnowChecks.Run(Require);
+            if (args.Length > 0)
+            {
+                Console.WriteLine($"PASS {checks} snow assertions");
+                return;
+            }
+        }
+        if (args.Contains("--layout-only"))
+        {
+            Inspect(1,false);
+            Inspect(1.5,true);
+            Console.WriteLine($"PASS {checks} layout assertions");
+            return;
+        }
+        if (args.Length == 0 || args.Contains("--saves-only") || args.Contains("--save-data-packs-only"))
+        {
+            SaveDataPackChecks.Run(Require);
+            if (args.Contains("--save-data-packs-only"))
+            {
+                Console.WriteLine($"PASS {checks} world data pack assertions");
+                return;
+            }
+        }
+        if (args.Length == 0 || args.Contains("--saves-only"))
+        {
+            Inspect(1,false,savesOnly:true);
+            Inspect(1.5,true,savesOnly:true);
+            if (args.Length > 0)
+            {
+                Console.WriteLine($"PASS {checks} save manager assertions");
+                return;
+            }
+        }
+        if (args.Length == 0 || args.Contains("--installers-only"))
+        {
+            InstallerMetaChecks.Run(Require);
+            InstallerForgeChecks.Run(Require);
+            InstallerPageChecks.Files(Require);
+            Inspect(1,false,installersOnly:true);
+            Inspect(1.5,true,installersOnly:true);
+            if (args.Length > 0)
+            {
+                Console.WriteLine($"PASS {checks} installer assertions");
+                return;
+            }
+        }
+        if (args.Length == 0 || args.Contains("--pack-only"))
+        {
+            Inspect(1,false,packOnly:true);
+            Inspect(1.5,true,packOnly:true);
+            if (args.Length > 0)
+            {
+                Console.WriteLine($"PASS {checks} pack install assertions");
+                return;
+            }
+        }
+        if (args.Length == 0 || args.Contains("--server-only"))
+        {
+            ServerSettingsChecks.Run(Require);
+            ServerWorldChecks.Run(Require);
+            if (args.Length > 0)
+            {
+                Inspect(1,false,serverOnly:true);
+                Inspect(1.5,true,serverOnly:true);
+                Console.WriteLine($"PASS {checks} server assertions");
+                return;
+            }
+        }
+        if (args.Length == 0 || args.Contains("--crash-only"))
+        {
+            CrashAnalysisChecks.Run(Require);
+            CrashSessionChecks.Run(Require);
+            if (args.Length > 0)
+            {
+                Inspect(1,false,crashOnly:true);
+                Inspect(1.5,true,crashOnly:true);
+                Console.WriteLine($"PASS {checks} crash diagnostics assertions");
+                return;
+            }
+        }
+        if (args.Length == 0 || args.Contains("--catalog-only"))
+        {
+            ResourceDescriptionChecks.Run(Require);
+            OptionalPackChecks.Run(Require);
+            CatalogFilterChecks.Run(Require);
+            ResourceQuickChecks.Run(Require);
+            if (args.Length > 0)
+            {
+                Inspect(1,false,catalogOnly:true);
+                Inspect(1.5,true,catalogOnly:true);
+                Console.WriteLine($"PASS {checks} community catalog assertions");
+                return;
+            }
+        }
+        if (args.Contains("--horizon-only"))
+        {
+            Inspect(1,false,horizonOnly:true);
+            Inspect(1.5,true,horizonOnly:true);
+            Console.WriteLine($"PASS {checks} Horizon assertions");
+            return;
+        }
+        if (args.Length == 0 || args.Contains("--glass-buttons-only"))
+        {
+            GlassButtonChecks.Run(Require);
+            if (args.Length > 0)
+            {
+                Console.WriteLine($"PASS {checks} glass button assertions");
+                return;
+            }
+        }
+        if (args.Contains("--appearance-switches-only"))
+        {
+            AppearanceSwitchChecks.Run(Require);
+            Console.WriteLine($"PASS {checks} independent appearance assertions");
+            return;
+        }
+        if (args.Contains("--palette-appearance-only"))
+        {
+            PaletteAppearanceChecks.Run(Require);
+            Console.WriteLine($"PASS {checks} palette appearance assertions");
+            return;
+        }
+        if (args.Length == 0 || args.Contains("--window-exit-only"))
+        {
+            WindowExitChecks.Run(Require);
+            if (args.Length > 0)
+            {
+                FriendWindowChecks.CheckWindowMotion(Require);
+                Console.WriteLine($"PASS {checks} window exit assertions");
+                return;
+            }
+        }
+        if (args.Length == 0 || args.Contains("--social-header-only"))
+        {
+            SocialHeaderChecks.Run(Require);
+            if (args.Length > 0)
+            {
+                Console.WriteLine($"PASS {checks} dynamic social header assertions");
+                return;
+            }
+        }
+        if (args.Contains("--social-appearance-only"))
+        {
+            SocialAppearanceChecks.Run(Require);
+            Console.WriteLine($"PASS {checks} social appearance assertions");
+            return;
+        }
+        if (args.Length == 0 || args.Contains("--sidebar-scroll-only"))
+        {
+            SidebarScrollChecks.Run(Require);
+            if (args.Length > 0)
+            {
+                Console.WriteLine($"PASS {checks} sidebar scroll assertions");
+                return;
+            }
+        }
+        if (args.Contains("--floating-sidebar-only"))
+        {
+            FloatingSidebarChecks.Run(Require);
+            Console.WriteLine($"PASS {checks} floating sidebar assertions");
+            return;
+        }
+        if (args.Contains("--glass-navigation-only"))
+        {
+            GlassNavigationChecks.Run(Require);
+            Console.WriteLine($"PASS {checks} glass navigation assertions");
+            return;
+        }
+        if (args.Contains("--legacy-glass-only"))
+        {
+            LegacyGlassChecks.Run(Require);
+            Console.WriteLine($"PASS {checks} legacy glass assertions");
+            return;
+        }
+        if (args.Contains("--liquid-background-only"))
+        {
+            LiquidBackdropChecks.Run(Require);
+            Console.WriteLine($"PASS {checks} liquid background assertions");
+            return;
+        }
+        if (args.Contains("--theme-presentation-only"))
+        {
+            ThemePresentationChecks.Run(Require);
+            Console.WriteLine($"PASS {checks} theme presentation assertions");
+            return;
+        }
+        if (args.Contains("--profile-page-only") || args.Contains("--profile-menu-only"))
+        {
+            ProfilePageChecks.Run(Require);
+            Console.WriteLine($"PASS {checks} profile navigation and page assertions");
+            return;
+        }
+        if (args.Contains("--statistics-only"))
+        {
+            PlayStatisticsChecks.Run(Require);
+            HomeStatisticsChecks.Run(Require);
+            Inspect(1,false,homeOnly:true);
+            Inspect(1.5,true,homeOnly:true);
+            Console.WriteLine($"PASS {checks} playtime and launch counter assertions");
+            return;
+        }
+        if (args.Contains("--about-menu-only"))
+        {
+            AboutMenuChecks.Run(Require);
+            Console.WriteLine($"PASS {checks} About and menu assertions");
+            return;
+        }
+        if (args.Contains("--builder-only"))
+        {
+            BuilderChecks.Run(Require);
+            Console.WriteLine($"PASS {checks} Builder assertions");
+            return;
+        }
+        if (args.Contains("--layout-options-only"))
+        {
+            HomeDragChecks.CheckColumns(Require);
+            LayoutOptionsChecks.Run(Require);
+            Console.WriteLine($"PASS {checks} layout and drag assertions");
+            return;
+        }
+        if (args.Contains("--wardrobe-only"))
+        {
+            WardrobeChecks.Run(Require);
+            Console.WriteLine($"PASS {checks} wardrobe assertions");
+            return;
+        }
+        if (args.Length == 0 || args.Contains("--drop-archives-only"))
+        {
+            DroppedArchiveChecks.Run(Require);
+            DroppedArchiveUiChecks.Run(Require);
+            if (args.Length > 0)
+            {
+                Console.WriteLine($"PASS {checks} dropped archive assertions");
+                return;
+            }
+        }
+        if (args.Contains("--drop-skins-only"))
+        {
+            DropSkinChecks.Run(Require);
+            Console.WriteLine($"PASS {checks} drop and skin assertions");
+            return;
+        }
+        if (args.Contains("--sidebar-only"))
+        {
+            Inspect(1,false,sidebarOnly:true);
+            Inspect(1.5,true,sidebarOnly:true);
+            Console.WriteLine($"PASS {checks} window and sidebar assertions");
+            return;
+        }
+        if (args.Contains("--launch-transition-only"))
+        {
+            Inspect(1,false,launchOnly:true);
+            Inspect(1.5,true,launchOnly:true);
+            Console.WriteLine($"PASS {checks} launch transition assertions");
+            return;
+        }
+        if (args.Length == 0 || args.Contains("--startup-log-only"))
+        {
+            StartupLogChecks.Run(Require);
+            if (args.Length > 0)
+            {
+                Console.WriteLine($"PASS {checks} opt-in launcher log assertions");
+                return;
+            }
+        }
+        if (args.Contains("--startup-busy-only"))
+        {
+            StartupBusyChecks.Run(Require);
+            CheckStartup();
+            Console.WriteLine($"PASS {checks} startup and busy-login assertions");
+            return;
+        }
+        if (args.Contains("--compact-launch-only"))
+        {
+            Inspect(1,false,compactOnly:true);
+            Inspect(1.5,true,compactOnly:true);
+            Console.WriteLine($"PASS {checks} compact launch assertions");
+            return;
+        }
+        if (args.Contains("--home-window-only"))
+        {
+            Inspect(1,false);
+            Inspect(1.5,true);
+            Console.WriteLine($"PASS {checks} home and window assertions");
+            return;
+        }
+        if (args.Length == 0 || args.Contains("--version-sidebar-only"))
+        {
+            VersionSidebarChecks.Run(Require);
+            if (args.Length > 0)
+            {
+                Console.WriteLine($"PASS {checks} version sidebar assertions");
+                return;
+            }
+        }
+        if (args.Contains("--instance-edit-only"))
+        {
+            InstanceEditChecks.Run(Require);
+            Console.WriteLine($"PASS {checks} instance edit assertions");
+            return;
+        }
+        if (args.Contains("--version-flow-only"))
+        {
+            Inspect(1, false, versionOnly: true);
+            Inspect(1.5, true, versionOnly: true);
+            Console.WriteLine($"PASS {checks} version sidebar and modify assertions");
+            return;
+        }
+        if (args.Contains("--gallery-only"))
+        {
+            Inspect(1.0, false, galleryOnly: true);
+            Console.WriteLine($"PASS {checks} gallery assertions");
+            return;
+        }
+        if (args.Contains("--gallery-motion"))
+        {
+            Inspect(1.5, true, galleryOnly: true);
+            Console.WriteLine($"PASS {checks} gallery motion assertions");
+            return;
+        }
+        if (args.Contains("--protocol-only"))
+        {
+            ProtocolChecks.Run(Require, skipRegistration);
+            ProtocolChecks.RunWindow(Require);
+            Console.WriteLine($"PASS {checks} protocol assertions");
+            return;
+        }
+        if (args.Contains("--social-connection-only"))
+        {
+            SocialConnectionChecks.Run(Require);
+            Console.WriteLine($"PASS {checks} social connection assertions");
+            return;
+        }
+        DropSkinChecks.Run(Require);
+        StartupBusyChecks.Run(Require);
+        ProtocolChecks.Run(Require, skipRegistration);
+        ProtocolChecks.RunWindow(Require);
+        SocialConnectionChecks.Run(Require);
+        BuilderChecks.Run(Require);
+        if (args.Contains("--glass-only") || args.Length == 0)
+        {
+            ProfileGlassChecks.Run(Require);
+            ThemePresentationChecks.Run(Require);
+            CommunityThemeChecks.Run(Require);
+            LegacyGlassChecks.Run(Require);
+            LiquidBackdropChecks.Run(Require);
+            WindowGlassChecks.Run(Require);
+            GlassNavigationChecks.Run(Require);
+            FloatingSidebarChecks.Run(Require);
+            SocialAppearanceChecks.Run(Require);
+            PaletteAppearanceChecks.Run(Require);
+            AppearanceSwitchChecks.Run(Require);
+            MaterialChecks.Run(Require);
+            ThemeStyleChecks.Run(Require);
+            if (args.Contains("--glass-only"))
+            {
+                Console.WriteLine($"PASS {checks} glass assertions");
+                return;
+            }
+        }
+        ReportedIssueChecks.Run(Require);
+        if (args.Contains("--reported-issues-only"))
+        {
+            Console.WriteLine($"PASS {checks} reported issue assertions");
+            return;
+        }
+        WindowChromeChecks.Run(Require);
+        if (args.Contains("--window-chrome-only"))
+        {
+            Console.WriteLine($"PASS {checks} window chrome assertions");
+            return;
+        }
+        OnlineEditionChecks.CheckChannels(Require);
+        PlatformUpdateChecks.Run(Require);
+        if (args.Contains("--platform-updates-only"))
+        {
+            Console.WriteLine($"PASS {checks} update channel and platform assertions");
+            return;
+        }
+        NewsCardChecks.Run(Require);
+        TriviaChecks.Run(Require);
+        CommunityPageChecks.Run(Require);
+        HomeDragChecks.Run(Require);
+        HomeDragChecks.CheckColumns(Require);
+        LayoutOptionsChecks.Run(Require);
+        AboutMenuChecks.Run(Require);
+        ProfilePageChecks.Run(Require);
+        PlayStatisticsChecks.Run(Require);
+        HomeStatisticsChecks.Run(Require);
+        WardrobeChecks.Run(Require);
+        RadminPlatformChecks.Run(Require);
+        ModIconChecks.Run(Require);
+        if (args.Contains("--mods-only"))
+        {
+            Inspect(1,false,modsOnly:true);
+            Inspect(1.5,true,modsOnly:true);
+            Console.WriteLine($"PASS {checks} startup, card, local mod and catalog assertions");
+            return;
+        }
+        if (args.Contains("--cards-only"))
+        {
+            Console.WriteLine($"PASS {checks} startup, feed and card drag assertions");
+            return;
+        }
+        LegacyFolderChecks.Run(Require);
+        LegacyIsolationChecks.Run(Require);
+        LegacyServiceChecks.Run(Require);
+        LegacyMediaChecks.Run(Require);
+        if (args.Contains("--legacy-only"))
+        {
+            Console.WriteLine($"PASS {checks} upgrade and data location assertions");
+            return;
+        }
+        if (args.Contains("--terracotta-readiness"))
+        {
+            TerracottaReadinessChecks.Run(Require);
+            Console.WriteLine($"PASS {checks} Terracotta readiness assertions");
+            return;
+        }
+        if (OperatingSystem.IsWindows()) MicrosoftLoginChecks.Run(Require);
+        if (args.Contains("--microsoft-login"))
+        {
+            Console.WriteLine($"PASS {checks} Microsoft account assertions");
+            return;
+        }
+        Require(JimmCL.Desktop.Updates.UpdateReleaseParser.CurrentVersion() == "2.0.006" &&
+            JimmCL.Desktop.Updates.UpdateReleaseParser.IsNewerVersion("2.0.005","1.3.007") &&
+            JimmCL.Desktop.Updates.UpdateReleaseParser.IsNewerVersion("2.0.005","2.0.0") &&
+            JimmCL.Desktop.Updates.UpdateReleaseParser.IsNewerVersion("2.0.005","2.0.001") &&
+            JimmCL.Desktop.Updates.UpdateReleaseParser.IsNewerVersion("2.0.005","2.0.002") &&
+            JimmCL.Desktop.Updates.UpdateReleaseParser.IsNewerVersion("2.0.005","2.0.003") &&
+            JimmCL.Desktop.Updates.UpdateReleaseParser.IsNewerVersion("2.0.005","2.0.004") &&
+            !JimmCL.Desktop.Updates.UpdateReleaseParser.IsNewerVersion("2.0.004","2.0.005") &&
+            !JimmCL.Desktop.Updates.UpdateReleaseParser.IsNewerVersion("2.0.005","2.0.005") &&
+            !JimmCL.Desktop.Updates.UpdateReleaseParser.IsNewerVersion("2.0.005","2.0.1") &&
+            !JimmCL.Desktop.Updates.UpdateReleaseParser.IsNewerVersion("2.0.0","2.0.0") &&
+            JimmCL.Desktop.Updates.UpdateReleaseParser.IsNewerVersion("2.0.0","1.3.007") &&
+            JimmCL.Desktop.Updates.UpdateReleaseParser.IsNewerVersion("2.0.0","2.0.0-pre.4") &&
+            !JimmCL.Desktop.Updates.UpdateReleaseParser.IsNewerVersion("2.0.0-pre.4","1.3.007") &&
+            !JimmCL.Desktop.Updates.UpdateReleaseParser.IsNewerVersion("1.3.007","2.0.0-pre.4"),
+            "stable label, upgrade from WPF, Avalonia and previews, no reinstall or downgrade");
+        ProfileFaceChecks.Run(Require);
+        FriendInvitationChecks.Run(Require);
+        GamePresenceChecks.Run(Require);
+        DirectTransportChecks.Run(Require);
+        SocialServiceChecks.Run(Require);
+        FriendWindowChecks.Run(Require);
+        InputFocusChecks.Run(Require);
+        if (Environment.GetEnvironmentVariable("JIMMCL_SOCIAL_ONLY") == "1")
+        {
+            Console.WriteLine($"PASS {checks} social assertions");
+            return;
+        }
         StartupSettingsChecks.Run(Require);
         ExtraLoaderChecks.Run(Require);
         ExtraLoaderChecks.RunWindow(Require);
@@ -101,18 +676,44 @@ internal static class LayoutTests
                 using var file = File.Create(Path.Combine(folder,"startup-logo.png"));
                 snapshot!.Save(file,new PngBitmapEncoderOptions());
             }
-            splash.FadeOut(animate);
-            var timer = Stopwatch.StartNew();
-            bool intermediate = false;
-            while (splash.IsVisible && timer.ElapsedMilliseconds < 1600)
+            var test = Directory.CreateTempSubdirectory("jimmcl-startup-sync-");
+            var settings = new DesktopSettings
             {
-                Dispatcher.UIThread.RunJobs();
-                AvaloniaHeadlessPlatform.ForceRenderTimerTick();
-                intermediate |= image.Opacity is > 0 and < 1;
-                Thread.Sleep(4);
+                Root = test.FullName, Animations = animate, UpdateMode = 2, LegacyFoldersScanned = true,
+                UpdateRelease = false, UpdateSnapshot = false
+            };
+            var main = new MainWindow(test.FullName,settings) { OpeningLogo = splash };
+            try
+            {
+                main.Show();
+                var surface = (Grid)main.Content!;
+                var timer = Stopwatch.StartNew();
+                bool intermediate = false, transparentTail = false;
+                while (splash.IsVisible && timer.ElapsedMilliseconds < 4000)
+                {
+                    Dispatcher.UIThread.RunJobs();
+                    AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+                    if (surface.Opacity is > .02 and < .98)
+                    {
+                        intermediate = true;
+                        Require(Math.Abs(image.Opacity - (1 - surface.Opacity * 250 / 400)) < .001,
+                            "the splash and launcher share one animation clock");
+                    }
+                    transparentTail |= splash.IsVisible && image.Opacity == 0 && surface.RenderTransform != null;
+                    Thread.Sleep(4);
+                }
+                Require(!splash.IsVisible && intermediate == animate && transparentTail == animate &&
+                    surface.CacheMode == null && surface.RenderTransform == null && surface.Opacity == 1,
+                    "the logo is released after motion, leaving a live main window");
             }
-            Require(!splash.IsVisible && intermediate == animate && (!animate || timer.ElapsedMilliseconds >= 390),
-                "startup fade and close");
+            finally
+            {
+                settings.Animations = false;
+                main.Close();
+                splash.Dismiss();
+                Dispatcher.UIThread.RunJobs();
+                test.Delete(true);
+            }
         }
 
         // Exercise the real handoff with a clean profile, including an early
@@ -136,7 +737,7 @@ internal static class LayoutTests
         }
     }
 
-    private static void Inspect(double scale,bool motion)
+    private static void Inspect(double scale,bool motion,bool modsOnly = false,bool sidebarOnly = false,bool homeOnly = false,bool galleryOnly = false,bool compactOnly = false,bool versionOnly = false,bool launchOnly = false,bool horizonOnly = false,bool savesOnly = false,bool installersOnly = false,bool packOnly = false,bool serverOnly = false,bool catalogOnly = false,bool crashOnly = false)
     {
         // Use a fresh window and profile. Never launch a game, request a real code,
         // use the clipboard, sign out a real user, import data or accept downloads.
@@ -150,9 +751,11 @@ internal static class LayoutTests
         settings.PreferMicrosoft = true;
         settings.ProfileName = "Demo";
         settings.ProfileIssuer = Accounts.Client;
-        settings.Version = "Test-1";
+        settings.Version = sidebarOnly ? "26.3" : "Test-1";
         var directory = Directory.CreateDirectory(Path.Combine(settings.Root,"versions",settings.Version));
-        File.WriteAllText(Path.Combine(directory.FullName,"Test-1.json"),"{\"id\":\"Test-1\",\"type\":\"release\",\"libraries\":[]}");
+        File.WriteAllText(Path.Combine(directory.FullName,settings.Version + ".json"),sidebarOnly
+            ? """{"id":"26.3","type":"release","mainClass":"net.minecraft.client.main.Main","libraries":[]}"""
+            : """{"id":"Test-1","type":"release","libraries":[]}""");
         // Satisfy version picker discovery without consulting real Lunar installations.
         var lunar = Path.Combine(root.FullName,"lunarclient-fixture.txt");
         File.WriteAllText(lunar,"Layout fixture");
@@ -231,6 +834,9 @@ internal static class LayoutTests
         }
         void Click(Control c)
         {
+            if (motion && c.GetVisualAncestors().OfType<Border>().FirstOrDefault(b => b.Name == "PanBorder") is { } card)
+                WaitFor(() => card.Opacity == 1 && card.RenderTransform is TransformGroup group &&
+                    group.Children[1] is TranslateTransform shift && Math.Abs(shift.Y) < .01,"dialog entrance");
             var point = Aim(c);
             w.MouseDown(point,MouseButton.Left);
             w.MouseUp(point,MouseButton.Left);
@@ -337,25 +943,13 @@ internal static class LayoutTests
             Capture("settings-before");
             w.MouseDown(p,MouseButton.Left);
             var watch = Stopwatch.StartNew();
-            w.MouseUp(p,MouseButton.Left);
-            w.MouseMove(pointerAway);
-            Tick();
-            if (!motion)
-            {
-                Require(!old.IsAttachedToVisualTree() && Has("启动选项") && Visible<MyCard>().All(AtRest),
-                    "navigation was delayed with animations disabled");
-                fill.PropertyChanged -= WidthChanged;
-                Capture("settings-instant");
-                return;
-            }
-
             // Observe the old page leaving, the replacement, and the staggered cards.
             long swapped = -1, settled = -1;
             bool staggered = false;
             bool movingLeft = false, resizing = false;
             var samples = new HashSet<(double Alpha,double X,double Y)>();
             MyCard? first = null, second = null;
-            do
+            void Observe()
             {
                 long ms = watch.ElapsedMilliseconds;
                 if (old.IsAttachedToVisualTree() && ms >= 35) Capture("settings-exit");
@@ -384,11 +978,39 @@ internal static class LayoutTests
                     if (samples.Count > 1 && !old.IsAttachedToVisualTree() && Visible<MyCard>().All(AtRest))
                     {
                         settled = ms;
-                        break;
+                        return;
                     }
                 }
-                Tick();
-            } while (watch.ElapsedMilliseconds < 1350);
+            }
+            // One dispatcher drain may contain multiple compositor frames on a
+            // loaded machine. Sample those frames as well as the manual ticks.
+            bool watching = motion;
+            void OnFrame(TimeSpan stamp)
+            {
+                if (!watching || settled >= 0) return;
+                Observe();
+                if (settled < 0) w.RequestAnimationFrame(OnFrame);
+            }
+            if (motion) w.RequestAnimationFrame(OnFrame);
+            w.MouseUp(p,MouseButton.Left);
+            w.MouseMove(pointerAway);
+            Tick();
+            if (!motion)
+            {
+                Capture("settings-instant");
+                Require(!old.IsAttachedToVisualTree() && Has("启动选项") && Visible<MyCard>().All(AtRest),
+                    "navigation was delayed with animations disabled. Visible: " +
+                        string.Join(" | ",Visible<TextBlock>().Take(18).Select(t=>t.Text)));
+                fill.PropertyChanged -= WidthChanged;
+                return;
+            }
+
+            while (settled < 0 && watch.ElapsedMilliseconds < 1350)
+            {
+                Observe();
+                if (settled < 0) Tick();
+            }
+            watching = false;
             Console.WriteLine($"Settings transition {scale}x, swapped {swapped} ms, settled {settled} ms, {samples.Count} intermediate states");
             Require(swapped >= 50,"home was replaced before the exit transition");
             Require(samples.Count >= 2,"missing intermediate settings card states");
@@ -465,12 +1087,19 @@ internal static class LayoutTests
                 var body = (Panel)((StackPanel)card.Child!).Children[1];
                 double beforeGrowth = card.Bounds.Height;
                 var growthHeights = new HashSet<double>();
+                void GrowthChanged(object? sender,AvaloniaPropertyChangedEventArgs args)
+                {
+                    if (args.Property == Visual.BoundsProperty && double.IsFinite(card.Height))
+                        growthHeights.Add(card.Bounds.Height);
+                }
+                card.PropertyChanged += GrowthChanged;
                 body.Children.Add(new Border { Width = 2000, Height = 45 });
                 WaitFor(() =>
                 {
                     if (double.IsFinite(card.Height)) growthHeights.Add(card.Bounds.Height);
                     return double.IsNaN(card.Height) && card.Bounds.Height >= beforeGrowth + 30;
                 }, "natural card content growth");
+                card.PropertyChanged -= GrowthChanged;
                 Require(growthHeights.Count > 1, "card content growth jumped to its new height");
                 Console.WriteLine($"Fold growth {scale}x, distinct heights={growthHeights.Count}, final={card.Bounds.Height}");
             }
@@ -558,6 +1187,51 @@ internal static class LayoutTests
                 !Has("创建备份") && !Has("生成便携包"),"extra cards on migration page");
         }
 
+        void CheckClassicDialog()
+        {
+            const string message = "是否要初始化本页的所有设置？该操作不可撤销。";
+            var answer = w.PromptAsync(message,"JimmCL","确定",[]);
+            Border Card() => Visible<Border>().Single(b => b.Name == "PanBorder");
+            if (motion) Require(Card().Opacity == 0 && Card().RenderTransform is TransformGroup
+                { Children: [RotateTransform { Angle: -4 }, TranslateTransform { Y: 40 }] },"WPF dialog entrance pose");
+            Pump(motion ? 460 : 30);
+            var card = Card();
+            var button = ButtonNamed("确定");
+            var caption = card.GetVisualDescendants().OfType<SelectableTextBlock>().Single();
+            Require(Math.Abs(card.Bounds.Width - 400) < 2 && Math.Abs(card.Bounds.Height - 162) < 3 &&
+                card.CornerRadius == new CornerRadius(7) && caption.FontSize == 15 && caption.LineHeight == 18 &&
+                Math.Abs(button.Bounds.Height - 31) < 1 && button.Classes.Contains("highlight"),
+                $"classic confirmation metrics: {card.Bounds.Size}, {button.Bounds.Size}");
+            Require(card.GetVisualDescendants().OfType<Border>().Any(b => b.Height == 2 &&
+                b.Background == Application.Current!.Resources["ColorBrush2"]),"classic title rule");
+            Capture("classic-confirm");
+            var pending = w.PromptAsync(message,"JimmCL","确定",[],warning:true);
+            Escape();
+            WaitFor(() => answer.IsCompleted && Visible<Button>().Any(b => b.Classes.Contains("warning")),"queued warning");
+            Require(!answer.Result && !pending.IsCompleted && Card().GetVisualDescendants().OfType<TextBlock>()
+                .Any(t => t.FontSize == 23 && t.Foreground is ISolidColorBrush ink && ink.Color == Color.Parse("#FF4C4C")),
+                "dismissal leaked to the next dialog or lost warning styling");
+            Click(ButtonNamed("取消"));
+            WaitFor(() => pending.IsCompleted,"warning dismissed");
+            var input = w.AskInstanceText("文件夹名称","Minecraft");
+            Pump(motion ? 460 : 30);
+            var field = Card().GetVisualDescendants().OfType<TextBox>().Single();
+            Require(field.IsFocused && field.Bounds.Width >= 449,"classic input focus and width");
+            field.Text = "  Demo  ";
+            w.KeyPressQwerty(PhysicalKey.Enter,RawInputModifiers.None);
+            w.KeyReleaseQwerty(PhysicalKey.Enter,RawInputModifiers.None);
+            WaitFor(() => input.IsCompleted,"classic input submit");
+            Require(input.Result == "Demo","keyboard input result");
+            var scroll = w.PromptAsync(string.Join("\n",Enumerable.Repeat(message,70)),"JimmCL","确定",[]);
+            Pump(motion ? 460 : 30);
+            var viewer = Card().GetVisualDescendants().OfType<ScrollViewer>().Single();
+            Require(viewer.Extent.Height > viewer.Viewport.Height && Card().Bounds.Height <= w.Height-68,
+                "long caption must scroll within the owner");
+            Click(ButtonNamed("取消"));
+            WaitFor(() => scroll.IsCompleted,"scroll prompt cancel");
+            Require(!scroll.Result && ButtonNamed("版本选择").IsEffectivelyEnabled,"modal did not restore input");
+        }
+
         void CheckLoginDialog()
         {
             const string code = "TEST1234";
@@ -589,7 +1263,7 @@ internal static class LayoutTests
 
             // Dispose is the success/logout cleanup path. Stopwatch/click dispatch
             // in headless mode can block past a transition, so drive it directly and
-            // verify the WPF 180 ms exit keeps the overlay mounted before cleanup.
+            // verify the WPF exit keeps the overlay mounted before cleanup.
             int secondCancelled = 0;
             var second = w.ShowLoginOverlay(new Uri("https://example.invalid/"), "TEST5678", () => secondCancelled++);
             Pump(motion ? 520 : 20);
@@ -602,7 +1276,7 @@ internal static class LayoutTests
                 "login overlay vanished before its WPF exit animation");
             WaitFor(() => !Visible<TextBlock>().Any(t => t.Text?.Contains("TEST5678") == true),
                 "login overlay dispose cleanup");
-            Require(secondCancelled == 0, "dispose invoked the cancel callback");
+            Require(second.Closed.IsCompletedSuccessfully && secondCancelled == 0, "login overlay closure was not reported");
             Require(ButtonNamed("版本选择").IsEffectivelyEnabled,"disposed login overlay left input blocked");
         }
 
@@ -610,10 +1284,13 @@ internal static class LayoutTests
         {
             var host = Visible<StackPanel>().Single(c => c.Name == "PanHint");
             Require(!host.IsHitTestVisible && host.ClipToBounds && Grid.GetRowSpan(host) == 2, "hint host");
+            // Home card actions leave their own notifications in this shared window.
+            host.Children.Clear();
             w.Report("正在添加皮肤到衣柜……");
             var first = (Border)host.Children[^1];
             w.Report("正在添加皮肤到衣柜……");
-            Require(host.Children.Count == 1, "duplicate hint must reuse the same strip");
+            Require(host.Children.Count == 1 && ReferenceEquals(host.Children[0], first),
+                "duplicate hint must reuse the same strip");
             w.Report("皮肤已添加到衣柜", HintKind.Green);
             var second = (Border)host.Children[^1];
             Require(host.Children.Count == 2, "hint queue dropped a message");
@@ -717,9 +1394,22 @@ internal static class LayoutTests
             viewer.Offset = new Vector(0,w.Bounds.Height+80);
             Pump(60);
             Require(back.IsVisible && back.IsHitTestVisible,"back-to-top hysteresis");
-            Click(back);
-            if (motion) WaitFor(() => viewer.Offset.Y > 0 && viewer.Offset.Y < w.Bounds.Height+70,"smooth return");
-            WaitFor(() => viewer.Offset.Y == 0 && !back.IsVisible,"return to top completed");
+            // The dispatcher may process several scroll frames per Tick.
+            // Observe intermediate offsets even when the final one is already zero.
+            bool returning = false;
+            void OffsetChanged(object? sender,AvaloniaPropertyChangedEventArgs args)
+            {
+                if (args.Property == ScrollViewer.OffsetProperty && viewer.Offset.Y > 0 && viewer.Offset.Y < w.Bounds.Height+70)
+                    returning = true;
+            }
+            viewer.PropertyChanged += OffsetChanged;
+            try
+            {
+                Click(back);
+                if (motion) WaitFor(() => returning,"smooth return");
+                WaitFor(() => viewer.Offset.Y == 0 && !back.IsVisible,"return to top completed");
+            }
+            finally { viewer.PropertyChanged -= OffsetChanged; }
             w.Back();
             WaitPage("启动游戏");
         }
@@ -953,14 +1643,83 @@ internal static class LayoutTests
             WaitFor(() => Has("已阅读并同意"),"first-run prompt");
             Click(ButtonNamed("已阅读并同意"));
             WaitPage("启动游戏");
-            Require(w.WindowDecorations == WindowDecorations.None,"system caption duplicated");
+            if (launchOnly)
+            {
+                LaunchChecks.Run(w,scale,motion,Capture,Pump,Click,Require);
+                return;
+            }
+            if (versionOnly)
+            {
+                InstanceMotionChecks.Run(w,scale,motion,Capture,Pump,Click,Require);
+                VersionFlowChecks.Run(w,scale,motion,Capture,Pump,Click,Require);
+                return;
+            }
+            if (crashOnly)
+            {
+                CrashNoticeChecks.Run(w,scale,motion,Capture,Pump,Click,Require);
+                return;
+            }
+            if (catalogOnly)
+            {
+                ResourceFilterUiChecks.Run(w,scale,motion,Capture,Pump,Click,Require);
+                CatalogChecks.Run(w,scale,motion,Capture,Pump,Click,Require);
+                return;
+            }
+            if (savesOnly)
+            {
+                InstanceSaveChecks.Run(w,scale,motion,Capture,Pump,Click,Require);
+                return;
+            }
+            if (installersOnly)
+            {
+                InstallerPageChecks.Run(w,scale,motion,Capture,Pump,Click,Require);
+                return;
+            }
+            if (packOnly)
+            {
+                ResourcePackInstallChecks.Run(w,scale,motion,Capture,Pump,Click,Require);
+                return;
+            }
+            if (serverOnly)
+            {
+                ServerChecks.Run(w,scale,motion,Capture,Pump,Click,Require);
+                return;
+            }
+            if (horizonOnly)
+            {
+                HorizonChecks.Run(w,scale,motion,Capture,Pump,Click,Require);
+                return;
+            }
+            if (galleryOnly)
+            {
+                GalleryChecks.Run(w,scale,motion,Capture,Pump,Click,Require);
+                return;
+            }
+            WindowChromeChecks.CheckWindow(w,Require,"main window");
             Require(!Has("Java Edition") && !Has("其他客户端"),"dashboard remnants");
             CheckButton("启动游戏",30,426,260,54);
             CheckButton("版本选择",30,490,125,35);
             CheckButton("版本设置",165,490,125,35);
-            CheckButton("启动",w.Width/2 - 100,20.5,32,27);
+            CheckButton("启动",w.Width/2 - 121,20.5,32,27);
             Require(Visible<Image>().Any(i=>Math.Abs(i.Bounds.Width-56)<.01),"avatar overlay missing");
             Capture("home");
+            if (modsOnly)
+            {
+                ResourceChecks.Run(w,scale,motion,Capture,Pump,Click,Require);
+                HorizonChecks.Run(w,scale,motion,Capture,Pump,Click,Require);
+                CatalogChecks.Run(w,scale,motion,Capture,Pump,Click,Require);
+                VersionFlowChecks.Run(w,scale,motion,Capture,Pump,Click,Require);
+                return;
+            }
+            if (compactOnly)
+            {
+                CompactLaunchChecks.Run(w,scale,motion,Capture,Pump,Click,Require);
+                return;
+            }
+            if (!sidebarOnly) HomeBoardChecks.Run(w,scale,motion,Capture,Pump,Click,Require);
+            if (homeOnly) return;
+            SidebarChecks.Run(w,scale,motion,Capture,Pump,Click,Require);
+            if (sidebarOnly) return;
             CheckBrand();
             ExtraChecks.Run(w,scale,motion,Capture,Pump,Click,Require);
             CheckHints();
@@ -969,8 +1728,10 @@ internal static class LayoutTests
             RenderChecks.Run(w,scale,motion,Capture,Pump,Click,Require);
             CheckLoadingAnimation();
             LaunchChecks.Run(w,scale,motion,Capture,Pump,Click,Require);
+            CompactLaunchChecks.Run(w,scale,motion,Capture,Pump,Click,Require);
             CheckHover();
             CheckPress();
+            CheckClassicDialog();
             CheckLoginDialog();
             for (int i=0; i<3; i++)
             {
@@ -1057,6 +1818,7 @@ internal static class LayoutTests
             VersionFlowChecks.Run(w,scale,motion,Capture,Pump,Click,Require);
             SkinActionChecks.Run(w,scale,motion,Capture,Pump,Click,Require);
             AppearanceChecks.Run(w,scale,motion,Capture,Pump,Click,Require);
+            GalleryChecks.Run(w,scale,motion,Capture,Pump,Click,Require);
             using var bitmap = w.CaptureRenderedFrame();
             Require(bitmap?.PixelSize.Width >= 830*scale,"headless render");
             int closed = 0;

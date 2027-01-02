@@ -62,7 +62,7 @@ jobs:
           python3 .github/release/test_mirror_gitcode.py
 
   build-validate:
-    name: Build and validate launcher
+    name: Build and validate Avalonia desktop
     runs-on: windows-latest
     timeout-minutes: 30
     env:
@@ -77,56 +77,42 @@ jobs:
         uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4.3.1
         with:
           dotnet-version: '10.0.x'
-      - name: Build launcher and audit dependencies
+      - name: Build the Avalonia launcher and verify the help archive
+        shell: pwsh
+        run: ./bootstrap.ps1
+      - name: Run headless desktop checks
+        shell: pwsh
+        run: |
+          dotnet build desktop/Tests -c Release -m:1 -p:SocialHeadlessTests=true
+          if ($LASTEXITCODE) { throw 'Headless test build failed' }
+          dotnet run --project desktop/Tests -c Release --no-build
+      - name: Test offline rooms, accounts and tunnels
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
-          ./bootstrap.ps1
-          if ($LASTEXITCODE) { throw 'Launcher build failed' }
-          ./official-port/audit-dependencies.ps1
-      - name: Build and run validation suites
-        shell: pwsh
-        run: |
-          $ErrorActionPreference = 'Stop'
-          $exe = Join-Path $PWD '成品/JimmCL/JimmCL.exe'
-          $features = 'official-port/Features.Tests/bin/Release/net48/Features.Tests.exe'
-          $standalone = 'official-port/Standalone.Tests/bin/Release/net48/Standalone.Tests.exe'
-          $skins = 'official-port/Skins.Tests/bin/Release/net48/Skins.Tests.exe'
-          foreach ($project in @('official-port/Features.Tests', 'official-port/Standalone.Tests', 'official-port/Skins.Tests')) {
-            dotnet build $project -c Release -v:q
-            if ($LASTEXITCODE) { throw "Test build failed: $project" }
-          }
-          ./official-port/Features.Tests/Prepare-Fixtures.ps1
-          & $features $exe
-          if ($LASTEXITCODE) { throw 'Feature validation failed' }
-          & $standalone $exe
-          if ($LASTEXITCODE) { throw 'Standalone validation failed' }
-          $renamed = Join-Path $PWD 'evidence/standalone-renamed'
-          New-Item -ItemType Directory -Force $renamed | Out-Null
-          Copy-Item -LiteralPath $exe -Destination (Join-Path $renamed 'Arbitrary Name.exe') -Force
-          & $standalone (Join-Path $renamed 'Arbitrary Name.exe')
-          if ($LASTEXITCODE) { throw 'Renamed standalone validation failed' }
-          $stale = Join-Path $PWD 'evidence/standalone-stale'
-          New-Item -ItemType Directory -Force $stale | Out-Null
-          Copy-Item -LiteralPath $exe -Destination (Join-Path $stale 'JimmCL.exe') -Force
-          Copy-Item -LiteralPath 'official-port/Runtime/bin/Release/net48/ThemePort.Runtime.dll' -Destination (Join-Path $stale 'ThemePort.Runtime.dll') -Force
-          & $standalone (Join-Path $stale 'JimmCL.exe') --stale-sidecar
-          if ($LASTEXITCODE) { throw 'Stale sidecar validation failed' }
-          Copy-Item -LiteralPath $exe -Destination 'official-port/Skins.Tests/bin/Release/net48/Plain Craft Launcher 2.exe' -Force
-          & $skins
-          if ($LASTEXITCODE) { throw 'Skin validation failed' }
-      - name: Test offline rooms, tunnels and local servers
-        shell: pwsh
-        run: |
-          $ErrorActionPreference = 'Stop'
-          foreach ($suite in @('Terracotta.Tests', 'Lolia.Tests/AccountTests', 'Lolia.Tests/WorkerTests')) {
-            dotnet run --project "official-port/$suite" -c Release
+          foreach ($suite in @('Terracotta.Tests', 'AccountTests', 'WorkerTests')) {
+            dotnet run --project "tests/Multiplayer/$suite" -c Release
             if ($LASTEXITCODE) { throw "Offline test failed for $suite" }
           }
-          $exe = Join-Path $PWD '成品/JimmCL/JimmCL.exe'
+      - name: Verify server plugins, Paper cache and local Java process lifecycle
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $desktop = (Resolve-Path 'desktop/bin/Release/net10.0').Path
           foreach ($suite in @('Plugins', 'PaperCache', 'Smoke', 'RapidStop')) {
-            $options = @('-Launcher', $exe)
+            $options = @('-Desktop', $desktop)
             if ($suite -in 'Smoke', 'RapidStop') { $options += @('-Jdk', $env:JAVA_HOME_21_X64) }
-            powershell.exe -NoProfile -NonInteractive -File "official-port/Server.Tests/$suite.ps1" @options
+            pwsh -NoProfile -NonInteractive -File "tests/Server/$suite.ps1" @options
             if ($LASTEXITCODE) { throw "Server test failed for $suite" }
           }
+      - name: Build and check the Windows single-file host
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $output = Join-Path $env:RUNNER_TEMP 'desktop-host'
+          python desktop/packaging/package.py --windows-single --output $output
+          if ($LASTEXITCODE) { throw 'Desktop packaging failed' }
+          python desktop/packaging/check-windows-runtime.py (Join-Path $output 'JimmCL.exe') --dotnet-root $env:DOTNET_ROOT
+      - name: Audit desktop and test dependencies
+        shell: pwsh
+        run: ./audit-dependencies.ps1

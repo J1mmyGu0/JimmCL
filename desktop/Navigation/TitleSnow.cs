@@ -2,24 +2,26 @@ using System.Diagnostics;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Media;
+using Avalonia.Markup.Xaml.MarkupExtensions;
 using Avalonia.Media.Immutable;
 using Avalonia.Threading;
 
 namespace JimmCL.Desktop.Navigation;
 
-// Same four layers and timing as upstream/Plain Craft Launcher 2/Controls/TitleSnow.vb.
+// Same four layers and timing as Controls/TitleSnow.vb on the jimmcl-legacy branch.
 internal sealed class TitleSnow : Control
 {
     readonly DispatcherTimer timer = new() { Interval = TimeSpan.FromMilliseconds(1000d / 30) };
     readonly Stopwatch clock = new();
     readonly List<(Dot[] Dots, IBrush Brush, double Fall, double Drift, double Sway)> layers = [];
     readonly record struct Dot(Point Center, double Radius);
-    readonly bool enabled;
+    static readonly StyledProperty<bool> MotionProperty =
+        AvaloniaProperty.Register<TitleSnow,bool>("Motion",true);
     Window? window;
 
-    public TitleSnow(bool enabled)
+    public TitleSnow()
     {
-        this.enabled = enabled;
+        this.Bind(MotionProperty,new DynamicResourceExtension("JimmMotion"));
         IsHitTestVisible = false;
         ClipToBounds = true;
         var rng = new Random(42);
@@ -40,7 +42,12 @@ internal sealed class TitleSnow : Control
             }
             layers.Add((dots,brush,fall,drift,sway));
         }
-        timer.Tick += (_,_) => InvalidateVisual();
+        timer.Tick += (_,_) =>
+        {
+            // Keep time during a cached entrance/exit without forcing the
+            // compositor to rasterize the whole moving window every tick.
+            if (window?.Content is not Visual { CacheMode: BitmapCache }) InvalidateVisual();
+        };
         AttachedToVisualTree += (_,_) =>
         {
             window = TopLevel.GetTopLevel(this) as Window;
@@ -54,16 +61,25 @@ internal sealed class TitleSnow : Control
             Refresh();
         };
     }
+    protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
+    {
+        base.OnPropertyChanged(change);
+        if (change.Property == MotionProperty) Refresh();
+    }
+
     void StateChanged(object? sender, AvaloniaPropertyChangedEventArgs e)
     {
         if (e.Property == Window.WindowStateProperty || e.Property == IsVisibleProperty) Refresh();
     }
+
     void Refresh()
     {
-        if (enabled && window is { IsVisible:true } && window.WindowState != WindowState.Minimized)
+        // A visible title keeps falling snow even on an inactive glass window.
+        if (GetValue(MotionProperty) && window is { IsVisible:true, WindowState:not WindowState.Minimized })
         { clock.Start(); timer.Start(); }
         else { timer.Stop(); clock.Stop(); }
     }
+
     public override void Render(DrawingContext context)
     {
         double t = clock.Elapsed.TotalSeconds;

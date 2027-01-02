@@ -31,6 +31,15 @@ Public NotInheritable Class JimmServerStore
         Public Property Difficulty As String = "normal"
         Public Property Pvp As Boolean = True
         Public Property Whitelist As Boolean
+        Public Property OnlineMode As Boolean = True
+        Public Property LevelName As String = "world"
+        Public Property ResourcePack As String = ""
+        Public Property ResourcePackSha1 As String = ""
+        Public Property RequireResourcePack As Boolean
+        Public Property ViewDistance As Integer = 10
+        Public Property SimulationDistance As Integer = 10
+        Public Property SpawnProtection As Integer = 16
+        Public Property AllowFlight As Boolean
         Public Property UseLolia As Boolean = False
         Public Property LastStartedUtc As DateTime?
         <JsonIgnore> Public Property CustomJar As String
@@ -43,7 +52,6 @@ Public NotInheritable Class JimmServerStore
     Private Const PaperApi As String = "https://fill.papermc.io/v3/projects/paper"
     Private Const ProfileFile As String = "jimmcl-server.json"
     Private Shared ReadOnly Utf8 As New UTF8Encoding(False)
-    Private Shared ReadOnly ProcessStartGate As New Object()
     Private Shared ReadOnly Client As HttpClient = CreateClient()
     Private Shared ReadOnly RuntimeGate As New SemaphoreSlim(1, 1)
     Private ReadOnly Root As String
@@ -54,11 +62,7 @@ Public NotInheritable Class JimmServerStore
 
     Public Shared ReadOnly Property DefaultRoot As String
         Get
-#If DESKTOP_PORT Then
             Return Path.Combine(DesktopAdapter.Data, "Servers")
-#Else
-            Return Path.Combine(Paths.Base, "JimmCL", "Servers")
-#End If
         End Get
     End Property
 
@@ -176,6 +180,9 @@ Public NotInheritable Class JimmServerStore
         Dim loaded = JsonConvert.DeserializeObject(Of Profile)(File.ReadAllText(Path.Combine(folderPath, ProfileFile), Utf8))
         If loaded Is Nothing OrElse loaded.Id <> item.Id Then Throw New InvalidDataException(T("服务器配置与目录不匹配。"))
         Validate(loaded)
+        ' Imported and manually edited servers can predate the UI fields.
+        ' Only read here. The game also updates this file when starting.
+        ReadSettings(loaded, Path.Combine(folderPath, "server.properties"))
         Return loaded
     End Function
 
@@ -279,24 +286,129 @@ Public NotInheritable Class JimmServerStore
         Return output.ToString()
     End Function
 
+    Private Shared Sub ValidateSettings(item As Profile)
+        Dim name = item.LevelName
+        If String.IsNullOrWhiteSpace(name) OrElse name <> name.Trim() OrElse name.EndsWith(".") OrElse
+            name.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0 OrElse name.IndexOfAny("/\:*?""<>|".ToCharArray()) >= 0 OrElse
+            name.Any(Function(c) Char.IsControl(c)) Then Throw New ArgumentException(T("存档名称必须是单个文件夹名。"))
+        If item.ViewDistance < 2 OrElse item.ViewDistance > 32 OrElse item.SimulationDistance < 2 OrElse item.SimulationDistance > 32 Then
+            Throw New ArgumentException(T("视距和模拟距离须为 2 至 32 个区块。"))
+        End If
+        If item.SpawnProtection < 0 OrElse item.SpawnProtection > 33554432 Then Throw New ArgumentException(T("出生点保护范围无效。"))
+        Dim address As Uri = Nothing
+        If Not String.IsNullOrEmpty(item.ResourcePack) Then
+            If Not Uri.TryCreate(item.ResourcePack, UriKind.Absolute, address) OrElse address.Scheme <> Uri.UriSchemeHttps OrElse
+                String.IsNullOrEmpty(address.Host) OrElse address.UserInfo <> "" OrElse item.ResourcePack.Any(Function(c) Char.IsWhiteSpace(c) OrElse Char.IsControl(c)) Then
+                Throw New ArgumentException(T("请填写有效的 HTTPS 资源包直链。"))
+            End If
+        ElseIf item.RequireResourcePack OrElse Not String.IsNullOrEmpty(item.ResourcePackSha1) Then
+            Throw New ArgumentException(T("请先填写资源包地址。"))
+        End If
+        If Not String.IsNullOrEmpty(item.ResourcePackSha1) AndAlso Not Regex.IsMatch(item.ResourcePackSha1, "\A[0-9a-fA-F]{40}\z") Then
+            Throw New ArgumentException(T("资源包 SHA-1 应为 40 位十六进制字符。"))
+        End If
+    End Sub
+
+    Private Shared Function UnescapeSetting(value As String) As String
+        Return Regex.Replace(value, "\\(?:u([0-9a-fA-F]{4})|(.))",
+            Function(m As Match)
+                If m.Groups(1).Success Then Return ChrW(Convert.ToInt32(m.Groups(1).Value, 16)).ToString()
+                Select Case m.Groups(2).Value
+                    Case "n" : Return vbLf
+                    Case "r" : Return vbCr
+                    Case "t" : Return vbTab
+                    Case "f" : Return ChrW(12).ToString()
+                    Case Else : Return m.Groups(2).Value
+                End Select
+            End Function)
+    End Function
+
+    ' Preserve the original physical lines of unknown keys, including comments
+    ' and continued values. For known keys Java uses the last definition.
+    Private Shared Iterator Function PropertyEntries(target As String) As IEnumerable(Of (Key As String, Value As String, Raw As String))
+        If Not File.Exists(target) Then Return
+        If (File.GetAttributes(target) And FileAttributes.ReparsePoint) <> 0 Then Throw New IOException(T("服务器目录不能是链接。"))
+        Dim lines = File.ReadAllLines(target, Utf8)
+        Dim whitespace = {" "c, ChrW(9), ChrW(12)}
+        For i = 0 To lines.Length - 1
+            Dim first = i
+            Dim line = lines(i).TrimStart(whitespace)
+            If line.Length = 0 OrElse line.StartsWith("#") OrElse line.StartsWith("!") Then
+                Yield ("", "", lines(i))
+                Continue For
+            End If
+            While i < lines.Length - 1 AndAlso (line.Length - line.TrimEnd("\"c).Length) Mod 2 = 1
+                i += 1
+                line = line.Substring(0, line.Length - 1) & lines(i).TrimStart(whitespace)
+            End While
+            Dim pair = Regex.Match(line, "^([\w-]+)(?:[ \t\f]*[=:][ \t\f]*|[ \t\f]+|$)(.*)$")
+            Yield (pair.Groups(1).Value, pair.Groups(2).Value, String.Join(vbCrLf, lines, first, i - first + 1))
+        Next
+    End Function
+
+    Private Shared Sub ReadSettings(item As Profile, target As String)
+        For Each entry In PropertyEntries(target)
+            Dim value = UnescapeSetting(entry.Value)
+            Dim number As Integer
+            Dim flag As Boolean
+            Select Case entry.Key
+                Case "level-name"
+                    item.LevelName = If(value.Length = 0, "world", value)
+                Case "resource-pack"
+                    item.ResourcePack = value
+                Case "resource-pack-sha1"
+                    item.ResourcePackSha1 = value
+                Case "require-resource-pack"
+                    If Boolean.TryParse(value, flag) Then item.RequireResourcePack = flag
+                Case "online-mode"
+                    If Boolean.TryParse(value, flag) Then item.OnlineMode = flag
+                Case "allow-flight"
+                    If Boolean.TryParse(value, flag) Then item.AllowFlight = flag
+                Case "view-distance"
+                    If Integer.TryParse(value, number) Then item.ViewDistance = number
+                Case "simulation-distance"
+                    If Integer.TryParse(value, number) Then item.SimulationDistance = number
+                Case "spawn-protection"
+                    If Integer.TryParse(value, number) Then item.SpawnProtection = number
+                Case "pvp"
+                    If Boolean.TryParse(value, flag) Then item.Pvp = flag
+                Case "white-list"
+                    If Boolean.TryParse(value, flag) Then item.Whitelist = flag
+                Case "motd"
+                    item.Motd = value
+                Case "max-players"
+                    If Integer.TryParse(value, number) AndAlso number > 0 AndAlso number <= 10000 Then item.MaxPlayers = number
+                Case "server-port"
+                    If Integer.TryParse(value, number) AndAlso number > 0 AndAlso number < 65536 Then item.Port = number
+                Case "gamemode", "difficulty"
+                    Dim options = If(entry.Key = "gamemode", {"survival", "creative", "adventure", "spectator"}, {"peaceful", "easy", "normal", "hard"})
+                    If Integer.TryParse(value, number) AndAlso number >= 0 AndAlso number < options.Length Then value = options(number)
+                    If Not options.Contains(value) Then Continue For
+                    If entry.Key = "gamemode" Then item.GameMode = value Else item.Difficulty = value
+            End Select
+        Next
+    End Sub
+
     Private Shared Sub WriteSettings(item As Profile, folderPath As String)
         Dim properties As New Dictionary(Of String, String) From {
-            {"server-ip", "127.0.0.1"}, {"server-port", item.Port.ToString()}, {"online-mode", "true"}, {"enable-status", "true"},
+            {"server-ip", "127.0.0.1"}, {"server-port", item.Port.ToString()}, {"online-mode", item.OnlineMode.ToString().ToLowerInvariant()}, {"enable-status", "true"},
             {"max-players", item.MaxPlayers.ToString()}, {"gamemode", item.GameMode}, {"difficulty", item.Difficulty},
             {"motd", EscapeMotd(item.Motd)}, {"pvp", item.Pvp.ToString().ToLowerInvariant()},
-            {"white-list", item.Whitelist.ToString().ToLowerInvariant()}}
+            {"white-list", item.Whitelist.ToString().ToLowerInvariant()},
+            {"level-name", EscapeMotd(item.LevelName)}, {"view-distance", item.ViewDistance.ToString()},
+            {"simulation-distance", item.SimulationDistance.ToString()}, {"spawn-protection", item.SpawnProtection.ToString()},
+            {"allow-flight", item.AllowFlight.ToString().ToLowerInvariant()},
+            {"resource-pack", EscapeMotd(If(item.ResourcePack, ""))}, {"resource-pack-sha1", If(item.ResourcePackSha1, "")},
+            {"require-resource-pack", item.RequireResourcePack.ToString().ToLowerInvariant()}}
         If New System.Version(item.Version) < New System.Version(1, 13) Then
             properties("gamemode") = Array.IndexOf({"survival", "creative", "adventure", "spectator"}, item.GameMode).ToString()
             properties("difficulty") = Array.IndexOf({"peaceful", "easy", "normal", "hard"}, item.Difficulty).ToString()
         End If
         Dim target = Path.Combine(folderPath, "server.properties")
         Dim lines As New List(Of String)
-        If File.Exists(target) Then
-            For Each line In File.ReadAllLines(target, Utf8)
-                Dim key = Regex.Match(line, "^\s*([\w-]+)(?:\s|=|:|$)").Groups(1).Value
-                If Not properties.ContainsKey(key) Then lines.Add(line)
-            Next
-        End If
+        For Each entry In PropertyEntries(target)
+            If Not properties.ContainsKey(entry.Key) Then lines.Add(entry.Raw)
+        Next
         lines.AddRange(properties.Select(Function(entry) entry.Key & "=" & entry.Value))
         WriteAtomic(target, String.Join(vbCrLf, lines) & vbCrLf)
         WriteProfile(item, folderPath)
@@ -311,11 +423,29 @@ Public NotInheritable Class JimmServerStore
         Return New FileStream(Path.Combine(Root, "." & ValidateId(item) & ".lock"), FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None, 1, FileOptions.DeleteOnClose)
     End Function
 
+    Public Function LockForWorldChange(item As Profile) As IDisposable
+        Dim guard = Lease(item)
+        Try
+            Dim active = ReadProfile(item)
+            If active.Core <> item.Core OrElse active.Version <> item.Version OrElse Not String.Equals(active.LevelName, item.LevelName, StringComparison.Ordinal) Then
+                Throw New InvalidOperationException(T("存档目录已更改，请重新打开服务器管理。"))
+            End If
+            Return guard
+        Catch
+            guard.Dispose()
+            Throw
+        End Try
+    End Function
+
     Public Sub Save(item As Profile)
         Validate(item)
+        ValidateSettings(item)
         Using guard = Lease(item)
             Dim original = ReadProfile(item)
             If original.Core <> item.Core OrElse original.Version <> item.Version Then Throw New InvalidOperationException(T("请为不同核心或版本新建服务器。"))
+            If Not String.Equals(item.LevelName, original.LevelName, StringComparison.Ordinal) Then
+                Throw New InvalidOperationException(T("存档目录已更改，请重新打开服务器管理。"))
+            End If
             If item.Port <> original.Port Then CheckPort(item.Port)
             item.JavaMajor = original.JavaMajor
             item.JarSha256 = original.JarSha256
@@ -366,21 +496,7 @@ Public NotInheritable Class JimmServerStore
         progress?.Invoke(T("正在检查 Java 运行环境……"))
         RuntimeGate.Wait(cancel)
         Try
-#If DESKTOP_PORT Then
             Return DesktopAdapter.ResolveJava.Invoke(major, progress, cancel)
-#Else
-            Dim engine As New HorizonStore(Path.Combine(Root, ".support"))
-            Dim relative = Path.Combine("runtime", "java-" & major)
-            For Each candidate In {Path.Combine(engine.Root, relative), Path.Combine(HorizonIntegration.Store.Root, relative)}
-                If HorizonStore.JavaRuns(candidate, major) Then Return Path.Combine(candidate, "bin", "java.exe")
-            Next
-            Dim home = HorizonStore.FindJavaHome(major)
-            If Not HorizonStore.JavaRuns(home, major) Then
-                progress?.Invoke(T("正在下载 Java 运行环境……") & " (Java " & major & ")")
-                home = engine.EnsureManagedJava(major, "", Nothing, cancel)
-            End If
-            Return Path.Combine(home, "bin", "java.exe")
-#End If
         Finally
             RuntimeGate.Release()
         End Try
@@ -448,6 +564,7 @@ Public NotInheritable Class JimmServerStore
         If Not acceptEula Then Throw New InvalidOperationException(T("请先阅读并同意 Minecraft 最终用户许可协议。"))
         cancellation.ThrowIfCancellationRequested()
         Validate(profile)
+        ValidateSettings(profile)
         CheckPort(profile.Port)
         Dim item = JsonConvert.DeserializeObject(Of Profile)(JsonConvert.SerializeObject(profile))
         item.CustomJar = profile.CustomJar
@@ -651,24 +768,8 @@ Public NotInheritable Class JimmServerStore
     End Function
 
     Private Shared Function StartServerProcess(child As Process) As Boolean
-#If DESKTOP_PORT Then
         child.StartInfo.StandardInputEncoding = Utf8
         Return child.Start()
-#Else
-        ' .NET Framework starts a StreamWriter and flushes its preamble before
-        ' WriteCommand can use BaseStream. A BOM would turn the first stop into U+FEFFstop.
-        SyncLock ProcessStartGate
-            Dim original = Console.InputEncoding
-            If original.CodePage <> Utf8.CodePage OrElse original.GetPreamble().Length = 0 Then Return child.Start()
-            ' Keep the same console code page. Only the writer created during Start needs a BOM-free encoder.
-            Console.InputEncoding = Utf8
-            Try
-                Return child.Start()
-            Finally
-                Console.InputEncoding = original
-            End Try
-        End SyncLock
-#End If
     End Function
 
     Private Sub Launch(item As Profile, folderPath As String, java As String, arguments As String, current As Session, guard As FileStream)

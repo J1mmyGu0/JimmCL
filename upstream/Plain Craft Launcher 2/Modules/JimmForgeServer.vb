@@ -13,11 +13,7 @@ Public NotInheritable Class JimmForgeServer
     Private Const NeoMaven As String = "https://maven.neoforged.net/releases/"
     Private Const NeoVersions As String = "https://maven.neoforged.net/api/maven/versions/releases/net/neoforged/"
     Private Const Receipt As String = ".jimm-forge.json"
-#If DESKTOP_PORT Then
     Private Shared ReadOnly ArgumentFile As String = If(OperatingSystem.IsWindows(), "win_args.txt", "unix_args.txt")
-#Else
-    Private Const ArgumentFile As String = "win_args.txt"
-#End If
     Private Shared ReadOnly Client As New HttpClient(New HttpClientHandler With {
         .AllowAutoRedirect = False, .UseCookies = False
     }) With {.Timeout = TimeSpan.FromSeconds(90), .MaxResponseContentBufferSize = 32 * 1024 * 1024}

@@ -85,11 +85,18 @@ Public Module TerracottaIntegration
         token.ThrowIfCancellationRequested()
         progress?.Report(T("正在启动陶瓦联机……"))
         Try
-            StartWorker(executable)
+            StartWorker(executable, token)
             token.ThrowIfCancellationRequested()
             If ReadState().State <> "waiting" Then Throw New InvalidOperationException(T("陶瓦联机尚未就绪，请重试。"))
             Request(route)
             Dim result = ReadState()
+            ' The HTTP acknowledgement can precede the asynchronous state transition.
+            Dim deadline = Stopwatch.StartNew()
+            While result.State = "waiting" AndAlso deadline.ElapsedMilliseconds < 4000
+                token.ThrowIfCancellationRequested()
+                Thread.Sleep(80)
+                result = ReadState()
+            End While
             If port <> 0 Then result = SelectServer(port, result, token)
             token.ThrowIfCancellationRequested()
             If result.State = "waiting" Then Throw New InvalidOperationException(T("陶瓦未接受联机请求，请重试。"))
@@ -145,7 +152,7 @@ Public Module TerracottaIntegration
         End Try
     End Sub
 
-    Private Sub StartWorker(executable As String)
+    Private Sub StartWorker(executable As String, token As CancellationToken)
         ' The stock helper reuses any existing instance under TEMP. Isolate it so
         ' closing JimmCL cannot affect another launcher's room or log files.
         WorkerDirectory = Path.Combine(Path.GetTempPath(), "JimmCL-Terracotta-" & Guid.NewGuid().ToString("N"))
@@ -156,25 +163,51 @@ Public Module TerracottaIntegration
         }
         info.EnvironmentVariables("TEMP") = WorkerDirectory
         info.EnvironmentVariables("TMP") = WorkerDirectory
-#If DESKTOP_PORT Then
         If Not OperatingSystem.IsWindows() Then
             DesktopAdapter.StartUnixRoom.Invoke(info, WorkerDirectory, rendezvous)
         Else
-#End If
         Using bootstrap = Process.Start(info)
-            If Not bootstrap.WaitForExit(11000) OrElse Not File.Exists(rendezvous) Then Throw New IOException(T("陶瓦联机启动超时，请重试。"))
+            If bootstrap Is Nothing Then Throw New IOException(T("陶瓦联机组件意外退出，请重新联机。"))
+            Dim startDeadline = Stopwatch.StartNew()
+            While Not bootstrap.WaitForExit(100)
+                token.ThrowIfCancellationRequested()
+                If startDeadline.ElapsedMilliseconds >= 15000 Then
+                    Throw New IOException(T("陶瓦联机启动超时，请重试。"))
+                End If
+            End While
         End Using
-#If DESKTOP_PORT Then
         End If
-#End If
-        Dim apiPort = CInt(JObject.Parse(File.ReadAllText(rendezvous))("port"))
-        If apiPort <= 0 OrElse apiPort > 65535 OrElse Not File.Exists(Path.Combine(WorkerDirectory, "terracotta", "terracotta.lock")) Then
-            Throw New InvalidDataException(T("陶瓦联机未能创建独立实例。"))
-        End If
-        Endpoint = "http://127.0.0.1:" & apiPort
-        If CStr(JObject.Parse(Request("/meta"))("version")).TrimStart("v"c) <> CoreVersion Then
-            Throw New InvalidDataException(T("陶瓦联机组件版本不匹配。"))
-        End If
+        Dim ready = Stopwatch.StartNew()
+        Dim lockPath = Path.Combine(WorkerDirectory, "terracotta", "terracotta.lock")
+        While ready.ElapsedMilliseconds < 5000
+            token.ThrowIfCancellationRequested()
+            If File.Exists(rendezvous) AndAlso File.Exists(lockPath) Then
+                Try
+                    Dim data = JObject.Parse(File.ReadAllText(rendezvous))
+                    Dim apiPort As Integer
+                    If Integer.TryParse(If(data("port")?.ToString(), ""), apiPort) AndAlso apiPort >= 1 AndAlso apiPort <= 65535 Then
+                        Endpoint = "http://127.0.0.1:" & apiPort
+                        Using deadline = CancellationTokenSource.CreateLinkedTokenSource(token)
+                            deadline.CancelAfter(350)
+                            Using reply = LocalApi.GetAsync(Endpoint & "/meta", deadline.Token).GetAwaiter().GetResult()
+                                reply.EnsureSuccessStatusCode()
+                                Dim version = CStr(JObject.Parse(reply.Content.ReadAsStringAsync().GetAwaiter().GetResult())("version"))
+                                If If(version, "").TrimStart("v"c) <> CoreVersion Then
+                                    Throw New InvalidDataException(T("陶瓦联机组件版本不匹配。"))
+                                End If
+                                Return
+                            End Using
+                        End Using
+                    End If
+                Catch ex As Exception When TypeOf ex Is Newtonsoft.Json.JsonException OrElse
+                    TypeOf ex Is HttpRequestException OrElse TypeOf ex Is TaskCanceledException
+                    ' The bootstrap may publish port.json before the listeners are ready.
+                End Try
+            End If
+            Thread.Sleep(75)
+        End While
+        token.ThrowIfCancellationRequested()
+        Throw New IOException(T("陶瓦联机启动超时，请重试。"))
     End Sub
 
     Private Sub StopEndpoint(address As String)
@@ -193,9 +226,7 @@ Public Module TerracottaIntegration
 
     Private Sub CloseWorker()
         StopEndpoint(Endpoint)
-#If DESKTOP_PORT Then
         If Not OperatingSystem.IsWindows() Then DesktopAdapter.StopUnixRoom.Invoke()
-#End If
         Endpoint = Nothing
         FailedPolls = 0
         LastState = New RoomState
@@ -299,9 +330,7 @@ Public Module TerracottaIntegration
     End Function
 
     Private Function EnsurePackage(progress As IProgress(Of String), token As CancellationToken) As String
-#If DESKTOP_PORT Then
         If Not OperatingSystem.IsWindows() Then Return DesktopAdapter.InstallUnixRoom.Invoke(progress, token)
-#End If
         Dim arch = If(Environment.GetEnvironmentVariable("PROCESSOR_ARCHITEW6432"), Environment.GetEnvironmentVariable("PROCESSOR_ARCHITECTURE"))
         Dim arm = String.Equals(arch, "ARM64", StringComparison.OrdinalIgnoreCase)
         If Not arm AndAlso Not String.Equals(arch, "AMD64", StringComparison.OrdinalIgnoreCase) Then
@@ -313,11 +342,7 @@ Public Module TerracottaIntegration
             {prefix & ".exe", If(arm, "782c2fa911488d487447694acca6b17fa68304c87023fb6814b83a167fc2845f", "74c10568a7fea9c1d38cf8d2d4ca90baf1517f8e5a26c63d3349db70bc449796")},
             {"VCRUNTIME140.DLL", If(arm, "606ce12f558832ebfd9389dc48c57964ac90eafab72721a083e062afd3688626", "475ab98b7722e965bd38c8fa6ed23502309582ccf294ff1061cb290c7988f0d1")}
         }
-#If DESKTOP_PORT Then
         Dim root = Path.Combine(DesktopAdapter.Data, "Terracotta", prefix)
-#Else
-        Dim root = Path.Combine(Paths.Base, "JimmCL", "Terracotta", prefix)
-#End If
         Dim exe = Path.Combine(root, prefix & ".exe")
         If expected.All(Function(item) MatchesFile(Path.Combine(root, item.Key), item.Value)) Then Return exe
         progress?.Report(T("正在下载陶瓦联机组件……"))

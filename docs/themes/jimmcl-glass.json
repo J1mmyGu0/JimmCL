@@ -1,0 +1,35 @@
+{
+  "Format": 1,
+  "Name": "JimmCL Glass",
+  "Author": "JimmCL",
+  "Version": "1.2.0",
+  "MinimumLauncherVersion": "2.0.005",
+  "Layout": {
+    "Backdrop": "desktop"
+  },
+  "Material": {
+    "Kind": "glass",
+    "Opacity": 0.58,
+    "Blur": 17,
+    "Tint": 0.025,
+    "Highlight": 0.84,
+    "Noise": 0,
+    "CornerRadius": 18,
+    "BorderWidth": 1,
+    "Shadow": 10
+  },
+  "WindowMaterial": {
+    "DesktopBlur": true,
+    "BackdropOpacity": 0.12,
+    "Refraction": 0.74,
+    "Kind": "glass",
+    "Opacity": 0.23,
+    "Blur": 0,
+    "Tint": 0.03,
+    "Highlight": 0.85,
+    "Noise": 0,
+    "CornerRadius": 18,
+    "BorderWidth": 0,
+    "Shadow": 0
+  }
+}

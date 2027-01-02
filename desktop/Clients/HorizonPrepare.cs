@@ -521,31 +521,7 @@ internal sealed partial class HorizonStore
     {
         var candidates = new List<string>();
         if (extraCandidates is not null) candidates.AddRange(extraCandidates.Where(value => !string.IsNullOrWhiteSpace(value)));
-        candidates.Add(context.Root);
-        try
-        {
-            string appData = Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData);
-            candidates.Add(Path.Combine(appData, ".minecraft"));
-            candidates.Add(Path.Combine(appData, "horizon-launcher", "minecraft"));
-        }
-        catch
-        {
-        }
-        try
-        {
-            string profile = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
-            candidates.Add(Path.Combine(profile, ".minecraft"));
-        }
-        catch
-        {
-        }
-        try
-        {
-            if (!string.IsNullOrWhiteSpace(context.Data)) candidates.Add(Path.Combine(context.Data, "minecraft"));
-        }
-        catch
-        {
-        }
+        candidates.AddRange(KnownMinecraftFolders(null, false));
         var found = new List<(string Path, int Score)>();
         var seen = new HashSet<string>(PathComparer);
         var accepted = new HashSet<string>(acceptedManifestSha1s ?? Enumerable.Empty<string>(),
@@ -615,7 +591,7 @@ internal sealed partial class HorizonStore
         return target;
     }
 
-    private List<string> KnownMinecraftFolders(string? candidateBase, bool onlyCandidate)
+    internal List<string> KnownMinecraftFolders(string? candidateBase, bool onlyCandidate)
     {
         if (onlyCandidate)
         {
@@ -626,6 +602,9 @@ internal sealed partial class HorizonStore
         var candidates = new List<string>();
         if (!string.IsNullOrWhiteSpace(candidateBase)) candidates.Add(candidateBase);
         candidates.Add(context.Root);
+        // The WPF preparation step also searched registered Minecraft roots.
+        // Candidates still pass the pinned manifest and resource checks.
+        candidates.AddRange(context.Settings.Folders.ToArray());
         try
         {
             string appData = Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData);

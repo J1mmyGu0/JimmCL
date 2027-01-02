@@ -55,10 +55,16 @@ internal static class LoaderOptions
 
     internal static bool MatchesExclusive(string[] loaders, string filter)
     {
-        string wanted = Category(filter);
-        if (wanted.Length == 0) return true;
-        var unique = loaders.Select(NormalizeCategory).Where(x => x.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
-        return unique.Length == 1 && unique[0].Equals(wanted, StringComparison.OrdinalIgnoreCase);
+        return MatchesStrict(loaders, [filter]);
+    }
+
+    /// <summary>Strict mode excludes projects that also declare unselected loaders.</summary>
+    internal static bool MatchesStrict(string[] loaders, IEnumerable<string> selected)
+    {
+        var wanted = selected.Select(Category).Where(x => x.Length > 0).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        if (wanted.Count == 0) return true;
+        var unique = LoaderTags(loaders);
+        return unique.Length > 0 && unique.All(wanted.Contains);
     }
 
     /// <summary>Resource pages automatically pre-filter existing instances with their compatible loader.</summary>

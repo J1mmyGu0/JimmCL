@@ -77,6 +77,12 @@ internal static class AppearanceChecks
         viewer.ScrollToEnd();
         Settle();
         capture("appearance-options");
+        var hideAdd = Visible<CheckBox>().Single(b => b.Name == "Hide-home-add");
+        var home = hideAdd.GetVisualAncestors().OfType<MyCard>().First();
+        require(home.GetVisualDescendants().OfType<Button>().SequenceEqual([hideAdd]) &&
+            !home.GetVisualDescendants().OfType<TextBox>().Any() &&
+            home.GetVisualDescendants().OfType<TextBlock>().All(t => t.Text == "主页" || t.Text == hideAdd.Content as string),
+            "home settings should only show the Add cards visibility toggle, without legacy controls or hints");
         var mask = Visible<CheckBox>().Single(b => b.Name == "Hide-modify");
         click(mask);
         Settle();
@@ -93,22 +99,26 @@ internal static class AppearanceChecks
         viewer.ScrollToHome(); Settle();
         CheckWriteFailure(w,ctx.Data,motion,capture,pump,require);
         CheckStartupLogoBackup(w,ctx.Data,require);
+        SocialHidingChecks.Run(w,ctx,motion,pump,click,require);
 
         w.OpenPage("about");
         Wait(() => Visible<TextBlock>().Any(t => t.Name == "LabAboutVersion"), "about page");
         Settle();
-        require(Visible<TextBlock>().Single(t => t.Name == "LabAboutVersion").Text == "2.0" && Has("PCL 原作者"),
-            "about should show JimmCL 2.0 and keep the original author credit");
+        require(Visible<TextBlock>().Single(t => t.Name == "LabAboutVersion").Text == "2.0.006" && Has("PCL 原作者"),
+            "about should show JimmCL 2.0.006 and keep the original author credit");
+        require(Visible<SelectableTextBlock>().Any(t => t.Text?.Contains("1135741043") == true) &&
+            Visible<Button>().Any(b => b.Name == "BtnAboutWebsite" && ToolTip.GetTip(b) as string == "https://jimmcl.yjlt.top/") &&
+            Visible<Button>().Any(b => b.Name == "BtnAboutCopyGroup"), "About exposes the QQ group and website");
         NoPclVersion();
         capture("about-version");
         var updates = Visible<Button>().Single(b => b.Name == "BtnAboutUpdate");
         updates.BringIntoView();
         pump(60);
         click(updates);
-        Wait(() => Has("更新设置") && Has("JimmCL 2.0"), "updates page version");
+        Wait(() => Has("更新设置") && Has("JimmCL 2.0.006"), "updates page version");
         Settle();
         NoPclVersion();
-        require(Visible<TextBlock>().Single(t => t.Text == "JimmCL 2.0").Classes.Contains("versionHeading"),
+        require(Visible<TextBlock>().Single(t => t.Text == "JimmCL 2.0.006").Classes.Contains("versionHeading"),
             "update version must use the same legible numeric face as release headings");
         capture("updates-version");
         w.ShowHome();

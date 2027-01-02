@@ -18,6 +18,7 @@
                 <ControlTemplate>
                     <Border x:Name="PART_MenuItemBorder"
                             Height="26"
+                            CornerRadius="{DynamicResource JimmControlRadius}"
                             Padding="{TemplateBinding Padding}"
                             Background="{TemplateBinding Background}">
                         <Border.Transitions>
@@ -65,7 +66,7 @@
         <Setter Property="BorderThickness"
                 Value="1" />
         <Setter Property="CornerRadius"
-                Value="3" />
+                Value="{DynamicResource JimmControlRadius}" />
         <Setter Property="Padding"
                 Value="0" />
         <Setter Property="Margin"

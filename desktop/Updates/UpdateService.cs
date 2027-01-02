@@ -5,6 +5,7 @@ using Avalonia.Controls;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Threading;
+using JimmCL.Desktop.Game;
 
 namespace JimmCL.Desktop.Updates;
 
@@ -24,8 +25,7 @@ public sealed class UpdateService(DesktopContext context)
     private event Action? StatusChanged;
 
     public string CurrentVersion => UpdateReleaseParser.CurrentVersion();
-    internal string DisplayVersion => CurrentVersion.EndsWith(".0", StringComparison.Ordinal)
-        ? CurrentVersion[..^2] : CurrentVersion;
+    internal string DisplayVersion => CurrentVersion;
 
     private string T(string zh, string en, string tw) => context.T(zh, en, tw);
 
@@ -79,28 +79,15 @@ public sealed class UpdateService(DesktopContext context)
 
     public Control Panel()
     {
-        var source = Selector(context.Settings.UpdateSource, T("智能检测", "Automatic", "智慧偵測"), "GitHub", "GitCode");
-        var mode = Selector(context.Settings.UpdateMode,
-            T("后台下载并在退出后自动更新", "Download in background and install after exit", "背景下載並在結束後自動更新"),
-            T("自动检查，仅提醒我", "Automatically check and notify me", "自動檢查，僅提醒我"),
-            T("关闭自动更新检查", "Disable automatic update checks", "關閉自動更新檢查"));
-        var options = new StackPanel
-        {
-            Margin = new Thickness(21, 38, 21, 14),
-            Children =
-            {
-                Setting(T("更新来源", "Update source", "更新來源"), source),
-                Setting(T("自动更新设置", "Automatic updates", "自動更新設定"), mode)
-            }
-        };
         var title = Label(T("更新设置", "Update settings", "更新設定"), 13.5, true);
         title.VerticalAlignment = VerticalAlignment.Top;
         title.Margin = new Thickness(15, 10, 15, 0);
-        var settings = Card(new Grid { Children = { title, options } });
 
         var version = Label($"JimmCL {DisplayVersion}", 19, true);
         version.Classes.Add("versionHeading");
-        var status = Label(StatusText, 13);
+        var status = Label(LaunchPolicy.OnlineOnly
+            ? T("正版登录版（r）", "Microsoft sign-in only (r)", "正版登入版（r）")
+            : StatusText, 13);
         status.Opacity = .74;
         var details = new StackPanel { Spacing = 4, VerticalAlignment = VerticalAlignment.Center, Children = { version, status } };
         var icon = new Image { Width = 48, Height = 48, Margin = new Thickness(0, 0, 14, 0), VerticalAlignment = VerticalAlignment.Center };
@@ -117,6 +104,34 @@ public sealed class UpdateService(DesktopContext context)
         };
         Grid.SetColumn(details, 1);
         var header = new Grid { ColumnDefinitions = new("Auto,*"), Children = { icon, details } };
+        // Both editions share a profile. Never bind controls that could change the standard edition's preferences.
+        if (LaunchPolicy.OnlineOnly)
+        {
+            var notice = Label(T(
+                "此版本仅支持微软正版登录，独立发布，不接收普通版更新。",
+                "This edition requires Microsoft sign-in and does not receive standard edition updates.",
+                "此版本僅支援微軟正版登入，獨立發佈，不接收普通版更新。"), 13);
+            notice.Name = "OnlineOnlyUpdateNotice";
+            notice.Margin = new Thickness(21, 38, 21, 18);
+            header.Margin = new Thickness(21, 18, 21, 16);
+            return Layout(Card(new Grid { Children = { title, notice } }), Card(header));
+        }
+
+        var source = Selector(context.Settings.UpdateSource, T("智能检测", "Automatic", "智慧偵測"), "GitHub", "GitCode");
+        var mode = Selector(context.Settings.UpdateMode,
+            T("后台下载并在退出后自动更新", "Download in background and install after exit", "背景下載並在結束後自動更新"),
+            T("自动检查，仅提醒我", "Automatically check and notify me", "自動檢查，僅提醒我"),
+            T("关闭自动更新检查", "Disable automatic update checks", "關閉自動更新檢查"));
+        var options = new StackPanel
+        {
+            Margin = new Thickness(21, 38, 21, 14),
+            Children =
+            {
+                Setting(T("更新来源", "Update source", "更新來源"), source),
+                Setting(T("自动更新设置", "Automatic updates", "自動更新設定"), mode)
+            }
+        };
+        var settings = Card(new Grid { Children = { title, options } });
         var check = new Button
         {
             Content = T("检查更新", "Check for updates", "檢查更新"), Width = 145, Height = 34,
@@ -206,12 +221,14 @@ public sealed class UpdateService(DesktopContext context)
         source.SelectionChanged += (_, _) => Change(true);
         status.AttachedToVisualTree += (_, _) => { StatusChanged += Refresh; Refresh(); };
         status.DetachedFromVisualTree += (_, _) => StatusChanged -= Refresh;
-        return new ScrollViewer
-        {
-            HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled,
-            Content = new StackPanel { Margin = new Thickness(25, 25, 25, 10), Spacing = 14, Children = { settings, info } }
-        };
+        return Layout(settings, info);
     }
+
+    private static ScrollViewer Layout(Control settings, Control info) => new()
+    {
+        HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled,
+        Content = new StackPanel { Margin = new Thickness(25, 25, 25, 10), Spacing = 14, Children = { settings, info } }
+    };
 
     private static ComboBox Selector(int selected, params string[] choices) => new()
     {
@@ -281,7 +298,7 @@ public sealed class UpdateService(DesktopContext context)
 
     public Task CheckOnStartupAsync(CancellationToken ct)
     {
-        if (ct.IsCancellationRequested) return Task.CompletedTask;
+        if (LaunchPolicy.OnlineOnly || ct.IsCancellationRequested) return Task.CompletedTask;
         int mode = context.Settings.UpdateMode;
         if (mode is not (0 or 1)) return Task.CompletedTask;
         return RunCheckAsync(false, ct);
@@ -289,6 +306,7 @@ public sealed class UpdateService(DesktopContext context)
 
     private async Task RunCheckAsync(bool manual, CancellationToken ct)
     {
+        if (LaunchPolicy.OnlineOnly) return;
         if (Interlocked.Exchange(ref busy, 1) != 0)
         {
             if (manual)
@@ -382,7 +400,7 @@ public sealed class UpdateService(DesktopContext context)
                 }
                 var candidate = platform == null ? null : UpdateReleaseParser.MatchCandidate(release, platform);
                 if (candidate != null) return (source, release, candidate);
-                // The legacy EXE channel may be ahead of the desktop channel. Never use it as a substitute.
+                // A mirror may still be publishing the package for this platform.
                 if (missing == null || UpdateReleaseParser.IsNewerVersion(release.Version, missing.Version))
                     missing = release;
             }
@@ -427,9 +445,9 @@ public sealed class UpdateService(DesktopContext context)
             string channel = source == 2 ? "GitCode" : "GitHub";
             string platform = UpdatePlatform.Current()?.Id ?? System.Runtime.InteropServices.RuntimeInformation.RuntimeIdentifier;
             SetStatus(
-                $"{channel} 的 JimmCL {release.Tag} 未提供适用于 {platform} 的桌面 ZIP。当前版本保持不变。",
-                $"JimmCL {release.Tag} on {channel} has no desktop ZIP for {platform}. The current version will be kept.",
-                $"{channel} 的 JimmCL {release.Tag} 未提供適用於 {platform} 的桌面 ZIP。目前版本保持不變。", notify: manual);
+                $"{channel} 暂未提供适合这台电脑的 JimmCL {release.Tag} 更新包（{platform}），已保留当前版本。",
+                $"{channel} has no JimmCL {release.Tag} update for this computer ({platform}). Your current version is unchanged.",
+                $"{channel} 暫未提供適合這台電腦的 JimmCL {release.Tag} 更新套件（{platform}），已保留目前版本。", notify: manual);
             return;
         }
 
@@ -523,6 +541,7 @@ public sealed class UpdateService(DesktopContext context)
 
     public void OnExit()
     {
+        if (LaunchPolicy.OnlineOnly) return;
         StagedUpdate? update;
         lock (gate)
         {
@@ -575,6 +594,15 @@ public sealed class UpdateService(DesktopContext context)
 
     private static bool IsLauncherProcess(string path)
     {
+        if (OperatingSystem.IsWindows())
+        {
+            // Only the standalone Windows host sets the desktop entry assembly and
+            // identifies itself as WindowsHost, even if the user renamed the file.
+            return System.Reflection.Assembly.GetEntryAssembly() == typeof(UpdateService).Assembly &&
+                string.Equals(path, Environment.ProcessPath, StringComparison.OrdinalIgnoreCase) &&
+                string.Equals(System.Diagnostics.FileVersionInfo.GetVersionInfo(path).OriginalFilename,
+                    "JimmCL.WindowsHost.dll", StringComparison.OrdinalIgnoreCase);
+        }
         string stem = Path.GetFileNameWithoutExtension(path);
         if (!stem.StartsWith("JimmCL", StringComparison.OrdinalIgnoreCase)) return false;
         string lower = stem.ToLowerInvariant();

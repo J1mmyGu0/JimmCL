@@ -29,6 +29,7 @@ public sealed partial class GameEngine
                 features.Any(pair => pair.Value?.GetValue<bool>() != (pair.Key switch
                 {
                     "has_custom_resolution" => options is { Width: > 0, Height: > 0 },
+                    "is_quick_play_singleplayer" => options?.World is { Length: > 0 },
                     "is_quick_play_multiplayer" => !string.IsNullOrWhiteSpace(options?.Server),
                     _ => false
                 }))) continue;

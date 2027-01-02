@@ -45,6 +45,14 @@ public class ClientPages(DesktopContext context)
         {
             var exe = LunarClient.FindLauncher(Preferences.LunarLauncherPath) ??
                 throw new InvalidOperationException(context.T("请在下载页定位 Lunar 启动器。", "Locate the Lunar launcher in Downloads.", "請在下載頁定位 Lunar 啟動器。"));
+            if (LaunchPolicy.OnlineOnly)
+            {
+                run?.Complete(LaunchStepId.Java);
+                run?.Start(LaunchStepId.Login);
+                var account = await context.GetAccountAsync(ct);
+                LaunchPolicy.RequireOnline(account);
+                run?.Complete(LaunchStepId.Login);
+            }
             ct.ThrowIfCancellationRequested();
             LunarClient.StartProfile(exe, id);
             context.Status(context.T("已启动 Lunar Client。", "Lunar Client started.", "已啟動 Lunar Client。"));

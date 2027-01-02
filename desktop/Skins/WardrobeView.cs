@@ -1,14 +1,18 @@
-using System.Diagnostics;
+﻿using System.Diagnostics;
 using System.Globalization;
 using Avalonia;
+using Avalonia.Animation;
+using Avalonia.Animation.Easings;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Input;
 using Avalonia.Layout;
+using Avalonia.Markup.Xaml.MarkupExtensions;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using Avalonia.Threading;
 using JimmCL.Desktop.Game;
+using JimmCL.Desktop.Navigation;
 using D = JimmCL.Desktop.ResourcesUi.DownloadStyle;
 
 namespace JimmCL.Desktop.Skins;
@@ -25,6 +29,7 @@ internal sealed class WardrobeView
     private readonly CancellationTokenSource _lifetime = new();
     private readonly CancellationToken _token;
     private readonly List<WardrobeSkin> _local = [];
+    private readonly Dictionary<string, Button> _capeButtons = [];
     private readonly UniformGrid _localList = new() { Columns = 2 };
     private Border _localDetailHost = new() { IsVisible = false };
     private readonly TextBlock _statusText = new() { Text = "", TextWrapping = TextWrapping.Wrap };
@@ -33,7 +38,12 @@ internal sealed class WardrobeView
         TextWrapping = TextWrapping.Wrap,
         VerticalAlignment = VerticalAlignment.Center
     };
-    private readonly ComboBox _armsBox = new();
+    private readonly ComboBox _armsBox = new() { Name = "WardrobeArmModel" };
+    private readonly Button _applyModel = new()
+    {
+        Name = "WardrobeApplyArmModel", MinWidth = 78, Height = 32,
+        Margin = new Thickness(10, 0, 0, 0), IsEnabled = false
+    };
     private readonly StackPanel _skinsPanel = new();
     private readonly StackPanel _capesPanel = new() { IsVisible = false };
     private readonly TextBox _searchBox = new();
@@ -52,9 +62,12 @@ internal sealed class WardrobeView
     private Border _remoteDetailHost = new() { IsVisible = false };
     private readonly Button _refreshCapesButton = new();
     private readonly Button _removeCapeButton = new();
-    private readonly TextBlock _profileInfo = new() { Text = "", TextWrapping = TextWrapping.Wrap };
-    private readonly TextBlock _capeStatus = new() { TextWrapping = TextWrapping.Wrap };
-    private readonly WrapPanel _capeList = new();
+    private readonly TextBlock _capeStatus = new() { TextWrapping = TextWrapping.Wrap, IsVisible = false };
+    private readonly UniformGrid _capeList = new() { Name = "WardrobeCapeList", Columns = 3, ColumnSpacing = 14, RowSpacing = 14 };
+    private readonly TranslateTransform _selection = new();
+    private ScrollViewer? _scroll;
+    private string? _loadedCapeOwner;
+    private CancellationTokenSource? _capeImages;
 
     private WardrobeSkin? _selectedLocal;
     private Image? _localDetailPreview;
@@ -99,11 +112,18 @@ internal sealed class WardrobeView
         {
             BuildSkinsPanel();
             BuildCapesPanel();
-            content.Children.Add(_skinsPanel);
-            content.Children.Add(_capesPanel);
+            // A single PageMotion target keeps the toolbar and the list together,
+            // including thumbnails that arrive after the transition has begun.
+            content.Children.Add(new Border
+            {
+                Name = "WardrobePage", Background = Brushes.Transparent,
+                Child = new Grid { Children = { _skinsPanel, _capesPanel } }
+            });
         }
         var scroll = new ScrollViewer { Content = content, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled };
-        Control root = browse ? scroll : D.Line("150,*", BuildTabs(), scroll);
+        _scroll = scroll;
+        Control root = browse ? scroll : new MainWindow.SplitPage(150,BuildTabs(),scroll,scaleLeft:false,key:"wardrobe")
+            { Name = "WardrobeRoot", Tag = this };
         scroll.SizeChanged += (_, e) =>
         {
             int cols = Math.Clamp((int)(e.NewSize.Width / 300), 2, 6);
@@ -129,13 +149,14 @@ internal sealed class WardrobeView
             {
                 _selectedLocal = null;
                 HideLocalDetail();
-                UpdateOfflineStatus();
+                if (!LaunchPolicy.OnlineOnly) UpdateOfflineStatus();
                 RefreshLocalFromDisk();
                 if (_openCapes)
                 {
                     _openCapes = false;
-                    ShowTab(true);
+                    ShowTab(true, animate: false);
                 }
+                else if (_capesPanel.IsVisible && _loadedCapeOwner == _context.Account.Uuid) RenderCapeTiles();
             }
         };
         root.DetachedFromVisualTree += (_, _) =>
@@ -151,6 +172,7 @@ internal sealed class WardrobeView
     {
         if (_token.IsCancellationRequested) return;
         _lifetime.Cancel();
+        _capeImages?.Dispose();
         _searchCts?.Dispose();
         _searchCts = null;
         _lifetime.Dispose();
@@ -228,9 +250,10 @@ internal sealed class WardrobeView
             T("细手臂（Alex）", "Narrow arms (Alex)", "細手臂（Alex）")
         };
         _armsBox.SelectedIndex = 0;
-        _armsBox.MinWidth = 190;
+        _armsBox.MinWidth = 0;
         _armsBox.SelectionChanged += (_, _) =>
         {
+            UpdateModelButton();
             if (_armsBox.SelectedIndex < 0)
                 return;
             RenderLocalList();
@@ -260,23 +283,31 @@ internal sealed class WardrobeView
         };
 
         _refreshCapesButton.Content = T("刷新披风", "Refresh capes", "重新整理披風");
-        _refreshCapesButton.Margin = new Thickness(0, 0, 8, 6);
         _refreshCapesButton.Click += async (_, _) => await LoadCapesAsync();
         _removeCapeButton.Content = T("取下披风", "Remove cape", "取下披風");
-        _removeCapeButton.Margin = new Thickness(0, 0, 8, 6);
         _removeCapeButton.IsEnabled = false;
         _removeCapeButton.Click += async (_, _) => await RemoveCapeAsync();
     }
 
     private Control BuildTabs()
     {
-        var panel = new StackPanel { Margin = new Thickness(0, 12) };
+        var panel = new StackPanel();
         Button Tab(string label, string path, bool cape)
         {
             var icon = D.Glyph(path, 16, 17);
-            var row = D.Line("38,*", icon, D.Caption(label, 14));
+            var caption = D.Caption(label, 14);
+            var row = D.Line("38,*", icon, caption);
             row.Margin = new Thickness(5, 0);
             var button = D.Surface(row, () => ShowTab(cape));
+            button.Name = cape ? "WardrobeCapes" : "WardrobeSkins";
+            icon[!Avalonia.Controls.Shapes.Shape.StrokeProperty] = button[!Button.ForegroundProperty];
+            Avalonia.Automation.AutomationProperties.SetName(button,label);
+            MainWindow.OnSidebarMode(button,compact =>
+            {
+                caption.IsVisible = !compact;
+                row.HorizontalAlignment = compact ? HorizontalAlignment.Center : HorizontalAlignment.Stretch;
+                ToolTip.SetTip(button,compact ? label : null);
+            });
             button.Classes.Add("side");
             button.Height = 36;
             panel.Children.Add(button);
@@ -285,7 +316,16 @@ internal sealed class WardrobeView
         _skinTab = Tab(T("皮肤", "Skins", "皮膚"), "M8,1 L16,1 16,9 8,9 Z M4,10 L20,10 20,22 14,22 14,17 10,17 10,22 4,22 Z", false);
         _capeTab = Tab(T("披风", "Capes", "披風"), "M7,2 L17,2 22,22 2,22 Z M8,4 L5,20 19,20 16,4 Z", true);
         _skinTab.Classes.Add("current");
-        return new Border { Background = Brushes.White, Child = panel };
+        var marker = new Border
+        {
+            Name = "WardrobeSelection", Width = 4, Height = 24, CornerRadius = new CornerRadius(2),
+            VerticalAlignment = VerticalAlignment.Top, HorizontalAlignment = HorizontalAlignment.Left,
+            Margin = new Thickness(0, 6, 0, 0), IsHitTestVisible = false, RenderTransform = _selection
+        };
+        marker.Bind(Border.BackgroundProperty, new DynamicResourceExtension("JimmBlue"));
+        // Follow the inner edge of the floating sidebar even in compact mode.
+        var inset = _context.Settings.RoundedLayout ? 8 : 0;
+        return new Grid { Margin = new Thickness(inset, 0), Children = { panel, marker } };
     }
 
     private void BuildSkinsPanel()
@@ -295,7 +335,10 @@ internal sealed class WardrobeView
         settings.Children.Add(Heading(T("皮肤设置", "Skin settings", "皮膚設定")));
         _armsBox.HorizontalAlignment = HorizontalAlignment.Stretch;
         _armsBox.Height = 32;
-        var model = D.Line("Auto,*", D.Caption(T("手臂模型    ", "Arm model    ", "手臂模型    ")), _armsBox);
+        _applyModel.Content = T("应用", "Apply", "套用");
+        ToolTip.SetTip(_applyModel, T("将手臂模型应用到当前皮肤", "Change the arm model of your current skin", "將手臂模型套用到目前的皮膚"));
+        _applyModel.Click += async (_, _) => await ApplyArmModelAsync();
+        var model = D.Line("Auto,*,Auto", D.Caption(T("手臂模型    ", "Arm model    ", "手臂模型    ")), _armsBox, _applyModel);
         model.Margin = new Thickness(10, 2, 10, 2);
         settings.Children.Add(model);
         var actions = new WrapPanel { Margin = new Thickness(10, 0) };
@@ -313,11 +356,14 @@ internal sealed class WardrobeView
         actions.Children.Add(open);
         actions.Children.Add(refresh);
         settings.Children.Add(actions);
-        var clear = MakeButton("清除离线皮肤", "Clear offline skin", "清除離線皮膚");
-        clear.Click += (_, _) => ClearOfflineSkin();
-        var offline = D.Line("*,Auto", _offlineText, clear);
-        offline.IsVisible = !string.IsNullOrWhiteSpace(_context.OfflineSkinPath);
-        settings.Children.Add(offline);
+        if (!LaunchPolicy.OnlineOnly)
+        {
+            var clear = MakeButton("清除离线皮肤", "Clear offline skin", "清除離線皮膚");
+            clear.Click += (_, _) => ClearOfflineSkin();
+            var offline = D.Line("*,Auto", _offlineText, clear);
+            offline.IsVisible = !string.IsNullOrWhiteSpace(_context.OfflineSkinPath);
+            settings.Children.Add(offline);
+        }
         _statusText.IsVisible = false;
         _statusText.PropertyChanged += (_, e) =>
         {
@@ -406,36 +452,61 @@ internal sealed class WardrobeView
     {
         _capesPanel.Spacing = 14;
         var card = Card();
+        card.Name = "WardrobeCapeHeader";
         var stack = new StackPanel { Spacing = 10 };
-        stack.Children.Add(Heading(T("披风", "Capes", "披風")));
-        stack.Children.Add(new TextBlock
+        var title = Heading(T("披风", "Capes", "披風"));
+        title.VerticalAlignment = VerticalAlignment.Center;
+        var buttons = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8,
+            Children = { _refreshCapesButton, _removeCapeButton } };
+        stack.Children.Add(D.Line("*,Auto", title, buttons));
+        _capeStatus.PropertyChanged += (_, e) =>
         {
-            Text = T("登录 Microsoft 账号后可以查看并更换 Java 版披风。",
-                "Sign in to a Microsoft account to view and change Java Edition capes.",
-                "登入 Microsoft 帳號後可以檢視並更換 Java 版披風。"),
-            TextWrapping = TextWrapping.Wrap
-        });
-        var buttons = new WrapPanel();
-        buttons.Children.Add(_refreshCapesButton);
-        buttons.Children.Add(_removeCapeButton);
-        stack.Children.Add(buttons);
-        stack.Children.Add(_profileInfo);
-        _capeStatus.Text = T("点击“刷新披风”读取此账号的披风。",
-            "Click “Refresh capes” to load this account’s capes.",
-            "點擊「重新整理披風」讀取此帳號的披風。");
+            if (e.Property == TextBlock.TextProperty) _capeStatus.IsVisible = !string.IsNullOrEmpty(_capeStatus.Text);
+        };
         stack.Children.Add(_capeStatus);
         card.Child = stack;
+        _capeList.SizeChanged += (_, e) =>
+        {
+            if (e.WidthChanged)
+                _capeList.Columns = Math.Clamp((int)((e.NewSize.Width + _capeList.ColumnSpacing) /
+                    (184 + _capeList.ColumnSpacing)), 1, 8);
+        };
         _capesPanel.Children.Add(card);
         _capesPanel.Children.Add(_capeList);
     }
 
-    private void ShowTab(bool capes)
+    internal static bool TrySelectTab(Control? root, bool capes)
     {
+        if (root?.Tag is not WardrobeView view || !view._attached) return false;
+        view.ShowTab(capes);
+        return true;
+    }
+
+    private void ShowTab(bool capes, bool animate = true)
+    {
+        if (_capesPanel.IsVisible == capes || _scroll == null) return;
+        animate &= _context.Settings.Animations;
+        PageMotion.Reset(_scroll);
         _skinTab?.Classes.Set("current", !capes);
         _capeTab?.Classes.Set("current", capes);
+        if (animate)
+            _selection.Transitions ??= [new DoubleTransition { Property = TranslateTransform.YProperty,
+                Duration = TimeSpan.FromMilliseconds(210), Easing = new CubicEaseOut() }];
+        else _selection.Transitions = null;
+        _selection.Y = capes ? _skinTab!.Height : 0;
         _skinsPanel.IsVisible = !capes;
         _capesPanel.IsVisible = capes;
-        if (capes)
+        _scroll.Offset = default;
+        LoadVisibleCapes();
+        if (animate) PageMotion.Enter(_scroll, sidebar: false);
+    }
+
+    private void LoadVisibleCapes()
+    {
+        if (!_attached || !_capesPanel.IsVisible || (_loadedCapeOwner != null && _loadedCapeOwner == _context.Account.Uuid)) return;
+        if (_actionBusy)
+            SetCapeStatus(T("正在读取披风……", "Loading capes…", "正在讀取披風……"));
+        else
             _ = LoadCapesAsync();
     }
 
@@ -491,6 +562,28 @@ internal sealed class WardrobeView
         });
     }
 
+    // Skin uploads notify the avatar through DesktopContext.SkinChanged. Never
+    // navigate/recreate this view to update appearance: it owns tab and scroll.
+    private void Applied(string message, Action<string>? detailStatus = null, HintKind kind = HintKind.Green) => OnUi(() =>
+    {
+        _statusText.Text = "";
+        _capeStatus.Text = "";
+        detailStatus?.Invoke("");
+        _context.Status(message, kind);
+    });
+
+    private void UpdateCapeSelection()
+    {
+        foreach (var cape in _loadedCapes)
+            if (_capeButtons.TryGetValue(cape.Id, out var button))
+            {
+                button.Content = cape.IsActive ? T("正在使用", "Equipped", "正在使用")
+                    : T("装备披风", "Equip cape", "裝備披風");
+                button.IsEnabled = !cape.IsActive;
+            }
+        _removeCapeButton.IsEnabled = _loadedCapes.Any(cape => cape.IsActive);
+    }
+
     private void SetCapeStatus(string message) =>
         OnUi(() => _capeStatus.Text = message);
 
@@ -511,8 +604,7 @@ internal sealed class WardrobeView
             return;
         _context.OfflineSkinPath = "";
         UpdateOfflineStatus();
-        Report(T("已清除离线皮肤", "Offline skin cleared", "已清除離線皮膚"), kind: HintKind.Green);
-        _context.Refresh();
+        Applied(T("已清除离线皮肤", "Offline skin cleared", "已清除離線皮膚"));
     }
 
     private void RefreshLocalFromDisk()
@@ -594,14 +686,19 @@ internal sealed class WardrobeView
         };
         _localDetailModel = model;
         model.SelectionChanged += (_, _) => ChangeSelectedLocalModel();
-        var offline = MakeButton("设为离线皮肤", "Use offline", "設為離線皮膚");
-        offline.IsEnabled = !item.IsHd;
-        offline.Click += (_, _) => SetOfflineFromLocal(item);
+        var actions = new StackPanel { Spacing = 8, Children = { model } };
+        if (!LaunchPolicy.OnlineOnly)
+        {
+            var offline = MakeButton("设为离线皮肤", "Use offline", "設為離線皮膚");
+            offline.IsEnabled = !item.IsHd;
+            offline.Click += (_, _) => SetOfflineFromLocal(item);
+            actions.Children.Add(offline);
+        }
         var delete = MakeButton("从衣柜删除", "Remove from wardrobe", "從衣櫃刪除");
         delete.Click += async (_, _) => await DeleteLocalAsync(item);
+        actions.Children.Add(delete);
         var options = new Expander { Header = T("更多操作", "More actions", "更多操作"),
-            HorizontalAlignment = HorizontalAlignment.Stretch, Content = new StackPanel { Spacing = 8,
-                Children = { model, offline, delete } } };
+            HorizontalAlignment = HorizontalAlignment.Stretch, Content = actions };
         stack.Children.Add(options);
         if (item.IsHd) stack.Children.Add(ErrorText(T("高清皮肤无法应用到 Java 版账号。",
             "HD skins cannot be applied to Java accounts.", "高畫質皮膚無法套用至 Java 版帳號。")));
@@ -756,12 +853,71 @@ internal sealed class WardrobeView
         {
             _context.OfflineSkinPath = Path.GetFullPath(item.File);
             UpdateOfflineStatus();
-            Report(T("已设为离线皮肤", "Set as offline skin", "已設為離線皮膚"), kind: HintKind.Green);
-            _context.Refresh();
+            Applied(T("已设为离线皮肤", "Set as offline skin", "已設為離線皮膚"));
         }
         catch
         {
             Report(T("无法设置离线皮肤", "Unable to set the offline skin", "無法設定離線皮膚"));
+        }
+    }
+
+    private bool StillSelected(GameAccount account)
+    {
+        var current = _context.Account;
+        return MinecraftSkinClient.IsMicrosoftAccount(current) &&
+            string.Equals(MinecraftSkinClient.NormalizeUuid(current.Uuid), MinecraftSkinClient.NormalizeUuid(account.Uuid),
+                StringComparison.OrdinalIgnoreCase) &&
+            string.Equals(current.AccessToken, account.AccessToken, StringComparison.Ordinal);
+    }
+
+    private void UpdateModelButton() => _applyModel.IsEnabled = !_actionBusy && _armsBox.SelectedIndex is 1 or 2;
+
+    private async Task ApplyArmModelAsync()
+    {
+        if (_actionBusy || _armsBox.SelectedIndex is not (1 or 2) || _armsBox.SelectedItem is not string model) return;
+        bool slim = _armsBox.SelectedIndex == 2;
+        _actionBusy = true;
+        _applyModel.IsEnabled = _armsBox.IsEnabled = false;
+        try
+        {
+            var account = await ResolveMicrosoftAsync(message => Report(message));
+            if (account == null) return;
+            bool changed = await _minecraft.ApplyCurrentModelAsync(slim, account.AccessToken, account.Uuid,
+                _token, () => StillSelected(account));
+            if (!StillSelected(account)) return;
+            if (changed)
+                Applied(string.Format(T("已切换为{0}", "Switched to {0}", "已切換為{0}"), model));
+            else
+                Applied(string.Format(T("当前已是{0}", "Already using {0}", "目前已是{0}"), model), kind: HintKind.Blue);
+        }
+        catch (SkinSyncException)
+        {
+            Report(T("刚更换的皮肤还在同步，请稍后重试", "Your new skin is still syncing. Try again shortly.",
+                "剛更換的皮膚還在同步，請稍後重試"));
+        }
+        catch (NoActiveSkinException)
+        {
+            Report(T("当前账号没有可修改的皮肤，请先更换皮肤", "Equip a skin before changing the arm model.",
+                "目前帳號沒有可修改的皮膚，請先更換皮膚"));
+        }
+        catch (UnauthorizedAccessException)
+        {
+            Report(T("账号已切换或登录已过期，请检查后重试", "Your account changed or sign-in expired. Check your account and retry.",
+                "帳號已切換或登入已過期，請檢查後重試"));
+        }
+        catch (OperationCanceledException) when (_token.IsCancellationRequested) { }
+        catch
+        {
+            Report(T("未能确认手臂模型已更改，请检查网络和当前皮肤后重试",
+                "Could not confirm the arm model change. Check your connection and current skin before retrying.",
+                "無法確認手臂模型已變更，請檢查網路和目前皮膚後重試"), kind: HintKind.Red);
+        }
+        finally
+        {
+            _actionBusy = false;
+            _armsBox.IsEnabled = true;
+            UpdateModelButton();
+            LoadVisibleCapes();
         }
     }
 
@@ -779,7 +935,6 @@ internal sealed class WardrobeView
         bool wasEnabled = button.IsEnabled;
         _actionBusy = true;
         button.IsEnabled = false;
-        bool refresh = false;
         try
         {
             byte[] png;
@@ -794,7 +949,7 @@ internal sealed class WardrobeView
                     "無法讀取皮膚，請檢查 PNG 格式"));
                 return;
             }
-            refresh = await ApplySkinCoreAsync(png, GetPreviewSlim(item), "wardrobe",
+            await ApplySkinCoreAsync(png, GetPreviewSlim(item), "wardrobe",
                 item.File, item.Name, null);
         }
         finally
@@ -802,8 +957,6 @@ internal sealed class WardrobeView
             _actionBusy = false;
             button.IsEnabled = wasEnabled;
         }
-        if (refresh && !_token.IsCancellationRequested)
-            _context.Refresh();
     }
 
     private async Task<bool> ApplySkinCoreAsync(byte[] png, bool slim, string source,
@@ -825,7 +978,7 @@ internal sealed class WardrobeView
 
         if (_lifetime.IsCancellationRequested) return false;
         var selected = _context.Account;
-        if (selected.Type == "legacy" && string.IsNullOrEmpty(selected.AuthServer))
+        if (!LaunchPolicy.OnlineOnly && selected.Type == "legacy" && string.IsNullOrEmpty(selected.AuthServer))
         {
             try
             {
@@ -834,7 +987,7 @@ internal sealed class WardrobeView
                     : Path.GetFullPath(_store.Save(png, displayName, slim));
                 _context.OfflineSkinPath = target;
                 UpdateOfflineStatus();
-                Report(T("已设为离线皮肤", "Set as offline skin", "已設為離線皮膚"), detailStatus);
+                Applied(T("已设为离线皮肤", "Set as offline skin", "已設為離線皮膚"), detailStatus);
                 return true;
             }
             catch
@@ -865,23 +1018,15 @@ internal sealed class WardrobeView
         if (!confirmed)
             return false;
 
-        Report(T("正在备份旧皮肤并应用新皮肤……",
+        OnUi(() => detailStatus?.Invoke(T("正在备份旧皮肤并应用新皮肤……",
             "Backing up the current skin and applying the new one…",
-            "正在備份舊皮膚並套用新皮膚……"), detailStatus);
+            "正在備份舊皮膚並套用新皮膚……")));
         string expectedUuid = uuid;
-        string normalizedUuid = MinecraftSkinClient.NormalizeUuid(uuid);
         try
         {
             await _minecraft.ApplySkinAsync(png, slim, token, expectedUuid, source,
-                _token, () =>
-                {
-                    var current = _context.Account;
-                    return MinecraftSkinClient.IsMicrosoftAccount(current) &&
-                           string.Equals(MinecraftSkinClient.NormalizeUuid(current.Uuid ?? ""),
-                               normalizedUuid, StringComparison.OrdinalIgnoreCase) &&
-                           string.Equals(current.AccessToken ?? "", token, StringComparison.Ordinal);
-                });
-            Report(T("皮肤已应用，旧皮肤已备份至衣柜的 skins 文件夹",
+                _token, () => StillSelected(account));
+            Applied(T("皮肤已应用，旧皮肤已备份至衣柜的 skins 文件夹",
                 "Skin applied. The previous skin was backed up to the wardrobe skins folder.",
                 "皮膚已套用，舊皮膚已備份至衣櫃的 skins 資料夾"), detailStatus);
             return true;
@@ -913,7 +1058,7 @@ internal sealed class WardrobeView
         _actionBusy = true;
         try
         {
-            bool confirmed = await _context.ConfirmAsync(string.Format(
+            bool confirmed = await _context.WarnAsync(string.Format(
                 T("确定要从衣柜删除“{0}”吗？",
                     "Delete “{0}” from your wardrobe?",
                     "確定要從衣櫃刪除「{0}」嗎？"), item.Name));
@@ -1072,7 +1217,7 @@ internal sealed class WardrobeView
                     return;
                 try
                 {
-                    target.Source = SkinImage.CreateBitmap(texture, premultiplied: false);
+                    new MainWindow.ImageEntrance().Show(target, SkinImage.CreateBitmap(texture, premultiplied: false), 18);
                 }
                 catch
                 {
@@ -1276,12 +1421,18 @@ internal sealed class WardrobeView
         var apply = MakeButton("应用皮肤", "Apply skin", "套用皮膚");
         apply.IsEnabled = !details.IsHd;
         apply.Click += async (_, _) => await ApplyRemoteAsync(details, status, apply);
-        var offline = MakeButton("设为离线皮肤", "Use as offline skin", "設為離線皮膚");
-        offline.IsEnabled = !details.IsHd;
-        offline.Click += async (_, _) => await SetOfflineFromRemoteAsync(details, status, offline);
+        var actions = new List<Button> { add, download, apply };
+        if (!LaunchPolicy.OnlineOnly)
+        {
+            var offline = MakeButton("设为离线皮肤", "Use as offline skin", "設為離線皮膚");
+            offline.IsEnabled = !details.IsHd;
+            offline.Click += async (_, _) => await SetOfflineFromRemoteAsync(details, status, offline);
+            actions.Add(offline);
+        }
         var original = MakeButton("查看原网站", "Open LittleSkin page", "檢視原始網站");
         original.Click += (_, _) => OpenUrl(details.SiteUrl);
-        foreach (var button in new[] { add, download, apply, offline, original })
+        actions.Add(original);
+        foreach (var button in actions)
         {
             button.HorizontalAlignment = HorizontalAlignment.Stretch;
             button.Margin = default;
@@ -1402,12 +1553,11 @@ internal sealed class WardrobeView
         _actionBusy = true;
         bool wasEnabled = button.IsEnabled;
         button.IsEnabled = false;
-        bool refresh = false;
         try
         {
             OnUi(() => status.Text = T("正在下载皮肤……", "Downloading skin…", "正在下載皮膚……"));
             byte[] png = await _littleSkin.SkinFileAsync(details, _token);
-            refresh = await ApplySkinCoreAsync(png, details.IsSlim, details.SiteUrl, null,
+            await ApplySkinCoreAsync(png, details.IsSlim, details.SiteUrl, null,
                 details.Name, message => status.Text = message);
         }
         catch (OperationCanceledException)
@@ -1429,8 +1579,6 @@ internal sealed class WardrobeView
             _actionBusy = false;
             button.IsEnabled = wasEnabled;
         }
-        if (refresh && !_token.IsCancellationRequested)
-            _context.Refresh();
     }
 
     private async Task SetOfflineFromRemoteAsync(LittleSkinEntry details, TextBlock status, Button button)
@@ -1447,7 +1595,6 @@ internal sealed class WardrobeView
         _actionBusy = true;
         bool wasEnabled = button.IsEnabled;
         button.IsEnabled = false;
-        bool refresh = false;
         try
         {
             OnUi(() => status.Text = T("正在下载皮肤……", "Downloading skin…", "正在下載皮膚……"));
@@ -1458,9 +1605,8 @@ internal sealed class WardrobeView
             string path = Path.GetFullPath(_store.Save(png, details.Name, details.IsSlim));
             _context.OfflineSkinPath = path;
             UpdateOfflineStatus();
-            Report(T("已设为离线皮肤", "Set as offline skin", "已設為離線皮膚"),
+            Applied(T("已设为离线皮肤", "Set as offline skin", "已設為離線皮膚"),
                 message => status.Text = message);
-            refresh = true;
         }
         catch (OperationCanceledException)
         {
@@ -1475,8 +1621,6 @@ internal sealed class WardrobeView
             _actionBusy = false;
             button.IsEnabled = wasEnabled;
         }
-        if (refresh && !_token.IsCancellationRequested)
-            _context.Refresh();
     }
 
     private async Task<GameAccount?> ResolveMicrosoftAsync(Action<string> showError)
@@ -1518,13 +1662,17 @@ internal sealed class WardrobeView
         if (_actionBusy)
             return;
         _actionBusy = true;
+        UpdateModelButton();
         bool wasEnabled = _refreshCapesButton.IsEnabled;
         _refreshCapesButton.IsEnabled = false;
         _removeCapeButton.IsEnabled = false;
         OnUi(() =>
         {
+            _loadedCapeOwner = null;
+            _loadedCapes.Clear();
+            _capeImages?.Cancel();
             _capeList.Children.Clear();
-            _profileInfo.Text = "";
+        _capeButtons.Clear();
             _capeStatus.Text = T("正在读取披风……", "Loading capes…", "正在讀取披風……");
         });
         try
@@ -1558,18 +1706,22 @@ internal sealed class WardrobeView
         finally
         {
             _actionBusy = false;
+            UpdateModelButton();
             _refreshCapesButton.IsEnabled = wasEnabled;
         }
     }
 
     private void RenderCapes(MinecraftProfile profile)
     {
-        MinecraftSkinInfo? active = profile.Skins.FirstOrDefault(skin => skin.IsActive);
-        string skinName = active is null
-            ? T("默认皮肤", "Default skin", "預設皮膚")
-            : ModelLabel(active.IsSlim);
-        _profileInfo.Text = string.Format(
-            T("当前皮肤：{0}", "Current skin: {0}", "目前皮膚：{0}"), skinName);
+        var selected = _context.Account;
+        if (selected.Type != "msa" || !string.IsNullOrEmpty(selected.AuthServer) ||
+            !string.Equals(MinecraftSkinClient.NormalizeUuid(selected.Uuid), MinecraftSkinClient.NormalizeUuid(profile.Id),
+                StringComparison.OrdinalIgnoreCase))
+        {
+            SetCapeStatus(T("账号已切换，请刷新披风。", "Account changed. Refresh capes.", "帳號已切換，請重新整理披風。"));
+            return;
+        }
+        _loadedCapeOwner = selected.Uuid;
         _loadedCapes = profile.Capes.ToList();
         RenderCapeTiles();
         _capeStatus.Text = _loadedCapes.Count == 0
@@ -1579,46 +1731,46 @@ internal sealed class WardrobeView
 
     private void RenderCapeTiles()
     {
+        _capeImages?.Cancel();
+        _capeImages?.Dispose();
+        _capeImages = CancellationTokenSource.CreateLinkedTokenSource(_token);
         _capeList.Children.Clear();
+        _capeButtons.Clear();
         _removeCapeButton.IsEnabled = _loadedCapes.Any(cape => cape.IsActive);
         if (_loadedCapes.Count == 0)
             return;
         foreach (MinecraftCapeInfo cape in _loadedCapes)
         {
-            var panel = new StackPanel { Spacing = 4 };
-            var image = new Image { Height = 100, Stretch = Stretch.Uniform };
+            var panel = new StackPanel { Spacing = 8 };
+            var image = new Image { Name = "WardrobeCapePreview", Height = 98, Stretch = Stretch.Uniform };
+            Avalonia.Automation.AutomationProperties.SetName(image,
+                T("披风与鞘翅", "Cape and elytra", "披風與鞘翅") + " · " + CapeAlias(cape.Alias));
             panel.Children.Add(OwnPreview(image));
-            panel.Children.Add(new TextBlock
+            var title = new TextBlock
             {
                 Text = CapeAlias(cape.Alias),
-                TextWrapping = TextWrapping.Wrap,
-                FontWeight = FontWeight.Bold
-            });
-            panel.Children.Add(new TextBlock
-            {
-                Text = string.Format(T("ID：{0}", "ID: {0}", "ID：{0}"), cape.Id),
-                TextTrimming = TextTrimming.CharacterEllipsis,
-                MaxWidth = 170
-            });
-            panel.Children.Add(new TextBlock
-            {
-                Text = cape.IsActive
-                    ? T("使用中", "Active", "使用中")
-                    : T("未使用", "Inactive", "未使用"),
-                TextWrapping = TextWrapping.Wrap
-            });
+                TextAlignment = TextAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis,
+                FontWeight = FontWeight.SemiBold
+            };
+            ToolTip.SetTip(title, title.Text + "\nID: " + cape.Id);
+            panel.Children.Add(title);
             var equip = MakeButtonWithText(cape.IsActive
                 ? T("正在使用", "Equipped", "正在使用")
                 : T("装备披风", "Equip cape", "裝備披風"));
             equip.IsEnabled = !cape.IsActive;
-            equip.Click += async (_, _) => await EquipCapeAsync(cape, equip);
+            equip.HorizontalAlignment = HorizontalAlignment.Stretch;
+            equip.Margin = default;
+            equip.MinHeight = 30;
+            equip.Click += async (_, _) => await EquipCapeAsync(
+                _loadedCapes.First(current => current.Id == cape.Id), equip);
+            _capeButtons[cape.Id] = equip;
             panel.Children.Add(equip);
             var card = Card();
-            card.Padding = new Thickness(10);
-            card.Width = 190;
+            card.Name = "WardrobeCapeTile";
+            card.Padding = new Thickness(12);
             card.Child = panel;
             _capeList.Children.Add(card);
-            _ = LoadCapeImageAsync(image, cape.Url, _token);
+            _ = LoadCapeImageAsync(image, cape.Url, _capeImages.Token);
         }
     }
 
@@ -1629,21 +1781,9 @@ internal sealed class WardrobeView
         try
         {
             byte[] data = await _minecraft.MinecraftTextureAsync(url, ct);
-            SkinTexture? texture = await DecodeAsync(data, ct);
-            if (texture is null)
-                return;
-            OnUi(() =>
-            {
-                if (ct.IsCancellationRequested)
-                    return;
-                try
-                {
-                    target.Source = SkinImage.CreateBitmap(texture, premultiplied: false);
-                }
-                catch
-                {
-                }
-            });
+            SkinTexture texture = await Task.Run(() => SkinImage.RenderCape(SkinImage.Decode(data)), ct);
+            if (!ct.IsCancellationRequested)
+                new MainWindow.ImageEntrance().Show(target, SkinImage.CreateBitmap(texture, premultiplied: true), 16);
         }
         catch (OperationCanceledException)
         {
@@ -1661,7 +1801,6 @@ internal sealed class WardrobeView
         _actionBusy = true;
         bool wasEnabled = button.IsEnabled;
         button.IsEnabled = false;
-        bool refresh = false;
         try
         {
             var account = await ResolveMicrosoftAsync(SetCapeStatus);
@@ -1684,7 +1823,6 @@ internal sealed class WardrobeView
             }
             if (!confirmed)
                 return;
-            SetCapeStatus(T("正在更换披风……", "Changing cape…", "正在更換披風……"));
             string normalizedUuid = MinecraftSkinClient.NormalizeUuid(uuid);
             await _minecraft.ChangeCapeAsync(cape.Id, token, uuid, _token, () =>
             {
@@ -1699,12 +1837,10 @@ internal sealed class WardrobeView
                 _loadedCapes = _loadedCapes
                     .Select(item => item with { State = item.Id == cape.Id ? "ACTIVE" : "INACTIVE" })
                     .ToList();
-                RenderCapeTiles();
+                UpdateCapeSelection();
             });
             string message = T("披风已更换", "Cape equipped", "披風已更換");
-            SetCapeStatus(message);
-            _context.Status(message);
-            refresh = true;
+            Applied(message);
         }
         catch (UnauthorizedAccessException)
         {
@@ -1724,10 +1860,8 @@ internal sealed class WardrobeView
         finally
         {
             _actionBusy = false;
-            button.IsEnabled = wasEnabled;
+            button.IsEnabled = !_loadedCapes.Any(current => current.Id == cape.Id && current.IsActive) && wasEnabled;
         }
-        if (refresh && !_token.IsCancellationRequested)
-            _context.Refresh();
     }
 
     private async Task RemoveCapeAsync()
@@ -1736,7 +1870,6 @@ internal sealed class WardrobeView
             return;
         _actionBusy = true;
         _removeCapeButton.IsEnabled = false;
-        bool refresh = false;
         try
         {
             var account = await ResolveMicrosoftAsync(SetCapeStatus);
@@ -1763,7 +1896,6 @@ internal sealed class WardrobeView
             }
             if (!confirmed)
                 return;
-            SetCapeStatus(T("正在取下披风……", "Removing cape…", "正在取下披風……"));
             string normalizedUuid = MinecraftSkinClient.NormalizeUuid(uuid);
             await _minecraft.ChangeCapeAsync(null, token, uuid, _token, () =>
             {
@@ -1778,12 +1910,10 @@ internal sealed class WardrobeView
                 _loadedCapes = _loadedCapes
                     .Select(item => item with { State = "INACTIVE" })
                     .ToList();
-                RenderCapeTiles();
+                UpdateCapeSelection();
             });
             string message = T("披风已取下", "Cape removed", "披風已取下");
-            SetCapeStatus(message);
-            _context.Status(message);
-            refresh = true;
+            Applied(message);
         }
         catch (UnauthorizedAccessException)
         {
@@ -1805,8 +1935,6 @@ internal sealed class WardrobeView
             _actionBusy = false;
             _removeCapeButton.IsEnabled = _loadedCapes.Any(cape => cape.IsActive);
         }
-        if (refresh && !_token.IsCancellationRequested)
-            _context.Refresh();
     }
 
     private string CapeAlias(string alias) => alias switch
@@ -1843,6 +1971,10 @@ internal sealed class WardrobeView
         "Aurora" => T("极光披风", "Aurora Cape", "極光披風"),
         "Hero" => T("英雄披风", "Hero Cape", "英雄披風"),
         "Twisted" => T("扭曲披风", "Twisted Cape", "扭曲披風"),
+        "Avalanche" => T("雪崩披风", "Avalanche Cape", "雪崩披風"),
+        "Cold Shoulder" => T("冷肩披风", "Cold Shoulder Cape", "冷肩披風"),
+        "Pounce" => T("扑跃披风", "Pounce Cape", "撲躍披風"),
+        "Winter Wings" => T("冬翼披风", "Winter Wings Cape", "冬翼披風"),
         "Snow Golem" => T("雪傀儡披风", "Snow Golem Cape", "雪傀儡披風"),
         _ => string.IsNullOrWhiteSpace(alias)
             ? T("未知披风", "Unknown cape", "未知披風")

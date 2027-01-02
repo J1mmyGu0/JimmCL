@@ -2,10 +2,12 @@ using System.Diagnostics;
 using System.Globalization;
 using System.IO.Compression;
 using System.Net.Http;
+using System.Reflection.PortableExecutable;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
+using JimmCL.Desktop.Game;
 
 namespace JimmCL.Desktop.Updates;
 
@@ -34,6 +36,7 @@ internal sealed class StagedUpdate
 
 internal static class UpdateInstaller
 {
+    private const string UpdatesDisabled = "Launcher updates are disabled in the online sign-in edition.";
     private const long MaxPayloadSize = 2L * 1024 * 1024 * 1024;
     private const int MaxMetadataBytes = 4096;
     private static readonly Regex ReservedName = new(@"^(CON|PRN|AUX|NUL|COM[0-9]|LPT[0-9])(\.|$)",
@@ -42,6 +45,11 @@ internal static class UpdateInstaller
     public static async Task<StagedUpdate> StageAsync(DesktopContext context, UpdateReleaseInfo release,
         UpdateCandidate candidate, bool userApproved, CancellationToken ct)
     {
+        if (LaunchPolicy.OnlineOnly) throw new InvalidOperationException(UpdatesDisabled);
+        if (candidate.Platform != UpdatePlatform.Current()?.Id ||
+            candidate.IsWindowsExe != OperatingSystem.IsWindows() ||
+            (candidate.IsWindowsExe && candidate.Sha256.Length != 64))
+            throw new InvalidDataException("The update is not for this launcher platform.");
         string updates = Path.Combine(context.Data, "Updates");
         Directory.CreateDirectory(updates);
         string directory = Path.Combine(updates, Guid.NewGuid().ToString("N"));
@@ -53,8 +61,17 @@ internal static class UpdateInstaller
             string targetPath = ResolveTargetPath();
             if (!File.Exists(targetPath)) throw new FileNotFoundException("Launcher executable was not found");
             string targetRoot = TargetRoot(targetPath);
+            if (candidate.IsWindowsExe)
+            {
+                // WindowsHost loads its own private dependencies from a cache. Install the
+                // verified EXE under the actual local name, even when the user renamed it.
+                if (!targetPath.EndsWith(".exe", StringComparison.OrdinalIgnoreCase))
+                    throw new InvalidDataException("Expected a Windows executable.");
+                Directory.CreateDirectory(payloadDirectory);
+                archivePath = Path.Combine(payloadDirectory, Path.GetFileName(targetPath));
+            }
             string oldAssembly = Path.Combine(Path.GetDirectoryName(targetPath)!, "JimmCL.dll");
-            string oldAssemblyHash = File.Exists(oldAssembly)
+            string oldAssemblyHash = !candidate.IsWindowsExe && File.Exists(oldAssembly)
                 ? await HashFileAsync(oldAssembly, ct).ConfigureAwait(false) : "-";
             string oldHash = await HashFileAsync(targetPath, ct).ConfigureAwait(false);
             long oldSize = new FileInfo(targetPath).Length;
@@ -68,13 +85,24 @@ internal static class UpdateInstaller
                 throw new InvalidDataException("Update SHA-256 metadata does not match the checksum file");
             await DownloadArchiveAsync(context, candidate, archivePath, expectedHash, token).ConfigureAwait(false);
             token.ThrowIfCancellationRequested();
-            var extracted = await ExtractAsync(archivePath, payloadDirectory, targetPath, token).ConfigureAwait(false);
+            (string PayloadRoot, string LauncherRelative) extracted;
+            if (candidate.IsWindowsExe)
+            {
+                ValidateWindowsExecutable(archivePath, candidate.Platform);
+                extracted = (payloadDirectory, Path.GetFileName(targetPath));
+            }
+            else
+            {
+                extracted = await ExtractAsync(archivePath, payloadDirectory, targetPath, token).ConfigureAwait(false);
+            }
             string launcherPath = Path.Combine(extracted.PayloadRoot,
                 extracted.LauncherRelative.Replace('/', Path.DirectorySeparatorChar));
             if (!File.Exists(launcherPath)) throw new InvalidDataException("Update archive has no launcher payload");
             long newSize = new FileInfo(launcherPath).Length;
             if (newSize <= 0) throw new InvalidDataException("Update launcher is empty");
             string newHash = await HashFileAsync(launcherPath, token).ConfigureAwait(false);
+            if (candidate.IsWindowsExe && (newSize != candidate.Archive.Size || newHash != expectedHash))
+                throw new InvalidDataException("The downloaded executable changed during staging.");
 
             string planHash = await WritePlanAsync(directory, extracted.PayloadRoot, extracted.LauncherRelative,
                 targetRoot, targetPath, oldAssemblyHash, oldHash, token).ConfigureAwait(false);
@@ -107,6 +135,32 @@ internal static class UpdateInstaller
         {
             TryDeleteDirectory(directory);
             throw;
+        }
+    }
+
+    internal static void ValidateWindowsExecutable(string path, string platform)
+    {
+        var expected = platform switch
+        {
+            "win-x64" => Machine.Amd64,
+            "win-arm64" => Machine.Arm64,
+            "win-x86" => Machine.I386,
+            _ => throw new InvalidDataException("Unsupported Windows update architecture.")
+        };
+        try
+        {
+            using var input = File.OpenRead(path);
+            using var reader = new PEReader(input);
+            var headers = reader.PEHeaders;
+            var flags = headers.CoffHeader.Characteristics;
+            if (headers.CoffHeader.Machine != expected || (flags & Characteristics.Dll) != 0 ||
+                (flags & Characteristics.ExecutableImage) == 0 ||
+                headers.PEHeader is not { Subsystem: Subsystem.WindowsGui, AddressOfEntryPoint: > 0 })
+                throw new InvalidDataException("The update is not a matching Windows launcher executable.");
+        }
+        catch (BadImageFormatException error)
+        {
+            throw new InvalidDataException("Invalid Windows update executable.", error);
         }
     }
 
@@ -146,7 +200,8 @@ internal static class UpdateInstaller
         var lines = new StringBuilder();
         string assembly = OperatingSystem.IsMacOS() ? "Contents/MacOS/JimmCL.dll" : "JimmCL.dll";
         string fullTarget = Path.GetFullPath(targetPath);
-        var files = Directory.EnumerateFiles(payloadRoot, "*", SearchOption.AllDirectories)
+        IEnumerable<string> files = OperatingSystem.IsWindows() ? [launcher] :
+            Directory.EnumerateFiles(payloadRoot, "*", SearchOption.AllDirectories)
             .Select(file => Path.GetRelativePath(payloadRoot, file).Replace('\\', '/'))
             .OrderBy(relative => relative == launcher ? 2 : relative == assembly ? 1 : 0);
         foreach (string relative in files)
@@ -197,7 +252,25 @@ internal static class UpdateInstaller
                 candidate = resolved.FullName;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
-        return Path.GetFullPath(candidate);
+        candidate = Path.GetFullPath(candidate);
+        return OperatingSystem.IsWindows() ? candidate : UnixTargetPath(candidate);
+    }
+
+    // The lite launcher execs the SDK apphost. Always install and verify updates
+    // against the public entry point shared with self-contained packages.
+    internal static string UnixTargetPath(string process)
+    {
+        if (Path.GetFileName(process) != "JimmCL.native") return process;
+        string launcher = Path.Combine(Path.GetDirectoryName(process)!, "JimmCL");
+        if (OperatingSystem.IsMacOS() && !IsPackagedTarget(launcher))
+            throw new IOException("The JimmCL app bundle is incomplete.");
+        foreach (string path in new[] { process, launcher, launcher + ".dll", launcher + ".portable.json" })
+        {
+            var file = new FileInfo(path);
+            if (!file.Exists || file.LinkTarget is not null || file.Length == 0)
+                throw new IOException("The JimmCL lite package is incomplete or contains a link.");
+        }
+        return launcher;
     }
 
     private static async Task<string> DownloadChecksumAsync(DesktopContext context, UpdateCandidate candidate,
@@ -290,9 +363,11 @@ internal static class UpdateInstaller
         return memory.ToArray();
     }
 
-    private static async Task<(string PayloadRoot, string LauncherRelative)> ExtractAsync(string archivePath,
+    internal static async Task<(string PayloadRoot, string LauncherRelative)> ExtractAsync(string archivePath,
         string payloadDirectory, string targetPath, CancellationToken ct)
     {
+        if (OperatingSystem.IsWindows())
+            throw new InvalidDataException("Windows updates require an EXE, not an archive.");
         Directory.CreateDirectory(payloadDirectory);
         string rootFull = Path.GetFullPath(payloadDirectory)
             .TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar) + Path.DirectorySeparatorChar;
@@ -416,10 +491,18 @@ internal static class UpdateInstaller
         {
             string launcherPath = Path.Combine(payloadRoot,
                 launcher.Replace('/', Path.DirectorySeparatorChar));
-            if (File.Exists(launcherPath))
+            if (File.Exists(launcherPath)) MakeExecutable(launcherPath);
+            if (packaged && relativeFiles.Contains(launcher + ".native"))
             {
-                var mode = File.GetUnixFileMode(launcherPath);
-                File.SetUnixFileMode(launcherPath,
+                string native = launcherPath + ".native";
+                UnixTargetPath(native);
+                MakeExecutable(native);
+            }
+
+            static void MakeExecutable(string path)
+            {
+                var mode = File.GetUnixFileMode(path);
+                File.SetUnixFileMode(path,
                     mode | UnixFileMode.UserExecute | UnixFileMode.GroupExecute | UnixFileMode.OtherExecute);
             }
         }
@@ -510,14 +593,46 @@ internal static class UpdateInstaller
 
     public static bool VerifyStaged(StagedUpdate update, out string reason)
     {
+        if (LaunchPolicy.OnlineOnly)
+        {
+            reason = UpdatesDisabled;
+            return false;
+        }
         try
         {
-            string currentAssembly = Path.Combine(Path.GetDirectoryName(update.TargetPath)!, "JimmCL.dll");
-            bool assemblyMatches = update.OldAssemblyHash == "-"
-                ? !File.Exists(currentAssembly)
-                : File.Exists(currentAssembly) && HashFile(currentAssembly) == update.OldAssemblyHash;
-            if (TargetRoot(ResolveTargetPath()) != update.TargetRoot || !assemblyMatches ||
-                HashFile(Path.Combine(update.Directory, "files.txt")) != update.PlanHash)
+            string target = ResolveTargetPath();
+            string plan = Path.Combine(update.Directory, "files.txt");
+            if (OperatingSystem.IsWindows())
+            {
+                // Never apply a file list from a multi-file package to a Windows install.
+                if (target != update.TargetPath || !target.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) ||
+                    !update.ArchiveName.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) ||
+                    update.LauncherRelative != Path.GetFileName(target) ||
+                    update.PayloadRoot != Path.Combine(update.Directory, "payload") ||
+                    update.ArchivePath != LauncherSourcePath(update) ||
+                    update.NewTargetSize != update.ArchiveSize || update.NewTargetHash != update.ArchiveSha256 ||
+                    File.GetAttributes(update.PayloadRoot).HasFlag(FileAttributes.ReparsePoint) ||
+                    File.GetAttributes(update.ArchivePath).HasFlag(FileAttributes.ReparsePoint) ||
+                    Directory.EnumerateFileSystemEntries(update.PayloadRoot).Count() != 1 ||
+                    File.ReadAllText(plan) != $"{update.NewTargetHash}|{update.OldTargetHash}|644|{update.LauncherRelative}\n")
+                {
+                    reason = "Unexpected Windows update layout.";
+                    return false;
+                }
+            }
+            else
+            {
+                string currentAssembly = Path.Combine(Path.GetDirectoryName(update.TargetPath)!, "JimmCL.dll");
+                bool assemblyMatches = update.OldAssemblyHash == "-"
+                    ? !File.Exists(currentAssembly)
+                    : File.Exists(currentAssembly) && HashFile(currentAssembly) == update.OldAssemblyHash;
+                if (!assemblyMatches)
+                {
+                    reason = "Launcher assembly changed.";
+                    return false;
+                }
+            }
+            if (TargetRoot(target) != update.TargetRoot || HashFile(plan) != update.PlanHash)
             {
                 reason = "Launcher or update file list changed.";
                 return false;
@@ -582,7 +697,7 @@ internal static class UpdateInstaller
             reason = "";
             return true;
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
         {
             reason = ex.Message;
             return false;
@@ -594,11 +709,21 @@ internal static class UpdateInstaller
 
     public static bool LaunchInstaller(StagedUpdate update, out string? error)
     {
+        if (LaunchPolicy.OnlineOnly)
+        {
+            error = UpdatesDisabled;
+            return false;
+        }
         try
         {
             ProcessStartInfo info;
             if (OperatingSystem.IsWindows())
             {
+                if (!VerifyStaged(update, out string reason))
+                {
+                    error = reason;
+                    return false;
+                }
                 string helper = Path.Combine(update.Directory, "install-after-exit.ps1");
                 using var owner = Process.GetCurrentProcess();
                 string script = BuildPowerShellInstaller(update, owner.Id,
@@ -606,7 +731,7 @@ internal static class UpdateInstaller
                 File.WriteAllText(helper, script, new UTF8Encoding(true));
                 string system = Environment.GetFolderPath(Environment.SpecialFolder.System);
                 string powershell = Path.Combine(system, @"WindowsPowerShell\v1.0\powershell.exe");
-                if (!File.Exists(powershell)) powershell = "powershell.exe";
+                if (!File.Exists(powershell)) throw new FileNotFoundException("Windows PowerShell was not found.");
                 info = new ProcessStartInfo
                 {
                     FileName = powershell,
@@ -658,11 +783,9 @@ internal static class UpdateInstaller
 
     private static string BuildPowerShellInstaller(StagedUpdate update, int ownerId, long ownerTicks, string helper)
     {
-        string Q(string value) => "'" + value.Replace("'", "''") + "'";
-        string backupDirectory = Path.Combine(update.Directory, "backup");
-        string launcherSource = LauncherSourcePath(update);
+        // Encode file names as data. Even smart quotes are PowerShell string delimiters.
+        string Q(string value) => $"[Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('{Convert.ToBase64String(Encoding.UTF8.GetBytes(value))}'))";
         string backupExecutable = Path.Combine(update.Directory, "previous-" + Path.GetFileName(update.TargetPath));
-        string targetDirectory = update.TargetRoot;
         return $$"""
 $ErrorActionPreference='Stop'
 function Digest([string]$file) {
@@ -671,94 +794,63 @@ function Digest([string]$file) {
     try { return [BitConverter]::ToString($sha.ComputeHash($stream)).Replace('-','').ToLowerInvariant() }
     finally { $sha.Dispose(); $stream.Dispose() }
 }
+function Assert-JimmFile([string]$file, [long]$length, [string]$hash) {
+    $info = [IO.FileInfo]::new($file)
+    if (!$info.Exists -or ($info.Attributes -band [IO.FileAttributes]::ReparsePoint) -or
+        $info.Length -ne $length -or (Digest $file) -ne $hash) { throw 'Update file changed.' }
+}
 $staged = {{Q(update.ArchivePath)}}
 $stagedDir = {{Q(update.Directory)}}
-$payloadRoot = {{Q(update.PayloadRoot)}}
-$launcherSource = {{Q(launcherSource)}}
 $target = {{Q(update.TargetPath)}}
-$targetDir = {{Q(targetDirectory)}}
+$targetDir = [IO.Path]::GetDirectoryName($target)
 $backupExe = {{Q(backupExecutable)}}
-$backupDir = {{Q(backupDirectory)}}
 $oldHash = {{Q(update.OldTargetHash)}}
 $newHash = {{Q(update.NewTargetHash)}}
 $oldSize = {{update.OldTargetSize.ToString(CultureInfo.InvariantCulture)}}
 $newSize = {{update.NewTargetSize.ToString(CultureInfo.InvariantCulture)}}
-$archiveHash = {{Q(update.ArchiveSha256)}}
-$archiveSize = {{update.ArchiveSize.ToString(CultureInfo.InvariantCulture)}}
 $ownerId = {{ownerId.ToString(CultureInfo.InvariantCulture)}}
 $ownerTicks = {{ownerTicks.ToString(CultureInfo.InvariantCulture)}}
 $helper = {{Q(helper)}}
-$planPath = Join-Path $stagedDir 'files.txt'
 $planHash = {{Q(update.PlanHash)}}
-$backupMap = [Collections.Generic.List[object]]::new()
 $updateLock = $null
 $temp = $null
-function Assert-JimmTarget([string]$destination,[string]$expected) {
-    if ($expected -eq '-') {
-        if (Test-Path -LiteralPath $destination) { throw 'An update target appeared after staging.' }
-    } elseif (-not [IO.File]::Exists($destination) -or (Digest $destination) -ne $expected) {
-        throw 'An update target changed after staging.'
-    }
-}
+$replaced = $false
 try {
     $owner = Get-Process -Id $ownerId -ErrorAction SilentlyContinue
     if ($owner -and $owner.StartTime.ToUniversalTime().Ticks -eq $ownerTicks) { $owner.WaitForExit() }
-    $lockPath = Join-Path $targetDir '.jimmcl-update.lock'
-    $updateLock = [IO.File]::Open($lockPath,[IO.FileMode]::OpenOrCreate,[IO.FileAccess]::ReadWrite,[IO.FileShare]::None)
-    if ((Get-Item -LiteralPath $staged).Length -ne $archiveSize -or (Digest $staged) -ne $archiveHash) { throw 'Staged archive changed' }
-    if ((Get-Item -LiteralPath $target).Length -ne $oldSize -or (Digest $target) -ne $oldHash) { throw 'Launcher changed while waiting' }
-    if ((Get-Item -LiteralPath $launcherSource).Length -ne $newSize -or (Digest $launcherSource) -ne $newHash) { throw 'Staged launcher changed' }
-    if ((Digest $planPath) -ne $planHash) { throw 'Staged file list changed' }
-    $plan = foreach ($line in [IO.File]::ReadAllLines($planPath,[Text.Encoding]::UTF8)) {
-        $incoming, $previous, $mode, $relative = $line.Split('|')
-        $source = [IO.Path]::Combine($payloadRoot,$relative)
-        $destination = [IO.Path]::Combine($targetDir,$relative)
-        Assert-JimmTarget $destination $previous
-        if ((Digest $source) -ne $incoming) { throw 'Update payload changed.' }
-        [pscustomobject]@{ Source=$source; Destination=$destination; Backup=[IO.Path]::Combine($backupDir,$relative);
-            Previous=$previous; Incoming=$incoming }
-    }
-    [IO.File]::Copy($target,$backupExe,$true)
-    if ((Digest $backupExe) -ne $oldHash) { throw 'Rollback copy verification failed' }
-    foreach ($entry in $plan) {
-        $destination = $entry.Destination
-        Assert-JimmTarget $destination $entry.Previous
-        if ($entry.Incoming -eq $entry.Previous) { continue }
-        [IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($destination)) | Out-Null
-        $temp = $destination + '.jimmcl-update-' + [Guid]::NewGuid().ToString('N')
-        [IO.File]::Copy($entry.Source,$temp,$false)
-        if ((Digest $temp) -ne $entry.Incoming) { throw 'Replacement copy hash mismatch' }
-        if ($entry.Previous -ne '-') {
-            [IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($entry.Backup)) | Out-Null
-            [IO.File]::Copy($destination,$entry.Backup,$false)
-            if ((Digest $entry.Backup) -ne $entry.Previous) { throw 'An update target changed while backing up' }
-            Assert-JimmTarget $destination $entry.Previous
-            [IO.File]::Replace($temp,$destination,$null,$true)
-        } else {
-            [IO.File]::Move($temp,$destination)
-        }
-        $backupMap.Add($entry)
-        $temp = $null
-    }
-    foreach ($entry in $plan) { Assert-JimmTarget $entry.Destination $entry.Incoming }
-    Remove-Item -LiteralPath $payloadRoot -Recurse -Force -ErrorAction SilentlyContinue
+    $lockPath = [IO.Path]::Combine($targetDir,'.jimmcl-exe-update.lock')
+    $updateLock = [IO.FileStream]::new($lockPath,[IO.FileMode]::CreateNew,[IO.FileAccess]::ReadWrite,
+        [IO.FileShare]::None,4096,[IO.FileOptions]::DeleteOnClose)
+    if ((Digest ([IO.Path]::Combine($stagedDir,'files.txt'))) -ne $planHash) { throw 'Staged file list changed.' }
+    Assert-JimmFile $staged $newSize $newHash
+    Assert-JimmFile $target $oldSize $oldHash
+    [IO.File]::Copy($target,$backupExe,$false)
+    Assert-JimmFile $backupExe $oldSize $oldHash
+
+    # File.Replace must use the target volume, even if the staging area is on another drive.
+    $temp = [IO.Path]::Combine($targetDir,'.jimmcl-' + [Guid]::NewGuid().ToString('N'))
+    $previous = $temp + '.previous'
+    [IO.File]::Copy($staged,$temp,$false)
+    Assert-JimmFile $temp $newSize $newHash
+    Assert-JimmFile $target $oldSize $oldHash
+    [IO.File]::Replace($temp,$target,$previous,$true)
+    $replaced = $true
+    Assert-JimmFile $previous $oldSize $oldHash
+    Assert-JimmFile $target $newSize $newHash
+    $replaced = $false
+    Remove-Item -LiteralPath $previous -Force -ErrorAction SilentlyContinue
     Remove-Item -LiteralPath $staged -Force -ErrorAction SilentlyContinue
     Remove-Item -LiteralPath $helper -Force -ErrorAction SilentlyContinue
 } catch {
     $message = $_.Exception.Message
-    for ($i = $backupMap.Count - 1; $i -ge 0; $i--) {
-        $entry = $backupMap[$i]
+    if ($replaced) {
         try {
-            # A separate writer owns any destination that no longer matches our replacement.
-            if (-not [IO.File]::Exists($entry.Destination) -or (Digest $entry.Destination) -ne $entry.Incoming) { continue }
-            if ($entry.Previous -eq '-') {
-                [IO.File]::Delete($entry.Destination)
-            } elseif ([IO.File]::Exists($entry.Backup) -and (Digest $entry.Backup) -eq $entry.Previous) {
-                [IO.File]::Copy($entry.Backup,$entry.Destination,$true)
-            }
-        } catch { $message += " Rollback failed for " + $entry.Destination }
+            # Do not overwrite a subsequent writer's version. Keep the displaced file on any conflict.
+            Assert-JimmFile $target $newSize $newHash
+            [IO.File]::Replace($previous,$target,$temp,$true)
+        } catch { $message += " Rollback failed for " + $target }
     }
-    [IO.File]::WriteAllText((Join-Path $stagedDir 'update-error.txt'), $message, [Text.Encoding]::UTF8)
+    [IO.File]::WriteAllText([IO.Path]::Combine($stagedDir,'update-error.txt'),$message,[Text.Encoding]::UTF8)
     exit 1
 } finally {
     if ($temp) { Remove-Item -LiteralPath $temp -Force -ErrorAction SilentlyContinue }
@@ -942,6 +1034,7 @@ exit 0
 
     internal static void TryDeleteDirectory(string path)
     {
+        if (LaunchPolicy.OnlineOnly) return;
         try
         {
             if (Directory.Exists(path)) Directory.Delete(path, true);

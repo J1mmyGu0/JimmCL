@@ -15,7 +15,7 @@ using JimmCL.Desktop.ResourcesUi;
 internal static class VersionFlowChecks
 {
     // Exercise the real sidebar and pane host with offline fixtures. No
-    // component is expanded, and neither export nor modification is submitted.
+    // component catalog is fetched, and neither export nor modification is submitted.
     public static void Run(MainWindow w, double scale, bool motion, Action<string> capture, Action<int> pump,
         Action<Button> click, Action<bool, string> require)
     {
@@ -167,7 +167,13 @@ internal static class VersionFlowChecks
             Switch("Mod 管理", () => Has("全部 (2)") && Has("Fabric API"));
             require(!ReferenceEquals(initialItems, ModList().ItemsSource),
                 "new jar was missing after a background directory change");
+            // A second active copy must not block the editor or take precedence based on its filename.
+            string older = Path.Combine(root, "mods", "z-fabric-api-older.jar");
+            using (var jar = ZipFile.Open(older, ZipArchiveMode.Create))
+            using (var file = new StreamWriter(jar.CreateEntry("fabric.mod.json").Open()))
+                file.Write("""{"id":"fabric-api","name":"Fabric API","version":"0.99.2+26.3"}""");
             Switch("修改", () => Has("0.20.1") && Has("0.170.1"));
+            require(!Has("0.99.2+26.3") && File.Exists(older), "the editor selects the latest API and preserves the other copy");
             apply = Visible<Button>(right).Single(b => Label(b) == "开始修改");
             require(!apply.IsEnabled, "existing local Fabric profile should be unchanged");
             require(Visible<TextBlock>(right).Count(t => t.Text == "与 Fabric 不兼容" &&
@@ -187,6 +193,7 @@ internal static class VersionFlowChecks
             Switch("导出", () => Visible<Button>(right).Any(b => Label(b) == "开始导出"));
             require(Visible<CheckBox>(right).Any(c => AutomationProperties.GetName(c) == "Mod" && c.IsChecked == true),
                 "Fabric export did not find the mod in the same isolated instance");
+            NeoForgeOptiFineChecks.Run(w,right,descriptor,Switch,motion,pump,capture,require);
         }
         finally
         {

@@ -6,6 +6,7 @@ using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Avalonia.Media.Imaging;
 using JimmCL.Desktop.Motion;
 using D = JimmCL.Desktop.ResourcesUi.DownloadStyle;
 
@@ -58,11 +59,35 @@ internal sealed class LocalModRow : Grid
         this.item = item;
         Height = RowHeight;
         back.RenderTransform = scale;
+        var image = D.Icon("Icons/NoIcon",34);
+        image.Name = "ImgModIcon";
+        var placeholder = image.Source;
         var logo = new Border
         {
             Name = "PathLogo", Width = 34, Height = 34, CornerRadius = new(6), ClipToBounds = true,
-            VerticalAlignment = VerticalAlignment.Center, Child = D.Icon("Icons/NoIcon", 34)
+            VerticalAlignment = VerticalAlignment.Center, Child = image
         };
+        CancellationTokenSource? iconRequest = null;
+        Bitmap? displayed = null;
+        async Task ShowIcon()
+        {
+            using var request = new CancellationTokenSource();
+            iconRequest = request;
+            try
+            {
+                var png = await item.ReadIconAsync(request.Token);
+                if (png == null || iconRequest != request) return;
+                using var input = new MemoryStream(png,false);
+                displayed = new Bitmap(input);
+                image.Source = displayed;
+            }
+            catch (OperationCanceledException) when (request.IsCancellationRequested) { }
+            catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or IOException)
+            {
+                // Keep the default image if the platform cannot decode this thumbnail.
+            }
+            finally { if (iconRequest == request) iconRequest = null; }
+        }
         Add(logo, 1, 1, 2);
         if (!item.Enabled)
         {
@@ -81,7 +106,7 @@ internal sealed class LocalModRow : Grid
         if (!item.Enabled) title.TextDecorations = TextDecorations.Strikethrough;
         var sub = D.Caption("  |  " + item.Version, 12);
         sub.Name = "LabSubtitle";
-        sub.Opacity = .4;
+        sub.Classes.Add("versionNote");
         sub.VerticalAlignment = VerticalAlignment.Bottom;
         sub.IsVisible = item.Version.Length > 0;
         var heading = new DockPanel { LastChildFill = true };
@@ -167,8 +192,17 @@ internal sealed class LocalModRow : Grid
             back.BorderBrush = Ink("ColorBrush6");
             mark.Background = Ink("ColorBrush3");
             SetSelected(item.Selected, false);
+            if (item.IconEntries.Length > 0) _ = ShowIcon();
         };
-        DetachedFromVisualTree += (_, _) => { hoverTrack++; selectionTrack++; hovered = pressed = false; };
+        DetachedFromVisualTree += (_, _) =>
+        {
+            hoverTrack++; selectionTrack++; hovered = pressed = false;
+            iconRequest?.Cancel();
+            iconRequest = null;
+            image.Source = placeholder;
+            displayed?.Dispose();
+            displayed = null;
+        };
     }
 
     private static Button Icon(string tip, string path, Action click, double scale = 1)

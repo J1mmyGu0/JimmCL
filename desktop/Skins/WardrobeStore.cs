@@ -21,7 +21,7 @@ internal sealed class WardrobeStore(DesktopContext context)
     private static readonly object Sync = new();
     private static readonly UTF8Encoding Utf8 = new(encoderShouldEmitUTF8Identifier: false);
 
-    public string Folder => Path.GetFullPath(Path.Combine(context.Data, "skins"));
+    public string Folder { get; } = LegacyDirectories.Resolve(context.Data, "skins");
 
     public static async Task<byte[]> ReadPngAsync(string path, CancellationToken ct)
     {

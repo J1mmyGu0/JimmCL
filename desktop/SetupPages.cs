@@ -359,11 +359,12 @@ public sealed partial class MainWindow
             (T("进程优先级","Process priority","處理程序優先權"),priority),
             (T("窗口大小","Window size","視窗大小"),resolution));
         var optionsCard = SetupCard(T("启动选项", "Launch options", "啟動選項"), launchGrid, new Thickness(25, 40, 25, 25));
-        var skinButtons = SetupButtons(
-            ActionButton(T("更改皮肤", "Change skin", "更改皮膚"), OpenWardrobe),
+        var changeSkin = ActionButton(T("更改皮肤", "Change skin", "更改皮膚"), OpenWardrobe);
+        var skinButtons = LaunchPolicy.OnlineOnly ? SetupButtons(changeSkin) : SetupButtons(changeSkin,
             Click(T("重置皮肤", "Reset skin", "重設皮膚"), () => { ctx.OfflineSkinPath = ""; cached.Remove("home"); }));
         skinButtons.Margin = new Thickness(25, 0, 25, 20);
-        var skinCard = MyCard.Collapsible(T("离线皮肤", "Offline skin", "離線皮膚"),skinButtons);
+        var skinCard = MyCard.Collapsible(LaunchPolicy.OnlineOnly ? T("皮肤衣柜", "Wardrobe", "皮膚衣櫃")
+            : T("离线皮肤", "Offline skin", "離線皮膚"),skinButtons);
         var change = InstallTransition.DownloadButton(T("版本独立设置","Version settings","版本獨立設定"),
             "M73 584L920 584 608 896C579 925 579 972 608 1001 637 1030 683 1030 712 1001L1149 565C1164 550 1170 531 1170 511 1170 492 1164 472 1149 457L712 21C683-7 637-7 608 21 579 50 579 97 608 126L920 438 73 438C33 438 0 471 0 511 0 551 33 584 73 584Z");
         change.Name = "BtnSwitch";
@@ -612,6 +613,13 @@ public sealed partial class MainWindow
             {
                 if (radio.IsChecked != true || S.Theme == id) return;
                 S.Theme = id;
+                if (S.CommunityTheme is { } appearance)
+                {
+                    appearance.BaseTheme = id;
+                    ctx.Save();
+                    ReloadSetup();
+                    return;
+                }
                 ctx.Save();
                 // Keep the live controls and scroll offset. Rebuilding font pickers during
                 // selection can dispatch another selection change while still in Click.
@@ -679,7 +687,7 @@ public sealed partial class MainWindow
                 ActionButton(T("刷新背景音乐","Refresh music","重新整理背景音樂"),playlist.RefreshDirectory),
                 Click(T("管理本地音乐","Local music","管理本機音樂"),
                 () => ShowDetail(T("背景音乐","Background music","背景音樂"),playlist.Panel()))),new Thickness(25,42,25,20));
-        return SetupScroll(25,general,fontCard,image,music,LogoSettings(),HomeSettings(),FeatureHidingCard());
+        return SetupScroll(25,general,GlassSettings(),LayoutOptions(),fontCard,image,music,LogoSettings(),HomeSettings(),FeatureHidingCard());
     }
 
     // Draw the active track up to the thumb centre. The track buttons
@@ -772,9 +780,27 @@ public sealed partial class MainWindow
     {
         // PageSetupSystem.xaml.vb currently uses the same hint for both buttons.
         void Pending() => Report(T("该功能尚在开发中！","This feature is still under development!","此功能尚在開發中！"));
-        var launcher = SetupCard(T("启动器", "Launcher", "啟動器"),SetupButtons(
-            Click(T("导出设置", "Export settings", "匯出設定"),Pending),
-            Click(T("导入设置", "Import settings", "匯入設定"),Pending)),new Thickness(25,40,25,20));
+        var log = Check(T("每次打开 JimmCL 时保存启动日志", "Save a startup log each time JimmCL opens", "每次開啟 JimmCL 時儲存啟動記錄"),S.SaveStartupLog);
+        log.Name = "SaveStartupLog";
+        log.Click += (_,_) => { S.SaveStartupLog = log.IsChecked == true; ctx.Save(); };
+        ToolTip.SetTip(log,T("下次启动生效。每次单独保存一份，关闭后保留已有日志。",
+            "Applies on next start. Each launch creates a new file. Existing logs are kept.",
+            "下次啟動生效。每次單獨儲存一份，關閉後保留已有記錄。"));
+        var openLogs = Click(T("打开日志文件夹","Open log folder","開啟記錄資料夾"), () =>
+        {
+            try { ctx.Open(Directory.CreateDirectory(StartupTrace.LogFolder(ctx.Data)).FullName); }
+            catch (Exception ex) when (ex is UnauthorizedAccessException or IOException)
+            {
+                Report(T("无法打开日志文件夹，请检查读写权限。","Cannot open the log folder. Check permissions.","無法開啟記錄資料夾，請檢查讀寫權限。"),HintKind.Red);
+            }
+        });
+        openLogs.Name = "OpenStartupLogs";
+        var launcher = SetupCard(T("启动器", "Launcher", "啟動器"),new StackPanel { Spacing = 12, Children =
+        {
+            new WrapPanel { ItemSpacing = 15, LineSpacing = 8, Children = { log,openLogs } },
+            SetupButtons(Click(T("导出设置", "Export settings", "匯出設定"),Pending),
+                Click(T("导入设置", "Import settings", "匯入設定"),Pending))
+        }},new Thickness(25,40,25,20));
         var animations = SetupCombo([T("正常","Normal","正常"), T("关闭","Off","關閉")],
             S.Animations ? 0 : 1, i => { S.Animations = i == 0; ReloadSetup(); });
         var pane = SetupRows((T("动画速度", "Animation speed", "動畫速度"), animations));

@@ -2,6 +2,17 @@ namespace JimmCL.Desktop.ResourcesUi;
 
 public sealed partial class ResourcePages
 {
+    private IEnumerable<string> ProjectTags(Project project)
+    {
+        var choices = Categories(project.Kind);
+        foreach (var (name, pair) in choices)
+        {
+            string key = CatalogSearch.Tag(project.Source, pair);
+            if (key.Length > 0 && project.Tags.Contains(key, StringComparer.OrdinalIgnoreCase)) yield return name;
+        }
+        if (project.ShowSource) yield return project.Source.ToString();
+    }
+
     // PageDownload*/Resource/*.xaml uses CurseForge category ID / Modrinth facet.
     private (string Name, string Tag)[] Categories(Kind kind) => kind switch
     {
@@ -124,6 +135,16 @@ public sealed partial class ResourcePages
             (T("原版可用", "Vanilla", "原版可用"), "/vanilla"),
             (T("Iris", "Iris", "Iris"), "/iris"),
             (T("OptiFine", "OptiFine", "OptiFine"), "/optifine"),
+        ],
+        Kind.World =>
+        [
+            (T("冒险", "Adventure", "冒險"), "248/"),
+            (T("建筑", "Creation", "建築"), "249/"),
+            (T("小游戏", "Minigames", "小遊戲"), "250/"),
+            (T("跑酷", "Parkour", "跑酷"), "251/"),
+            (T("解谜", "Puzzles", "解謎"), "252/"),
+            (T("生存", "Survival", "生存"), "253/"),
+            (T("需要 Mod", "Requires mods", "需要 Mod"), "4464/"),
         ],
         _ => []
     };

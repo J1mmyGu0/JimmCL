@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.IO.Compression;
 using System.Security.Cryptography;
 using System.Text.Json.Nodes;
@@ -12,7 +13,7 @@ internal sealed class InstanceEdit
     internal readonly string Root, Id, Folder, Mods;
     internal readonly byte[] Original;
     internal readonly ResourceFile? FabricApi;
-    readonly string? apiHash;
+    readonly List<(string Name, byte[] Hash)> apiFiles = [];
     readonly bool shared;
     readonly Dictionary<string,(long Size, DateTime Modified)> installed;
 
@@ -50,6 +51,7 @@ internal sealed class InstanceEdit
         shared = gameDirectory != Folder;
         Mods = ResourceFiles.Resolve(gameDirectory, "mods");
         installed = Inventory();
+        List<(ResourceFile File, Version? Number, string? Preview)> candidates = [];
         foreach (string name in installed.Keys)
         {
             using var file = File.OpenRead(ResourceFiles.Resolve(Mods, name));
@@ -66,11 +68,33 @@ internal sealed class InstanceEdit
                 // A damaged or unrelated archive isn't an installed component we may replace.
                 continue;
             }
-            if (FabricApi != null) throw new InvalidDataException("Multiple Fabric API versions.");
             file.Position = 0;
-            apiHash = Convert.ToHexString(SHA256.HashData(file));
-            FabricApi = new("local", metadata["version"]?.ToString() ?? name, name, "", file.Length, "", [], [], "", "", []);
+            apiFiles.Add((name, SHA256.HashData(file)));
+            string version = metadata["version"]?.ToString().Trim() ?? "";
+            var item = new ResourceFile("local", version.Length == 0 ? name : version, name, "", file.Length, "", [], [], "", "", []);
+            // The + suffix commonly names the target Minecraft release. It is not
+            // part of the API version, and the jar name is only a display fallback.
+            var parts = version.Split('+', 2)[0].Split('-', 2);
+            string core = parts[0];
+            if (core.StartsWith('v') || core.StartsWith('V')) core = core[1..];
+            Version? number = Version.TryParse(core, out var parsed)
+                ? new Version(parsed.Major, parsed.Minor, Math.Max(0, parsed.Build), Math.Max(0, parsed.Revision)) : null;
+            candidates.Add((item, number, parts.Length == 2 ? parts[1] : null));
         }
+        // Match the loader list's numeric order, preferring a final release over
+        // previews of the same version. Never depend on directory enumeration order.
+        FabricApi = candidates.OrderByDescending(c => c.Number)
+            .ThenBy(c => c.Preview != null)
+            .ThenByDescending(c => c.Preview, StringComparer.Create(CultureInfo.InvariantCulture, CompareOptions.NumericOrdering))
+            .ThenBy(c => c.File.Name, StringComparer.Ordinal)
+            .Select(c => c.File).FirstOrDefault();
+    }
+
+    static void VerifyApi(string path, byte[] hash)
+    {
+        using var stream = File.OpenRead(path);
+        if (!SHA256.HashData(stream).AsSpan().SequenceEqual(hash))
+            throw new IOException("Fabric API changed. Refresh and retry.");
     }
 
     internal string Destination(string name) => ResourceFiles.Resolve(Root, "versions/" + ResourceFiles.Leaf(name));
@@ -108,13 +132,17 @@ internal sealed class InstanceEdit
             if (now.Count != installed.Count || installed.Any(kv => !now.TryGetValue(kv.Key, out var info) || info != kv.Value))
                 throw new IOException("Mod list changed. Refresh and retry.");
         }
-        string? removed = null;
-        if (removeApi && FabricApi != null)
+        if (!rename && files.Count == 0 && (!removeApi || apiFiles.Count == 0) && JsonNode.DeepEquals(metadata, Metadata()))
+            return;
+        // Preflight every copy before changing anything, including copies that
+        // were not chosen for display. Recheck the bytes after each move below.
+        if (removeApi)
         {
-            removed = ResourceFiles.Resolve(Mods, FabricApi.Name);
-            using var stream = File.OpenRead(removed);
-            if (Convert.ToHexString(SHA256.HashData(stream)) != apiHash)
-                throw new IOException("Fabric API changed. Refresh and retry.");
+            foreach (var api in apiFiles)
+            {
+                ct.ThrowIfCancellationRequested();
+                VerifyApi(ResourceFiles.Resolve(Mods, api.Name), api.Hash);
+            }
         }
         if (rename && metadata["inheritsFrom"] == null && metadata["clientVersion"] == null && Version.TryParse(Id, out _))
             metadata["clientVersion"] = Id;
@@ -133,12 +161,15 @@ internal sealed class InstanceEdit
         try
         {
             ct.ThrowIfCancellationRequested();
-            if (removed != null)
+            if (removeApi)
             {
-                string archived = Path.Combine(backup, Path.GetFileName(removed));
-                Move(removed, archived);
-                using var verify = File.OpenRead(archived);
-                if (Convert.ToHexString(SHA256.HashData(verify)) != apiHash) throw new IOException("Fabric API changed.");
+                foreach (var api in apiFiles)
+                {
+                    ct.ThrowIfCancellationRequested();
+                    string archived = Path.Combine(backup, api.Name);
+                    Move(ResourceFiles.Resolve(Mods, api.Name), archived);
+                    VerifyApi(archived, api.Hash);
+                }
             }
             if (files.Count != 0)
             {

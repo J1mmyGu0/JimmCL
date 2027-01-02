@@ -14,7 +14,7 @@ namespace JimmCL.Desktop.ResourcesUi;
 
 public sealed partial class ResourcePages
 {
-    private string? searchForInstance;
+    private readonly Dictionary<Kind, string> pendingSearches = new();
     private ResourceFiles.ModSnapshot? lastMods;
     private DesktopContext.InstanceLocation lastModTarget;
     private ModScan? preparedMods;
@@ -439,7 +439,7 @@ public sealed partial class ResourcePages
                 string question = action == ModAction.Remove
                     ? T("将所选 Mod 移至备份目录？", "Move the selected mods to backup?", "將所選 Mod 移至備份目錄？")
                     : T("更新所选 Mod 并保留旧版？", "Update selected mods and retain backups?", "更新所選 Mod 並保留舊版？");
-                if (!await context.ConfirmAsync(question + "\n" + string.Join("\n", selected.Take(6).Select(x => x.Name)) +
+                if (!await context.WarnAsync(question + "\n" + string.Join("\n", selected.Take(6).Select(x => x.Name)) +
                     (selected.Length > 6 ? $"\n… +{selected.Length - 6}" : ""))) return;
             }
 
@@ -587,7 +587,7 @@ public sealed partial class ResourcePages
         });
         void DownloadNew()
         {
-            searchForInstance = search.Text?.Trim() ?? "";
+            pendingSearches[Kind.Mod] = search.Text?.Trim() ?? "";
             context.Navigate("browse");
         }
         void SelectAll()

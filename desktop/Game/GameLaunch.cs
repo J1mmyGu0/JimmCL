@@ -55,9 +55,12 @@ public sealed partial class GameEngine
 
             Begin(LaunchStepId.Login);
             var account = await resolveAccount(ct).ConfigureAwait(false);
+            LaunchPolicy.RequireOnline(account);
             if (string.IsNullOrWhiteSpace(account.Name) || string.IsNullOrWhiteSpace(account.Uuid))
                 throw new ArgumentException("Select a player profile.", nameof(resolveAccount));
+#if !JIMMCL_ONLINE_ONLY
             var authentication = await AuthenticationArgumentsAsync(account, ct).ConfigureAwait(false);
+#endif
             run.Complete(LaunchStepId.Login);
 
             Begin(LaunchStepId.Files);
@@ -67,7 +70,6 @@ public sealed partial class GameEngine
             string folder = options.Isolate ? VersionDirectory(id) : home;
             natives = Path.Combine(home, "bin", "JimmCL-" + Guid.NewGuid().ToString("N"));
             string logs = Directory.CreateDirectory(Path.Combine(folder, "logs")).FullName;
-            string logPath = Path.Combine(logs, $"JimmCL-{DateTime.Now:yyyyMMdd-HHmmss-fff}.log");
 
             Begin(LaunchStepId.Arguments);
             if (options.OptimizeMemory)
@@ -81,7 +83,9 @@ public sealed partial class GameEngine
             }
             options = options with { GameInfo = LaunchText(options.GameInfo, id, minecraft, account.Name, DateTime.Now) };
             var args = BuildArguments(game, id, folder, natives, account, options);
+#if !JIMMCL_ONLINE_ONLY
             args.InsertRange(0, authentication);
+#endif
             // A single long Windows command line can exceed CreateProcess' limit with modded classpaths.
             if (OperatingSystem.IsWindows() && game.Major >= 9 && args.Sum(item => item.Length + 3) > 30000)
             {
@@ -115,9 +119,15 @@ public sealed partial class GameEngine
                 UseShellExecute = false, WorkingDirectory = folder, CreateNoWindow = true,
                 RedirectStandardError = true, RedirectStandardOutput = true
             };
+            // Catalogue credentials belong to the launcher, not to the game or its mods.
+            start.Environment.Remove("JIMMCL_CURSEFORGE_API_KEY");
+            start.Environment.Remove("JIMMCL_BUILDER_MOD_API_KEY");
             foreach (string argument in args) start.ArgumentList.Add(argument);
             progress.Report($"{id} · Java {game.Major}");
+            if (run.ValidateFriendConnection != null)
+                await run.ValidateFriendConnection().ConfigureAwait(false);
             ct.ThrowIfCancellationRequested();
+            var startedUtc = DateTime.UtcNow;
             process = Process.Start(start) ?? throw new InvalidOperationException("Java did not start.");
             if (options.GamePriority is 0 or 2)
             {
@@ -127,7 +137,10 @@ public sealed partial class GameEngine
                     progress.Report("Java · " + ex.Message);
                 }
             }
-            _ = FollowGameAsync(process, logPath, natives, account.AccessToken);
+            run.World = new LanWorld(process);
+            string logPath = Path.Combine(logs, $"JimmCL-{DateTime.Now:yyyyMMdd-HHmmss-fff}-{process.Id}.log");
+            var drain = FollowGameAsync(process, logPath, natives, account.AccessToken, run.World);
+            run.Diagnostics = new CrashSession(folder,startedUtc,process.Id,logPath,drain,minecraft,loader).Track();
             run.Complete(LaunchStepId.StartProcess);
 
             Begin(LaunchStepId.WaitWindow);
@@ -137,18 +150,21 @@ public sealed partial class GameEngine
             run.Complete(LaunchStepId.WaitWindow);
 
             Begin(LaunchStepId.End);
+            run.StartedGame = (minecraft, loader);
             run.Complete(LaunchStepId.End);
             return process;
         }
         catch (OperationCanceledException)
         {
+            run.Diagnostics?.Untrack();
             run.Cancel();
             if (!windowSeen) StopUnlaunchedProcess(process);
             if (process is null && natives is not null) CleanupNatives(natives);
             throw;
         }
-        catch
+        catch (Exception error)
         {
+            if (error is not GameWindowExit) run.Diagnostics?.Untrack();
             run.Fail();
             if (!windowSeen) StopUnlaunchedProcess(process);
             if (process is null && natives is not null) CleanupNatives(natives);
@@ -167,8 +183,7 @@ public sealed partial class GameEngine
             ct.ThrowIfCancellationRequested();
             process.Refresh();
             if (process.HasExited)
-                throw new InvalidOperationException(
-                    $"Minecraft exited before a game window appeared (exit code {process.ExitCode}).");
+                throw new GameWindowExit(process.ExitCode);
             if (supportsWindowHandle && process.MainWindowHandle != IntPtr.Zero) return;
             if (Stopwatch.GetElapsedTime(started) >= timeout) return;
             await Task.Delay(150, ct).ConfigureAwait(false);
@@ -204,7 +219,7 @@ public sealed partial class GameEngine
             ["classpath"] = classpath, ["classpath_separator"] = Path.PathSeparator.ToString(),
             ["library_directory"] = Libraries, ["libraries_directory"] = Libraries,
             ["primary_jar"] = game.Client, ["launcher_name"] = "JimmCL",
-            ["launcher_version"] = typeof(GameEngine).Assembly.GetName().Version?.ToString() ?? "1.0.0",
+            ["launcher_version"] = JimmCL.Desktop.Updates.UpdateReleaseParser.CurrentVersion(),
             ["version_name"] = id, ["version_type"] = options.GameInfo,
             ["game_directory"] = folder, ["assets_root"] = Assets, ["assets_index_name"] = game.AssetId,
             ["game_assets"] = Path.Combine(Assets, "virtual", game.AssetId),
@@ -215,6 +230,7 @@ public sealed partial class GameEngine
             ["clientid"] = account.ClientId, ["client_id"] = account.ClientId,
             ["user_properties"] = "{}", ["profile_properties"] = "{}",
             ["resolution_width"] = options.Width.ToString(), ["resolution_height"] = options.Height.ToString(),
+            ["quickPlaySingleplayer"] = options.World ?? "",
             ["quickPlayMultiplayer"] = address, ["quickPlayPath"] = Path.Combine(folder, "quickPlay", "log.json"),
             ["path"] = game.Logging ?? ""
         };
@@ -261,6 +277,7 @@ public sealed partial class GameEngine
             else args.AddRange(["--server", server, "--port", port.ToString()]);
         }
         args.AddRange(SplitArguments(options.ExtraGame));
+        if (options.World is { Length: > 0 } world) SelectLocalWorld(args,folder,world);
         return jvm.Append(main).Concat(args).Select(Expand).ToList();
     }
 
@@ -315,6 +332,26 @@ public sealed partial class GameEngine
             File.WriteAllText(path, updated);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+    }
+
+    internal static void SelectLocalWorld(List<string> args, string folder, string world)
+    {
+        ResourcesUi.ResourceFiles.Leaf(world);
+        if (!File.Exists(Path.Combine(ResourcesUi.ResourceFiles.Resolve(Path.Combine(folder,"saves"),world),"level.dat")))
+            throw new FileNotFoundException("Missing level.dat");
+        // An explicit singleplayer selection wins over saved auto-join options.
+        for (int i = args.Count-1; i >= 0; --i)
+        {
+            var flag = args[i];
+            int equals = flag.IndexOf('=');
+            if (equals >= 0) flag = flag[..equals];
+            if (flag is "--quickPlaySingleplayer" or "--quickPlayMultiplayer" or "--quickPlayRealms" or "--server" or "--port")
+            {
+                bool hasValue = equals < 0 && i+1 < args.Count && !args[i+1].StartsWith("--",StringComparison.Ordinal);
+                args.RemoveRange(i,hasValue ? 2 : 1);
+            }
+        }
+        args.AddRange(["--quickPlaySingleplayer","${quickPlaySingleplayer}"]);
     }
 
     private static (string Host, int Port) ServerAddress(string? value, int port)
@@ -372,7 +409,7 @@ public sealed partial class GameEngine
         if (started) yield return token.ToString();
     }
 
-    private static async Task FollowGameAsync(Process process, string logPath, string natives, string accessToken)
+    private static async Task FollowGameAsync(Process process, string logPath, string natives, string accessToken, LanWorld world)
     {
         using var gate = new SemaphoreSlim(1);
         StreamWriter? writer = null;
@@ -380,10 +417,11 @@ public sealed partial class GameEngine
         {
             try { writer = new StreamWriter(logPath, false, Encoding.UTF8) { AutoFlush = true }; }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
-            async Task DrainAsync(StreamReader reader)
+            async Task DrainAsync(StreamReader reader,bool standardError)
             {
                 while (await reader.ReadLineAsync().ConfigureAwait(false) is { } line)
                 {
+                    world.Observe(line,standardError);
                     if (writer is null) continue;
                     if (!string.IsNullOrEmpty(accessToken) && accessToken != "0")
                         line = line.Replace(accessToken, "<redacted>", StringComparison.Ordinal);
@@ -393,7 +431,7 @@ public sealed partial class GameEngine
                     finally { gate.Release(); }
                 }
             }
-            await Task.WhenAll(DrainAsync(process.StandardOutput), DrainAsync(process.StandardError),
+            await Task.WhenAll(DrainAsync(process.StandardOutput,false), DrainAsync(process.StandardError,true),
                 process.WaitForExitAsync()).ConfigureAwait(false);
         }
         catch (Exception e) when (e is IOException or InvalidOperationException) { }

@@ -23,6 +23,11 @@ namespace JimmCL.Desktop;
 
 public sealed partial class MainWindow
 {
+    // Avalonia's Win32 popup width truncation at fractional scaling can make a
+    // wrapped Tooltip move its last glyph to a clipped second line (#23042).
+    // Keep the short version captions on one line.
+    static TextBlock VersionTooltip(string text) => new() { Text = text, TextWrapping = TextWrapping.NoWrap };
+
     // Adapted from PCL-Community/PCL-CE AnimationService/MySkin/MyRadioButton timing
     // behavior, reduced to a frame clock so the launch panel does not need the
     // CE animation infrastructure.
@@ -121,10 +126,25 @@ public sealed partial class MainWindow
     // Returning from another tab during a launch must recover the same run
     // and cancel button. Outside that interval the home page is not cached.
     SplitPage? launchingHome;
+    Func<string,Task>? launchLocalSave;
+    async Task QuickPlaySave(string worldFolder)
+    {
+        if (operation != null || isLaunching || clients.Selected() != null) return;
+        var version = ctx.Version;
+        var folder = Path.TrimEndingDirectorySeparator(Path.GetFullPath(worldFolder));
+        var leaf = ResourcesUi.ResourceFiles.Leaf(Path.GetFileName(folder));
+        bool CurrentSave() => ctx.Version == version && clients.Selected() == null &&
+            ResourcesUi.ResourceFiles.Resolve(Path.Combine(ctx.Instance,"saves"),leaf) == folder &&
+            File.Exists(Path.Combine(folder,"level.dat"));
+        if (!CurrentSave()) throw new IOException(T("存档或游戏版本已变更。","The save or version has changed.","存檔或遊戲版本已變更。"));
+        await Navigate("home");
+        if (current == "home" && CurrentSave() && launchLocalSave != null) await launchLocalSave(leaf);
+    }
     Control Home()
     {
         if (launchingHome != null) return launchingHome;
         var external = clients.Selected();
+        ctx.Accounts.IndependentClient = external != null;
         // Returning home normally needs only one existence check. Do not scan
         // and sort every Java installation when the current client is valid.
         bool unavailable = false;
@@ -146,85 +166,134 @@ public sealed partial class MainWindow
             available ? DisplayName(S.Version,ctx.For(S.Version)) :
             T("未找到可用的游戏版本","No game version found","未找到可用的遊戲版本"));
         var left = new Border { Name = "PanLaunchLeft" };
-        var view = new SplitPage(300,left,CustomHome(),scaleLeft:true);
+        // Keep the login tree attached. Reparenting it clears and reloads the
+        // avatar on both entry to the progress page and return from it.
+        var layers = new Grid { Children = { left } };
+        var compactHost = new Grid { Name = "PanLaunchCompact" };
+        var view = new SplitPage(300,layers,HomeDashboard(),scaleLeft:true,compact:compactHost);
+        CompactLaunch? compact = null;
         var panel = new Grid { Name = "PanInput", RowDefinitions = new("49,*,54,10,35,20"), Margin = new Thickness(20,0) };
         left.Child = panel;
-        var (ms, setMs) = LoginTab("RadioLoginType5",T("正版","Microsoft","正版"),16);
-        var (offline, setOffline) = LoginTab("RadioLoginType0",T("离线","Offline","離線"),13.6);
-        var modes = Line(8,ms,offline);
-        modes.HorizontalAlignment = HorizontalAlignment.Center;
-        modes.Margin = new Thickness(0,22,0,0);
-        var single = ModeSingle("RadioLoginType5",T("第三方登录","Third-party sign-in","第三方登入"));
-        single.HorizontalAlignment = HorizontalAlignment.Center;
-        single.Margin = new Thickness(0,22,0,0);
-        var modeHost = new Grid();
-        modeHost.Children.Add(modes);
-        modeHost.Children.Add(single);
+        bool locked = external == null && ctx.Accounts.ProviderLocked;
+        var modes = new LoginStrip(this,compact:false,allowProvider:external == null && !locked)
+        {
+            Margin = new Thickness(0,22,0,0), IsVisible = !locked
+        };
+        layers.PropertyChanged += (_,e) => { if (e.Property == IsVisibleProperty && !layers.IsVisible) modes.ResetHover(); };
+        var modeHost = new Grid { Children = { modes } };
+        Border? single = null;
+        if (locked)
+        {
+            single = ModeSingle("ServerLogo",T("外置登录","External sign-in","外部登入"));
+            single.HorizontalAlignment = HorizontalAlignment.Center;
+            single.Margin = modes.Margin;
+            modeHost.Children.Add(single);
+        }
         panel.Children.Add(modeHost);
         var profile = new Border { Name = "PanLogin", VerticalAlignment = VerticalAlignment.Center };
         Cell(panel,profile,1);
-        var player = new ComboBox { Name = "ComboName", IsEditable = true, IsTextSearchEnabled = false,
-            HorizontalAlignment = HorizontalAlignment.Stretch, ItemsSource = S.OfflineNames, Text = S.OfflineName,
-            Height = 28, PlaceholderText = T("游戏用户名","Player name","遊戲使用者名稱") };
-        var warning = DownloadStyle.Hint(DownloadStyle.HintText(T(
-            "玩家名如果包含英文、数字、下划线以外的内容，可能会无法进入 Minecraft 1.18 以后的世界！",
-            "Player names containing characters other than letters, digits and underscores may not work in Minecraft 1.18+ worlds.",
-            "玩家名稱如果包含英文、數字、底線以外的內容，可能會無法進入 Minecraft 1.18 以後的世界！")));
-        void UpdateNameHint() => warning.IsVisible = player.Text?.Any(c => !char.IsAsciiLetterOrDigit(c) && c != '_') == true;
-        player.PropertyChanged += (_,e) => { if (e.Property == ComboBox.TextProperty) UpdateNameHint(); };
-        UpdateNameHint();
-        var legacy = Column(warning,Avatar(false),player);
-        legacy.Spacing = 15;
-        legacy.Margin = new Thickness(0,0,0,5);
-        bool provider = ctx.Account.AuthServer != null;
-        // WPF Settings defaults LoginType to Legacy; only an explicit saved
-        // choice (or an existing profile) selects Microsoft on first render.
-        bool microsoft = !provider && (S.PreferMicrosoft ?? ctx.Accounts.HasProfile);
+        ComboBox? player = null;
+        StackPanel? legacy = null;
+        Func<Control>? compactLegacy = null;
+        if (!LaunchPolicy.OnlineOnly)
+        {
+            player = new ComboBox { Name = "ComboName", IsEditable = true, IsTextSearchEnabled = false,
+                HorizontalAlignment = HorizontalAlignment.Stretch, ItemsSource = S.OfflineNames, Text = S.OfflineName,
+                Height = 28, PlaceholderText = T("游戏用户名","Player name","遊戲使用者名稱") };
+            var warning = DownloadStyle.Hint(DownloadStyle.HintText(T(
+                "玩家名如果包含英文、数字、下划线以外的内容，可能会无法进入 Minecraft 1.18 以后的世界！",
+                "Player names containing characters other than letters, digits and underscores may not work in Minecraft 1.18+ worlds.",
+                "玩家名稱如果包含英文、數字、底線以外的內容，可能會無法進入 Minecraft 1.18 以後的世界！")));
+            void UpdateNameHint() => warning.IsVisible = player.Text?.Any(c => !char.IsAsciiLetterOrDigit(c) && c != '_') == true;
+            player.PropertyChanged += (_,e) => { if (e.Property == ComboBox.TextProperty) UpdateNameHint(); };
+            UpdateNameHint();
+            var portrait = Avatar(false);
+            legacy = Column(warning,portrait,player);
+            var small = new Lazy<Control>(() => CompactOffline(view,player,portrait));
+            compactLegacy = () => small.Value;
+            legacy.Spacing = 15;
+            legacy.Margin = new Thickness(0,0,0,5);
+        }
+        bool provider = external == null && ctx.Accounts.SelectedProvider != null;
+        // The online edition ignores the standard edition's saved mode without changing it.
+        bool microsoft = !provider && (LaunchPolicy.OnlineOnly || (S.PreferMicrosoft ?? ctx.Accounts.HasProfile));
         int modeVersion = 0;
         var fadeSlot = new TweenSlot();
-        async Task SwapProfileAsync(int version, Control content)
+        Func<Control> compactProfile = null!;
+        void SetProfile(Control content,Func<Control> small)
+        {
+            profile.Child = content;
+            compactProfile = small;
+            if (compact != null) compact.Profile.Child = small();
+        }
+        async Task SwapProfileAsync(int version, Control content,Func<Control> small)
         {
             await Task.Delay(100);
             if (version != modeVersion) return;
-            profile.Child = content;
+            SetProfile(content,small);
             profile.Opacity = 0;
             await Task.Delay(20);
             if (version != modeVersion) return;
             Tween(profile,fadeSlot,0d,1d,100,0,value => profile.Opacity = value,EaseInCubic);
         }
-        void SelectMode(bool online, bool change)
+        void SelectMode(bool online, bool change, bool externalLogin = false)
         {
             if (change)
             {
                 if (operation != null) return;
-                try { ctx.Accounts.SelectMode(online); }
+                try
+                {
+#if !JIMMCL_ONLINE_ONLY
+                    if (externalLogin) ctx.Accounts.SelectProvider();
+                    else
+#endif
+                    ctx.Accounts.SelectMode(online);
+                }
                 catch (Exception ex) { Report(ex.Message, HintKind.Red); return; }
-                provider = false;
+                provider = externalLogin;
             }
             microsoft = online;
-            setMs(online && !provider,change);
-            setOffline(!online && !provider,change);
-            modes.IsVisible = !provider;
-            single.IsVisible = provider;
-            Control content =
-                provider || (online && ctx.Accounts.HasProfile && S.ProfileName.Length != 0)
-                    ? SignedIn(provider ? ctx.Account.Name : S.ProfileName,!provider)
-                    : online ? MicrosoftLogin() : legacy;
-            if (!change || !S.Animations)
+            modes.Select(online,provider,change);
+            compact?.Modes.Select(online,provider);
+            Control content;
+            Func<Control> small;
+#if !JIMMCL_ONLINE_ONLY
+            if (provider)
+            {
+                content = ProviderLogin(ctx.Accounts.VersionProvider != null);
+                small = () => CompactAction("CompactProviderLogin",T("外置登录","External sign-in","外部登入"),
+                    Glyph("ServerLogo",19), () => { view.SetCollapsed(false); return Task.CompletedTask; });
+            }
+            else
+#endif
+            if (online && ctx.Accounts.HasProfile && S.ProfileName.Length != 0)
+                content = SignedIn(S.ProfileName,true,out small);
+            else if (online || legacy == null || compactLegacy == null)
+                content = MicrosoftLogin(view,out small);
+            else (content,small) = (legacy,compactLegacy);
+            if (!change || !TabMotion)
             {
                 modeVersion++;
+                fadeSlot.Version++;
                 profile.Opacity = 1;
-                profile.Child = content;
+                SetProfile(content,small);
                 return;
             }
             // Adapted from PCL-CE PageLaunchLeft PageChange: fade out 100 ms,
             // swap at 100 ms, fade in 100 ms after a 120 ms delay from start.
             int version = ++modeVersion;
             Tween(profile,fadeSlot,profile.Opacity,0d,100,0,value => profile.Opacity = value,EaseOutCubic);
-            _ = SwapProfileAsync(version,content);
+            _ = SwapProfileAsync(version,content,small);
         }
-        ms.Click += (_,_) => { if (!microsoft) SelectMode(true,true); };
-        offline.Click += (_,_) => { if (microsoft || provider) SelectMode(false,true); };
+        void ChooseMode(bool online)
+        {
+            if (!locked && (provider || online != microsoft)) SelectMode(online,true);
+        }
+        void ChooseProvider()
+        {
+            if (!locked && !provider) SelectMode(false,true,true);
+        }
+        modes.Bind(ChooseMode,ChooseProvider);
         SelectMode(microsoft,false);
         var game = Text(unavailable ? T("选择游戏文件夹","Select game folder","選擇遊戲資料夾") :
             available ? T("启动游戏","Launch game","啟動遊戲") : T("下载游戏","Download game","下載遊戲"));
@@ -232,17 +301,32 @@ public sealed partial class MainWindow
         var version = Text(caption,11);
         version.TextTrimming = TextTrimming.CharacterEllipsis;
         version.TextWrapping = TextWrapping.NoWrap;
-        version.Foreground = Ink("#909090");
+        version.Classes.Add("launchVersion");
         version.HorizontalAlignment = HorizontalAlignment.Center;
         var label = Column(game,version);
         label.Spacing = 2;
-        var launch = ActionButton(game.Text!,async () =>
+        Task StartSelected() => StartGame(null);
+        async Task StartGame(string? world)
         {
             if (!available) { await Navigate(unavailable ? "instances" : "install"); return; }
             if (operation != null || isLaunching) return;
-            if (external?.Kind != "lunar")
+            if (LaunchPolicy.OnlineOnly)
             {
-                if (!provider && !microsoft)
+                if (ctx.Account is not { Type: "msa", AuthServer: null })
+                {
+                    Report(LaunchPolicy.Notice(ctx));
+                    return;
+                }
+            }
+            else if (external?.Kind != "lunar")
+            {
+                if (provider && ctx.Account.AuthServer == null)
+                {
+                    view.SetCollapsed(false);
+                    Report(T("请先登录外置账号。","Sign in with your provider first.","請先登入外部帳號。"));
+                    return;
+                }
+                if (!provider && !microsoft && player != null)
                 {
                     ctx.Accounts.UseOffline(player.Text?.Trim() ?? "");
                 }
@@ -254,21 +338,38 @@ public sealed partial class MainWindow
             }
             await StartFromHome(left,panel,caption,external?.Kind, (ct, run) => external is { } selected
                 ? clients.LaunchSelectedAsync(selected.Kind,ct,run)
-                : Launch(ct,run));
-        },true);
+                : Launch(ct,run,world:world));
+        }
+        var launch = ActionButton(game.Text!,StartSelected,true);
+        left.AttachedToVisualTree += (_,_) => launchLocalSave = StartGame;
+        left.DetachedFromVisualTree += (_,_) => { if (launchLocalSave == StartGame) launchLocalSave = null; };
+        // Keep the ordinary login path lean. Build the icon controls only on first collapse.
+        compactHost.PropertyChanged += (_,e) =>
+        {
+            if (e.Property != IsVisibleProperty) return;
+            if (!compactHost.IsVisible) { compact?.Modes.Close(); return; }
+            if (compact != null) return;
+            compact = new CompactLaunch(this,panel,profile,ChooseMode,ChooseProvider,modes.HasProvider);
+            compact.Modes.Select(microsoft,provider);
+            compact.Profile.Child = compactProfile();
+            CompactGameActions(compact,game.Text!,caption,available,StartSelected);
+            compactHost.Children.Insert(0,compact);
+        };
         launch.Content = label;
         launch.HorizontalContentAlignment = HorizontalAlignment.Stretch;
         launch.HorizontalAlignment = HorizontalAlignment.Stretch;
         launch.Padding = new Thickness(12,0);
         launch.Height = 54;
+        if (RoundedLayout) launch.CornerRadius = new CornerRadius(27 * NavigationRoundScale);
         launch.UseLayoutRounding = false;
-        launch.BorderBrush = new SolidColorBrush(LaunchColor(2));
+        launch.Classes.Add("launchAction");
         AutomationProperties.SetName(launch,game.Text!);
-        ToolTip.SetTip(launch,caption);
+        ToolTip.SetTip(launch,VersionTooltip(caption));
         Cell(panel,launch,2);
         var select = ActionButton(T("版本选择","Select version","版本選擇"),() => Navigate("instances"));
         select.HorizontalAlignment = HorizontalAlignment.Stretch;
         select.Height = 35;
+        if (RoundedLayout) select.CornerRadius = new CornerRadius(17.5 * NavigationRoundScale);
         select.UseLayoutRounding = false;
         var buttons = new Grid { UseLayoutRounding = false, ColumnDefinitions = new(available ? "*,10,*" : "*") };
         buttons.Children.Add(select);
@@ -277,16 +378,30 @@ public sealed partial class MainWindow
             var configure = ActionButton(T("版本设置","Version settings","版本設定"),() => Navigate("instance"));
             configure.Padding = select.Padding = new Thickness(4,0);
             configure.Height = 35;
+            if (RoundedLayout) configure.CornerRadius = new CornerRadius(17.5 * NavigationRoundScale);
             configure.UseLayoutRounding = false;
             configure.HorizontalAlignment = HorizontalAlignment.Stretch;
             Cell(buttons,configure,0,2);
         }
         buttons.IsVisible = !Hidden("version");
         Cell(panel,buttons,4);
-        player.KeyDown += (_,e) =>
+        if (S.CommunityTheme is { Launch: { } layout } theme)
+        {
+            // Keep the original panel as the launch-progress animation target.
+            // Reuse all event handlers, account state and compact-mode bindings.
+            var parts = new Dictionary<string, Control> {
+                ["modes"] = modeHost, ["profile"] = profile, ["play"] = launch, ["versions"] = buttons
+            };
+            panel.Children.Clear();
+            panel.Margin = default;
+            panel.RowDefinitions = new("*");
+            panel.Children.Add(Themes.ThemeLayout.Build(layout,parts,S.Theme,OpenPage,CommunityImage,theme.Material));
+        }
+        if (player != null) player.KeyDown += (_,e) =>
         {
             if (e.Key == Key.Enter && !player.IsDropDownOpen) { e.Handled = true; launch.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent)); }
         };
+        ApplyCommunityHome(view);
         return view;
     }
     Border ModeSingle(string id,string name)
@@ -310,120 +425,73 @@ public sealed partial class MainWindow
             Child = Line(15,icon,label)
         };
     }
-    (Button Button, Action<bool,bool> Select) LoginTab(string id,string name,double iconSize)
+    // The expanded panel keeps its three independent title-style tabs.
+    // The narrow rail uses the icon-only variant inside a click-open popup.
+    sealed class LoginStrip : Grid
     {
-        // Adapted from PCL-CE MyRadioButton.axaml.cs Highlight colors/timings and
-        // WPF PageLaunchLeft MyRadioButton (13.5 radius, height 27, 16/13.6 icons,
-        // 8 px logo-text gap, 13 px text and the current theme's accent).
-        const int mouseIn = 90;
-        const int mouseOut = 150;
-        const int checkTime = 120;
-        var accent = LaunchColor(3);
-        var semiTransparent = Color.FromArgb(1,255,255,255);
-        var hoverColor = LaunchColor(7);
-        var pressColor = LaunchColor(6);
-        var foreground = new SolidColorBrush(accent);
-        var background = new SolidColorBrush(semiTransparent);
-        var icon = Glyph(id,16);
-        if (id == "RadioLoginType5") icon.Width = 13.75;
-        // WPF sizes the icon to its natural aspect ratio, then scales the offline
-        // link glyph without shrinking the layout slot reserved for it.
-        icon.RenderTransform = new ScaleTransform(iconSize / 16, iconSize / 16);
-        icon.RenderTransformOrigin = RelativePoint.Center;
-        icon.Foreground = foreground;
-        var label = Text(name,13);
-        label.FontSize = 13;
-        label.TextWrapping = TextWrapping.NoWrap;
-        label.Foreground = foreground;
-        label.UseLayoutRounding = false;
-        var button = Bare("pill",name,Line(8,icon,label));
-        button.Height = 27;
-        button.MinHeight = 27;
-        button.MaxHeight = 27;
-        button.CornerRadius = new CornerRadius(13.5);
-        button.Padding = new Thickness(12,0);
-        button.Background = background;
-        button.Foreground = foreground;
-        button.BorderThickness = new Thickness(0);
-        button.UseLayoutRounding = false;
-        bool selected = false;
-        bool over = false;
-        bool pressed = false;
-        var backgroundSlot = new TweenSlot();
-        var foregroundSlot = new TweenSlot();
-        void Apply(bool animate)
+        readonly MainWindow owner;
+        readonly TabHover? hover;
+        readonly StackPanel strip = Line(0);
+        readonly HeaderTab microsoft;
+        readonly HeaderTab? offline;
+        readonly HeaderTab? external = null;
+        public bool HasProvider => external != null;
+        public IEnumerable<Button> Buttons => strip.Children.OfType<Button>();
+        public Button Selected => Buttons.Single(b => b.Classes.Contains("current"));
+
+        public LoginStrip(MainWindow owner,bool compact,bool allowProvider)
         {
-            Color back;
-            Color fore;
-            int time;
-            if (selected)
+            this.owner = owner;
+            UseLayoutRounding = false;
+            strip.HorizontalAlignment = HorizontalAlignment.Center;
+            strip.UseLayoutRounding = false;
+            if (compact) strip.Spacing = 4;
+            var glass = owner.GlassNavigation ? new GlassMenuPresenter(owner,strip,true,login:true) : null;
+            hover = compact || LaunchPolicy.OnlineOnly ? null : new TabHover(owner);
+            HeaderTab Add(string id,string caption,string icon,double size)
             {
-                back = accent;
-                fore = Colors.White;
-                time = checkTime;
+                var glyph = Glyph(icon,compact ? 18 : size);
+                if (!compact && icon == "RadioLoginType5") glyph.Width = 13.75;
+                var entry = owner.CreateTab(id,caption,glyph,glass,hover,onPanel:true,compact:compact);
+                if (compact) ToolTip.SetPlacement(entry.Button,PlacementMode.Bottom);
+                strip.Children.Add(entry.Button);
+                return entry;
             }
-            else if (pressed)
+            microsoft = Add(compact ? "CompactMicrosoft" : "MicrosoftLoginTab",
+                owner.T("正版","Microsoft","正版"),"RadioLoginType5",16);
+            if (!LaunchPolicy.OnlineOnly)
             {
-                back = pressColor;
-                fore = accent;
-                time = mouseIn;
+                offline = Add(compact ? "CompactOffline" : "OfflineLoginTab",
+                    owner.T("离线","Offline","離線"),"RadioLoginType0",13.6);
+#if !JIMMCL_ONLINE_ONLY
+                if (allowProvider)
+                    external = Add(compact ? "CompactProvider" : "ExternalLoginTab",
+                        compact ? owner.T("外置登录","External sign-in","外部登入") : owner.T("外置","External","外部"),
+                        "ServerLogo",14);
+#endif
             }
-            else if (over)
-            {
-                back = hoverColor;
-                fore = accent;
-                time = mouseIn;
-            }
-            else
-            {
-                back = semiTransparent;
-                fore = accent;
-                time = mouseOut;
-            }
-            if (!animate || !S.Animations)
-            {
-                backgroundSlot.Version++;
-                foregroundSlot.Version++;
-                background.Color = back;
-                foreground.Color = fore;
-                return;
-            }
-            AnimateBrush(button,backgroundSlot,background,back,time);
-            AnimateBrush(button,foregroundSlot,foreground,fore,time);
+            Control row = glass ?? (Control)strip;
+            Children.Add(compact ? row : new WidthLane { Child = row, UseLayoutRounding = false });
         }
-        button.PointerEntered += (_,_) =>
+        public void ResetHover() => hover?.Reset(false);
+        public void CenterSelected()
         {
-            over = true;
-            if (!pressed) Apply(true);
-        };
-        button.PointerExited += (_,_) =>
-        {
-            over = false;
-            pressed = false;
-            Apply(true);
-        };
-        button.AddHandler(InputElement.PointerPressedEvent,(_,e) =>
-        {
-            if (!e.GetCurrentPoint(button).Properties.IsLeftButtonPressed) return;
-            pressed = !selected;
-            Apply(true);
-        },RoutingStrategies.Tunnel);
-        button.AddHandler(InputElement.PointerReleasedEvent,(_,e) =>
-        {
-            if (e.InitialPressMouseButton != MouseButton.Left) return;
-            pressed = false;
-            Apply(true);
-        },RoutingStrategies.Tunnel);
-        Apply(false);
-        void Select(bool value,bool animate)
-        {
-            if (selected == value) return;
-            selected = value;
-            if (!value) pressed = false;
-            button.Classes.Set("current",value);
-            Apply(animate);
+            if (strip.Children.Count == 3) strip.Children.Move(strip.Children.IndexOf(Selected),1);
         }
-        return (button,Select);
+        public void Bind(Action<bool> choose,Action chooseProvider)
+        {
+            microsoft.Button.Click += (_,_) => choose(true);
+            if (offline != null) offline.Button.Click += (_,_) => choose(false);
+            if (external != null) external.Button.Click += (_,_) => chooseProvider();
+        }
+        public void Select(bool online,bool provider,bool animate)
+        {
+            IsVisible = !provider || HasProvider;
+            bool motion = animate && IsEffectivelyVisible && owner.TabMotion;
+            microsoft.Select(online && !provider,motion);
+            offline?.Select(!online && !provider,motion);
+            external?.Select(provider,motion);
+        }
     }
     Button LinkButton(string label,Action action)
     {
@@ -483,7 +551,7 @@ public sealed partial class MainWindow
     internal async Task StartFromHome(Border left, Grid panel, string caption, string? kind,
         Func<CancellationToken, LaunchRun, Task> launchGame)
     {
-        if (operation != null || isLaunching) return;
+        if (operation != null || isLaunching || left.Parent is not Grid layers) return;
         var run = new LaunchRun(kind == "horizon");
         var loader = new MyLoading
         {
@@ -562,7 +630,7 @@ public sealed partial class MainWindow
         Info(0, T("当前步骤", "Current step", "目前步驟"), stage);
         Info(1, T("登录方式", "Sign-in method", "登入方式"), method);
         var progressLabel = Info(2, T("启动进度", "Launch progress", "啟動進度"), percent);
-        progressLabel.Opacity = .6;
+        progressLabel.Classes.Add("secondary");
         var speedLabel = Info(3, T("下载速度", "Download speed", "下載速度"), download);
         speedLabel.IsVisible = download.IsVisible = false;
         speedLabel.Opacity = download.Opacity = 0;
@@ -604,9 +672,19 @@ public sealed partial class MainWindow
         abort.VerticalAlignment = VerticalAlignment.Bottom;
         abort.Margin = new Thickness(20, 0, 20, 20);
         launching.Children.Add(abort);
+        var home = left.FindAncestorOfType<SplitPage>();
+        var compactHost = home?.CompactLeft as Grid;
+        Grid? compactLayer = null;
+        Action<double,string>? updateCompact = null;
+        if (home != null && compactHost != null)
+        {
+            (compactLayer,updateCompact) = CompactLaunching(home,launching,caption,abort);
+            compactHost.Children.Add(compactLayer);
+        }
         string StageName(LaunchRunSnapshot snapshot)
         {
-            if (kind == "lunar") return T("启动进程","Start game process","啟動程序");
+            if (kind == "lunar" && (!LaunchPolicy.OnlineOnly || snapshot.Current != LaunchStepId.Login))
+                return T("启动进程","Start game process","啟動程序");
             if (snapshot.State == LaunchStepState.Waiting)
                 return T("初始化","Initializing","初始化");
             return snapshot.Current switch
@@ -678,6 +756,7 @@ public sealed partial class MainWindow
             shown = LaunchRun.SmoothProgress(shown, snapshot.Progress);
             if (showHint) shown = 1d;
             shown = Math.Clamp(shown, 0d, 1d);
+            updateCompact?.Invoke(shown,name);
             if (shown != previous)
             {
                 percent.Text = (shown * 100d).ToString("0.00", CultureInfo.CurrentCulture) + " %";
@@ -708,7 +787,7 @@ public sealed partial class MainWindow
         Refresh();
         ClearHints();
         isLaunching = true;
-        launchingHome = left.Parent as SplitPage;
+        launchingHome = home;
         // CE PageChangeToLaunching uses one "Launch State Page" animation for
         // both layers. Reusing that track cancels entry on early failure.
         var oldScale = new ScaleTransform(1, 1);
@@ -720,11 +799,7 @@ public sealed partial class MainWindow
         launching.RenderTransform = newScale;
         launching.Opacity = 0;
         launching.IsHitTestVisible = false;
-        left.Child = null;
-        var layers = new Grid();
-        layers.Children.Add(panel);
         layers.Children.Add(launching);
-        left.Child = layers;
         var monitor = WatchProgress();
         var stateTrack = new TitleTrack();
         void DrawEntry(double ms)
@@ -740,7 +815,7 @@ public sealed partial class MainWindow
             if (ms >= 200) launching.IsHitTestVisible = true;
             entered = ms >= 650;
         }
-        stateTrack.Run(launching, S.Animations, 650, DrawEntry);
+        stateTrack.Run(launching, S.Animations, 650, DrawEntry, startOnFirstFrame: true);
         // A detached page no longer receives frame callbacks. Complete the
         // pending state so a return to Home never leaves the user mid-fade.
         launching.DetachedFromVisualTree += (_,_) =>
@@ -788,8 +863,8 @@ public sealed partial class MainWindow
             panel.IsHitTestVisible = true;
             panel.Opacity = 1;
             panel.RenderTransform = null;
-            if (layers.Children.Contains(panel)) layers.Children.Remove(panel);
-            left.Child = panel;
+            layers.Children.Remove(launching);
+            if (compactLayer != null) compactHost!.Children.Remove(compactLayer);
             launchingHome = null;
             isLaunching = false;
             if (!disposed) ShowHint();
@@ -802,7 +877,7 @@ public sealed partial class MainWindow
             return ctx.Account.Type switch
             {
                 "legacy" => T("离线登录", "Offline login", "離線登入"),
-                "auth" or "yggdrasil" => "Authlib-Injector",
+                "mojang" when ctx.Account.AuthServer != null => "Authlib-Injector",
                 _ => T("正版登录", "Microsoft login", "正版登入")
             };
         }
@@ -844,7 +919,7 @@ public sealed partial class MainWindow
         // Same one-megabyte limit and blank-line handling as ToolboxServices.GetHintFromFile.
         try
         {
-            var file = new FileInfo(Path.Combine(ctx.Data, "hints.txt"));
+            var file = new FileInfo(LegacyDirectories.Resolve(ctx.Data, "hints.txt"));
             if (file.Exists && file.Length <= 1024 * 1024)
             {
                 var custom = File.ReadAllLines(file.FullName).Where(line => !string.IsNullOrWhiteSpace(line)).ToArray();
@@ -860,18 +935,20 @@ public sealed partial class MainWindow
             T("下载页还可以搜索世界和服务端插件。","You can also search for worlds and server plugins in Resources.","下載頁還可以搜尋世界和伺服器外掛。"),
             T("在个性化中可以分别设置全局字体和 MOTD 字体。","In Personalization, you can set separate fonts for JimmCL and the MOTD.","在個人化中可以分別設定全域字型和 MOTD 字型。"),
             T("联机时，房主要先在游戏里对局域网开放。","To host a world, select Open to LAN in Minecraft first.","連線時，房主要先在遊戲裡對區域網路開放。"),
-            T("在联机页选择服务器，可以管理自己的世界。","Open Server in Multiplayer to manage your worlds.","在連線頁選擇伺服器，可以管理自己的世界。"),
+            T("在社交页选择服务器，可以管理自己的世界。","Open Servers in Social to manage your worlds.","在社交頁選擇伺服器，可以管理自己的世界。"),
             T("在 JimmCL 文件夹下新建 hints.txt，可自定义启动时的提示。","Create hints.txt in the JimmCL folder to customize startup tips.","在 JimmCL 資料夾下新增 hints.txt，可自訂啟動時的提示。"),
             T("今日人品只是一项娱乐功能。","Daily fortune is just for fun.","今日人品只是一項娛樂功能。"),
             T("JimmCL 的原版 PCL 作者是龙腾猫跃。","龙腾猫跃 created PCL, the launcher JimmCL is based on.","JimmCL 的原版 PCL 作者是龙腾猫跃。"),
-            T("通过关于页可以打开 JimmCL 仓库并检查更新。","Open About to visit the JimmCL repository and check for updates.","透過關於頁可以開啟 JimmCL 儲存庫並檢查更新。"),
+            LaunchPolicy.OnlineOnly
+                ? T("此版本仅支持微软正版登录，不会接收普通版更新。","This edition requires Microsoft sign-in and does not receive standard edition updates.","此版本僅支援微軟正版登入，不會接收普通版更新。")
+                : T("通过关于页可以打开 JimmCL 仓库并检查更新。","Open About to visit the JimmCL repository and check for updates.","透過關於頁可以開啟 JimmCL 儲存庫並檢查更新。"),
             T("切换界面语言不会改动你的游戏设置。","Changing the interface language leaves your game settings intact.","切換介面語言不會改動你的遊戲設定。"),
             T("内存优化不一定提高游戏帧率，效果取决于当前系统状态。","Memory optimization may or may not improve FPS, depending on your system.","記憶體最佳化不一定提高遊戲幀率，效果取決於目前系統狀態。")
         ];
         return hints[Random.Shared.Next(hints.Length)];
     }
 
-    Control SignedIn(string name,bool microsoft)
+    Control SignedIn(string name,bool microsoft,out Func<Control> compact)
     {
         // Adapted from PCL-CE PageLoginProfileSkin (120 ms tray fade, menu-open/
         // pointer-inside hide guard, edit/skin menus) and WPF PageLoginMsSkin
@@ -925,13 +1002,14 @@ public sealed partial class MainWindow
             AutomationProperties.SetName(button,label);
             return button;
         }
-        var tray = new Border { CornerRadius = new CornerRadius(5), Background = new SolidColorBrush(LaunchColor(8)), Padding = new Thickness(10,3,9,3),
-            HorizontalAlignment = HorizontalAlignment.Center, Opacity = 0, IsHitTestVisible = false };
+        var skinMenu = new ContextMenu { HorizontalOffset = 10, VerticalOffset = 18 };
+        var editMenu = new ContextMenu { HorizontalOffset = 10, VerticalOffset = 18 };
+        var tray = AccountTray(skinMenu,editMenu);
+        tray.Opacity = 0;
+        tray.IsHitTestVisible = false;
         if (S.Animations)
             tray.Transitions = [new DoubleTransition { Property = OpacityProperty, Duration = TimeSpan.FromMilliseconds(120), Easing = new CubicEaseOut() }];
-        ContextMenu? skinMenu = null;
-        ContextMenu? editMenu = null;
-        bool IsMenuOpen() => skinMenu?.IsOpen == true || editMenu?.IsOpen == true;
+        bool IsMenuOpen() => skinMenu.IsOpen || editMenu.IsOpen;
         void ShowTray()
         {
             tray.IsHitTestVisible = true;
@@ -980,34 +1058,28 @@ public sealed partial class MainWindow
             if (microsoft)
             {
                 string active = S.ProfileSkin;
-                if (Uri.TryCreate(active,UriKind.Absolute,out var url) && url.Scheme == "https" && url.Host == "textures.minecraft.net" &&
-                    url.AbsolutePath.StartsWith("/texture/",StringComparison.Ordinal))
+                if (MinecraftSkinClient.TextureUri(active) is { } url)
                 {
-                    string key = url.Segments.Last();
+                    string key = url.Segments[2];
                     string cached = Path.Combine(ctx.Data,"avatars",key + ".png");
                     if (File.Exists(cached)) return cached;
                 }
-                else if (File.Exists(active)) return active;
             }
-            else if (File.Exists(ctx.OfflineSkinPath)) return ctx.OfflineSkinPath;
+            else if (!LaunchPolicy.OnlineOnly && File.Exists(ctx.OfflineSkinPath)) return ctx.OfflineSkinPath;
             return File.Exists(fallback) ? fallback : null;
         }
         void RefreshSkin()
         {
+            ctx.ClearAppliedSkin();
             if (microsoft)
             {
                 try
                 {
                     string active = S.ProfileSkin;
-                    if (Uri.TryCreate(active,UriKind.Absolute,out var url) && url.Scheme == "https" && url.Host == "textures.minecraft.net" &&
-                        url.AbsolutePath.StartsWith("/texture/",StringComparison.Ordinal))
+                    if (MinecraftSkinClient.TextureUri(active) is { } url)
                     {
-                        string key = url.Segments.Last();
-                        if (key.Length is >= 16 and <= 64 && key.All(Uri.IsHexDigit))
-                        {
-                            string cached = Path.Combine(ctx.Data,"avatars",key + ".png");
-                            if (File.Exists(cached)) File.Delete(cached);
-                        }
+                        string cached = Path.Combine(ctx.Data,"avatars",url.Segments[2] + ".png");
+                        if (File.Exists(cached)) File.Delete(cached);
                     }
                 }
                 catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
@@ -1016,48 +1088,88 @@ public sealed partial class MainWindow
         }
         async Task SaveSkinFileAsync()
         {
-            if (ActiveSkinFile() is not { } source) return;
+            byte[]? applied = microsoft ? ctx.CurrentAppliedSkin?.ToArray() : null;
+            string? source = ActiveSkinFile();
+            if (applied is null && source is null) return;
             var file = await StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions
             {
-                SuggestedFileName = Path.GetFileName(source),
+                SuggestedFileName = applied is not null ? "skin.png" : Path.GetFileName(source!),
                 FileTypeChoices = new[] { new FilePickerFileType("PNG") { Patterns = new[] { "*.png" } } }
             });
             if (file?.TryGetLocalPath() is not { } target) return;
-            File.Copy(source,target,overwrite: true);
+            if (applied is not null) await File.WriteAllBytesAsync(target, applied);
+            else File.Copy(source!,target,overwrite: true);
             Report(T("皮肤保存成功","Skin saved","皮膚已儲存"), HintKind.Green);
         }
-        skinMenu = new ContextMenu { HorizontalOffset = 10, VerticalOffset = 18 };
-        AddAsyncMenu(skinMenu,T("修改皮肤","Change skin","修改皮膚"),() => OpenWardrobe());
-        AddMenu(skinMenu,T("刷新皮肤","Refresh skin","重新整理皮膚"),RefreshSkin);
-        AddAsyncMenu(skinMenu,T("保存皮肤文件","Save skin file","儲存皮膚檔案"),SaveSkinFileAsync);
-        skinMenu.Items.Add(new Separator());
-        AddAsyncMenu(skinMenu,T("修改披风","Change cape","修改披風"),() => OpenWardrobeAt(true));
-        AddAsyncMenu(skinMenu,T("刷新披风列表","Refresh capes","重新整理披風清單"),() => OpenWardrobeAt(true));
-        AddMenu(skinMenu,T("使用 CDKEY 兑换奖励","Redeem a CDKEY reward","使用 CDKEY 兌換獎勵"),
-            () => ctx.Open("https://www.minecraft.net/zh-hans/redeem"));
+        void AddSkinActions(ContextMenu menu)
+        {
+            AddAsyncMenu(menu,T("修改皮肤","Change skin","修改皮膚"),OpenWardrobe);
+            AddMenu(menu,T("刷新皮肤","Refresh skin","重新整理皮膚"),RefreshSkin);
+            AddAsyncMenu(menu,T("保存皮肤文件","Save skin file","儲存皮膚檔案"),SaveSkinFileAsync);
+            menu.Items.Add(new Separator());
+            AddAsyncMenu(menu,T("修改披风","Change cape","修改披風"),() => OpenWardrobeAt(true));
+            AddAsyncMenu(menu,T("刷新披风列表","Refresh capes","重新整理披風清單"),() => OpenWardrobeAt(true));
+            AddMenu(menu,T("使用 CDKEY 兑换奖励","Redeem a CDKEY reward","使用 CDKEY 兌換獎勵"),
+                () => ctx.Open("https://www.minecraft.net/zh-hans/redeem"));
+        }
         skinMenu.Closed += (_,_) => MenuClosed();
-        editMenu = new ContextMenu { HorizontalOffset = 10, VerticalOffset = 18 };
-        AddMenu(editMenu,T("修改密码","Change password","修改密碼"),
-            () => ctx.Open("https://account.live.com/password/Change"));
-        AddMenu(editMenu,T("修改玩家名","Change player name","修改玩家名稱"),
-            () => ctx.Open("https://www.minecraft.net/zh-hans/msaprofile/mygames/editprofile"));
+        void AddAccountLinks(ContextMenu menu)
+        {
+            AddMenu(menu,T("修改密码","Change password","修改密碼"),
+                () => ctx.Open("https://account.live.com/password/Change"));
+            AddMenu(menu,T("修改玩家名","Change player name","修改玩家名稱"),
+                () => ctx.Open("https://www.minecraft.net/zh-hans/msaprofile/mygames/editprofile"));
+        }
         editMenu.Closed += (_,_) => MenuClosed();
-        Button? editButton = null;
-        var skinButton = IconAction("BtnSkin",T("衣柜","Wardrobe","衣櫃"),OpenWardrobe);
-        editButton = IconAction("BtnEdit",T("修改信息","Edit profile","修改資訊"),() =>
+        async Task SwitchAccount()
         {
-            if (editButton != null) editMenu?.Open(editButton);
-            return Task.CompletedTask;
-        });
-        var exitButton = IconAction("BtnExit",T("切换账号","Switch account","切換帳號"),async () =>
-        {
+            if (operation != null) return;
             if (email != null) email.Text = null;
-            await ctx.Accounts.SignOut();
-            S.PreferMicrosoft = true; ctx.Save(); ShowHome();
-        });
-        skinButton.ContextMenu = skinMenu;
-        editButton.ContextMenu = editMenu;
-        tray.Child = Line(9,skinButton,editButton,exitButton);
+            if (microsoft) await ctx.Accounts.SwitchMicrosoftAsync();
+            else
+            {
+                await ctx.Accounts.SignOut();
+                if (!LaunchPolicy.OnlineOnly) ctx.Accounts.SelectMode(true);
+            }
+            cached.Remove("home");
+            ShowHome();
+        }
+        Border AccountTray(ContextMenu skin,ContextMenu edit,Action? dismiss = null)
+        {
+            // Each layout owns its menu targets, but the three actions share the same handlers.
+            AddSkinActions(skin);
+            AddAccountLinks(edit);
+            var wardrobe = IconAction("BtnSkin",T("衣柜","Wardrobe","衣櫃"),() =>
+            {
+                dismiss?.Invoke();
+                return OpenWardrobe();
+            });
+            wardrobe.ContextMenu = skin;
+            string label = T("修改信息","Edit profile","修改資訊");
+            var profile = Bare("flat",label,Glyph("BtnEdit",15));
+            profile.Width = profile.Height = 24;
+            ToolTip.SetTip(profile,label);
+            profile.ContextMenu = edit;
+            profile.Click += (_,_) => edit.Open(profile);
+            var change = IconAction("BtnExit",T("切换账号","Switch account","切換帳號"),() =>
+            {
+                dismiss?.Invoke();
+                return SwitchAccount();
+            });
+            var actions = Line(9,wardrobe,profile,change);
+            if (RoundedLayout)
+                foreach (var button in actions.Children.OfType<Button>())
+                    button.CornerRadius = new CornerRadius(12 * NavigationRoundScale);
+            return new Border { Name = "AccountTray", CornerRadius = new CornerRadius(RoundedLayout ? 15 * NavigationRoundScale : 5),
+                Background = new SolidColorBrush(LaunchColor(8)), Padding = new Thickness(10,3,9,3),
+                HorizontalAlignment = HorizontalAlignment.Center, Child = actions };
+        }
+        compact = () =>
+        {
+            var portrait = CompactAvatar(face,name + Environment.NewLine + T("衣柜","Wardrobe","衣櫃"),OpenWardrobe);
+            var more = CompactAccountTray(dismiss => AccountTray(new ContextMenu(),new ContextMenu(),dismiss));
+            return new StackPanel { Children = { portrait,more } };
+        };
         data.PointerEntered += (_,_) => ShowTray();
         data.PointerExited += (_,_) => HideTray();
         data.GotFocus += (_,_) => ShowTray();
@@ -1072,7 +1184,7 @@ public sealed partial class MainWindow
     {
         if (await AcceptTerms(true)) ShowDetail(T("皮肤衣柜","Wardrobe","皮膚衣櫃"),skins.Wardrobe(capes));
     }
-    Control Avatar(bool premium)
+    Button Avatar(bool premium)
     {
         // Adapted from PCL-CE MySkin/MySkinViewModel and WPF PageLaunch/MySkin:
         // ColorObject2 shadow, hover/press motion, 48/56 face/hat crops and the
@@ -1129,141 +1241,142 @@ public sealed partial class MainWindow
             if (e.InitialPressMouseButton != MouseButton.Left) return;
             ScaleTo(1);
         },RoutingStrategies.Tunnel);
-        var textures = new List<IDisposable>();
+        var faceImage = PortraitLayer(48);
+        var hatImage = PortraitLayer(56);
+        host.Children.Add(faceImage);
+        host.Children.Add(hatImage);
+        var painter = new PortraitPaint(faceImage,hatImage);
         string fallback = Path.Combine(AppContext.BaseDirectory,"Images","Skins","Steve.png");
-        string active = premium ? S.ProfileSkin : ctx.OfflineSkinPath;
-        void ClearImages()
+        void Paint(string path) => painter.Paint(path);
+        void PaintBytes(byte[] bytes) => painter.PaintBytes(bytes);
+        CancellationTokenSource? loader = null;
+        void SkinChanged()
         {
-            host.Children.Clear();
-            foreach (var texture in textures) texture.Dispose();
-            textures.Clear();
-        }
-        static (byte B, byte G, byte R, byte A) Pixel(SkinTexture source,int x,int y)
-        {
-            int index = (y * source.Width + x) * 4;
-            return (source.Pixels[index],source.Pixels[index + 1],source.Pixels[index + 2],source.Pixels[index + 3]);
-        }
-        static SkinTexture? Crop(SkinTexture source,int x,int y)
-        {
-            // Adapted from PCL-CE MySkinViewModel.Crop: crop size is width / 8.
-            int size = Math.Max(1,source.Width / 8);
-            if (x < 0 || y < 0 || x + size > source.Width || y + size > source.Height) return null;
-            byte[] pixels = new byte[size * size * 4];
-            for (int row = 0; row < size; row++)
-                Buffer.BlockCopy(source.Pixels,((y + row) * source.Width + x) * 4,pixels,row * size * 4,size * 4);
-            return new SkinTexture(size,size,pixels);
-        }
-        void Paint(string path)
-        {
-            if (!File.Exists(path) || new FileInfo(path).Length > 4194304) return;
-            SkinTexture texture;
-            try { texture = SkinImage.Decode(File.ReadAllBytes(path)); }
-            catch (Exception ex) when (ex is not OutOfMemoryException)
+            if (!premium)
             {
-                System.Diagnostics.Debug.WriteLine(ex.GetType().Name);
+                if (!LaunchPolicy.OnlineOnly) Paint(File.Exists(ctx.OfflineSkinPath) ? ctx.OfflineSkinPath : fallback);
                 return;
             }
-            if (texture.Width < 32 || texture.Height < 32) return;
-            int unit = Math.Max(1,(int)Math.Round(texture.Width / 64d));
-            var faceTexture = Crop(texture,unit * 8,unit * 8);
-            if (faceTexture is null) return;
-            bool showHat = false;
-            SkinTexture? hatTexture = null;
-            if (texture.Width >= 64 && texture.Height >= 32)
-            {
-                int headX = unit * 41;
-                int headY = unit * 9;
-                if (headX < texture.Width && headY < texture.Height && texture.Height >= 4)
-                {
-                    var p1 = Pixel(texture,1,1);
-                    var p2 = Pixel(texture,texture.Width - 1,texture.Height - 1);
-                    var p3 = Pixel(texture,texture.Width - 2,texture.Height / 2 - 2);
-                    var head = Pixel(texture,headX,headY);
-                    showHat = p1.A == 0 || p2.A == 0 || p3.A == 0 || (p1 != head && p2 != head && p3 != head);
-                    if (showHat) hatTexture = Crop(texture,unit * 40,unit * 8);
-                }
-            }
-            var faceBitmap = SkinImage.CreateBitmap(faceTexture,premultiplied: false);
-            var hatBitmap = showHat && hatTexture is not null ? SkinImage.CreateBitmap(hatTexture,premultiplied: false) : null;
-            ClearImages();
-            textures.Add(faceBitmap);
-            if (hatBitmap is not null) textures.Add(hatBitmap);
-            var faceImage = new Image
-            {
-                Source = faceBitmap,
-                Width = 48,
-                Height = 48,
-                Stretch = Stretch.Fill,
-                VerticalAlignment = VerticalAlignment.Center,
-                HorizontalAlignment = HorizontalAlignment.Center
-            };
-            RenderOptions.SetBitmapInterpolationMode(faceImage,BitmapInterpolationMode.None);
-            host.Children.Add(faceImage);
-            var hatImage = new Image
-            {
-                Source = hatBitmap,
-                Width = 56,
-                Height = 56,
-                Stretch = Stretch.Fill,
-                VerticalAlignment = VerticalAlignment.Center,
-                HorizontalAlignment = HorizontalAlignment.Center
-            };
-            RenderOptions.SetBitmapInterpolationMode(hatImage,BitmapInterpolationMode.None);
-            host.Children.Add(hatImage);
+            if (ctx.CurrentAppliedSkin is not { } png) return;
+            loader?.Cancel();
+            PaintBytes(png);
         }
-        CancellationTokenSource? loader = null;
         button.AttachedToVisualTree += async (_,_) =>
         {
+            ctx.SkinChanged += SkinChanged;
             try
             {
                 shadow.Color = LaunchColor(2);
                 Paint(fallback);
-                if (!premium) { Paint(active); return; }
-                if (!Uri.TryCreate(active,UriKind.Absolute,out var url) || url.Scheme != "https" || url.Host != "textures.minecraft.net" ||
-                    !url.AbsolutePath.StartsWith("/texture/",StringComparison.Ordinal)) return;
-                var key = url.Segments.Last();
-                if (key.Length is < 16 or > 64 || !key.All(Uri.IsHexDigit)) return;
+                if (!premium)
+                {
+                    if (!LaunchPolicy.OnlineOnly) Paint(ctx.OfflineSkinPath);
+                    return;
+                }
+                loader = CancellationTokenSource.CreateLinkedTokenSource(closing.Token);
+                var token = loader.Token;
+                if (ctx.CurrentAppliedSkin is { } applied) { PaintBytes(applied); return; }
+                await WaitForWindowEntranceAsync(token);
+                string credential = S.ProfileCredential, initialUuid = S.ProfileUuid;
+                bool SameProfile() => ctx.Accounts.HasProfile && S.ProfileCredential == credential &&
+                    (initialUuid.Length == 0 || S.ProfileUuid == initialUuid);
+                var client = new MinecraftSkinClient(ctx);
+                var url = MinecraftSkinClient.TextureUri(S.ProfileSkin);
+                if (url is null)
+                {
+                    string uuid = initialUuid;
+                    if (uuid.Length == 0)
+                    {
+                        uuid = (await ctx.Accounts.ResolveAsync(token)).Uuid;
+                        url = MinecraftSkinClient.TextureUri(S.ProfileSkin);
+                    }
+                    url ??= await client.PublicSkinAsync(uuid, token);
+                    token.ThrowIfCancellationRequested();
+                    if (url is null || !SameProfile()) return;
+                }
+                if (SameProfile() && S.ProfileSkin != url.AbsoluteUri)
+                {
+                    S.ProfileSkin = url.AbsoluteUri;
+                    ctx.Save();
+                }
+                string key = url.Segments[2];
                 var folder = Path.Combine(ctx.Data,"avatars");
                 string file = Path.Combine(folder,key + ".png");
                 if (!File.Exists(file))
                 {
-                    loader = CancellationTokenSource.CreateLinkedTokenSource(closing.Token);
-                    var token = loader.Token;
-                    using var response = await ctx.Http.GetAsync(url,HttpCompletionOption.ResponseHeadersRead,token);
-                    response.EnsureSuccessStatusCode();
-                    await response.Content.LoadIntoBufferAsync(4194304,token);
-                    var bytes = await response.Content.ReadAsByteArrayAsync(token);
+                    var bytes = await client.MinecraftTextureAsync(url.AbsoluteUri,token);
                     if (!SkinImage.IsJavaSkin(SkinImage.Decode(bytes))) return;
                     token.ThrowIfCancellationRequested();
                     Directory.CreateDirectory(folder);
                     LocalState.Write(file,bytes);
                 }
-                Paint(file);
+                token.ThrowIfCancellationRequested();
+                if (SameProfile())
+                {
+                    Paint(file);
+                    PortraitCacheChanged?.Invoke();
+                    Friends.RefreshFace();
+                }
             }
             catch (Exception ex) when (ex is not OutOfMemoryException) { System.Diagnostics.Debug.WriteLine(ex.GetType().Name); }
         };
         button.DetachedFromVisualTree += (_,_) =>
         {
+            ctx.SkinChanged -= SkinChanged;
             shadowSlot.Version++;
             scaleSlot.Version++;
             scale.ScaleX = scale.ScaleY = 1;
             shadow.Opacity = .2;
             loader?.Cancel(); loader?.Dispose(); loader = null;
-            ClearImages();
+            painter.Clear();
         };
         return button;
     }
-    Control MicrosoftLogin()
+    Control MicrosoftLogin(SplitPage view,out Func<Control> compact)
     {
         // Adapted from WPF PageLoginMs: PanEmpty 0,10,0,0 margin, 25 px logo gap,
         // 30 px link row gap, 0.3 link opacity and WPF MyTextButton link motion.
         var logo = Glyph("MsLogo",40);
         logo.Foreground = new SolidColorBrush(LaunchColor(2)); logo.Opacity = .7;
         logo.HorizontalAlignment = HorizontalAlignment.Center;
-        var options = new ComboBox { HorizontalAlignment = HorizontalAlignment.Stretch, Height = 28, SelectedIndex = 0,
-            ItemsSource = new[] { T("添加新账号","Add account","新增帳號") } };
+        var items = new List<object> { T("添加新账号","Add account","新增帳號") };
+        items.AddRange(ctx.Accounts.SavedProfiles);
+        var options = new ComboBox { Name = "ComboAccounts", HorizontalAlignment = HorizontalAlignment.Stretch,
+            Height = 28, ItemsSource = items };
         options.SelectedIndex = 0;
-        var login = ActionButton(T("登录","Sign in","登入"),LoginMicrosoftAsync,true);
+        string caption = T("登录","Sign in","登入");
+        var login = new Button { Name = "BtnLogin", Content = caption, Classes = { "primary" } };
+        compact = () =>
+        {
+            var signIn = CompactAction("CompactSignIn",caption,Glyph("MsLogo",32),() =>
+            {
+                RevealAccountField(view,options);
+                return Task.CompletedTask;
+            });
+            signIn.VerticalAlignment = VerticalAlignment.Center;
+            return signIn;
+        };
+        login.Click += async (_,_) =>
+        {
+            if (operation != null)
+            {
+                EnqueueHint(T("有任务正在运行，请等待当前任务完成后再登录。",
+                    "Another task is running. Wait for it to finish before signing in.",
+                    "有工作正在執行，請等待目前工作完成後再登入。"),HintKind.Blue);
+                return;
+            }
+            try
+            {
+                options.IsEnabled = login.IsEnabled = false;
+                login.Content = "0%";
+                await LoginMicrosoftAsync(options.SelectedItem as SavedMicrosoftProfile, progress => login.Content = $"{progress}%");
+            }
+            finally
+            {
+                login.Content = caption;
+                options.IsEnabled = login.IsEnabled = true;
+            }
+        };
         login.Width = ctx.Language == "en-US" ? 80 : 60;
         login.Height = 28;
         login.Padding = new Thickness(3,0);

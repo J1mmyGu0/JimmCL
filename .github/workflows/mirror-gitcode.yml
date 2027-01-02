@@ -10,6 +10,11 @@ on:
         description: Published GitHub release tag (blank uses the release manifest)
         type: string
         required: false
+      refreshExisting:
+        description: Refresh metadata on an existing release without uploading or promoting it
+        type: boolean
+        required: false
+        default: false
 
 permissions:
   contents: read
@@ -30,6 +35,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GITCODE_TOKEN: ${{ secrets.GITCODE_TOKEN }}
           MIRROR_TAG: ${{ inputs.tag }}
+          MIRROR_REFRESH_EXISTING: ${{ inputs.refreshExisting }}
           EVENT_NAME: ${{ github.event_name }}
         shell: bash
         run: |

@@ -1,5 +1,7 @@
 using System.Collections;
 using System.Reflection;
+using System.Text.Json;
+using System.Text.Json.Nodes;
 using Avalonia.Controls;
 using Avalonia.Headless;
 using Avalonia.Interactivity;
@@ -30,6 +32,31 @@ internal static class ExtraLoaderChecks
                 !LoaderOptions.MatchesExclusive(["cleanroom", "forge"], "Forge") &&
                 !LoaderOptions.MatchesExclusive([], "Quilt"),
                 "strict loader validation requires an exact singleton loader set");
+        var cleanroomSource = CatalogSearch.Sources(
+            new Query(Kind.Mod, Source.All, "", [], ["Cleanroom"], []) { StrictLoader = true }, true, true);
+        require(!cleanroomSource.Contains(Source.CurseForge) && cleanroomSource.Contains(Source.Modrinth),
+            "loaders without a CurseForge mapping never send an unfiltered CurseForge request");
+        static JsonNode Json(object value) => JsonSerializer.SerializeToNode(value)!;
+        var strictSession = new CatalogSearch(
+            new Query(Kind.Mod, Source.Modrinth, "", ["26.1"], ["Quilt"], []) { StrictLoader = true },
+            [Source.Modrinth], "en-US", (_, path, _) => path.StartsWith("search?", StringComparison.Ordinal)
+                ? Task.FromResult(Json(new
+                {
+                    hits = new[]
+                    {
+                        new { project_id = "mixed", title = "Mixed" },
+                        new { project_id = "pure", title = "Pure Quilt" }
+                    },
+                    total_hits = 2
+                }))
+                : Task.FromResult(Json(new[]
+                {
+                    new { project_id = "mixed", game_versions = new[] { "26.1" }, loaders = new[] { "fabric", "quilt" } },
+                    new { project_id = "pure", game_versions = new[] { "26.1" }, loaders = new[] { "quilt" } }
+                })));
+        var strictPage = strictSession.ReadAsync(0, CancellationToken.None).GetAwaiter().GetResult();
+        require(strictPage.Projects.Select(project => project.Id).SequenceEqual(["pure"]),
+            "strict catalog filtering excludes a project that also declares an unselected loader");
         require(GameEngine.SortLoaderVersions([
                     ("0.20.0-beta.9", null), ("0.19.0", null), ("0.21.0", true), ("0.20.0", null)
                 ]).SequenceEqual(["0.21.0", "0.20.0", "0.19.0", "0.20.0-beta.9"]),
@@ -162,30 +189,61 @@ internal static class ExtraLoaderChecks
             Wait(() => queries.Count == 1, "loader UI starts the default browse query");
             pending[^1].SetResult(new HitPage([], false, []));
             Pump(40);
-            var combos = view.GetVisualDescendants().OfType<ComboBox>().ToList();
-            var game = combos.Single(combo => combo.IsEditable);
-            var loader = combos.Single(combo => combo.ItemsSource?.Cast<object>().Count() == 8);
-            var source = combos.Single(combo => combo.ItemsSource?.Cast<object>().Count() == 7);
-            var strict = view.GetVisualDescendants().OfType<CheckBox>().Single(box => (box.Content as string)?.Contains("严格校验") == true);
-            game.Text = "1.20.1";
-            Pump(50);
-            require(loader.IsEffectivelyVisible, "loader dropdown becomes visible for Modpacks and Mods with a game version");
-            string[] loaderLabels = loader.ItemsSource.Cast<object>().Select(item => item.ToString()!).ToArray();
-            loader.SelectedIndex = Array.IndexOf(loaderLabels, "Quilt");
+            Button Toggle(string name) => view.GetVisualDescendants().OfType<Button>()
+                .Single(button => button.Name == name && button.IsEffectivelyVisible);
+            CheckBox Choice(string key)
+            {
+                var menu = view.GetVisualDescendants().OfType<Border>()
+                    .Single(border => border.Name == "ResourceFilterMenu" && border.IsVisible);
+                return menu.GetVisualDescendants().OfType<CheckBox>().Single(box => box.Tag as string == key);
+            }
+            string? openGroup = null;
+            void Open(string group)
+            {
+                if (openGroup == group && view.GetVisualDescendants().OfType<Border>()
+                        .Any(border => border.Name == "ResourceFilterMenu" && border.IsVisible)) return;
+                if (openGroup is not null)
+                {
+                    Toggle(openGroup).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                    Pump(30);
+                }
+                Toggle(group).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                Pump(30);
+                openGroup = group;
+            }
+
+            Open("ResourceVersions");
+            Choice("1.20.1").IsChecked = true;
+            Open("ResourceLoaders");
+            string[] loaderKeys = view.GetVisualDescendants().OfType<CheckBox>()
+                .Where(box => box.Tag is string && box.IsVisible).Select(box => (box.Tag as string)!).ToArray();
+            require(loaderKeys.Contains("LegacyFabric") && loaderKeys.Contains("Cleanroom") && loaderKeys.Contains("Quilt"),
+                "the multi-select loader filter exposes Quilt, Legacy Fabric and Cleanroom");
+            Choice("Quilt").IsChecked = true;
+            var strict = view.GetVisualDescendants().OfType<CheckBox>()
+                .Single(box => (box.Content as string)?.Contains("严格校验") == true);
             strict.IsChecked = true;
             var search = view.GetVisualDescendants().OfType<Button>().First(button => button.Content as string == "搜索");
             search.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-            Wait(() => queries.Count == 2, "loader UI submits the Quilt strict query");
-            require(queries[^1].Kind == Kind.Mod && queries[^1].Loader == "Quilt" && queries[^1].StrictLoader,
-                "headless search UI sends Quilt and StrictLoader through ReadQuery");
+            Wait(() => queries[^1] is { Kind: Kind.Mod, StrictLoader: true } &&
+                queries[^1].Loaders.Contains("Quilt") && queries[^1].Games.Contains("1.20.1"),
+                "loader UI submits the Quilt strict query with the selected game version");
             pending[^1].SetResult(new HitPage([], false, []));
             Pump(30);
-            string[] sourceLabels = source.ItemsSource.Cast<object>().Select(item => item.ToString()!).ToArray();
-            source.SelectedIndex = Array.IndexOf(sourceLabels, "Legacy Fabric");
+            Open("ResourceLoaders");
+            Choice("Quilt").IsChecked = false;
+            Choice("LegacyFabric").IsChecked = true;
             search.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-            Wait(() => queries.Count == 3, "loader UI submits the Legacy Fabric source query");
-            require(queries[^1].Source == Source.All && queries[^1].Loader == "LegacyFabric" && queries[^1].StrictLoader,
-                "headless search UI uses Legacy Fabric as a source overriding the loader dropdown");
+            Wait(() => queries[^1].Loaders.SequenceEqual(["LegacyFabric"]) && queries[^1].StrictLoader,
+                "loader UI submits the Legacy Fabric strict query");
+            pending[^1].SetResult(new HitPage([], false, []));
+            Pump(30);
+            Open("ResourceLoaders");
+            Choice("LegacyFabric").IsChecked = false;
+            Choice("Cleanroom").IsChecked = true;
+            search.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Wait(() => queries[^1].Loaders.SequenceEqual(["Cleanroom"]) && queries[^1].StrictLoader,
+                "loader UI submits the Cleanroom strict query");
             pending[^1].SetResult(new HitPage([], false, []));
         }
         finally

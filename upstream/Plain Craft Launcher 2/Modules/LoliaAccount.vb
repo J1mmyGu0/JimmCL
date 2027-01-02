@@ -28,6 +28,12 @@ Friend NotInheritable Class LoliaAccount
     Private ReadOnly _owner As New Object()
     Private ReadOnly _verified As Boolean
     Public ReadOnly Property UserName As String
+    Public ReadOnly Property UserId As Integer
+    Friend ReadOnly Property SessionExpiryUtc As DateTime
+        Get
+            Return _expires
+        End Get
+    End Property
 
     Private Sub New(http As HttpClient, access As String, expiresUtc As DateTime, user As JObject)
         _http = http
@@ -35,24 +41,35 @@ Friend NotInheritable Class LoliaAccount
         _expires = expiresUtc
         _verified = Flag(user, "has_kyc")
         If Flag(user, "is_banned") Then Throw New InvalidOperationException("该 LoliaFRP 账号已停用。")
+        UserId = Math.Max(0, Number(user, "id"))
         Dim displayName = DisplayText(Field(user, "username"))
         If displayName = "" OrElse displayName.Contains("@") Then
-            Dim id = Number(user, "id")
-            If id <= 0 Then Throw New InvalidOperationException(InvalidReply)
-            displayName = "#" & id.ToString(CultureInfo.InvariantCulture)
+            If UserId <= 0 Then Throw New InvalidOperationException(InvalidReply)
+            displayName = "#" & UserId.ToString(CultureInfo.InvariantCulture)
         End If
         UserName = displayName
     End Sub
 
     Public NotInheritable Class Tunnel
         Friend ReadOnly Owner As Object
+        Public ReadOnly Property Id As Integer
+        Public ReadOnly Property NodeId As Integer
+        Public ReadOnly Property NodeName As String
         Public ReadOnly Property Name As String
         Public ReadOnly Property Label As String
         Public ReadOnly Property RemotePort As Integer
         Public ReadOnly Property PublicAddress As String
 
         Friend Sub New(ownerTag As Object, tunnelName As String, description As String, port As Integer, address As String)
+            Me.New(ownerTag, tunnelName, description, port, address, 0, 0, "")
+        End Sub
+
+        Friend Sub New(ownerTag As Object, tunnelName As String, description As String, port As Integer, address As String,
+                       tunnelId As Integer, nodeId As Integer, nodeName As String)
             Owner = ownerTag
+            Id = tunnelId
+            Me.NodeId = nodeId
+            Me.NodeName = nodeName
             Name = tunnelName
             Label = description
             RemotePort = port
@@ -221,15 +238,18 @@ Friend NotInheritable Class LoliaAccount
             If id > 0 Then nodes.Add(id)
         Next
         For Each row In matches
-            If Not nodes.Contains(Number(row, "node_id")) Then Continue For
+            Dim nodeId = Number(row, "node_id")
+            If Not nodes.Contains(nodeId) Then Continue For
+            Dim tunnelId = Math.Max(0, Number(row, "id"))
+            Dim nodeName = DisplayText(Field(row, "node_name"))
             Dim name = Field(row, "name")
             Dim remote = Number(row, "remote_port")
             Dim label = DisplayText(Field(row, "remark"))
-            If label = "" Then label = DisplayText(Field(row, "node_name"))
+            If label = "" Then label = nodeName
             If label = "" Then label = "#" & Number(row, "id").ToString(CultureInfo.InvariantCulture)
             Dim address = AddressFor(Field(row, "node_address"), remote)
             label &= " · " & If(address = "", remote.ToString(CultureInfo.InvariantCulture), address)
-            results.Add(New Tunnel(_owner, name, label, remote, address))
+            results.Add(New Tunnel(_owner, name, label, remote, address, tunnelId, nodeId, nodeName))
         Next
         Return results
     End Function

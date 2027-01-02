@@ -15,59 +15,6 @@ public sealed partial class MainWindow
 {
     readonly Grid OverlayHost = new();
     Action? refreshExtraLabels;
-    internal async Task<bool> PromptAsync(string message,string title,string confirm,(string Label,string Url)[] links,bool singleButton = false,Control? content = null)
-    {
-        if (disposed) return false;
-        var result = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
-        var body = new StackPanel { Spacing = 12 };
-        body.Children.Add(content ?? new SelectableTextBlock { Text = message, TextWrapping = TextWrapping.Wrap });
-        var sources = new WrapPanel { ItemSpacing = 10, LineSpacing = 8 };
-        foreach (var link in links)
-        {
-            var button = Click(link.Label,() => ctx.Open(link.Url));
-            button.Classes.Add("link");
-            sources.Children.Add(button);
-        }
-        if (links.Length > 0) body.Children.Add(sources);
-        var yes = Click(confirm,() => result.TrySetResult(true));
-        yes.Classes.Add("primary");
-        var no = Click(T("取消","Cancel","取消"),() => result.TrySetResult(false));
-        yes.Height = no.Height = 35;
-        yes.MinWidth = no.MinWidth = 88;
-        var actions = singleButton ? Line(10,yes) : Line(10,yes,no);
-        actions.HorizontalAlignment = HorizontalAlignment.Right;
-        var heading = Text(title);
-        heading.FontSize = 20;
-        heading.Foreground = Blue;
-        var rows = new Grid { RowDefinitions = new("Auto,Auto,*,Auto"), RowSpacing = 15 };
-        rows.Children.Add(heading);
-        Cell(rows,new Border { Background = Blue, Height = 1, Opacity = .5 },1);
-        Cell(rows,new ScrollViewer { Content = body, MaxHeight = 320 },2);
-        Cell(rows,actions,3);
-        var dialog = new Border { Background = Brushes.White, CornerRadius = new CornerRadius(6),
-            BoxShadow = BoxShadows.Parse("0 4 18 0 #42263655"), Padding = new Thickness(24),
-            Margin = new Thickness(28), MaxWidth = message.Length > 350 ? 580 : 490,
-            HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, Child = rows };
-        var veil = new Border { Background = Ink("#710E192E"), Child = dialog };
-        var previous = OverlayHost.Children[^1];
-        previous.IsEnabled = false;
-        OverlayHost.Children.Add(veil);
-        veil.AddHandler(KeyDownEvent,(_,e) =>
-        {
-            if (e.Key == Key.Escape) { result.TrySetResult(false); e.Handled = true; }
-        },RoutingStrategies.Tunnel);
-        using var registration = closing.Token.Register(() => result.TrySetResult(false));
-        try
-        {
-            (singleButton ? yes : no).Focus();
-            return await result.Task;
-        }
-        finally
-        {
-            OverlayHost.Children.Remove(veil);
-            previous.IsEnabled = true;
-        }
-    }
     // FormMain.BtnExtraBack / MyScrollViewer.PerformVerticalOffsetDelta
     readonly ConditionalWeakTable<ScrollViewer, ScrollMotion> scrollMotions = new();
     void ScrollBy(ScrollViewer viewer,double delta,bool absolute = false) =>
@@ -272,6 +219,11 @@ public sealed partial class MainWindow
     void InitializeExtras(Grid layout)
     {
         var buttons = new StackPanel { Margin = new Thickness(15), HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Bottom };
+        // Keep right-aligned messages above the visible task, music and scroll buttons.
+        buttons.SizeChanged += (_, e) =>
+        {
+            if (e.HeightChanged) hints.Margin = new Thickness(0, 0, 0, 20 + e.NewSize.Height);
+        };
         ExtraButton Extra(Control icon,Action action,Action? rightClick = null)
         {
             var btn = new ExtraButton(icon,rightClick);
@@ -280,11 +232,16 @@ public sealed partial class MainWindow
             return btn;
         }
         ScrollViewer? knownScroll = null;
-        static bool Usable(ScrollViewer x) => x.Name != "PanVersionLeft" && x.IsEffectivelyVisible &&
+        // The transcript follows new messages at the bottom. A floating
+        // back-to-top button here would cover the message composer.
+        static bool Usable(ScrollViewer x) => x.Name is not ("PanVersionLeft" or "FriendTranscript") && x.IsEffectivelyVisible &&
             x.Viewport.Height > 220 && x.Extent.Height > x.Viewport.Height && x.Bounds.Width > 240;
         ScrollViewer? CurrentScroll()
         {
             if (page.Content is not { } content) return knownScroll = null;
+            if (content is SplitPage { Right: Grid home } &&
+                home.Children.FirstOrDefault() is ScrollViewer { Name:"HomeDashboard" } board)
+                return knownScroll = Usable(board) ? board : null;
             if (content is ScrollViewer own && Usable(own)) return knownScroll = own;
             if (knownScroll is { } known && Usable(known) && content.IsVisualAncestorOf(known)) return known;
             return knownScroll = content.GetVisualDescendants().OfType<ScrollViewer>().FirstOrDefault(Usable);

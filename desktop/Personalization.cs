@@ -15,9 +15,12 @@ public sealed partial class DesktopSettings
     public string LogoText { get; set; } = "";
     public string LogoImage { get; set; } = "";
     public int HomeMode { get; set; }
+    // Read old single-preset profiles once. New profiles only store cards.
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
     public int HomePreset { get; set; }
     public string HomeUrl { get; set; } = "";
     public int CommunitySource { get; set; } = 2;
+    public bool TranslateDescriptions { get; set; } = true;
     public int DownloadNameFormat { get; set; } = 1;
     public int ModNameStyle { get; set; }
     public bool UpdateRelease { get; set; }
@@ -29,33 +32,81 @@ public sealed partial class DesktopSettings
 public sealed partial class MainWindow
 {
     bool revealHidden;
-    internal bool Hidden(string key) => (key == "mail" || !revealHidden) && S.HiddenPages?.Contains(key) == true;
+    static bool IsSocialPage(string key) => key is "friends" or "rooms" or "servers";
+    // Preserve the existing per-page settings independently of the parent tab and F12.
+    bool ConfiguredHidden(string key) => key switch
+    {
+        "rooms" => S.HideRooms,
+        "servers" => S.HideServers,
+        _ => S.HiddenPages?.Contains(key) == true
+    };
+    internal bool Hidden(string key) => (key == "mail" || !revealHidden) &&
+        (ConfiguredHidden(key) || IsSocialPage(key) && ConfiguredHidden("top-rooms") ||
+         key == "global-gallery" && ConfiguredHidden("top-profile"));
     string InstanceTitle(string name) => T("版本设置","Version settings","版本設定") +
         (string.IsNullOrWhiteSpace(name) ? "" : " - " + name);
 
-    Grid WithReset(Button action,string id)
+    Grid WithReset(Button action,Grid icon,string id,SideEntry entry)
     {
+        bool compact = false, keyboard = false;
+        var track = new TitleTrack();
+        var turn = new RotateTransform();
         var glyph = D.Glyph("M2,6 A6,6 0 1 1 2,10 M2,2 V6 H6",13,13);
         glyph.Stroke = Blue;
+        glyph.RenderTransform = turn;
         var reset = D.Surface(glyph,async () =>
         {
-            if (!await ctx.ConfirmAsync(T("是否要初始化该页的所有设置？该操作不可撤销。",
+            if (compact && (id != current || changingPage)) return;
+            if (!await ctx.WarnAsync(T("是否要初始化该页的所有设置？该操作不可撤销。",
                 "Reset all settings on this page? This cannot be undone.","是否要初始化該頁的所有設定？此操作無法復原。"))) return;
             ResetPage(id);
         });
-        reset.Width = reset.Height = 25;
-        reset.HorizontalAlignment = HorizontalAlignment.Right;
         reset.VerticalAlignment = VerticalAlignment.Center;
-        reset.Margin = new Thickness(0,0,5,0);
         reset.Name = "Reset-" + id;
-        ToolTip.SetTip(reset,T("初始化本页设置","Reset this page","初始化本頁設定"));
+        string tip = T("初始化本页设置","Reset this page","初始化本頁設定");
+        ToolTip.SetTip(reset,tip);
+        Avalonia.Automation.AutomationProperties.SetName(reset,tip);
         var row = new Grid { Children = { action, reset } };
-        void Sync() => reset.Opacity = (reset.IsHitTestVisible = row.IsPointerOver || row.IsKeyboardFocusWithin) ? 1 : 0;
-        row.PointerEntered += (_,_) => Sync();
-        row.PointerExited += (_,_) => Sync();
-        row.GotFocus += (_,_) => Sync();
-        row.LostFocus += (_,_) => Sync();
-        Sync();
+        void Sync(bool animate = true)
+        {
+            // The active icon keeps a fixed hit target throughout the crossfade.
+            // Inactive rows pass the first click straight through to navigation.
+            bool active = action.Classes.Contains("current");
+            bool show = compact ? active && (reset.IsPointerOver || keyboard)
+                                : row.IsPointerOver || row.IsKeyboardFocusWithin;
+            reset.IsEnabled = !compact || active;
+            reset.IsHitTestVisible = compact ? active : show;
+            double start = reset.Opacity, duration = show ? 160 : 125;
+            track.Run(row,compact && animate && S.Animations,duration,ms =>
+            {
+                double progress = TitleMix(start,show ? 1 : 0,TitleSoftOut.Ease(ms/duration));
+                reset.Opacity = progress;
+                icon.Opacity = compact ? 1-progress : 1;
+                turn.Angle = compact ? -60*(1-progress) : 0;
+            });
+        }
+        void LayoutReset(bool collapsed)
+        {
+            compact = collapsed;
+            reset.Width = reset.Height = compact ? 32 : 25;
+            glyph.Width = glyph.Height = compact ? 18 : 13;
+            reset.HorizontalAlignment = compact ? HorizontalAlignment.Center : HorizontalAlignment.Right;
+            reset.Margin = compact ? default : new Thickness(0,0,5,0);
+            Sync(false);
+        }
+        entry.SelectionChanged = () => Sync(false);
+        OnSidebarMode(row,LayoutReset);
+        row.PointerEntered += (_,_) => { if (!compact) Sync(); };
+        row.PointerExited += (_,_) => { if (!compact) Sync(); };
+        row.GotFocus += (_,e) =>
+        {
+            keyboard = reset.IsFocused && e.NavigationMethod is Avalonia.Input.NavigationMethod.Tab or Avalonia.Input.NavigationMethod.Directional;
+            Sync();
+        };
+        row.LostFocus += (_,_) => { keyboard = false; Sync(); };
+        reset.PointerEntered += (_,_) => { if (compact) Sync(); };
+        reset.PointerExited += (_,_) => { if (compact) Sync(); };
+        LayoutReset(false);
         return row;
     }
 
@@ -73,15 +124,21 @@ public sealed partial class MainWindow
                 break;
             case "link-settings": S.LinkPlayerName = ""; break;
             case "appearance":
+                if (S.CommunityTheme != null) new Themes.CommunityThemeStore(ctx.Data).RestorePreviousAppearance(S);
+                S.WindowShape = new();
+                S.LastGlass = null; S.LastGlassCard = null; S.LastLayoutRadius = null;
+                S.TwoColumnHome = S.RoundedLayout = false;
+                S.LayoutRadius = 18;
                 S.Theme = 42; S.Font = S.MotdFont = S.Background = "";
                 S.ShowStartupLogo = true; S.LogoMode = 1; S.LogoImage = S.LogoText = "";
                 S.HomeMode = S.HomePreset = 0; S.HomeUrl = "";
+                S.HomeCards.RemoveAll(c => c.Kind == "saved-home");
                 S.HiddenPages = []; S.HideRooms = S.HideServers = false;
                 break;
             case "system":
                 S.DownloadSource = S.VersionSource = S.DownloadNameFormat = 1;
                 S.DownloadSpeed = 42; S.DownloadThreads = 64;
-                S.CommunitySource = 2; S.ModNameStyle = 0;
+                S.CommunitySource = 2; S.ModNameStyle = 0; S.TranslateDescriptions = true;
                 S.UpdateSnapshot = S.UpdateRelease = false;
                 S.Animations = true;
                 ApplyDownloadSettings();
@@ -107,7 +164,11 @@ public sealed partial class MainWindow
             T("标题显示文件名，详情显示译名","File name first, title below","標題顯示檔名，詳情顯示譯名")],
             S.ModNameStyle,i => S.ModNameStyle = i);
         style.Name = "ComboModLocalNameStyle";
+        var translate = Check(T("自动翻译资源简介，悬停查看原文", "Translate summaries into Chinese and show originals on hover", "自動翻譯資源簡介，懸停查看原文"),S.TranslateDescriptions);
+        translate.Name = "TranslateResourceDescriptions";
+        translate.Click += (_,_) => { S.TranslateDescriptions = translate.IsChecked == true; ctx.Save(); };
         return SetupCard(T("社区资源","Community","社群資源"),SetupRows((T("来源","Source","來源"),source),
+            (T("中文简介","Chinese text","中文簡介"),translate),
             (T("文件名格式","File name format","檔名格式"),format),(T("Mod 管理样式","Mod list style","Mod 管理樣式"),style)));
     }
 
@@ -148,7 +209,7 @@ public sealed partial class MainWindow
 
     Control Choices(string group, int selected, (string Text,int Id)[] items, Action<int> select)
     {
-        var row = new Grid { ColumnDefinitions = new("*,*,*,*"),Height = 22 };
+        var row = new Grid { ColumnDefinitions = new(string.Join(",",Enumerable.Repeat("*",items.Length))),Height = 22 };
         for (int i=0; i<items.Length; i++)
         {
             var item = items[i];
@@ -204,37 +265,23 @@ public sealed partial class MainWindow
     }
 
 
+    string HideAddCardLabel => T("隐藏主页上的「添加卡片」","Hide “Add cards” on the home page","隱藏首頁上的「新增卡片」");
+
+    void SetHomeAddHidden(bool hidden)
+    {
+        if (hidden) S.HiddenPages.Add("home-add");
+        else S.HiddenPages.Remove("home-add");
+        ctx.Save();
+    }
+
     Control HomeSettings()
     {
-        var presets = SetupCombo(HomePresets.Select(x => x.Name).ToArray(),
-            Array.FindIndex(HomePresets,x => x.Id == S.HomePreset),i => S.HomePreset = HomePresets[i].Id);
-        var preset = SetupRows((T("主页预设","Preset","首頁預設"),presets));
-        var url = Field(S.HomeUrl,"https://");
-        url.MinHeight = 0; url.Height = 28;
-        url.LostFocus += (_,_) => { S.HomeUrl = url.Text?.Trim() ?? ""; ctx.Save(); };
-        var remote = SetupRows((T("主页地址","Home URL","首頁網址"),url));
-        var local = SetupButtons(Click(T("刷新主页","Refresh","重新整理首頁"),ShowHome),
-            Click(T("生成教学文件","Create example","產生教學檔"),() =>
-            {
-                try
-                {
-                    string path = Path.Combine(ctx.Data,"Custom.xaml");
-                    using var output = new StreamWriter(new FileStream(path,FileMode.CreateNew,FileAccess.Write));
-                    output.WriteLine("<local:MyCard Title=\"JimmCL\"><TextBlock Margin=\"25,38,25,15\" Text=\"Minecraft\" /></local:MyCard>");
-                    Report(path);
-                }
-                catch (IOException ex) { Report(ex.Message,HintKind.Red); }
-            }),
-            Click(T("打开主页文件夹","Open folder","開啟首頁資料夾"),() => ctx.Open(ctx.Data)));
-        void Select(int mode)
-        {
-            S.HomeMode = mode;
-            local.IsVisible = mode == 1; remote.IsVisible = mode == 2; preset.IsVisible = mode == 3;
-        }
-        Select(S.HomeMode);
-        var choices = Choices("CustomType",S.HomeMode,[(T("空白","Blank","空白"),0),(T("预设","Preset","預設"),3),
-            (T("读取本地文件","Local file","讀取本機檔案"),1),(T("联网更新","Online","連網更新"),2)],Select);
-        return SetupCard(T("主页","Home","首頁"),Column(choices,local,remote,preset));
+        var hide = Check(HideAddCardLabel,S.HiddenPages.Contains("home-add"));
+        hide.Name = "Hide-home-add";
+        hide.MinHeight = 0;
+        hide.Height = 22;
+        hide.Click += (_,_) => SetHomeAddHidden(hide.IsChecked == true);
+        return SetupCard(T("主页","Home","首頁"),hide);
     }
 
     Control FeatureHidingCard()
@@ -253,12 +300,16 @@ public sealed partial class MainWindow
             row.Children.Add(label);
             foreach (var (id,text) in fields)
             {
-                var box = Check(text,S.HiddenPages.Contains(id));
+                var box = Check(text,ConfiguredHidden(id));
                 box.Name = "Hide-" + id;
                 box.Height = 22; box.MinHeight = 0; box.MinWidth = 76;
                 box.Click += (_,_) =>
                 {
-                    if (box.IsChecked == true) S.HiddenPages.Add(id); else S.HiddenPages.Remove(id);
+                    bool hide = box.IsChecked == true;
+                    if (id == "rooms") S.HideRooms = hide;
+                    else if (id == "servers") S.HideServers = hide;
+                    else if (hide) S.HiddenPages.Add(id);
+                    else S.HiddenPages.Remove(id);
                     ctx.Save();
                     Dispatcher.UIThread.Post(() =>
                     {
@@ -274,11 +325,14 @@ public sealed partial class MainWindow
             }
             body.Children.Add(row);
         }
-        Add(T("主页面","Pages","主頁面"),("top-install",T("下载","Download","下載")),("top-rooms",T("联机","Multiplayer","連線")),
-            ("top-settings",T("设置","Settings","設定")),("top-help",T("更多","More","更多")));
+        Add(T("主页面","Pages","主頁面"),("top-install",T("下载","Download","下載")),("top-rooms",T("社交","Social","社交")),
+            ("top-profile",T("我的","Me","我的")),("top-help",T("更多","More","更多")),("top-settings",T("设置","Settings","設定")));
+        Add(T("社交 子页面","Social","社交 子頁面"),("friends",FriendsTitle),("rooms",T("联机","Multiplayer","連線")),
+            ("servers",T("服务器","Servers","伺服器")));
+        Add(T("我的 子页面","Me","我的 子頁面"),("global-gallery",T("全局图库","Global gallery","全域圖庫")));
+        Add(T("更多 子页面","More","更多 子頁面"),("about",T("关于与鸣谢","About","關於與鳴謝")),("help",T("帮助","Help","說明")),("tools",T("百宝箱","Toolbox","百寶箱")));
         Add(T("设置 子页面","Settings","設定 子頁面"),("settings",T("启动","Launch","啟動")),("link-settings",T("联机","Multiplayer","連線")),
             ("appearance",T("个性化","Appearance","個人化")),("system",T("其他","Other","其他")));
-        Add(T("更多 子页面","More","更多 子頁面"),("help",T("帮助","Help","說明")),("about",T("关于与鸣谢","About","關於與鳴謝")),("tools",T("百宝箱","Toolbox","百寶箱")));
         Add(T("特定功能","Features","特定功能"),("mail",T("邮箱隐藏","Hide email","信箱隱藏")),("version",T("版本管理","Versions","版本管理")),
             ("mod-update",T("Mod 更新","Mod updates","Mod 更新")),("hiding",T("功能隐藏","Hide features","功能隱藏")),("modify",T("版本修改","Modify","版本修改")));
         var card = SetupCard(T("功能隐藏","Hide features","功能隱藏"),body);

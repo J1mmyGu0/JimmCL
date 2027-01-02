@@ -11,7 +11,8 @@ namespace JimmCL.Desktop.ResourcesUi;
 // Layout shared by the original game's release cards and the resource file list.
 internal static class DownloadStyle
 {
-    public static readonly IBrush Grey = Brush.Parse("#6E7783");
+    private static readonly IBrush DefaultGrey = Brush.Parse("#6E7783");
+    public static IBrush Grey => Application.Current?.Resources["JimmSecondaryText"] as IBrush ?? DefaultGrey;
     private static readonly IBrush DefaultInk = Brush.Parse("#2F323B");
     public static IBrush Ink => Application.Current?.Resources["ColorBrush1"] as IBrush ?? DefaultInk;
     private static readonly Dictionary<string, Bitmap> Art = new();
@@ -27,8 +28,12 @@ internal static class DownloadStyle
     }
     public static Image Icon(string path, int size = 32)
     {
-        var control = new Image { Source = ArtFor(path), Width = size, Height = size, VerticalAlignment = VerticalAlignment.Center };
-        if (path.StartsWith("Blocks/")) RenderOptions.SetBitmapInterpolationMode(control, BitmapInterpolationMode.None);
+        var control = new Image
+        {
+            Source = ArtFor(path), Width = size, Height = size, Stretch = Stretch.Uniform,
+            VerticalAlignment = VerticalAlignment.Center
+        };
+        RenderOptions.SetBitmapInterpolationMode(control, BitmapInterpolationMode.HighQuality);
         return control;
     }
     public static void SetIcon(Image control, string path) => control.Source = ArtFor(path);

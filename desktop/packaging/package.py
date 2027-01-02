@@ -4,17 +4,22 @@
     python desktop/packaging/package.py --rid osx-arm64 --rid linux-x64
     python desktop/packaging/package.py --rid osx-arm64 --framework-dependent
     python desktop/packaging/package.py --windows-single
-    python desktop/packaging/package.py --rid all --output ./desktop/bin/packages
+    python desktop/packaging/package.py --rid all --output ../JimmCL-packages
 
-Windows and Linux have the apphost in the ZIP root. macOS has JimmCL.app.
+Windows and Linux have the launcher in the ZIP root. macOS has JimmCL.app.
 For a localized --windows-single runtime prompt, build on Windows with
 Visual Studio C++ tools for the target architecture and the Windows SDK.
 Other builders use the .NET SDK's standard runtime download prompt.
-Output is for local development. This command never publishes a release.
+A provisioned Windows builder requires both curseforge.dpapi and builder.dpapi
+in its current-user JimmCL.Build distribution profile. Other builders can
+still build without keys or pipe one distributable CurseForge key for all RIDs.
+Packaged keys are extractable. Never use personal tokens or runtime credentials.
+This command never publishes a release.
 """
 from __future__ import annotations
 
 import argparse
+from dataclasses import dataclass
 import hashlib
 import json
 import os
@@ -26,7 +31,9 @@ import shutil
 import stat
 import struct
 import subprocess
+import sys
 import tempfile
+import zlib
 from urllib.request import urlopen
 from xml.etree import ElementTree
 from zipfile import ZipFile, ZipInfo, ZIP_DEFLATED
@@ -36,6 +43,124 @@ HERE = Path(__file__).resolve().parent
 PROJECT = HERE.parent / "JimmCL.Desktop.csproj"
 LOGO = HERE.parent.parent / "assets" / "jimmcl-logo.png"
 RIDS = [f"{system}-{arch}" for system in ("win", "osx", "linux") for arch in ("x64", "arm64")]
+
+
+@dataclass(frozen=True, repr=False)
+class CatalogResources:
+    curseforge: bytes
+    builder: bytes | None
+
+
+# Keep the single compressed CurseForge input accepted by older packaging callers.
+CatalogInput = CatalogResources | bytes | None
+
+
+def distribution_profile() -> Path | None:
+    """Use only a dedicated build profile. Never read the launcher's account vault."""
+    if os.name != "nt" or not os.environ.get("LOCALAPPDATA"):
+        return None
+    profile = Path(os.environ["LOCALAPPDATA"]) / "JimmCL.Build"
+    try:
+        profile.stat()
+    except FileNotFoundError:
+        return None
+    if not (profile / "builder.dpapi").is_file():
+        raise ValueError("Missing builder.dpapi in the provisioned JimmCL.Build distribution profile")
+    return profile
+
+
+def profile_key(profile: Path, provider: str) -> bytes:
+    import ctypes
+    from ctypes import wintypes
+
+    class Blob(ctypes.Structure):
+        _fields_ = [("size", wintypes.DWORD), ("data", ctypes.c_void_p)]
+
+    try:
+        sealed = (profile / f"{provider.lower()}.dpapi").read_bytes()
+    except OSError:
+        raise ValueError(f"Cannot read the local {provider} distribution profile") from None
+    source = ctypes.create_string_buffer(sealed)
+    encrypted = Blob(len(sealed), ctypes.addressof(source))
+    plain = Blob()
+    if not ctypes.windll.crypt32.CryptUnprotectData(
+            ctypes.byref(encrypted), None, None, None, None, 1, ctypes.byref(plain)):
+        raise ValueError(f"Cannot open the local {provider} distribution profile")
+    try:
+        return ctypes.string_at(plain.data, plain.size)
+    finally:
+        ctypes.memset(plain.data, 0, plain.size)
+        ctypes.windll.kernel32.LocalFree(ctypes.c_void_p(plain.data))
+
+
+def compressed_key(key: bytes, provider: str) -> bytes:
+    if not re.fullmatch(rb"[!-~]{1,1024}", key):
+        raise ValueError(f"Invalid {provider} distribution key input")
+    return zlib.compress(key, level=9)
+
+
+def catalog_resource(use_stdin: bool) -> CatalogResources | None:
+    profile = distribution_profile()
+    if use_stdin:
+        if sys.stdin.isatty():
+            raise ValueError("Provide the distribution key through a pipe")
+        key = sys.stdin.buffer.read(1027).rstrip(b"\r\n")
+    elif profile is not None:
+        key = profile_key(profile, "CurseForge")
+    else:
+        return None
+    curseforge = compressed_key(key, "CurseForge")
+    builder = compressed_key(profile_key(profile, "Builder"), "Builder") if profile is not None else None
+    return CatalogResources(curseforge, builder)
+
+
+def catalog_entries(resource: CatalogInput):
+    if isinstance(resource, bytes):
+        resource = CatalogResources(resource, None)
+    yield "CurseForge", "JimmCLCatalogResource", "catalog.zlib", resource.curseforge if resource else None
+    yield "Builder", "JimmCLBuilderResource", "builder.zlib", resource.builder if resource else None
+
+
+def catalog_flags(temp: Path, resource: CatalogInput) -> list[str]:
+    flags = []
+    for _, prop, filename, data in catalog_entries(resource):
+        if data is not None:
+            # Only the paths, never the keys, reach MSBuild's command line.
+            path = temp / filename
+            path.write_bytes(data)
+            flags.append(f"-p:{prop}={path}")
+    return flags
+
+
+def verify_catalog(target: Path, resource: CatalogInput) -> None:
+    assembly = (target / "JimmCL.dll").read_bytes()
+    forbidden = set()
+    plaintext = []
+    for provider, _, filename, data in catalog_entries(resource):
+        name = f"JimmCL.{provider}.zlib"
+        forbidden.update((filename, name.lower()))
+        present = name.encode("ascii") in assembly
+        if present != (data is not None) or (
+                data is not None and struct.pack("<I", len(data)) + data not in assembly):
+            raise ValueError(f"Unexpected {provider} resource in desktop publish output")
+        if data is not None:
+            key = zlib.decompress(data)
+            # Short synthetic inputs can occur naturally in runtime assemblies.
+            if len(key) >= 8:
+                plaintext.extend((key, key.decode("ascii").encode("utf-16le")))
+    # Scan in bounded chunks, including a match spanning a chunk boundary.
+    overlap = max(map(len, plaintext), default=1) - 1
+    for path in target.rglob("*"):
+        if path.is_symlink() or path.name.lower() in forbidden or path.suffix.lower() == ".dpapi":
+            raise ValueError("Unexpected distribution file or link in desktop publish output")
+        if plaintext and path.is_file():
+            with path.open("rb") as stream:
+                previous = b""
+                while chunk := stream.read(1024 * 1024):
+                    block = previous + chunk
+                    if any(value in block for value in plaintext):
+                        raise ValueError("Uncompressed distribution key in desktop publish output")
+                    previous = block[-overlap:]
 
 
 def include_pcl_help(output: Path) -> None:
@@ -72,8 +197,8 @@ def mac_bundle(app: Path, version: str) -> None:
     (resources / "JimmCL.icns").write_bytes(icon)
     info = {
         "CFBundleDevelopmentRegion": "en",
-        "CFBundleDisplayName": "JimmCL",
-        "CFBundleName": "JimmCL",
+        "CFBundleDisplayName": "Jimm Craft Launcher",
+        "CFBundleName": "Jimm Craft Launcher",
         "CFBundleExecutable": "JimmCL",
         "CFBundleIconFile": "JimmCL.icns",
         "CFBundleIdentifier": "io.github.j1mmygu0.jimmcl.desktop",
@@ -126,8 +251,28 @@ def linux_desktop(root: Path) -> None:
         (root / name).write_text(source.read_text(encoding="utf-8"), encoding="utf-8", newline="\n")
 
 
+def unix_runtime_prompt(target: Path, rid: str, signing: bool) -> None:
+    """Keep the SDK host alongside a runtime-independent entry point."""
+    host = target / "JimmCL"
+    native = host.rename(target / "JimmCL.native")
+    script = (HERE / "unix-runtime.sh").read_text(encoding="utf-8").replace("@RID@", rid)
+    if signing:
+        # Use a native main executable so the bundle signature survives ZIP.
+        # A script as the main executable would require extended attributes.
+        resource = target.parent / "Resources" / "unix-runtime.sh"
+        resource.write_text(script, encoding="utf-8", newline="\n")
+        arch = {"osx-x64": "x86_64", "osx-arm64": "arm64"}[rid]
+        subprocess.run(["xcrun", "clang", "-arch", arch, "-mmacosx-version-min=12.0",
+                        "-Os", str(HERE / "mac-runtime.c"), "-o", str(host)], check=True)
+        subprocess.run(["codesign", "--force", "--sign", "-", str(native)], check=True)
+    else:
+        host.write_text(script, encoding="utf-8", newline="\n")
+    if os.name != "nt":
+        host.chmod(0o755)
+
+
 def executable_file(file: Path) -> bool:
-    return bool(file.name in {"JimmCL", "createdump", "install-desktop.sh"}
+    return bool(file.name in {"JimmCL", "JimmCL.native", "createdump", "install-desktop.sh"}
                 or file.suffix in {".dylib", ".so"}
                 or (os.name != "nt" and file.stat().st_mode & 0o111))
 
@@ -178,7 +323,8 @@ def zip_tree(source: Path, archive: Path) -> None:
                 shutil.copyfileobj(src, dest, 1024 * 1024)
 
 
-def package(rid: str, output: Path, version: str, label: str, framework_dependent: bool = False) -> None:
+def package(rid: str, output: Path, version: str, label: str, framework_dependent: bool = False,
+            catalog: CatalogInput = None) -> None:
     suffix = "-lite" if framework_dependent else ""
     name = f"JimmCL-v{label}-{rid}{suffix}.zip"
     with tempfile.TemporaryDirectory(prefix="jimmcl-", dir=output) as work:
@@ -189,8 +335,10 @@ def package(rid: str, output: Path, version: str, label: str, framework_dependen
             "dotnet", "publish", str(PROJECT), "-c", "Release", "-r", rid,
             "--self-contained", str(not framework_dependent).lower(), "--artifacts-path", str(temp / "obj"),
             "--output", str(target), "-p:UseAppHost=true", "-p:PublishTrimmed=false",
-            "-p:DebugType=None", "-p:DebugSymbols=false", "-p:PublishSingleFile=false"
+            "-p:DebugType=None", "-p:DebugSymbols=false", "-p:PublishSingleFile=false",
+            *catalog_flags(temp, catalog)
         ], cwd=PROJECT.parent, check=True)
+        verify_catalog(target, catalog)
         # Skia and HarfBuzz ship native symbols as runtime assets even with DebugSymbols=false.
         for symbol in ("libHarfBuzzSharp.pdb", "libSkiaSharp.pdb"):
             (target / symbol).unlink(missing_ok=True)
@@ -213,6 +361,10 @@ def package(rid: str, output: Path, version: str, label: str, framework_dependen
         elif rid.startswith("linux-"):
             linux_desktop(tree)
         signing = rid.startswith("osx-") and platform.system() == "Darwin"
+        if framework_dependent and rid.startswith(("osx-", "linux-")):
+            if runtime["framework"] != {"name": "Microsoft.NETCore.App", "version": "10.0.0"}:
+                raise ValueError("Update the Unix runtime prompt to match this framework")
+            unix_runtime_prompt(target, rid, signing)
         portable_manifest(tree, target, host, rid, signing)
         if signing:
             # Ad hoc signing is for local testing. Keep the inventory inside the sealed bundle.
@@ -249,7 +401,8 @@ def runtime_prompt_flags(rid: str) -> list[str]:
     return []
 
 
-def windows_single(rid: str, output: Path, version: str) -> None:
+def windows_single(rid: str, output: Path, version: str, label: str, *,
+                   catalog: CatalogInput = None, online_only: bool = False) -> None:
     """One Windows GUI executable. Requires the matching .NET 10 Runtime."""
     with tempfile.TemporaryDirectory(prefix="jimmcl-", dir=output) as work:
         temp = Path(work)
@@ -257,8 +410,13 @@ def windows_single(rid: str, output: Path, version: str) -> None:
         flags = ["-c", "Release", "-r", rid, "--self-contained", "false",
                  "--artifacts-path", str(temp / "obj"), "-p:PublishTrimmed=false",
                  "-p:DebugType=None", "-p:DebugSymbols=false"]
-        subprocess.run(["dotnet", "publish", str(PROJECT), *flags, "--output", str(tree),
+        desktop_flags = [f"-p:JimmCLOnlineOnly={str(online_only).lower()}"]
+        if online_only:
+            label = version + "r"
+        desktop_flags.extend(catalog_flags(temp, catalog))
+        subprocess.run(["dotnet", "publish", str(PROJECT), *flags, *desktop_flags, "--output", str(tree),
                         "-p:PublishSingleFile=false", "-p:UseAppHost=false"], check=True)
+        verify_catalog(tree, catalog)
         include_pcl_help(tree)
         # The SDK's normal framework-dependent apphost cannot read compressed
         # bundle entries. Compress only private application files, never .NET.
@@ -281,9 +439,11 @@ def windows_single(rid: str, output: Path, version: str) -> None:
                 entry.comment = hashlib.sha256(data).hexdigest().upper().encode("ascii")
                 archive.writestr(entry, data, compress_type=ZIP_DEFLATED, compresslevel=9)
         prompt = runtime_prompt_flags(rid)
+        assembly_version = ElementTree.parse(PROJECT).findtext("PropertyGroup/AssemblyVersion") or version
         subprocess.run(["dotnet", "publish", str(HERE / "WindowsHost/WindowsHost.csproj"),
                         *flags, *prompt, "--output", str(host), f"-p:Version={version}",
-                        f"-p:DesktopPayload={payload}"], check=True)
+                        f"-p:AssemblyVersion={assembly_version}", f"-p:FileVersion={assembly_version}",
+                        f"-p:InformationalVersion={label}", f"-p:DesktopPayload={payload}"], check=True)
         built = host / "JimmCL.WindowsHost.exe"
         if prompt:
             # Fail if a new SDK silently skips our apphost target or the
@@ -291,7 +451,7 @@ def windows_single(rid: str, output: Path, version: str) -> None:
             url = f"https://aka.ms/dotnet/10.0/dotnet-runtime-{rid}.exe"
             if url.encode("utf-16-le") not in built.read_bytes():
                 raise ValueError(f"Missing the {rid} runtime download link in the Windows host")
-        target = output / "JimmCL.exe"
+        target = output / (f"JimmCL-v{label}.exe" if online_only else "JimmCL.exe")
         built.replace(target)
         print(target, target.stat().st_size, hashlib.sha256(target.read_bytes()).hexdigest())
 
@@ -299,11 +459,23 @@ def windows_single(rid: str, output: Path, version: str) -> None:
 def main() -> None:
     parser = argparse.ArgumentParser(description="Package local JimmCL desktop build(s)")
     parser.add_argument("--windows-single", action="store_true", help="Windows EXE requiring .NET 10 Runtime")
+    parser.add_argument("--online-only", action="store_true",
+                        help="Build the Microsoft-only edition (Windows EXE only)")
+    parser.add_argument("--curseforge-key-stdin", action="store_true",
+                        help="Read one redistributable key from a pipe for all requested packages (extractable)")
     parser.add_argument("--framework-dependent", action="store_true", help="Lite ZIP requiring .NET 10 Runtime")
     parser.add_argument("--rid", action="append", choices=["native", "all", *RIDS])
-    parser.add_argument("--output", type=Path, default=PROJECT.parent / "bin" / "packages")
+    parser.add_argument("--output", type=Path)
     args = parser.parse_args()
-    output = args.output.resolve()
+    if args.online_only and not args.windows_single:
+        parser.error("--online-only requires --windows-single")
+    catalog = catalog_resource(args.curseforge_key_stdin)
+    default = (Path.home() / "Documents" / "JimmCL 本地构建" / "Desktop" if catalog is not None
+               else PROJECT.parent / "bin" / "packages")
+    output = (args.output or default).resolve()
+    if catalog is not None and (output.is_relative_to(HERE.parent.parent) or
+                                any((folder / ".git").exists() for folder in (output, *output.parents))):
+        parser.error("Select an --output directory outside the source tree for a keyed build")
     output.mkdir(parents=True, exist_ok=True)
     project = ElementTree.parse(PROJECT)
     version = project.findtext("PropertyGroup/Version", "")
@@ -314,12 +486,13 @@ def main() -> None:
         targets = args.rid or ["win-x64"]
         if len(targets) != 1 or targets[0] not in {"win-x64", "win-arm64"}:
             parser.error("--windows-single requires a single Windows RID")
-        windows_single(targets[0], output, version)
+        windows_single(targets[0], output, version, label, catalog=catalog,
+                       online_only=args.online_only)
         return
     requested = args.rid or ["native"]
     targets = RIDS if "all" in requested else [host_rid() if r == "native" else r for r in requested]
     for target in dict.fromkeys(targets):
-        package(target, output, version, label, args.framework_dependent)
+        package(target, output, version, label, args.framework_dependent, catalog)
 
 
 if __name__ == "__main__":
