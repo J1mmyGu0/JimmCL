@@ -207,7 +207,7 @@ public sealed partial class MainWindow
             track.Run(button,animate,TabDuration,ms =>
             {
                 button.Width = TitleMix(width,target,TabWidthEase.Ease(ms/TabDuration));
-                offset.X = TitleMix(x,open ? 0 : 5,TabSlideEase.Ease(ms/TabDuration));
+                offset.X = TitleMix(x,open ? 0 : 5,TabSlideEase.Ease(ms/200));
                 label.Opacity = TitleMix(alpha,open ? 1 : 0,
                     open ? TabFadeEase.Ease((ms-92)/125) : TitleSoftOut.Ease(ms/86));
             });
